@@ -1,5 +1,7 @@
 package com.kubo.ui.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.packages.PackageEntry;
 import com.kubo.model.packages.PackageInventory;
 import com.kubo.model.packages.PackageRole;
@@ -65,8 +67,8 @@ final class PackageTree extends Pane {
     private static final Color AMBER = PackagePalette.AMBER;
     private static final Color ROOT_COLOR = PackagePalette.ROOT;
 
-    private static final Font HEADER_FONT = Font.font("Segoe UI", FontWeight.SEMI_BOLD, 10.5);
-    private static final Font SMALL_FONT = Font.font("Segoe UI", 9);
+    private static final Font HEADER_FONT = Font.font("Consolas", FontWeight.BOLD, 11);
+    private static final Font SMALL_FONT = Font.font("Consolas", 9.5);
 
     /** What a row stands for, which decides what opening it does. */
     private enum Kind { ROOT, ROLE, SECTION, PACKAGE }
@@ -289,11 +291,11 @@ final class PackageTree extends Pane {
         List<PackageEntry> all = inventory.packages().stream()
                 .filter(entry -> !askedForOnly || entry.manual()).toList();
 
-        Column root = column(0, "THE SERVER");
+        Column root = column(0, t("the server"));
         Node whole = new Node();
         whole.kind = Kind.ROOT;
         whole.key = "root";
-        whole.label = "INSTALLED";
+        whole.label = t("installed");
         whole.count = all.size();
         whole.bytes = all.stream().mapToLong(PackageEntry::installedBytes).sum();
         whole.manual = (int) all.stream().filter(PackageEntry::manual).count();
@@ -304,7 +306,7 @@ final class PackageTree extends Pane {
         root.top = -ROW / 2;
 
         // Level one: what packages are for.
-        Column roles = column(1, "WHAT IT IS FOR");
+        Column roles = column(1, t("what it is for"));
         Map<PackageRole, List<PackageEntry>> byRole = new LinkedHashMap<>();
         for (PackageRole role : PackageRole.values()) {
             byRole.put(role, new ArrayList<>());
@@ -335,7 +337,7 @@ final class PackageTree extends Pane {
 
         // Level two: the dpkg sections inside that role.
         Node openedRoleNode = roleNodes.get(roles.opened);
-        Column sections = column(2, openedRoleNode.label + " · SECTIONS");
+        Column sections = column(2, openedRoleNode.label + " · sections");
         Map<String, List<PackageEntry>> byFamily = new LinkedHashMap<>();
         for (PackageEntry entry : all) {
             if (entry.role() == openedRole) {
@@ -344,7 +346,7 @@ final class PackageTree extends Pane {
         }
         List<Node> sectionNodes = new ArrayList<>();
         byFamily.forEach((family, members) -> sectionNodes.add(
-                branch(Kind.SECTION, openedRole.name() + "/" + family, family.toUpperCase(Locale.ROOT),
+                branch(Kind.SECTION, openedRole.name() + "/" + family, family.toLowerCase(Locale.ROOT),
                         openedRole, family, members)));
         sectionNodes.sort(Comparator.comparingInt((Node node) -> node.count).reversed());
         sections.nodes = sectionNodes;
@@ -359,7 +361,7 @@ final class PackageTree extends Pane {
 
         // Level three: the packages themselves.
         Node openedSectionNode = sectionNodes.get(sections.opened);
-        Column leaves = column(3, openedSectionNode.label + " · PACKAGES");
+        Column leaves = column(3, openedSectionNode.label + " · " + t("PACKAGES"));
         List<Node> packageNodes = new ArrayList<>();
         List<PackageEntry> members = new ArrayList<>(byFamily.getOrDefault(openedSection, List.of()));
         // What was asked for first, then the heaviest: the ones a person recognises come to the top.
@@ -652,7 +654,7 @@ final class PackageTree extends Pane {
             gc.setFont(HEADER_FONT);
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setTextBaseline(VPos.CENTER);
-            gc.fillText(loading ? "READING THE PACKAGE DATABASE…" : "NOTHING INSTALLED", width / 2, height / 2);
+            gc.fillText(loading ? t("reading the package database…") : t("nothing installed"), width / 2, height / 2);
             return;
         }
 
@@ -757,7 +759,7 @@ final class PackageTree extends Pane {
         // tree is framed and only vanish when they would genuinely collide.
         double fontSize = Fibers.clamp(row * 0.42, 8, 12.5);
         boolean labels = row >= LABEL_MIN_ROW;
-        Font font = Font.font("Segoe UI", fontSize);
+        Font font = Font.font("Consolas", fontSize);
         Font numbers = Font.font("Consolas", fontSize * 0.92);
         double labelX = x + maxRadius + 14;
         int maxCharacters = Math.max(6, (int) ((COLUMN_GAP * zoom - maxRadius - 150) / (fontSize * 0.56)));
@@ -844,10 +846,10 @@ final class PackageTree extends Pane {
         if (fontSize >= 8.5) {
             if (node.kind == Kind.PACKAGE) {
                 alarming = node.entry.security() || node.entry.upgradable();
-                note = node.entry.security() ? "SECURITY"
+                note = node.entry.security() ? t("security")
                         : node.entry.upgradable() ? "→ " + node.entry.candidate()
-                        : node.entry.autoRemovable() ? "UNUSED"
-                        : node.entry.manual() ? "ASKED FOR" : "";
+                        : node.entry.autoRemovable() ? t("unused")
+                        : node.entry.manual() ? t("asked for") : "";
             } else {
                 // Short on purpose: how much disk. How much of it was asked for is the ring on the dot, and what
                 // needs an update is the arc, so the line does not have to carry them too.
@@ -891,7 +893,7 @@ final class PackageTree extends Pane {
     private void drawHeaders(GraphicsContext gc, double width) {
         gc.setFill(new LinearGradient(0, 0, 0, HEADER + 18, false, CycleMethod.NO_CYCLE,
                 new Stop(0, BACKGROUND), new Stop(0.72, BACKGROUND),
-                new Stop(1, Color.web("#050508", 0))));
+                new Stop(1, Color.web("#06060b", 0))));
         gc.setGlobalAlpha(1);
         gc.fillRect(0, 0, width, HEADER + 18);
 
@@ -917,7 +919,7 @@ final class PackageTree extends Pane {
             gc.fillText(cut(column.title, Math.max(4, (int) (room / 6.2))), left, HEADER - 20);
             gc.setFont(SMALL_FONT);
             gc.setFill(MUTED);
-            gc.fillText(column.nodes.size() + (column.nodes.size() == 1 ? " ENTRY" : " ROWS"), left, HEADER - 6);
+            gc.fillText((column.nodes.size() == 1 ? t("1 entry") : t("{0} rows", column.nodes.size())), left, HEADER - 6);
         }
         gc.setGlobalAlpha(1);
     }
@@ -926,18 +928,16 @@ final class PackageTree extends Pane {
         // Its own band, so the hints never sit on a row.
         gc.setGlobalAlpha(1);
         gc.setFill(new LinearGradient(0, height - 46, 0, height, false, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web("#050508", 0)), new Stop(0.45, BACKGROUND), new Stop(1, BACKGROUND)));
+                new Stop(0, Color.web("#06060b", 0)), new Stop(0.45, BACKGROUND), new Stop(1, BACKGROUND)));
         gc.fillRect(0, height - 46, width, 46);
         gc.setFont(SMALL_FONT);
         gc.setTextBaseline(VPos.BOTTOM);
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setFill(MUTED);
-        gc.fillText("CLICK A ROW TO OPEN IT  ·  DRAG TO PAN  ·  CTRL+WHEEL TO ZOOM", 18, height - 24);
-        gc.fillText("THE RING AROUND A DOT IS THE SHARE SOMEONE ASKED FOR; THE REST CAME IN AS DEPENDENCIES",
-                18, height - 10);
+        gc.fillText(t("click a row to open it  ·  drag to pan  ·  ctrl+wheel to zoom"), 18, height - 10);
         gc.setTextAlign(TextAlignment.RIGHT);
         gc.setFill(loading ? PackagePalette.SCAN : MUTED);
-        gc.fillText(loading ? "READING…" : Math.round(camera.zoom * 100) + "%", width - 18, height - 10);
+        gc.fillText(loading ? t("reading…") : t("{0}%", Math.round(camera.zoom * 100)), width - 18, height - 10);
     }
 
     /**
@@ -955,11 +955,11 @@ final class PackageTree extends Pane {
 
     private static String bytes(long value) {
         if (value >= 1_073_741_824L) {
-            return String.format(Locale.ROOT, "%.1f GB", value / 1_073_741_824.0);
+            return String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, t("%.1f GB"), value / 1_073_741_824.0);
         }
         if (value >= 1_048_576L) {
-            return String.format(Locale.ROOT, "%.0f MB", value / 1_048_576.0);
+            return String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, t("%.0f MB"), value / 1_048_576.0);
         }
-        return String.format(Locale.ROOT, "%.0f KB", value / 1024.0);
+        return String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, t("%.0f KB"), value / 1024.0);
     }
 }

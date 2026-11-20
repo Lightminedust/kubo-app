@@ -21,10 +21,10 @@ import java.util.Set;
 final class BranchTree {
 
     enum SortKey {
-        NAME("NAME", true),
-        DATE("DATE", false),
-        SIZE("SIZE", false),
-        TYPE("TYPE", true);
+        NAME("name", true),
+        DATE("date", false),
+        SIZE("size", false),
+        TYPE("type", true);
 
         final String label;
         final boolean ascendingByDefault;

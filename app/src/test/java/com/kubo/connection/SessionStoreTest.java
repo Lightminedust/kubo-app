@@ -71,6 +71,82 @@ class SessionStoreTest {
         });
     }
 
+    /** A seal whose guard can be made to refuse, as Windows can. */
+    private com.kubo.vault.DeviceSeal sealed(java.util.concurrent.atomic.AtomicBoolean refuses) {
+        return new com.kubo.vault.DeviceSeal(temp.resolve("device.key"), new com.kubo.vault.DeviceSeal.Guard() {
+            @Override
+            public String wrap(char[] secret) {
+                return "guarded:" + new String(secret);
+            }
+
+            @Override
+            public char[] unwrap(String wrapped) throws IOException {
+                if (refuses.get()) {
+                    throw new IOException("Windows could not decrypt the secret");
+                }
+                return wrapped.substring("guarded:".length()).toCharArray();
+            }
+        }, List.of());
+    }
+
+    private SessionStore store(com.kubo.vault.LocalSeal seal) {
+        return new SessionStore(temp.resolve("sessions.json"), FAKE, Clock.fixed(Instant.ofEpochMilli(now),
+                ZoneOffset.UTC), seal);
+    }
+
+    @Test
+    void sealedSavedServersSayNothingOnDiskAndReadBack() throws IOException {
+        SessionStore store = store(sealed(new java.util.concurrent.atomic.AtomicBoolean()));
+
+        store.remember(VPS, Auth.KEY, KEY, false, null);
+
+        String onDisk = new String(Files.readAllBytes(temp.resolve("sessions.json")),
+                java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertTrue(onDisk.startsWith("KUBOSEAL"));
+        assertFalse(onDisk.contains("203.0.113.42"));
+        assertFalse(onDisk.contains("vps.ppk"));
+        assertEquals("203.0.113.42", store.list().getFirst().host());
+        assertEquals("", store.problem());
+    }
+
+    @Test
+    void manyServersInASealedListAreFoundAgainAsBefore() throws IOException {
+        SessionStore store = store(sealed(new java.util.concurrent.atomic.AtomicBoolean()));
+        SshTarget shop = SshTarget.parse("deploy@203.0.113.10:2222");
+        SshTarget db = SshTarget.parse("root@198.51.100.7");
+
+        store.remember(VPS, Auth.KEY, KEY, false, null);
+        store.remember(shop, Auth.PASSWORD, null, true, "s3cret".toCharArray());
+        store.remember(db, Auth.KEY, KEY, false, null);
+        // The same server again is the same saved session, found in the sealed list and moved to the top.
+        SavedSession again = store.remember(VPS, Auth.KEY, KEY, false, null);
+
+        List<SavedSession> sessions = store(sealed(new java.util.concurrent.atomic.AtomicBoolean())).list();
+        assertEquals(3, sessions.size());
+        assertEquals(again.id(), sessions.getFirst().id());
+        assertEquals("203.0.113.10", sessions.stream().filter(s -> s.port() == 2222).findFirst().orElseThrow()
+                .host());
+        assertArrayEquals("s3cret".toCharArray(), store.secret(sessions.stream()
+                .filter(SavedSession::remembersSecret).findFirst().orElseThrow()));
+    }
+
+    @Test
+    void whenWindowsKeepsTheKeyTheListIsLeftExactlyAsItIs() throws IOException {
+        java.util.concurrent.atomic.AtomicBoolean refuses = new java.util.concurrent.atomic.AtomicBoolean();
+        store(sealed(refuses)).remember(VPS, Auth.KEY, KEY, false, null);
+        byte[] before = Files.readAllBytes(temp.resolve("sessions.json"));
+        refuses.set(true);
+        SessionStore store = store(sealed(refuses));
+
+        assertTrue(store.list().isEmpty());
+        assertFalse(store.problem().isEmpty(), "the screen says why it is empty");
+        assertThrows(IOException.class, () -> store.remember(SshTarget.parse("root@198.51.100.7"), Auth.PASSWORD,
+                null, false, null), "a save would write one server over all the others");
+        assertThrows(IOException.class, () -> store.delete("anything"));
+        assertArrayEquals(before, Files.readAllBytes(temp.resolve("sessions.json")));
+        assertFalse(Files.exists(temp.resolve("sessions.json.broken")), "not set aside: it is not broken");
+    }
+
     @Test
     void keySessionRemembersThePathButNotThePassphraseByDefault() throws IOException {
         SavedSession saved = store().remember(VPS, Auth.KEY, KEY, false, "hunter2".toCharArray());

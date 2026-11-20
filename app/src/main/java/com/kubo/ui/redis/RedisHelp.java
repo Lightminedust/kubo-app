@@ -1,88 +1,48 @@
 package com.kubo.ui.redis;
 
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.control.Button;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.scene.control.Label;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
 
 /**
- * How to read the Redis screen, in the same key and value lines as the rest of it.
+ * How to read the Redis screen: its three tiles, and what each word above them does.
  */
-final class RedisHelp extends VBox {
+final class RedisHelp extends KuboCard {
 
     RedisHelp(Runnable onClose) {
-        getStyleClass().addAll("float-card", "help-card", "redis-help");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(16);
-        setPadding(new Insets(24, 30, 24, 28));
+        super(Glyph.Kind.EYE, RED, "reading redis", "keys a page at a time, never all at once", onClose);
+        setPrefWidth(600);
 
-        Label title = label("reading this screen", "fetch-host");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("close");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        HBox header = new HBox(12, title, spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
+        section("the tiles", null, table(
+                "keyspace", "each kind of value, with how many keys hold it",
+                "keys", "the keys of the kind picked; right click for more",
+                "value", "the key opened: text is edited and saved as it is"));
 
-        GridPane frames = table(
-                "keyspace", "every kind of value in this database, one per line, with how many keys hold it. "
-                        + "Click one to list its keys.",
-                "keys", "every key of the chosen kind. Type to filter, right click for clone, rename, export "
-                        + "and delete.",
-                "value", "the key you opened. A text value can be edited and saved; a collection can be "
-                        + "edited as JSON.");
+        section("the words above", null, table(
+                "db0", "redis keeps 16 databases; most apps use db0 only",
+                "match", "keys whose name fits, such as user:*",
+                "ttl", "how long before redis deletes the key itself",
+                "weigh keys", "how much memory each loaded key takes",
+                "slowlog", "the last commands redis found slow",
+                "live traffic", "every command redis receives, for 6 seconds",
+                "flush", "deletes every key of one database, or all: no undo"));
 
-        GridPane actions = table(
-                "db0", "Redis keeps 16 numbered databases. Most applications only use db0.",
-                "match", "only keys whose name fits, for example user:* for every key starting with user:",
-                "ttl", "how long until Redis deletes the key by itself. never expire removes that timer.",
-                "weigh keys", "asks Redis how much memory each loaded key takes.",
-                "slowlog", "the last commands Redis found slow.",
-                "live traffic", "every command Redis receives, for 6 seconds.",
-                "flush", "deletes every key of the database, or of all of them. It cannot be undone.");
-
-        Label scan = label("Kubo reads keys a page at a time with SCAN, never KEYS *, so a busy Redis is never "
-                + "blocked. Scan further loads the next page.", "fetch-value");
-        scan.setWrapText(true);
-        scan.setMaxWidth(560);
-
-        getChildren().addAll(header, frames, rule(), actions, rule(), scan);
+        add(locked("never keys *", "kubo reads with SCAN, a page at a time, so a busy redis is never blocked. scan "
+                + "again loads the next page."));
     }
 
     private static GridPane table(String... rows) {
         GridPane grid = new GridPane();
-        grid.setHgap(18);
-        grid.setVgap(8);
+        grid.setHgap(12);
+        grid.setVgap(7);
         for (int i = 0; i < rows.length; i += 2) {
-            Label key = label(rows[i], "fetch-key");
-            key.setMinWidth(96);
-            Label text = label(rows[i + 1], "fetch-value");
-            text.setWrapText(true);
-            text.setMaxWidth(460);
+            Label key = new Label(rows[i]);
+            key.getStyleClass().add("ktile-title");
+            key.setMinWidth(110);
             grid.add(key, 0, i / 2);
-            grid.add(text, 1, i / 2);
+            grid.add(line(rows[i + 1]), 1, i / 2);
         }
         return grid;
-    }
-
-    private static Region rule() {
-        Region rule = new Region();
-        rule.getStyleClass().add("fetch-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
-        return rule;
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
     }
 }

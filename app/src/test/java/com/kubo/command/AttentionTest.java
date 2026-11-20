@@ -40,6 +40,22 @@ class AttentionTest {
     }
 
     @Test
+    void watchersHearOfAnotherScreenComingToTheFrontAndNothingElse() {
+        int[] heard = {0};
+        Runnable unwatch = Attention.watch(() -> heard[0]++);
+        try {
+            Attention.claim("NETWORK");
+            Attention.claim("NETWORK");
+            Attention.claim("DOCKER");
+            assertEquals(2, heard[0]);
+        } finally {
+            unwatch.run();
+        }
+        Attention.claim("REDIS");
+        assertEquals(2, heard[0]);
+    }
+
+    @Test
     void claimingNothingOpensItBackUpToEveryScreen() {
         Attention.claim("REDIS");
         Attention.claim(null);

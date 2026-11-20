@@ -51,6 +51,13 @@ public final class KuboWindow extends BorderPane {
         installResizeEdges();
         setContent(content);
         stage.getProperties().put(KuboWindow.class, this);
+        // Ctrl+K in any Kubo window: the palette of screens and actions.
+        addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+            if (Palette.opens(event)) {
+                Palette.open(stage);
+                event.consume();
+            }
+        });
         stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_SHOWN, event -> {
             if (expanded) {
                 if (restoreBounds == null) rememberBounds();

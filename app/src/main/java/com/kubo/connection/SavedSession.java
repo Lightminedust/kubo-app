@@ -11,9 +11,10 @@ import java.util.Objects;
  * @param keyFile        path of the private key, empty for a password session
  * @param protectedSecret the password or passphrase encrypted by {@link WindowsSecrets}, empty when not remembered
  * @param lastUsedMillis  when it was last used, to list the most recent first
+ * @param jump            the server it is reached through, as user@host:port, or empty to reach it directly
  */
 public record SavedSession(String id, String username, String host, int port, Auth auth, String keyFile,
-                           String protectedSecret, long lastUsedMillis) {
+                           String protectedSecret, long lastUsedMillis, String jump) {
 
     public enum Auth { PASSWORD, KEY }
 
@@ -22,11 +23,17 @@ public record SavedSession(String id, String username, String host, int port, Au
         Objects.requireNonNull(auth, "auth");
         keyFile = keyFile == null ? "" : keyFile;
         protectedSecret = protectedSecret == null ? "" : protectedSecret;
+        jump = jump == null ? "" : jump.strip();
         // Validates username, host and port the same way a typed target is.
         new SshTarget(username, host, port);
         if (auth == Auth.KEY && keyFile.isBlank()) {
             throw new IllegalArgumentException("A key session needs its key file");
         }
+    }
+
+    public SavedSession(String id, String username, String host, int port, Auth auth, String keyFile,
+                        String protectedSecret, long lastUsedMillis) {
+        this(id, username, host, port, auth, keyFile, protectedSecret, lastUsedMillis, "");
     }
 
     public SshTarget target() {
@@ -45,6 +52,6 @@ public record SavedSession(String id, String username, String host, int port, Au
     }
 
     public SavedSession withSecret(String protectedSecret, long usedMillis) {
-        return new SavedSession(id, username, host, port, auth, keyFile, protectedSecret, usedMillis);
+        return new SavedSession(id, username, host, port, auth, keyFile, protectedSecret, usedMillis, jump);
     }
 }

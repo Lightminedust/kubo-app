@@ -1,5 +1,7 @@
 package com.kubo.model.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -90,22 +92,23 @@ public record PackagePlan(
         }
         String names = String.join(", ", breaking);
         if (breaking.stream().anyMatch(name -> name.startsWith("openssh") || name.equals("ssh"))) {
-            return "This removes " + names + ". Kubo is connected over SSH, and that is the SSH server. The "
+            return t("This removes {0}. Kubo is connected over SSH, and that is the SSH server. The "
                     + "session open now stays open; nothing will be able to connect afterwards, Kubo included, "
-                    + "and the way back in is your provider's console.";
+                    + "and the way back in is your provider's console.", names);
         }
-        return "This removes " + names + ", which this machine needs to run or to boot. Apt will do it if you "
-                + "tell it to, and there is no undoing it from here.";
+        return t("This removes {0}, which this machine needs to run or to boot. Apt will do it if you "
+                + "tell it to, and there is no undoing it from here.", names);
     }
 
     /** One line saying what it costs, in words rather than in apt's arithmetic. */
     public String cost() {
         List<String> parts = new ArrayList<>();
         if (downloadBytes > 0) {
-            parts.add(PackageSheet.bytes(downloadBytes) + " to download");
+            parts.add(t("{0} to download", PackageSheet.bytes(downloadBytes)));
         }
         if (diskBytes > 0) {
-            parts.add(PackageSheet.bytes(diskBytes) + (freeingDisk ? " freed on disk" : " more on disk"));
+            parts.add(freeingDisk ? t("{0} freed on disk", PackageSheet.bytes(diskBytes))
+                    : t("{0} more on disk", PackageSheet.bytes(diskBytes)));
         }
         return String.join("  ·  ", parts);
     }

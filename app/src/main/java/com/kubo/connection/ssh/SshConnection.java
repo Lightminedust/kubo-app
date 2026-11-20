@@ -94,11 +94,103 @@ public final class SshConnection implements AutoCloseable {
     private final SSHClient client;
     private final SshTarget target;
     private final String hostKeyWarning;
+    /** The fingerprint of the key this session signed in with, or null when it signed in with a password. */
+    private final String keyFingerprint;
+    /**
+     * How many commands run at once on this connection: few enough for the server to accept them all. A
+     * server refusing one more teaches it the real number; see {@link SessionGate}.
+     */
+    private final SessionGate gate = new SessionGate(MAX_AT_ONCE);
+    /** The server this connection goes through, or null when it goes straight; closed with it. */
+    private SSHClient hop;
+    /** The ports of the server opened on this computer, closed with the connection. */
+    private final java.util.List<Tunnel> tunnels = new java.util.concurrent.CopyOnWriteArrayList<>();
+    /** What the private key that signed in adds to the vault's key ({@link KeySecret}); null after a password. */
+    private byte[] keySecret;
 
-    private SshConnection(SSHClient client, SshTarget target, String hostKeyWarning) {
+    private SshConnection(SSHClient client, SshTarget target, String hostKeyWarning, String keyFingerprint) {
         this.client = client;
         this.target = target;
         this.hostKeyWarning = hostKeyWarning;
+        this.keyFingerprint = keyFingerprint;
+    }
+
+    /**
+     * The SHA256 fingerprint of the key this session signed in with, as {@code ssh-keygen -l} writes it, or
+     * empty when it signed in with a password. Screens use it to refuse taking away the way in being used.
+     */
+    public Optional<String> keyFingerprint() {
+        return Optional.ofNullable(keyFingerprint);
+    }
+
+    /**
+     * What the private key this session signed in with adds to the key of the server's vault: a copy, for the
+     * caller to wipe once used. Empty after a password, or once the connection is closed.
+     */
+    public synchronized Optional<byte[]> keySecret() {
+        return keySecret == null ? Optional.empty() : Optional.of(keySecret.clone());
+    }
+
+    /**
+     * Opens a port of the server on this computer, through this connection, on 127.0.0.1 only.
+     *
+     * @param remoteHost where the server sends the traffic, as the server sees it
+     * @param wanted     the port wanted here; when it is taken, the system picks a free one
+     * @throws IOException when no port could be opened here, or the connection is gone
+     */
+    public Tunnel openTunnel(String remoteHost, int remotePort, int wanted) throws IOException {
+        Objects.requireNonNull(remoteHost, "remoteHost");
+        if (remotePort < 1 || remotePort > 65_535) {
+            throw new IllegalArgumentException("Not a port: " + remotePort);
+        }
+        if (!isConnected()) {
+            throw new IOException("The connection to the server is closed");
+        }
+        java.net.InetAddress loopback = java.net.InetAddress.getLoopbackAddress();
+        java.net.ServerSocket socket = null;
+        if (wanted >= 1024 && wanted <= 65_535) {
+            try {
+                socket = new java.net.ServerSocket(wanted, 50, loopback);
+            } catch (IOException taken) {
+                socket = null;
+            }
+        }
+        if (socket == null) {
+            socket = new java.net.ServerSocket(0, 50, loopback);
+        }
+        socket.setReuseAddress(true);
+        net.schmizz.sshj.connection.channel.direct.LocalPortForwarder forwarder = client.newLocalPortForwarder(
+                new net.schmizz.sshj.connection.channel.direct.Parameters(loopback.getHostAddress(),
+                        socket.getLocalPort(), remoteHost, remotePort), socket);
+        Tunnel tunnel = new Tunnel(socket.getLocalPort(), remoteHost, remotePort,
+                new Tunnel.Handle(socket, forwarder));
+        Thread listener = new Thread(() -> {
+            try {
+                forwarder.listen();
+            } catch (IOException ended) {
+                // Closed here or by the server: either way the tunnel is over.
+            } finally {
+                closeTunnel(tunnel);
+            }
+        }, "kubo-tunnel-" + tunnel.localPort());
+        listener.setDaemon(true);
+        listener.start();
+        tunnels.add(tunnel);
+        return tunnel;
+    }
+
+    /** Closes one tunnel. Nothing happens when it is already closed. */
+    public void closeTunnel(Tunnel tunnel) {
+        if (tunnel == null) {
+            return;
+        }
+        tunnels.remove(tunnel);
+        tunnel.handle().close();
+    }
+
+    /** The tunnels open now, oldest first. */
+    public java.util.List<Tunnel> tunnels() {
+        return java.util.List.copyOf(tunnels);
     }
 
     /**
@@ -162,6 +254,25 @@ public final class SshConnection implements AutoCloseable {
     public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
                                      Path knownHosts, java.util.function.Consumer<Step> onStep)
             throws SshConnectionException {
+        return open(target, credentials, prompt, knownHosts, onStep, null);
+    }
+
+    /**
+     * Opens a connection through another server first, the way {@code ssh -J jump target} does: the jump is
+     * signed in to with the same key or password, and the target is reached from it. Each server's host key is
+     * checked on its own, against its own name.
+     *
+     * @param jump the server in between, or null to go straight to the target
+     */
+    public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
+                                     java.util.function.Consumer<Step> onStep, SshTarget jump)
+            throws SshConnectionException {
+        return open(target, credentials, prompt, KNOWN_HOSTS, onStep, jump);
+    }
+
+    public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
+                                     Path knownHosts, java.util.function.Consumer<Step> onStep, SshTarget jump)
+            throws SshConnectionException {
         Objects.requireNonNull(knownHosts, "knownHosts");
         Objects.requireNonNull(onStep, "onStep");
         Objects.requireNonNull(target, "target");
@@ -173,6 +284,7 @@ public final class SshConnection implements AutoCloseable {
         SSHClient client = new SSHClient(config);
         client.setConnectTimeout(CONNECT_TIMEOUT_MS);
         client.getTransport().setTimeoutMs(HANDSHAKE_TIMEOUT_MS);
+        SSHClient hop = null;
 
         try {
             // Read the key first: a wrong passphrase is reported without touching the network.
@@ -185,14 +297,59 @@ public final class SshConnection implements AutoCloseable {
             TrustOnFirstUse verifier = createVerifier(prompt, knownHosts);
             client.addHostKeyVerifier(verifier);
             onStep.accept(Step.REACHING_THE_SERVER);
-            connect(client, target, verifier, knownHosts);
+            if (jump == null) {
+                connect(client, target, verifier);
+            } else {
+                hop = new SSHClient(config);
+                hop.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                hop.getTransport().setTimeoutMs(HANDSHAKE_TIMEOUT_MS);
+                TrustOnFirstUse hopVerifier = createVerifier(prompt, knownHosts);
+                hop.addHostKeyVerifier(hopVerifier);
+                connect(hop, jump, hopVerifier);
+                authenticate(hop, jump, credentials, key);
+                hop.getConnection().getKeepAlive().setKeepAliveInterval(KEEP_ALIVE_SECONDS);
+                try {
+                    net.schmizz.sshj.connection.channel.direct.DirectConnection through =
+                            hop.newDirectConnection(target.host(), target.port());
+                    client.connectVia(through, target.host(), target.port());
+                } catch (IOException e) {
+                    if (verifier.keyChanged()) {
+                        throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
+                                "The server's host key changed since the last connection.", e, verifier.changedHost());
+                    }
+                    throw new SshConnectionException(Reason.UNREACHABLE, jump.host() + " could not reach "
+                            + target.host() + ":" + target.port() + " (" + e.getMessage() + ")", e);
+                }
+            }
             onStep.accept(Step.AUTHENTICATING);
             authenticate(client, target, credentials, key);
 
             client.getConnection().getKeepAlive().setKeepAliveInterval(KEEP_ALIVE_SECONDS);
-            return new SshConnection(client, target, verifier.notSaved());
+            String used = null;
+            byte[] secret = null;
+            if (key != null) {
+                try {
+                    used = fingerprint(key.getPublic());
+                } catch (IOException | RuntimeException unreadable) {
+                    used = null;
+                }
+                try {
+                    secret = KeySecret.of(key.getPrivate());
+                } catch (IOException | RuntimeException unreadable) {
+                    secret = null;
+                }
+            }
+            SshConnection opened = new SshConnection(client, target, verifier.notSaved(), used);
+            opened.hop = hop;
+            synchronized (opened) {
+                opened.keySecret = secret;
+            }
+            return opened;
         } catch (SshConnectionException e) {
             disconnectQuietly(client);
+            if (hop != null) {
+                disconnectQuietly(hop);
+            }
             throw e;
         } finally {
             credentials.wipe();
@@ -243,7 +400,16 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        try (Session session = client.startSession()) {
+        Session opened;
+        try {
+            opened = openSession(true);
+        } catch (IOException e) {
+            return notRun(executedAt, command, describe(e, timeout));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return notRun(executedAt, command, "Interrupted");
+        }
+        try (Session session = opened) {
             Session.Command running = session.exec(command);
 
             // Both streams are drained at the same time: a command filling one of them
@@ -279,6 +445,8 @@ public final class SshConnection implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
+        } finally {
+            release();
         }
     }
 
@@ -372,7 +540,16 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        try (Session session = client.startSession()) {
+        Session opened;
+        try {
+            opened = openSession(false);
+        } catch (IOException e) {
+            return notRun(executedAt, command, describe(e, timeout));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return notRun(executedAt, command, "Interrupted");
+        }
+        try (Session session = opened) {
             // Before exec, and for this command alone.
             session.allocateDefaultPTY();
             Session.Command running = session.exec(command);
@@ -473,7 +650,16 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        try (Session session = client.startSession()) {
+        Session opened;
+        try {
+            opened = openSession(false);
+        } catch (IOException e) {
+            return notRun(executedAt, command, describe(e, timeout));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return notRun(executedAt, command, "Interrupted");
+        }
+        try (Session session = opened) {
             Session.Command running = session.exec(command);
 
             // Both streams are drained at the same time, as everywhere else here: a command filling one of them
@@ -543,7 +729,16 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        try (Session session = client.startSession()) {
+        Session opened;
+        try {
+            opened = openSession(true);
+        } catch (IOException e) {
+            return notRun(executedAt, command, describe(e, timeout));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return notRun(executedAt, command, "Interrupted");
+        }
+        try (Session session = opened) {
             Session.Command running = session.exec(command);
             Future<String> error = STREAM_READERS.submit(() -> readText(running.getErrorStream()));
             try (OutputStream stdin = running.getOutputStream()) {
@@ -588,7 +783,77 @@ public final class SshConnection implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
+        } finally {
+            release();
         }
+    }
+
+    /** Commands at once on one connection, at most; sshd allows ten sessions by default, shells included. */
+    private static final int MAX_AT_ONCE = 6;
+    /** How long a command waits for the server to take it, refusals and queue included. */
+    private static final long OPEN_PATIENCE_MS = 45_000;
+
+    /**
+     * Opens a session for one command, waiting in the queue for a place, and trying again when the server
+     * refuses because it has as many open as it allows. A shell or a followed log holds its session for long:
+     * it does not take a place, but its open is tried again the same way.
+     *
+     * @param counted true for a command that holds a place until {@link #release} is called
+     */
+    private Session openSession(boolean counted) throws IOException, InterruptedException {
+        long end = System.currentTimeMillis() + OPEN_PATIENCE_MS;
+        int attempt = 0;
+        while (true) {
+            if (counted && !gate.enter(Math.max(1, end - System.currentTimeMillis()))) {
+                throw new ConnectionException("The server is busy: no session came free within "
+                        + OPEN_PATIENCE_MS / 1000 + " s");
+            }
+            try {
+                Session session = client.startSession();
+                if (counted) {
+                    gate.opened();
+                }
+                return session;
+            } catch (net.schmizz.sshj.connection.channel.OpenFailException refused) {
+                if (counted) {
+                    gate.leave();
+                }
+                boolean full = refused.getReason() == net.schmizz.sshj.connection.channel.OpenFailException.Reason
+                        .ADMINISTRATIVELY_PROHIBITED || refused.getReason() == net.schmizz.sshj.connection.channel
+                        .OpenFailException.Reason.RESOURCE_SHORTAGE;
+                if (!full) {
+                    throw refused;
+                }
+                if (counted) {
+                    gate.refused();
+                }
+                attempt++;
+                long pause = Math.min(2_000, 150L * attempt);
+                if (System.currentTimeMillis() + pause > end) {
+                    throw new ConnectionException("The server refused a new session again and again: it allows only "
+                            + "so many at once on one connection (sshd's MaxSessions), and they were all taken", refused);
+                }
+                Thread.sleep(pause);
+            } catch (IllegalStateException gone) {
+                // What sshj throws once the link has dropped (a keepalive unanswered, the server gone). Turned into
+                // the IOException every caller already handles: exec then answers NOT_RUN, as it promises, and the
+                // monitor sees the connection is lost and says so once, instead of failing every ten seconds.
+                if (counted) {
+                    gate.leave();
+                }
+                throw new ConnectionException("The connection to the server is closed", gone);
+            } catch (IOException | RuntimeException other) {
+                if (counted) {
+                    gate.leave();
+                }
+                throw other;
+            }
+        }
+    }
+
+    /** Gives back the place a counted session held. */
+    private void release() {
+        gate.leave();
     }
 
     /**
@@ -633,7 +898,19 @@ public final class SshConnection implements AutoCloseable {
 
     @Override
     public void close() {
+        synchronized (this) {
+            if (keySecret != null) {
+                java.util.Arrays.fill(keySecret, (byte) 0);
+                keySecret = null;
+            }
+        }
+        for (Tunnel tunnel : tunnels) {
+            closeTunnel(tunnel);
+        }
         disconnectQuietly(client);
+        if (hop != null) {
+            disconnectQuietly(hop);
+        }
     }
 
     private static CommandEntry notRun(Instant executedAt, String command, String reason) {
@@ -798,6 +1075,12 @@ public final class SshConnection implements AutoCloseable {
             key.getPrivate();
             return key;
         } catch (IOException e) {
+            if (keyFile.passphrase().length == 0) {
+                // Nothing was given for a key that is locked: not a wrong passphrase, a missing one.
+                throw new SshConnectionException(Reason.KEY_UNREADABLE,
+                        "This key is locked by a passphrase and none was given: type it in phrase (" + e.getMessage()
+                                + ")", e);
+            }
             throw new SshConnectionException(Reason.KEY_UNREADABLE,
                     "Cannot read the private key (wrong passphrase or unsupported format): " + e.getMessage(), e);
         }
@@ -812,7 +1095,7 @@ public final class SshConnection implements AutoCloseable {
         }
     }
 
-    private static void connect(SSHClient client, SshTarget target, TrustOnFirstUse verifier, Path knownHosts)
+    private static void connect(SSHClient client, SshTarget target, TrustOnFirstUse verifier)
             throws SshConnectionException {
         try {
             client.connect(target.host(), target.port());
@@ -820,8 +1103,8 @@ public final class SshConnection implements AutoCloseable {
             if (verifier.keyChanged()) {
                 throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
                         "The server's host key changed since the last connection. If the server was reinstalled, "
-                                + "remove its line from " + knownHosts + "; otherwise someone may be intercepting "
-                                + "the connection.", e);
+                                + "Kubo can forget the old key and show you the new one to check; otherwise someone "
+                                + "may be intercepting the connection.", e, verifier.changedHost());
             }
             if (e.getDisconnectReason() == DisconnectReason.HOST_KEY_NOT_VERIFIABLE) {
                 throw new SshConnectionException(Reason.HOST_KEY_REJECTED, "The server's host key was not trusted.", e);
@@ -896,21 +1179,79 @@ public final class SshConnection implements AutoCloseable {
      * Known servers pass silently, new servers go through the prompt and are remembered,
      * servers whose key changed are refused.
      */
+    /** One change at a time to the trusted keys, so two servers trusted at once both stay. */
+    private static final Object KNOWN_HOSTS_CHANGES = new Object();
+
+    /**
+     * Forgets the key kept for a server whose key changed, so the next connection shows the new one to be checked
+     * and trusted like a server never seen. Only for a server that was reinstalled: otherwise the changed key is
+     * somebody between this computer and it.
+     *
+     * @param host as {@link SshConnectionException#host()} names it
+     * @return how many keys were forgotten
+     */
+    public static int forgetHostKey(String host) throws IOException {
+        return forgetHostKey(KNOWN_HOSTS, host);
+    }
+
+    static int forgetHostKey(Path knownHosts, String host) throws IOException {
+        Objects.requireNonNull(host, "host");
+        if (host.isBlank()) {
+            return 0;
+        }
+        com.kubo.vault.LocalSeal seal = com.kubo.vault.LocalSeal.forFile(knownHosts);
+        synchronized (KNOWN_HOSTS_CHANGES) {
+            OpenSSHKnownHosts known = new OpenSSHKnownHosts(new java.io.StringReader(knownHostsText(seal, knownHosts)));
+            StringBuilder kept = new StringBuilder();
+            int forgotten = 0;
+            for (OpenSSHKnownHosts.KnownHostEntry entry : known.entries()) {
+                if (entry.appliesTo(host)) {
+                    forgotten++;
+                } else {
+                    kept.append(entry.getLine()).append('\n');
+                }
+            }
+            if (forgotten > 0) {
+                seal.write(knownHosts, kept.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            return forgotten;
+        }
+    }
+
+    /** The trusted keys as text, opened if they are sealed; empty when there are none yet. */
+    private static String knownHostsText(com.kubo.vault.LocalSeal seal, Path knownHosts) throws IOException {
+        byte[] bytes = seal.read(knownHosts);
+        return bytes == null ? "" : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     private static final class TrustOnFirstUse extends OpenSSHKnownHosts {
 
         private final HostKeyPrompt prompt;
         private final Path knownHosts;
+        private final com.kubo.vault.LocalSeal seal;
         private volatile boolean keyChanged;
+        private volatile String changedHost = "";
         private volatile String notSaved;
 
         TrustOnFirstUse(HostKeyPrompt prompt, Path knownHosts) throws IOException {
-            super(knownHosts.toFile());
+            this(prompt, knownHosts, com.kubo.vault.LocalSeal.forFile(knownHosts));
+        }
+
+        private TrustOnFirstUse(HostKeyPrompt prompt, Path knownHosts, com.kubo.vault.LocalSeal seal)
+                throws IOException {
+            // Read from the opened text: sealed on disk, the file itself is nothing sshj could read.
+            super(new java.io.StringReader(knownHostsText(seal, knownHosts)));
             this.prompt = prompt;
             this.knownHosts = knownHosts;
+            this.seal = seal;
         }
 
         boolean keyChanged() {
             return keyChanged;
+        }
+
+        String changedHost() {
+            return changedHost;
         }
 
         @Override
@@ -920,8 +1261,14 @@ public final class SshConnection implements AutoCloseable {
                 return false;
             }
             try {
-                Files.createDirectories(knownHosts.toAbsolutePath().getParent());
-                write(new HostEntry(null, hostname, type, key));
+                HostEntry entry = new HostEntry(null, hostname, type, key);
+                synchronized (KNOWN_HOSTS_CHANGES) {
+                    // What is there now, not what this verifier read: another server may have been trusted since.
+                    String current = knownHostsText(seal, knownHosts);
+                    String separator = current.isEmpty() || current.endsWith("\n") ? "" : "\n";
+                    seal.write(knownHosts, (current + separator + entry.getLine() + "\n")
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
             } catch (IOException e) {
                 // Trusted for this session only; the connection reports it so the user knows why they are asked again.
                 notSaved = "The server was trusted for this session only: " + knownHosts + " could not be written ("
@@ -937,6 +1284,7 @@ public final class SshConnection implements AutoCloseable {
         @Override
         protected boolean hostKeyChangedAction(String hostname, PublicKey key) {
             keyChanged = true;
+            changedHost = hostname;
             return false;
         }
     }

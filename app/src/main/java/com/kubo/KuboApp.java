@@ -61,6 +61,7 @@ public final class KuboApp extends Application {
         closeCurrentView.run();
         ConnectionView view = new ConnectionView();
         view.setOnCheckUpdates(updates::checkManually);
+        view.setOnLanguage(this::showConnection);
         view.setOnConnected(this::showScope);
         closeCurrentView = view::shutdown;
         window.setContent(view);

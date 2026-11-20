@@ -15,6 +15,8 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * This computer on the left, the server on the right, and the connection between them as a wire with its
  * four steps on it: the key file unlocked, the server reached, its host key known, the sign in.
@@ -315,7 +317,7 @@ final class ConnectionLink extends Region {
         gc.fillText(">_", x, mid - 3);
         gc.setFont(NAME);
         gc.setFill(TEXT);
-        gc.fillText("you", x, mid + 40);
+        gc.fillText(t("you"), x, mid + 40);
         gc.setFont(SMALL);
         gc.setFill(MUTED);
         gc.fillText(clip(local, SMALL, 120), x, mid + 56);
@@ -362,19 +364,19 @@ final class ConnectionLink extends Region {
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setFont(NAME);
         gc.setFill(host.isEmpty() ? MUTED : TEXT);
-        gc.fillText(clip(host.isEmpty() ? "server" : host, NAME, 150), x, mid + 40);
+        gc.fillText(clip(host.isEmpty() ? t("server") : host, NAME, 150), x, mid + 40);
         gc.setFont(SMALL);
         gc.setFill(MUTED);
-        gc.fillText(host.isEmpty() ? "user@host" : (user.isEmpty() ? "" : user + " · ") + "port " + port,
+        gc.fillText(host.isEmpty() ? t("user@host") : (user.isEmpty() ? "" : user + " · ") + "port " + port,
                 x, mid + 56);
     }
 
     private static String word(int step, boolean key) {
         return switch (step) {
-            case KEY -> key ? "key file" : "password";
-            case REACH -> "reach";
-            case HOST_KEY -> "host key";
-            default -> "sign in";
+            case KEY -> key ? t("key file") : t("password");
+            case REACH -> t("reach");
+            case HOST_KEY -> t("host key");
+            default -> t("sign in");
         };
     }
 
@@ -415,7 +417,7 @@ final class ConnectionLink extends Region {
         gc.setFill(mark == Mark.WAITING ? MUTED : mark == Mark.FAILED ? RED : DIM);
         gc.fillText(word(step, key), x, mid + 22);
         String time = took[step] > 0 ? took[step] + " ms"
-                : step == HOST_KEY && mark == Mark.DONE ? (askedTrust ? "trusted" : "known") : "";
+                : step == HOST_KEY && mark == Mark.DONE ? (askedTrust ? t("trusted") : t("known")) : "";
         if (!time.isEmpty()) {
             gc.setFill(MUTED);
             gc.fillText(time, x, mid - 18);
@@ -428,7 +430,7 @@ final class ConnectionLink extends Region {
         Color colour;
         switch (phase) {
             case CONNECTED -> {
-                words = "connected" + (total >= 0 ? " in " + total + " ms" : "");
+                words = total >= 0 ? t("connected in {0} ms", total) : t("connected");
                 colour = GREEN;
             }
             case FAILED -> {
@@ -436,7 +438,7 @@ final class ConnectionLink extends Region {
                 colour = RED;
             }
             case HOST_KEY -> {
-                words = "never seen before: check its fingerprint";
+                words = t("never seen before: check its fingerprint");
                 colour = AMBER;
             }
             default -> {
@@ -455,7 +457,7 @@ final class ConnectionLink extends Region {
         if (name == null || name.isBlank()) {
             name = System.getenv("HOSTNAME");
         }
-        return name == null || name.isBlank() ? "this computer" : name.toLowerCase(java.util.Locale.ROOT);
+        return name == null || name.isBlank() ? t("this computer") : name.toLowerCase(java.util.Locale.ROOT);
     }
 
     private static double width(String text, Font font) {

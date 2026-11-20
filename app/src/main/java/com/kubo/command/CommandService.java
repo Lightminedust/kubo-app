@@ -33,7 +33,19 @@ public class CommandService {
         /** Services: what systemd reports about its units and the last boot. */
         SERVICES,
         /** Apps: what PM2 and supervisor keep running, and the starts, stops and scales asked of them. */
-        APPS
+        APPS,
+        /** Tasks: crontabs, system cron files and systemd timers, and the runs and changes asked of them. */
+        TASKS,
+        /** Users: accounts, SSH keys, logins and the SSH server's settings, and the changes asked of them. */
+        USERS,
+        /** GitHub: repository state on the server and requested GitHub CLI reads. */
+        GITHUB,
+        /** Databases: what PostgreSQL and MySQL say about their sizes, connections and slow queries. */
+        DATABASES,
+        /** Kubernetes: what kubectl reports about nodes, workloads and pods, and the changes asked of them. */
+        KUBERNETES,
+        /** Virtual machines: what Proxmox or libvirt report, and the starts and stops asked of them. */
+        MACHINES
     }
 
     /**
@@ -70,7 +82,10 @@ public class CommandService {
         Objects.requireNonNull(entry, "entry cannot be null");
         Objects.requireNonNull(origin, "origin cannot be null");
         synchronized (this) {
-            history.addLast(entry);
+            // The history keeps what ran and how it ended, not what it printed: nothing reads the output back from
+            // here, and up to a thousand of them, file contents and package lists among them, sat in memory.
+            history.addLast(entry.output().isEmpty() ? entry : new CommandEntry(entry.executedAt(), entry.command(),
+                    entry.asRoot(), entry.exitCode(), "", entry.error(), entry.duration()));
             while (history.size() > MAX_HISTORY) {
                 history.removeFirst();
             }
@@ -95,6 +110,10 @@ public class CommandService {
         return () -> loggedListeners.remove(listener);
     }
 
+    /**
+     * The last {@link #MAX_HISTORY} commands, oldest first, each without its output: listeners receive the output
+     * as it arrives, the history keeps only what ran and how it ended.
+     */
     public synchronized List<CommandEntry> getHistory() {
         return List.copyOf(history);
     }

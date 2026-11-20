@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.files.FileBrowser;
 import com.kubo.model.files.Account;
@@ -69,16 +71,18 @@ public final class FilesView extends StackPane {
 
     private final Label pathLabel = label("", "mono-muted");
     private final ToggleGroup viewGroup = new ToggleGroup();
-    private final ToggleButton foldersOnly = toggle("FOLDERS");
-    private final ToggleButton foldersAndFiles = toggle("FOLDERS + FILES");
+    private final ToggleButton foldersOnly = toggle(t("folders"));
+    private final ToggleButton foldersAndFiles = toggle(t("folders + files"));
     /** Holds the ROOT button once the session's root state is known. */
     private final HBox rootSlot = new HBox();
     private com.kubo.privilege.RootSession rootSession;
     private StackPane rootOverlay;
-    private final ToggleButton hiddenToggle = toggle("HIDDEN");
-    private final ToggleButton shellToggle = toggle("SHELL");
+    private final ToggleButton hiddenToggle = toggle(t("hidden files"));
+    private final ToggleButton shellToggle = toggle(t("shell"));
 
     private final Map<String, CachedListing> cache = new HashMap<>();
+    private Consumer<String> openRepository;
+    private Consumer<String> cloneInside;
     private final Map<String, EditorWindow> editors = new HashMap<>();
     /** One window per file, so opening the same picture twice brings the first one back. */
     private final Map<String, com.kubo.ui.media.MediaWindow> viewers = new HashMap<>();
@@ -88,6 +92,8 @@ public final class FilesView extends StackPane {
     };
     private int unseen;
     private Path lastDownloadFolder = defaultDownloads();
+    /** A path asked for before the home folder was known: the folder to open, the entry to pick. */
+    private String[] revealing;
 
     /**
      * @param browser null to build the view without a server (previews)
@@ -110,31 +116,42 @@ public final class FilesView extends StackPane {
         StackPane.setMargin(transfers, new Insets(0, 24, 62, 0));
         map = new StackPane(canvas);
         floating = new FloatingLayer(this, map, canvas);
-        map.getChildren().addAll(floating.overlay(), buildZoomBar(), notice, transfers);
+        // The cards float over everything else on the map, the zoom bar included.
+        map.getChildren().addAll(buildZoomBar(), notice, transfers, floating.overlay());
         map.setMinSize(0, 0);
         // Floating cards may reach below the tree: they stay above the shell.
         map.setViewOrder(-1);
         new DropHandler(this, map, canvas);
 
-        VBox center = new VBox(map, prompt);
-        VBox.setVgrow(map, Priority.ALWAYS);
+        com.kubo.ui.Tile treeTile = new com.kubo.ui.Tile(t("tree"), map).accent("tile-violet");
+        treeTile.setMinWidth(0);
+        VBox center = new VBox(14, treeTile, prompt);
+        VBox.setVgrow(treeTile, Priority.ALWAYS);
+        HBox.setHgrow(center, Priority.ALWAYS);
         prompt.setOnHide(() -> setShellVisible(false));
         prompt.setOnLogs(() -> onLogs.run());
         prompt.setOnActivity(() -> {
             if (!prompt.isVisible()) {
                 unseen++;
-                shellToggle.setText("SHELL · " + unseen);
+                shellToggle.setText("shell · " + unseen);
             }
         });
 
-        BorderPane layout = new BorderPane(center);
-        layout.setTop(buildHeader());
-        layout.setRight(details);
-
-        getChildren().add(layout);
+        com.kubo.ui.Tile detailsTile = new com.kubo.ui.Tile(t("details"), details).accent("tile-cyan");
+        detailsTile.setMinWidth(300);
+        detailsTile.setPrefWidth(340);
+        detailsTile.setMaxWidth(380);
+        HBox body = new HBox(18, center, detailsTile);
+        body.getStyleClass().addAll("home-body", "tiles");
+        VBox.setVgrow(body, Priority.ALWAYS);
+        getChildren().add(new VBox(buildBar(), buildHeader(), body));
 
         canvas.setOnOpen(directory -> load(canvas, directory));
-        canvas.setOnSelect(entry -> details.show(entry, account, elevated()));
+        canvas.setOnSelect(entry -> {
+            details.show(entry, account, elevated());
+            details.repository(!hasGitHub() || !entry.isDirectory() ? null : repositoryOf(entry)
+                    .<Runnable>map(repository -> () -> openRepository(repository)).orElse(null));
+        });
         canvas.setOnNavigate(directory -> {
             pathLabel.setText(directory.path());
             prompt.setDirectory(directory.path());
@@ -197,28 +214,97 @@ public final class FilesView extends StackPane {
     }
 
     /**
+     * How the files reach git: a folder opened as a repository in the github screen, and a clone started inside
+     * a folder.
+     */
+    public void setGitHub(Consumer<String> openRepository, Consumer<String> cloneInside) {
+        this.openRepository = openRepository;
+        this.cloneInside = cloneInside;
+    }
+
+    /** True when git is connected to this window at all. */
+    boolean hasGitHub() {
+        return openRepository != null;
+    }
+
+    void openRepository(String path) {
+        if (openRepository != null) {
+            openRepository.accept(path);
+        }
+    }
+
+    void cloneInside(String folder) {
+        if (cloneInside != null) {
+            cloneInside.accept(folder);
+        }
+    }
+
+    /**
+     * The repository a folder belongs to, as far as the folders already read can tell: the folder itself when it
+     * holds a .git, or the folder above when it is the .git. Empty when nothing read says so.
+     */
+    java.util.Optional<String> repositoryOf(RemoteEntry folder) {
+        if (folder == null) {
+            return java.util.Optional.empty();
+        }
+        if (folder.name().equals(".git")) {
+            String path = folder.path();
+            int slash = path.lastIndexOf('/');
+            return java.util.Optional.of(slash <= 0 ? "/" : path.substring(0, slash));
+        }
+        CachedListing cached = cache.get(folder.path());
+        if (cached != null && cached.listing().entries().stream()
+                .anyMatch(entry -> entry.name().equals(".git"))) {
+            return java.util.Optional.of(folder.path());
+        }
+        return java.util.Optional.empty();
+    }
+
+    /**
      * Shows folders, or folders and files, and starts from the home folder.
      */
+    /**
+     * Opens the tree down to this path, with the file picked when it is one.
+     *
+     * @param folder true when the path is a folder
+     */
+    public void reveal(String path, boolean folder) {
+        if (path == null || !path.startsWith("/")) {
+            return;
+        }
+        String directory = folder ? path : path.substring(0, Math.max(1, path.lastIndexOf('/')));
+        String select = folder ? null : path;
+        if (account == null) {
+            revealing = new String[]{directory, select};
+            return;
+        }
+        canvas.showPath(account.home(), directory, select);
+    }
+
     void choose(boolean showFiles) {
         (showFiles ? foldersAndFiles : foldersOnly).setSelected(true);
         applyFilter();
         if (browser == null) {
             return;
         }
-        details.status("LOCATING HOME", "");
+        details.status(t("locating home"), "");
         worker.execute(() -> {
             var found = browser.account();
             List<String> missing = browser.missingGnuTools();
             Platform.runLater(() -> {
                 if (found.isPresent()) {
                     account = found.get();
-                    canvas.setHome(account.home());
+                    if (revealing != null) {
+                        canvas.showPath(account.home(), revealing[0], revealing[1]);
+                        revealing = null;
+                    } else {
+                        canvas.setHome(account.home());
+                    }
                 } else {
-                    details.status("HOME NOT FOUND", "The server did not report a home folder for this user.");
+                    details.status(t("home not found"), t("The server did not report a home folder for this user."));
                 }
                 if (!missing.isEmpty()) {
-                    notice("THIS SERVER LACKS GNU TOOLS (" + String.join(", ", missing).toUpperCase(java.util.Locale.ROOT)
-                            + "): SOME ACTIONS WILL FAIL. KUBO SUPPORTS LINUX SERVERS WITH GNU COREUTILS.", true);
+                    notice(t("this server lacks gnu tools ({0}): some actions will fail. kubo supports linux servers with gnu coreutils.", String.join(", ", missing)), true);
                 }
             });
         });
@@ -400,7 +486,7 @@ public final class FilesView extends StackPane {
         shellToggle.setSelected(visible);
         if (visible) {
             unseen = 0;
-            shellToggle.setText("SHELL");
+            shellToggle.setText(t("shell"));
         }
     }
 
@@ -467,7 +553,7 @@ public final class FilesView extends StackPane {
      * A download finished: said, and shown in this computer's card if it displays that folder.
      */
     void downloaded(Path saved) {
-        notice("SAVED  " + saved, false);
+        notice(t("saved  {0}", saved), false);
         if (localCard != null) {
             localCard.refreshIfShowing(saved.getParent(), saved.getFileName().toString());
         }
@@ -558,7 +644,7 @@ public final class FilesView extends StackPane {
         Button out = new Button("−");
         Button in = new Button("+");
         Button reset = new Button("100 %");
-        Button fit = new Button("FIT");
+        Button fit = new Button(t("fit"));
         for (Button button : new Button[]{out, in, reset, fit}) {
             button.getStyleClass().add("zoom-button");
             button.setFocusTraversable(false);
@@ -620,54 +706,65 @@ public final class FilesView extends StackPane {
         }
     }
 
-    private HBox buildHeader() {
+    /** The window's bar: the wordmark, where the tree is, and the root button. */
+    private HBox buildBar() {
         Label wordmark = com.kubo.ui.RootButton.wordmark();
-        HBox brand = new HBox(wordmark);
-        brand.setAlignment(Pos.BOTTOM_LEFT);
-
-        Label kicker = label("FILES.SCOPE", "series");
+        Label window = new Label(t("files"));
+        window.getStyleClass().add("term-window");
+        pathLabel.getStyleClass().setAll("label", "term-window-quiet");
+        pathLabel.setMinWidth(0);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
+        rootSlot.setAlignment(Pos.CENTER_LEFT);
+        HBox bar = new HBox(14, wordmark, window, pathLabel, spacer, rootSlot);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.getStyleClass().add("term-bar");
+        return bar;
+    }
 
+    /** What moves the tree and what it shows, as the row of words every screen has under its bar. */
+    private HBox buildHeader() {
         foldersOnly.setToggleGroup(viewGroup);
         foldersAndFiles.setToggleGroup(viewGroup);
         foldersAndFiles.setSelected(true);
-        Button backButton = new Button("← BACK");
-        backButton.getStyleClass().add("ghost-button");
-        backButton.setOnAction(event -> canvas.back());
-        Button homeButton = new Button("⌂ HOME");
-        homeButton.getStyleClass().add("ghost-button");
-        homeButton.setOnAction(event -> canvas.goHome());
-
-        Button importButton = new Button("⇅ THIS PC");
-        importButton.getStyleClass().addAll("ghost-button", "local-ghost");
-        importButton.setOnAction(event -> toggleLocal());
-        Button logsButton = new Button("≡ LOGS");
-        logsButton.getStyleClass().add("ghost-button");
-        logsButton.setOnAction(event -> onLogs.run());
+        Button homeButton = bar(t("home"), event -> canvas.goHome());
+        Button backButton = bar(t("back"), event -> canvas.back());
+        Button importButton = bar(t("this computer"), event -> toggleLocal());
+        importButton.getStyleClass().add("apps-lit");
+        Button logsButton = bar(t("log"), event -> onLogs.run());
         shellToggle.setSelected(true);
         shellToggle.setOnAction(event -> setShellVisible(shellToggle.isSelected()));
-        pathLabel.setMinWidth(0);
-        for (Region control : new Region[]{foldersOnly, foldersAndFiles, hiddenToggle, homeButton, backButton,
-                importButton, logsButton, shellToggle}) {
+        for (Region control : new Region[]{foldersOnly, foldersAndFiles, hiddenToggle, shellToggle}) {
             control.setMinWidth(Region.USE_PREF_SIZE);
         }
-
-        rootSlot.setAlignment(Pos.CENTER_LEFT);
-        HBox header = new HBox(18, brand, kicker, pathLabel, spacer, foldersOnly, foldersAndFiles, hiddenToggle,
-                homeButton, backButton, importButton, rootSlot, logsButton, shellToggle);
+        Region rule = new Region();
+        rule.getStyleClass().add("rail-separator");
+        rule.setMinSize(1, 16);
+        rule.setMaxSize(1, 16);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox shows = new HBox(6, foldersOnly, foldersAndFiles, hiddenToggle);
+        shows.setAlignment(Pos.CENTER_LEFT);
+        HBox header = new HBox(18, homeButton, backButton, importButton, rule, shows, spacer, logsButton,
+                shellToggle);
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setPadding(new Insets(22, 40, 6, 36));
-        HBox.setMargin(hiddenToggle, new Insets(0, 12, 0, 12));
-        HBox.setMargin(importButton, new Insets(0, 0, 0, 16));
+        header.getStyleClass().addAll("home-nav", "redis-actions");
         return header;
     }
 
+    private static Button bar(String text, javafx.event.EventHandler<javafx.event.ActionEvent> action) {
+        Button button = new Button(text);
+        button.getStyleClass().add("ghost-button");
+        button.setFocusTraversable(false);
+        button.setMinWidth(Region.USE_PREF_SIZE);
+        button.setOnAction(action);
+        return button;
+    }
+
     private static ToggleButton toggle(String text) {
-        Circle marker = new Circle(3);
-        marker.getStyleClass().add("mode-marker");
-        ToggleButton toggle = new ToggleButton(text, marker);
-        toggle.getStyleClass().add("mode-toggle");
+        ToggleButton toggle = new ToggleButton(text);
+        toggle.getStyleClass().add("kfilter");
+        toggle.setFocusTraversable(false);
         return toggle;
     }
 

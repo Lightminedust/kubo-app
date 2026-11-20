@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.files.LocalScan;
 import com.kubo.files.UploadCommands.Conflict;
 import com.kubo.model.files.RemoteEntry;
@@ -53,7 +55,7 @@ final class Transfer {
      * The folder this lands in, for the user.
      */
     String where() {
-        return download ? "TO " + local : "INTO " + remote.path();
+        return download ? t("to {0}", local) : t("into {0}", remote.path());
     }
 
     /**
@@ -110,14 +112,14 @@ final class Transfer {
 
     String statusText() {
         return switch (state) {
-            case READING -> download ? "MEASURING IT ON THE SERVER…" : "READING IT ON THIS COMPUTER…";
-            case WAITING -> "WAITING  ·  " + where();
+            case READING -> download ? t("measuring it on the server…") : t("reading it on this computer…");
+            case WAITING -> t("waiting  ·  {0}", where());
             case SENDING -> {
                 String approx = estimated ? "~" : "";
                 String left = speed > 1 && total > sent
-                        ? "  ·  " + approx + duration((total - sent) / speed) + " LEFT" : "";
+                        ? "  ·  " + t("{0} left", approx + duration((total - sent) / speed)) : "";
                 yield (total > 0 ? Math.round(fraction() * 100) + " %  ·  " : "")
-                        + Format.bytes((long) speed) + "/S" + left + "  ·  " + where();
+                        + Format.bytes((long) speed) + "/s" + left + "  ·  " + where();
             }
             default -> message;
         };
@@ -126,11 +128,11 @@ final class Transfer {
     static String duration(double seconds) {
         long total = Math.max(0, Math.round(seconds));
         if (total < 60) {
-            return total + " S";
+            return total + " s";
         }
         if (total < 3600) {
-            return total / 60 + " MIN " + total % 60 + " S";
+            return total / 60 + " min " + total % 60 + " s";
         }
-        return total / 3600 + " H " + total % 3600 / 60 + " MIN";
+        return total / 3600 + " h " + total % 3600 / 60 + " min";
     }
 }

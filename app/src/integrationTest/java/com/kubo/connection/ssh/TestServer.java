@@ -26,6 +26,7 @@ import java.util.Arrays;
  *     <li>{@code count}: reads its input to the end and prints how many bytes arrived</li>
  *     <li>{@code flood BYTES}: prints BYTES times the letter x</li>
  *     <li>{@code hang}: never ends</li>
+ *     <li>{@code sleep MS}: waits that long, then says so</li>
  *     <li>{@code ask SECRET}: prints a prompt with no line break, reads one line, says whether it matched</li>
  * </ul>
  */
@@ -35,9 +36,14 @@ final class TestServer implements AutoCloseable {
     static final String PASSWORD = "correct horse";
 
     private final SshServer server;
+    /** Sessions open now, and how many may be: beyond it a new one is refused, politely, as sshd does. */
+    private final java.util.concurrent.atomic.AtomicInteger openSessions = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile int sessionLimit = Integer.MAX_VALUE;
     /** Every command line the server was asked to run, so a test can check what Kubo actually sends. */
     private static final java.util.List<String> RECEIVED =
             java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    /** What this server answers to the vault's machine id command; empty for a system that has none. */
+    static volatile String machineId = "8f1c3a5e9b2d4f60a7c8e1d2b3f4a5c6\n";
 
     /**
      * @param hostKey where the server keeps its own key; another file means another server identity
@@ -53,11 +59,50 @@ final class TestServer implements AutoCloseable {
         server.setPublickeyAuthenticator((user, key, session) -> allowedKey != null && USER.equals(user)
                 && Arrays.equals(key.getEncoded(), allowedKey.getEncoded()));
         server.setCommandFactory((channel, command) -> new FakeCommand(command));
+        // sshd answers a session beyond MaxSessions with "administratively prohibited: open failed" and keeps the
+        // connection; this server does the same.
+        server.setChannelFactories(java.util.List.of(new org.apache.sshd.common.channel.ChannelFactory() {
+            @Override
+            public String getName() {
+                return "session";
+            }
+
+            @Override
+            public org.apache.sshd.common.channel.Channel createChannel(org.apache.sshd.common.session.Session session) {
+                return new org.apache.sshd.server.channel.ChannelSession() {
+                    @Override
+                    public org.apache.sshd.client.future.OpenFuture open(long recipient, long rwSize, long packetSize,
+                                                                         org.apache.sshd.common.util.buffer.Buffer buffer) {
+                        if (openSessions.incrementAndGet() > sessionLimit) {
+                            openSessions.decrementAndGet();
+                            org.apache.sshd.client.future.DefaultOpenFuture refused =
+                                    new org.apache.sshd.client.future.DefaultOpenFuture(this, new Object());
+                            refused.setException(new org.apache.sshd.common.channel.exception.SshChannelOpenException(
+                                    getChannelId(), org.apache.sshd.common.SshConstants.SSH_OPEN_ADMINISTRATIVELY_PROHIBITED,
+                                    "open failed"));
+                            return refused;
+                        }
+                        addCloseFutureListener(closed -> openSessions.decrementAndGet());
+                        return super.open(recipient, rwSize, packetSize, buffer);
+                    }
+                };
+            }
+        }, org.apache.sshd.server.forward.DirectTcpipFactory.INSTANCE));
+        // What ssh -L asks for: the tunnels test opens one to a port on this machine.
+        server.setForwardingFilter(org.apache.sshd.server.forward.AcceptAllForwardingFilter.INSTANCE);
         server.start();
     }
 
     int port() {
         return server.getPort();
+    }
+
+    /**
+     * Refuses a channel beyond this many open at once on one connection, the way sshd refuses a session beyond
+     * its MaxSessions.
+     */
+    void limitChannels(int max) {
+        sessionLimit = max;
     }
 
     /**
@@ -134,6 +179,13 @@ final class TestServer implements AutoCloseable {
             String[] parts = line.split(" ", 3);
             int code = 0;
             try {
+                if (line.equals(com.kubo.vault.Vault.MACHINE_ID)) {
+                    // What /etc/machine-id holds, or the empty answer of a system without one.
+                    write(out, machineId);
+                    out.flush();
+                    exit.onExit(machineId.isEmpty() ? 1 : 0);
+                    return;
+                }
                 switch (parts[0]) {
                     case "echo" -> write(out, line.substring(5) + "\n");
                     case "fail" -> {
@@ -141,6 +193,10 @@ final class TestServer implements AutoCloseable {
                         code = Integer.parseInt(parts[1]);
                     }
                     case "cat" -> in.transferTo(out);
+                    case "sleep" -> {
+                        Thread.sleep(Long.parseLong(parts[1]));
+                        write(out, "slept\n");
+                    }
                     case "count" -> write(out, String.valueOf(in.transferTo(OutputStream.nullOutputStream())));
                     case "flood" -> {
                         byte[] chunk = new byte[64 * 1024];

@@ -1,0 +1,169 @@
+package com.kubo.ui.users;
+
+import com.kubo.KuboApp;
+import com.kubo.command.CommandService;
+import com.kubo.connection.ssh.SshConnection;
+import com.kubo.privilege.RootAccess;
+import com.kubo.privilege.RootSession;
+import com.kubo.ui.KuboWindow;
+import com.kubo.users.UserCommands;
+import com.kubo.users.UserService;
+import javafx.application.Platform;
+import javafx.geometry.Rectangle2D;
+import javafx.scene.Scene;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
+
+/**
+ * The accounts and keys in their own window, with the journal saying what is asked until the first reading lands.
+ */
+public final class UsersWindow {
+
+    /** The one users window of the session, so every screen that opens it opens the same one. */
+    private static UsersWindow shared;
+
+    private final Stage stage = new Stage();
+    private final SshConnection connection;
+    private String wanted;
+    private boolean wantedAddKey;
+    private boolean read;
+    private final java.util.List<java.util.function.Consumer<UsersScope>> waiting = new java.util.ArrayList<>();
+    private final StackPane root = new StackPane();
+    private final StackPane content = new StackPane();
+    private final com.kubo.ui.Journal journal = new com.kubo.ui.Journal(UsersWindow::words);
+    private final Runnable stopJournal;
+    private UsersScope scope;
+
+    /**
+     * Shows the users window of this server, opening it when it is not there yet.
+     *
+     * @param account the account to pick in it, or null to leave the choice alone
+     * @param addKey  also opens the card that adds a key to that account
+     */
+    public static void open(SshConnection connection, CommandService commands, RootSession rootSession,
+                            String account, boolean addKey) {
+        if (shared == null || !shared.isShowing() || shared.connection != connection) {
+            if (shared != null) {
+                shared.close();
+            }
+            shared = new UsersWindow(connection, commands, rootSession);
+        }
+        shared.prefer(account, addKey);
+        shared.show();
+    }
+
+    /** Shows the users window with the card for a new account open on it. */
+    public static void openNewAccount(SshConnection connection, CommandService commands, RootSession rootSession) {
+        open(connection, commands, rootSession, null, false);
+        shared.whenRead(UsersScope::newAccount);
+    }
+
+    private void whenRead(java.util.function.Consumer<UsersScope> action) {
+        if (scope != null && read) {
+            action.accept(scope);
+        } else {
+            waiting.add(action);
+        }
+    }
+
+    /** Closes the session's users window, when the server is left. */
+    public static void closeShared() {
+        if (shared != null) {
+            shared.close();
+            shared = null;
+        }
+    }
+
+    private void prefer(String account, boolean addKey) {
+        if (account == null) {
+            return;
+        }
+        wanted = account;
+        wantedAddKey = addKey;
+        if (scope != null) {
+            scope.prefer(account, addKey);
+        }
+    }
+
+    public UsersWindow(SshConnection connection, CommandService commands, RootSession rootSession) {
+        this.connection = connection;
+        root.getStyleClass().add("scope-view");
+        root.getChildren().addAll(content, journal);
+        String who = connection.target().username() + "@" + connection.target().host();
+        journal.start("reading", who, "the accounts, their keys, the ssh settings and the sign ins");
+        stopJournal = journal.follow(commands, CommandService.Origin.USERS);
+
+        Rectangle2D screen = Screen.getPrimary().getVisualBounds();
+        Scene scene = new Scene(KuboWindow.install(stage, root),
+                Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        stage.setScene(scene);
+        stage.setTitle("Kubo — users — " + connection.target());
+        stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
+        stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
+        KuboWindow.maximize(stage);
+        stage.setOnHidden(event -> {
+            stopJournal.run();
+            if (scope != null) {
+                scope.shutdown();
+            }
+        });
+
+        Thread thread = new Thread(() -> {
+            RootSession session = rootSession != null ? rootSession
+                    : new RootSession(RootAccess.parse(connection.exec(RootAccess.DETECT).output()));
+            UserService service = new UserService(connection, commands, session.privilege());
+            Platform.runLater(() -> {
+                scope = new UsersScope(service);
+                scope.setRootSession(session);
+                scope.setKeys(com.kubo.keys.KeyRing.standard(), com.kubo.connection.SessionStore.standard(),
+                        connection.target().username(), connection.target().host(), connection.target().port());
+                UsersScope created = scope;
+                scope.setOnFirstRead(() -> {
+                    journal.finish("read", null);
+                    read = true;
+                    waiting.forEach(action -> action.accept(created));
+                    waiting.clear();
+                });
+                if (wanted != null) {
+                    scope.prefer(wanted, wantedAddKey);
+                }
+                content.getChildren().setAll(scope);
+                scope.start();
+            });
+        }, "kubo-users-open");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** What one of the users commands reads, in a few words, or null for one not worth a line. */
+    static String words(String command) {
+        if (command == null) {
+            return null;
+        }
+        if (command.equals(UserCommands.READ)) {
+            return "the accounts, their keys, the ssh settings, the sign ins";
+        }
+        return null;
+    }
+
+    public void show() {
+        com.kubo.ui.Attentive.bind(stage, UsersScope.ATTENTION, () -> {
+            if (scope != null) {
+                scope.resume();
+            }
+        });
+        stage.show();
+        stage.toFront();
+    }
+
+    public boolean isShowing() {
+        return stage.isShowing();
+    }
+
+    public void close() {
+        stage.close();
+    }
+}

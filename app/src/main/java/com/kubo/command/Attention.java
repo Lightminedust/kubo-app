@@ -19,6 +19,9 @@ public final class Attention {
     /** Empty means nobody has claimed anything yet, in which case every screen may read. */
     private static volatile String active = "";
 
+    /** Told when the screen in front changes, on the thread that claimed it. */
+    private static final java.util.List<Runnable> WATCHERS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     private Attention() {
     }
 
@@ -26,7 +29,26 @@ public final class Attention {
      * Says this screen is the one in front. Called when its window is focused.
      */
     public static void claim(String scope) {
-        active = scope == null ? "" : scope;
+        String now = scope == null ? "" : scope;
+        String before = active;
+        active = now;
+        if (!before.equals(now)) {
+            for (Runnable watcher : WATCHERS) {
+                watcher.run();
+            }
+        }
+    }
+
+    /**
+     * Runs {@code onChange} each time another screen comes to the front, for a picture that stops moving while
+     * its window is behind another one.
+     *
+     * @return removes the watcher; a watcher left in holds whatever it refers to for as long as Kubo runs
+     */
+    public static Runnable watch(Runnable onChange) {
+        java.util.Objects.requireNonNull(onChange, "onChange");
+        WATCHERS.add(onChange);
+        return () -> WATCHERS.remove(onChange);
     }
 
     /**

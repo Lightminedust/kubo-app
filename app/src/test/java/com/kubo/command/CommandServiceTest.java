@@ -38,6 +38,22 @@ class CommandServiceTest {
     }
 
     @Test
+    void historyKeepsWhatRanButNotWhatItPrinted() {
+        CommandService service = new CommandService();
+        List<CommandEntry> heard = new ArrayList<>();
+        service.addListener((entry, origin) -> heard.add(entry));
+        CommandEntry read = new CommandEntry(Instant.now(), "cat /etc/hosts", true, 1, "127.0.0.1 localhost",
+                "partial", Duration.ofMillis(12));
+
+        service.add(read, Origin.FILES);
+
+        assertEquals("127.0.0.1 localhost", heard.getFirst().output());
+        CommandEntry kept = service.getHistory().getFirst();
+        assertEquals("", kept.output());
+        assertEquals(new CommandEntry(read.executedAt(), read.command(), true, 1, "", "partial", read.duration()), kept);
+    }
+
+    @Test
     void historyDropsOldestEntriesPastTheLimit() {
         CommandService service = new CommandService();
         for (int i = 0; i < CommandService.MAX_HISTORY + 5; i++) {

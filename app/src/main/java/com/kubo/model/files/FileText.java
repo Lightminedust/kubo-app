@@ -1,5 +1,7 @@
 package com.kubo.model.files;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.Objects;
 
 /**
@@ -23,7 +25,7 @@ public record FileText(String path, String text, String version, boolean crlf, S
     }
 
     public static FileText failed(String path, String error) {
-        return new FileText(path, "", "", false, "", error.isBlank() ? "Cannot read the file" : error);
+        return new FileText(path, "", "", false, "", error.isBlank() ? t("Cannot read the file") : error);
     }
 
     public boolean failed() {

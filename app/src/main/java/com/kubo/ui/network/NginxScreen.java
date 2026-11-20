@@ -160,7 +160,7 @@ final class NginxScreen extends BorderPane {
         return upstreams;
     }
 
-    /** Kept for the scope that drives it; the reading is shown by the journal laid over the screen. */
+    /** Puts "reading" in the tally while the scope reads the server. */
     void reading(boolean yes) {
         if (yes) {
             tally.setText("reading…");

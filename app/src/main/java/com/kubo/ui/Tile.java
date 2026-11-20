@@ -50,6 +50,11 @@ public final class Tile extends StackPane {
         setMinWidth(0);
     }
 
+    /** The name on the top edge, for a tile whose content changes what it is about. */
+    public void setTitle(String title) {
+        name.setText(title);
+    }
+
     /** A short note on the right of the top edge: a count, a state. Empty hides it. */
     public void setTag(String text) {
         boolean shown = text != null && !text.isBlank();

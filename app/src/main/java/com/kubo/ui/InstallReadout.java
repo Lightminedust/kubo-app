@@ -1,5 +1,7 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.tools.InstallProgress;
 import com.kubo.model.tools.InstallProgress.Phase;
 import com.kubo.ui.scope.Format;
@@ -145,7 +147,7 @@ public final class InstallReadout extends VBox {
     }
 
     private void write() {
-        phase.setText(progress.phaseName());
+        phase.setText(progress.phaseName().toLowerCase(java.util.Locale.ROOT));
         phase.getStyleClass().setAll("label", switch (progress.phase()) {
             case DONE -> "card-success";
             case FAILED -> "card-problem";
@@ -193,13 +195,14 @@ public final class InstallReadout extends VBox {
         if (progress.fetched() > 0) {
             text.append(Format.bytes(progress.fetched()));
             if (progress.total() > progress.fetched()) {
-                text.append(" of ").append(Format.bytes(progress.total()));
+                text.setLength(0);
+                text.append(t("{0} of {1}", Format.bytes(progress.fetched()), Format.bytes(progress.total())));
             }
         } else if (progress.total() > 0) {
-            text.append(Format.bytes(progress.total())).append(" to fetch");
+            text.append(t("{0} to fetch", Format.bytes(progress.total())));
         }
         if (progress.packages() > 0) {
-            append(text, progress.packages() == 1 ? "1 package" : progress.packages() + " packages");
+            append(text, progress.packages() == 1 ? t("1 package") : t("{0} packages", progress.packages()));
         }
         if (!progress.speed().isEmpty()) {
             append(text, progress.speed());

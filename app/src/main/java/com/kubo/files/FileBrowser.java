@@ -1,5 +1,7 @@
 package com.kubo.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.privilege.Privilege;
@@ -185,7 +187,7 @@ public final class FileBrowser {
                 return run(UploadCommands.file(folder, name, scan.totalBytes(), conflict), input, onSent, cancelled,
                         LONG, Origin.FILES);
             } catch (IOException e) {
-                return localFailure("Cannot read " + scan.root() + ": " + e.getMessage());
+                return localFailure(t("Cannot read {0}: {1}", scan.root(), e.getMessage()));
             }
         }
         // The archive is written by a second thread straight into the command's input.
@@ -212,7 +214,7 @@ public final class FileBrowser {
             return entry;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return localFailure("Interrupted");
+            return localFailure(t("Interrupted"));
         } finally {
             closeQuietly(input);
         }
@@ -243,7 +245,7 @@ public final class FileBrowser {
                     Origin.FILES);
         } catch (IOException e) {
             deleteQuietly(part);
-            return Download.failed("Cannot write " + part + ": " + e.getMessage());
+            return Download.failed(t("Cannot write {0}: {1}", part, e.getMessage()));
         }
         try {
             if (cancelled.getAsBoolean() || result.error().equals("Cancelled")) {
@@ -254,7 +256,7 @@ public final class FileBrowser {
             if (!result.success() || announced.isEmpty() || announced.get().size() != Files.size(part)) {
                 deleteQuietly(part);
                 String problem = DownloadCommands.problems(result.error());
-                return Download.failed(problem.isEmpty() ? "Download incomplete, nothing was kept" : problem);
+                return Download.failed(problem.isEmpty() ? t("Download incomplete, nothing was kept") : problem);
             }
             if (replace) {
                 Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
@@ -267,7 +269,7 @@ public final class FileBrowser {
             return new Download(target, "", false, 0, 0);
         } catch (IOException e) {
             deleteQuietly(part);
-            return Download.failed("Cannot save " + target + ": " + e.getMessage());
+            return Download.failed(t("Cannot save {0}: {1}", target, e.getMessage()));
         }
     }
 
@@ -277,7 +279,7 @@ public final class FileBrowser {
         try {
             temporary = Files.createTempDirectory(folder, ".kubo-download-");
         } catch (IOException e) {
-            return Download.failed("Cannot write in " + folder + ": " + e.getMessage());
+            return Download.failed(t("Cannot write in {0}: {1}", folder, e.getMessage()));
         }
         try {
             TarExtractor extractor = new TarExtractor(temporary);
@@ -292,17 +294,17 @@ public final class FileBrowser {
             String problems = DownloadCommands.problems(result.error());
             // tar exits with an error when some entries were unreadable, yet the archive it sent is complete.
             if (!extractor.finished() || extractor.rootName() == null) {
-                return Download.failed(problems.isEmpty() ? "Download incomplete, nothing was kept" : problems);
+                return Download.failed(problems.isEmpty() ? t("Download incomplete, nothing was kept") : problems);
             }
             Path root = temporary.resolve(extractor.rootName());
             if (!Files.isDirectory(root)) {
-                return Download.failed("The server sent no folder");
+                return Download.failed(t("The server sent no folder"));
             }
             Files.move(root, target);
             int unreadable = (int) problems.lines().filter(line -> line.contains("Cannot") || line.contains("denied")).count();
             return new Download(target, "", false, unreadable + extractor.skipped(), extractor.renamed());
         } catch (IOException e) {
-            return Download.failed("Cannot save " + target + ": " + e.getMessage());
+            return Download.failed(t("Cannot save {0}: {1}", target, e.getMessage()));
         } finally {
             deleteTree(temporary);
         }

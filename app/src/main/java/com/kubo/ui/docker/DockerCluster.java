@@ -42,7 +42,7 @@ import java.util.function.Consumer;
  */
 final class DockerCluster extends Pane {
 
-    private static final Color BACKGROUND = Color.web("#050508");
+    private static final Color BACKGROUND = Color.web("#06060b");
     private static final Color DAEMON = Color.web("#35e8ff");
     private static final Color TEXT = Color.web("#e6e6ec");
     private static final Color MUTED = Color.web("#6e6e7d");
@@ -61,10 +61,10 @@ final class DockerCluster extends Pane {
     private static final double TOP = 120;
     private static final double NODE_X = 0.58;
     private static final double FRICTION = 4.5;
-    private static final Font NAME_FONT = Font.font("Segoe UI", FontWeight.SEMI_BOLD, 13);
-    private static final Font STACK_FONT = Font.font("Segoe UI", FontWeight.SEMI_BOLD, 10.5);
+    private static final Font NAME_FONT = Font.font("Consolas", FontWeight.BOLD, 13);
+    private static final Font STACK_FONT = Font.font("Consolas", FontWeight.BOLD, 11);
     private static final Font SMALL = Font.font("Consolas", 10);
-    private static final Font TINY = Font.font("Segoe UI", 9);
+    private static final Font TINY = Font.font("Consolas", 9.5);
 
     /**
      * A drawn row: either a stack header or a container.
@@ -397,7 +397,7 @@ final class DockerCluster extends Pane {
             gc.setFont(NAME_FONT);
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setTextBaseline(VPos.CENTER);
-            gc.fillText(loading ? "READING CONTAINERS…" : "NO CONTAINERS ON THIS SERVER", width / 2, cy + 90);
+            gc.fillText(loading ? "reading the containers…" : "no container on this server", width / 2, cy + 90);
             return;
         }
 
@@ -473,18 +473,18 @@ final class DockerCluster extends Pane {
         }
         gc.setGlobalAlpha(1);
         gc.setFill(DAEMON);
-        gc.setFont(Font.font("Segoe UI", FontWeight.BOLD, 11));
+        gc.setFont(Font.font("Consolas", FontWeight.BOLD, 11));
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setTextBaseline(VPos.CENTER);
-        gc.fillText("DOCKER", cx, cy - 2);
+        gc.fillText("docker", cx, cy - 2);
         gc.setFill(MUTED);
         gc.setFont(TINY);
-        gc.fillText(version.isEmpty() ? "DAEMON" : "v" + version, cx, cy + 11);
+        gc.fillText(version.isEmpty() ? "daemon" : "v" + version, cx, cy + 11);
 
         long running = containers.stream().filter(c -> c.state().isRunning()).count();
         gc.setFill(TEXT);
         gc.setFont(SMALL);
-        gc.fillText(running + " / " + containers.size() + " UP", cx, cy + 44);
+        gc.fillText(running + " / " + containers.size() + " up", cx, cy + 44);
     }
 
     private void drawStackBand(GraphicsContext gc, int headerIndex, double width, double height) {
@@ -517,15 +517,15 @@ final class DockerCluster extends Pane {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
         gc.setFill(STACK);
-        gc.fillText("◆ STACK", left, y);
+        gc.fillText("◆ stack", left, y);
         gc.setFill(TEXT);
-        gc.fillText(row.stack().toUpperCase(Locale.ROOT), left + 56, y);
+        gc.fillText(row.stack(), left + 64, y);
         // Restart glyph at the right.
         boolean hover = row.stack().equals(hoveredStack);
         gc.setFill(hover ? STACK : MUTED);
         gc.setFont(TINY);
         gc.setTextAlign(TextAlignment.RIGHT);
-        gc.fillText("⟳ RESTART STACK", width - 24, y);
+        gc.fillText("⟳ restart the stack", width - 24, y);
     }
 
     private void drawFiber(GraphicsContext gc, double cx, double cy, double nx, double ny, DockerContainer container) {
@@ -629,7 +629,8 @@ final class DockerCluster extends Pane {
 
         gc.setFont(TINY);
         gc.setFill(color);
-        String state = container.state().name() + (container.health().isKnown() ? "  ·  " + container.health().name() : "");
+        String state = container.state().name().toLowerCase(Locale.ROOT) + (container.health().isKnown() ? "  ·  "
+                + container.health().name().toLowerCase(Locale.ROOT) : "");
         gc.fillText(state, textX, y + 15);
 
         double badgeX = textX + 96;
@@ -650,8 +651,8 @@ final class DockerCluster extends Pane {
         ContainerStats stats = container.stats();
         if (stats != null && running) {
             double gaugeX = width - 190;
-            drawGauge(gc, gaugeX, y, "CPU", stats.cpuPercent(), 100, formatPercent(stats.cpuPercent()), RUNNING);
-            drawGauge(gc, gaugeX + 96, y, "MEM", stats.memPercent(), 100,
+            drawGauge(gc, gaugeX, y, "cpu", stats.cpuPercent(), 100, formatPercent(stats.cpuPercent()), RUNNING);
+            drawGauge(gc, gaugeX + 96, y, "memory", stats.memPercent(), 100,
                     com.kubo.ui.scope.Format.bytes(stats.memUsedBytes()), PAUSED);
         }
 

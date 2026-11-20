@@ -1,5 +1,7 @@
 package com.kubo.model.tools;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -196,7 +198,7 @@ public final class InstallProgress {
 
     /** What the phase is called on screen. */
     public String phaseName() {
-        return switch (phase) {
+        return t(switch (phase) {
             case STARTING -> "ASKING THE PACKAGE MANAGER";
             case READING -> "READING THE LISTS";
             case FETCHING -> "FETCHING";
@@ -204,7 +206,7 @@ public final class InstallProgress {
             case SETTING_UP -> "SETTING UP";
             case DONE -> "INSTALLED";
             case FAILED -> "FAILED";
-        };
+        });
     }
 
     private void remember(String line) {

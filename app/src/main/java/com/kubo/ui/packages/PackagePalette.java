@@ -16,7 +16,7 @@ final class PackagePalette {
     /** A package that only arrived as a dependency. */
     static final Color QUIET = Color.web("#8d8d9b");
     static final Color MUTED = Color.web("#6e6e7d");
-    static final Color BACKGROUND = Color.web("#050508");
+    static final Color BACKGROUND = Color.web("#06060b");
     static final Color FAINT = Color.web("#1c1c24");
     static final Color ROOT = Color.web("#e6e6ec");
     /** A security update waiting. */

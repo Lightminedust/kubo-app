@@ -279,6 +279,7 @@ public final class ServicesScope extends StackPane {
         Button reread = action("re-read", event -> refresh());
         Button create = action("new service", event -> openBuilder());
         Button apps = action("apps", event -> showApps());
+        Button tasks = action("tasks", event -> showTasks());
         Button help = action("?", event -> showOverlay(new ServicesHelp(this::hideOverlay)));
         find.getStyleClass().add("find-field");
         find.setPromptText("find a service");
@@ -296,7 +297,7 @@ public final class ServicesScope extends StackPane {
         HBox.setHgrow(gap, Priority.ALWAYS);
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(18, reread, create, apps, logButton, shellButton, help, gap, find, tally);
+        HBox row = new HBox(18, reread, create, apps, tasks, logButton, shellButton, help, gap, find, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
         return new VBox(bar, row);
@@ -1634,6 +1635,13 @@ public final class ServicesScope extends StackPane {
     private void showApps() {
         if (connection != null) {
             showOverlay(com.kubo.ui.apps.AppsMini.open(connection, commands, root, null, this::hideOverlay));
+        }
+    }
+
+    /** The cron lines and timers as a card over the screen: a timer is a service that starts on a schedule. */
+    private void showTasks() {
+        if (connection != null) {
+            showOverlay(com.kubo.ui.tasks.TasksMini.open(connection, commands, root, null, this::hideOverlay));
         }
     }
 

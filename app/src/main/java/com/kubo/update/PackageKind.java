@@ -18,7 +18,8 @@ public enum PackageKind {
     private final Host.Kind system;
     PackageKind(String id, String label, Host.Kind system) { this.id = id; this.label = label; this.system = system; }
     public String id() { return id; }
-    public String label() { return label; }
+    /** Its name in the language spoken; the English one is the key. */
+    public String label() { return com.kubo.i18n.Words.t(label); }
     public Host.Kind system() { return system; }
     public boolean portable() { return this == ZIP || this == TAR; }
     public static PackageKind of(String id) {

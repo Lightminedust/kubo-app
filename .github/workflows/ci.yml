@@ -89,6 +89,16 @@ jobs:
           test -f packages/Kubo-${{ steps.version.outputs.number }}.msi
           test -f packages/Kubo-windows-portable.zip
 
+      # The SHA-256 of every package, and of the app jar they all carry. The jar is reproducible: built from the
+      # same tag on any machine it has the same SHA-256 (see "Check a release" in the README).
+      - name: Checksums
+        shell: bash
+        run: |
+          sha256sum app/build/libs/app-*.jar | sed 's#app/build/libs/##' > SHA256SUMS-windows.txt
+          (cd packages && sha256sum *) >> SHA256SUMS-windows.txt
+          mv SHA256SUMS-windows.txt packages/
+          cat packages/SHA256SUMS-windows.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: Kubo-windows
@@ -133,6 +143,13 @@ jobs:
           dpkg-deb --contents packages/*.deb | grep -E 'bin/Kubo$'
           rpm -qip packages/*.rpm
           tar -tzf packages/*.tar.gz | grep -E 'Kubo/bin/Kubo$'
+
+      - name: Checksums
+        run: |
+          sha256sum app/build/libs/app-*.jar | sed 's#app/build/libs/##' > SHA256SUMS-linux.txt
+          (cd packages && sha256sum *) >> SHA256SUMS-linux.txt
+          mv SHA256SUMS-linux.txt packages/
+          cat packages/SHA256SUMS-linux.txt
 
       - uses: actions/upload-artifact@v4
         with:

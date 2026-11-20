@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.SpineList;
 import com.kubo.ui.scope.Format;
@@ -59,10 +61,10 @@ final class LocalCard extends VBox {
     private final SpineList list = new SpineList(LOCAL);
     private final FlowPane crumbs = new FlowPane(4, 2);
     private final Label folderLabel = label("", "files-title");
-    private final Label selectionLabel = label("NOTHING SELECTED", "metric-label");
+    private final Label selectionLabel = label(t("nothing selected"), "metric-label");
     private final Label destinationLabel = label("", "mono-muted");
-    private final Button sendButton = new Button("SEND");
-    private final ToggleButton hiddenToggle = new ToggleButton("HIDDEN");
+    private final Button sendButton = new Button(t("send"));
+    private final ToggleButton hiddenToggle = new ToggleButton(t("hidden"));
 
     private Path current;
     private List<LocalEntry> entries = List.of();
@@ -76,26 +78,26 @@ final class LocalCard extends VBox {
         getStyleClass().addAll("float-card", "local-card");
         setSpacing(10);
 
-        Label kicker = label("LOCAL.SCOPE", "local-kicker");
-        Label title = label("This computer", "card-title");
+        Label kicker = label(t("files here, to send to the server"), "home-muted");
+        Label title = label(t("this computer"), "card-title");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        hiddenToggle.getStyleClass().add("mode-toggle");
+        hiddenToggle.getStyleClass().add("kfilter");
         hiddenToggle.setFocusTraversable(false);
         hiddenToggle.selectedProperty().addListener((observable, previous, value) -> open(current));
         Button close = new Button("✕");
         close.getStyleClass().add("ghost-button");
         close.setFocusTraversable(false);
         close.setOnAction(event -> view.toggleLocal());
-        HBox top = new HBox(10, new VBox(2, kicker, title), spacer, hiddenToggle, close);
+        HBox top = new HBox(10, new VBox(2, title, kicker), spacer, hiddenToggle, close);
         top.setAlignment(Pos.TOP_LEFT);
 
         FlowPane places = new FlowPane(12, 4);
         Path home = Path.of(System.getProperty("user.home"));
-        addPlace(places, "HOME", home);
-        addPlace(places, "DESKTOP", home.resolve("Desktop"));
-        addPlace(places, "DOCUMENTS", home.resolve("Documents"));
-        addPlace(places, "DOWNLOADS", home.resolve("Downloads"));
+        addPlace(places, t("home"), home);
+        addPlace(places, t("desktop"), home.resolve("Desktop"));
+        addPlace(places, t("documents"), home.resolve("Documents"));
+        addPlace(places, t("downloads"), home.resolve("Downloads"));
         for (File root : File.listRoots()) {
             addPlace(places, root.getPath().replace("\\", ""), root.toPath());
         }
@@ -106,7 +108,7 @@ final class LocalCard extends VBox {
         list.setMinHeight(120);
         VBox.setVgrow(list, Priority.ALWAYS);
         list.setSeveral(true);
-        list.setWaitingText("reading this computer");
+        list.setWaitingText(t("reading this computer"));
         list.setOnPick(index -> updateSelection());
         list.setOnOpen(index -> open(entries.get(index).path()));
         list.setOnBack(() -> {
@@ -125,9 +127,9 @@ final class LocalCard extends VBox {
         HBox.setHgrow(chosen, Priority.ALWAYS);
         HBox footer = new HBox(12, chosen, sendButton);
         footer.setAlignment(Pos.CENTER_LEFT);
-        Label hint = label("⇪ DRAG THE SELECTION ONTO ANY FOLDER OF THE TREE  ·  ⇩ DRAG AN ENTRY OF THE TREE HERE, "
-                + "OR ONTO A FOLDER ROW, TO DOWNLOAD IT  ·  CTRL OR SHIFT TO SELECT MORE  ·  DOUBLE-CLICK TO ENTER  ·  "
-                + "ARROWS, ENTER AND BACKSPACE WORK TOO",
+        Label hint = label(t("⇪ drag the selection onto any folder of the tree  ·  ⇩ drag an entry of the tree here, "
+                + "or onto a folder row, to download it  ·  ctrl or shift to select more  ·  double-click to enter  ·  "
+                + "arrows, enter and backspace work too"),
                 "metric-label");
         hint.setWrapText(true);
         hint.setMinHeight(Region.USE_PREF_SIZE);
@@ -196,7 +198,7 @@ final class LocalCard extends VBox {
      */
     void setDestination(RemoteEntry folder) {
         destination = folder;
-        destinationLabel.setText(folder == null ? "OPEN A FOLDER IN THE TREE TO SEND HERE" : "INTO " + folder.path());
+        destinationLabel.setText(folder == null ? t("open a folder in the tree to send here") : t("into {0}", folder.path()));
         updateSelection();
     }
 
@@ -261,7 +263,7 @@ final class LocalCard extends VBox {
                     }
                 }
             } catch (IOException e) {
-                problem = "cannot open it: " + e.getMessage();
+                problem = t("cannot open it: {0}", e.getMessage());
             }
             read.sort(Comparator.comparing((LocalEntry entry) -> !entry.directory())
                     .thenComparing(entry -> entry.name().toLowerCase(Locale.ROOT)));
@@ -273,7 +275,7 @@ final class LocalCard extends VBox {
                 entries = List.copyOf(read);
                 loading = false;
                 list.setRows(rows(entries));
-                list.setMessage(failure.isEmpty() ? "empty folder" : failure, !failure.isEmpty());
+                list.setMessage(failure.isEmpty() ? t("empty folder") : failure, !failure.isEmpty());
                 updateSelection();
             });
         });
@@ -340,11 +342,11 @@ final class LocalCard extends VBox {
         }
         long bytes = picked.stream().filter(entry -> !entry.directory()).mapToLong(LocalEntry::size).sum();
         long folders = picked.stream().filter(LocalEntry::directory).count();
-        selectionLabel.setText(picked.isEmpty() ? "NOTHING SELECTED"
-                : picked.size() + " SELECTED  ·  " + Format.bytes(bytes)
-                + (folders > 0 ? " + " + folders + (folders == 1 ? " FOLDER" : " FOLDERS") : ""));
+        selectionLabel.setText(picked.isEmpty() ? t("nothing selected")
+                : t("{0} selected  ·  {1}", picked.size(), Format.bytes(bytes))
+                + (folders > 0 ? " + " + (folders == 1 ? t("1 folder") : t("{0} folders", folders)) : ""));
         sendButton.setDisable(picked.isEmpty() || destination == null);
-        sendButton.setText(destination == null ? "SEND" : "SEND TO " + ActionCard.displayName(destination));
+        sendButton.setText(destination == null ? t("send") : t("send to {0}", ActionCard.displayName(destination)));
     }
 
     private void send() {
@@ -376,7 +378,7 @@ final class LocalCard extends VBox {
             return;
         }
         String into = row >= 0 ? entries.get(row).name() : folderLabel.getText();
-        list.setDrop(row, "⇩  DROP TO SAVE IN " + into.toUpperCase(Locale.ROOT), BranchStyle.CODE);
+        list.setDrop(row, t("⇩  drop to save in {0}", into), BranchStyle.CODE);
     }
 
     // Input
@@ -396,7 +398,7 @@ final class LocalCard extends VBox {
         content.putFiles(picked.stream().map(Path::toFile).toList());
         board.setContent(content);
         int count = picked.size();
-        board.setDragView(tag("⇪  " + count + (count == 1 ? " ITEM" : " ITEMS"), "#35e8ff"), -12, -12);
+        board.setDragView(tag("⇪  " + (count == 1 ? t("1 item") : t("{0} items", count)), "#35e8ff"), -12, -12);
         event.consume();
     }
 

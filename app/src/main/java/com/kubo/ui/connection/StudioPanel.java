@@ -17,6 +17,8 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * What this program is and who made it, read out the way fastfetch reads out a machine: the mark on the
  * left, one fact per line on the right, every value on the same column, and the palette underneath.
@@ -30,8 +32,14 @@ final class StudioPanel extends VBox {
 
     private final Label note = new Label();
     private final PauseTransition feedback = new PauseTransition(Duration.seconds(5));
-    private final Button updates = link("check now", "Asks GitHub whether a newer Kubo has been released");
+    private final Button updates = link(t("check now"), t("Asks GitHub whether a newer Kubo has been released"));
+    private Runnable onLanguage = () -> { };
     private int row;
+
+    /** What to do once another language is picked: build the screen again, in it. */
+    void setOnLanguage(Runnable then) {
+        onLanguage = then == null ? () -> { } : then;
+    }
 
     void setOnCheckUpdates(Runnable check) {
         updates.setDisable(false);
@@ -60,12 +68,13 @@ final class StudioPanel extends VBox {
         fact(facts, "site", open("kubo.gemmi-e.com", "https://kubo.gemmi-e.com"));
         fact(facts, "portfolio", open("gemmi-e.com/contact", "https://gemmi-e.com/contact"));
         fact(facts, "source", open("github.com/Lightminedust/kubo-app", "https://github.com/Lightminedust/kubo-app"));
-        fact(facts, "issues", new HBox(14,
-                open("report a bug", "https://github.com/Lightminedust/kubo-app/issues/new"),
-                open("ask for something", "https://github.com/Lightminedust/kubo-app/issues/new")));
+        fact(facts, t("issues"), new HBox(14,
+                open(t("report a bug"), "https://github.com/Lightminedust/kubo-app/issues/new"),
+                open(t("ask for something"), "https://github.com/Lightminedust/kubo-app/issues/new")));
         fact(facts, "mail", mail());
         updates.setDisable(true);
-        fact(facts, "updates", updates);
+        fact(facts, t("updates"), updates);
+        fact(facts, t("language"), languages());
         HBox.setHgrow(facts, Priority.ALWAYS);
 
         HBox block = new HBox(22, mark, facts);
@@ -97,7 +106,7 @@ final class StudioPanel extends VBox {
             BuildInfo build = BuildInfo.current();
             return build.version() + " · " + build.kind().label().toLowerCase(java.util.Locale.ROOT);
         } catch (RuntimeException unknown) {
-            return "development build";
+            return t("development build");
         }
     }
 
@@ -121,7 +130,7 @@ final class StudioPanel extends VBox {
             try {
                 Host.openLink(url);
             } catch (java.io.IOException | RuntimeException unavailable) {
-                copy(url, "no browser answered, the link is on the clipboard");
+                copy(url, t("no browser answered, the link is on the clipboard"));
             }
         });
         return button;
@@ -133,10 +142,31 @@ final class StudioPanel extends VBox {
             try {
                 java.awt.Desktop.getDesktop().mail(java.net.URI.create("mailto:" + EMAIL));
             } catch (java.io.IOException | RuntimeException unavailable) {
-                copy(EMAIL, "no mail program answered, the address is on the clipboard");
+                copy(EMAIL, t("no mail program answered, the address is on the clipboard"));
             }
         });
         return button;
+    }
+
+    /**
+     * Each language by its own name, the one spoken now marked. Picking another builds the screen again in it; the
+     * screens opened afterwards speak it too.
+     */
+    private HBox languages() {
+        HBox row = new HBox(14);
+        for (com.kubo.i18n.Words.Language language : com.kubo.i18n.Words.Language.values()) {
+            boolean spoken = language == com.kubo.i18n.Words.language();
+            Button choice = new Button((spoken ? "● " : "") + language.nativeName());
+            choice.getStyleClass().add("fetch-link");
+            choice.setFocusTraversable(false);
+            choice.setDisable(spoken);
+            choice.setOnAction(event -> {
+                com.kubo.i18n.Words.choose(language);
+                onLanguage.run();
+            });
+            row.getChildren().add(choice);
+        }
+        return row;
     }
 
     private static Button link(String text, String destination) {

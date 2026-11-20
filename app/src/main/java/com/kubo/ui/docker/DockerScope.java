@@ -1,9 +1,8 @@
 package com.kubo.ui.docker;
 
 import com.kubo.command.CommandEntry;
-import com.kubo.docker.DockerCommands;
 import com.kubo.docker.ContainerFiles;
-import com.kubo.model.files.RemoteEntry;
+import com.kubo.docker.DockerCommands;
 import com.kubo.docker.DockerService;
 import com.kubo.model.docker.ContainerDetails;
 import com.kubo.model.docker.ContainerState;
@@ -13,21 +12,23 @@ import com.kubo.model.docker.EnvVar;
 import com.kubo.model.docker.Health;
 import com.kubo.model.docker.Mount;
 import com.kubo.model.docker.PortMapping;
+import com.kubo.model.files.RemoteEntry;
 import com.kubo.model.server.ListeningPort.Exposure;
 import com.kubo.privilege.Privilege;
+import com.kubo.ui.KuboCard;
+import com.kubo.ui.Pulse;
+import com.kubo.ui.Tile;
 import com.kubo.ui.scope.Format;
 import javafx.animation.KeyFrame;
-import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -48,9 +49,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The Docker screen: the cluster of containers grouped into stacks in the middle, the selected container's details,
- * environment and one-click actions on the right, a console at the bottom for logs or in-container commands, and
- * side views for images and networks. Actions that need root go through {@link Privilege}, always after asking.
+ * The Docker screen, laid out like the apps one: the containers grouped into stacks on the left, the container
+ * picked on the right with what can be done to it, and under it its logs, a shell into it, or its files. Images
+ * and networks take the left tile's place. Actions that need root go through {@link Privilege}, always after
+ * asking.
  */
 public final class DockerScope extends StackPane {
 
@@ -82,47 +84,63 @@ public final class DockerScope extends StackPane {
     private final StackPane center = new StackPane();
     // The poll runs only while this window is the one in front. Every screen shares one connection and it
     // runs one command at a time, so a read from a window behind another one delays the click in front of it.
+    // One quiet read at a time: docker stats alone takes a second or two, and on a slow server a read every three
+    // seconds would queue faster than they come back.
+    private final java.util.concurrent.atomic.AtomicBoolean quietOut = new java.util.concurrent.atomic.AtomicBoolean();
     private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(3), event -> {
-        if (com.kubo.command.Attention.holds(ATTENTION)) {
+        if (com.kubo.command.Attention.holds(ATTENTION) && quietOut.compareAndSet(false, true)) {
             refresh(false);
+            // The worker runs one task after the other: this one runs once the read is over, however it ended.
+            worker.execute(() -> quietOut.set(false));
         }
     }));
 
-    private final Button containersTab = tab("CONTAINERS");
-    private final Button imagesTab = tab("IMAGES");
-    private final Button networksTab = tab("NETWORKS");
+    private final Button containersTab = bar("containers");
+    private final Button imagesTab = bar("images");
+    private final Button networksTab = bar("networks");
+    private final Pulse working = new Pulse();
+    private final Label tally = new Label();
+    private Tile leftTile;
+    private Tile containerTile;
+    private Tile consoleTile;
 
-    private final Label notice = new Label();
-    private final PauseTransition noticeTimer = new PauseTransition(Duration.seconds(5));
+    // The line at the bottom
+    private final Label statusMode = new Label("docker");
+    private final Label statusMessage = new Label();
+    private final Label readLabel = new Label();
 
-    // Details
-    private final Label nameLabel = label("SELECT A CONTAINER", "files-title");
-    private final Label idLabel = label("", "mono-muted");
-    private final Label healthBadge = label("", "badge");
-    private final Label imageValue = label("—", "metric-value");
-    private final Label stateValue = label("—", "metric-value");
-    private final Label commandValue = label("—", "mono");
-    private final Label restartValue = label("—", "metric-value");
+    // The container picked
+    private final Region square = new Region();
+    private final Label nameLabel = new Label();
+    private final Label stateWord = new Label();
+    private final VBox facts = new VBox(7);
+    private final Label imageValue = value();
+    private final Label stateValue = value();
+    private final Label restartValue = value();
+    private final Label commandValue = value();
+    private final Label idValue = value();
     private final VBox portsBox = new VBox(5);
     private final VBox mountsBox = new VBox(5);
     private final VBox envBox = new VBox(4);
-    private final Button restartStackButton = actionButton("⟳ RESTART STACK", "ghost-button");
+    private final VBox pickedBox = new VBox(14);
+    private final Label emptyPick = muted("pick a container on the left");
 
     // Actions
-    private final Button startButton = actionButton("▶ START", "primary-button");
-    private final Button stopButton = actionButton("⏹ STOP", "ghost-button");
-    private final Button restartButton = actionButton("⟳ RESTART", "ghost-button");
-    private final Button deleteButton = actionButton("🗑 DELETE", "danger-button");
-    private final Label actionStatus = label("", "card-note");
+    private final Button startButton = bar("start");
+    private final Button stopButton = bar("stop");
+    private final Button restartButton = bar("restart");
+    private final Button deleteButton = bar("delete");
+    private final Button restartStackButton = bar("restart the stack");
+    private final Label actionStatus = new Label();
 
     // Console
     private final VBox consoleOut = new VBox(2);
     private final ScrollPane consoleScroll = new ScrollPane(consoleOut);
-    private final Label consoleTitle = label("LOGS", "series");
+    private final Label consoleSource = new Label();
     private final TextField execInput = new TextField();
-    private final Button logsTab = actionButton("LOGS", "mode-toggle");
-    private final Button shellTab = actionButton("SHELL", "mode-toggle");
-    private final Button filesTab = actionButton("FILES", "mode-toggle");
+    private final Button logsTab = bar("logs");
+    private final Button shellTab = bar("shell");
+    private final Button filesTab = bar("files");
     private HBox execRow;
 
     /** Holds the root button once the window hands over the session shared by every screen. */
@@ -130,30 +148,29 @@ public final class DockerScope extends StackPane {
     private View view = View.CONTAINERS;
     private DockerContainer selected;
     private final Set<String> revealed = new HashSet<>();
-    /** What the panel at the bottom is showing. */
+
+    /** What the tile under the container is showing. */
     private enum Console { LOGS, SHELL, FILES }
 
     private Console console = Console.LOGS;
     /** Where the container browser currently is, inside the container. */
     private String containerPath = "/";
     private boolean deleteArmed;
+    private int busyCount;
     private StackPane overlay;
     /** Told once, when the first list of containers is on screen. */
     private Runnable onFirstRead = () -> { };
-
-    public DockerScope(DockerService docker, DockerStatus status, Privilege privilege) {
-        this(docker, status, privilege, false);
-    }
 
     /**
      * Builds the screen without a live service, for previews: pass the containers straight to the cluster.
      */
     DockerScope(DockerStatus status, List<DockerContainer> containers) {
-        this(null, status, null, false);
+        this(null, status, null);
         cluster.setContainers(containers);
+        drawTally(containers);
     }
 
-    private DockerScope(DockerService docker, DockerStatus status, Privilege privilege, boolean unused) {
+    public DockerScope(DockerService docker, DockerStatus status, Privilege privilege) {
         this.docker = docker;
         this.status = status;
         this.privilege = privilege;
@@ -171,18 +188,9 @@ public final class DockerScope extends StackPane {
         imagesView.setVisible(false);
         networksView.setVisible(false);
 
-        notice.getStyleClass().add("files-notice");
-        notice.setVisible(false);
-        notice.setMouseTransparent(true);
-        StackPane.setAlignment(notice, Pos.BOTTOM_LEFT);
-        StackPane.setMargin(notice, new Insets(0, 0, 18, 36));
-        noticeTimer.setOnFinished(event -> notice.setVisible(false));
-        center.getChildren().add(notice);
-
-        BorderPane layout = new BorderPane(center);
-        layout.setTop(buildHeader());
-        layout.setRight(buildDetails());
-        layout.setBottom(buildConsole());
+        VBox top = new VBox(buildBar(), buildActions());
+        VBox layout = new VBox(top, buildBody(), buildStatus());
+        VBox.setVgrow(layout.getChildren().get(1), Priority.ALWAYS);
         getChildren().add(layout);
 
         showContainer(null);
@@ -214,7 +222,6 @@ public final class DockerScope extends StackPane {
         this.onFirstRead = onFirstRead == null ? () -> { } : onFirstRead;
     }
 
-
     /**
      * Called when this window comes back to the front. Its poll was held back while it was behind, so it reads
      * once now rather than leaving the operator looking at a stale screen until the next tick.
@@ -234,17 +241,21 @@ public final class DockerScope extends StackPane {
 
     // Reading
 
-    /**
-     * A manual refresh: shows the scan sweep and the loading shimmer.
-     */
+    /** A refresh somebody asked for: the sweep, and the loader. */
     private void refresh() {
         refresh(true);
     }
 
     /**
-     * @param manual true for a user-triggered refresh, which animates; false for the silent 3 s poll
+     * @param manual true for a refresh somebody asked for, which shows it is reading; false for the quiet poll
      */
     private void refresh(boolean manual) {
+        if (docker == null) {
+            return;
+        }
+        if (manual) {
+            busy(+1, "reading");
+        }
         switch (view) {
             case CONTAINERS -> {
                 if (manual) {
@@ -254,8 +265,12 @@ public final class DockerScope extends StackPane {
                 worker.execute(() -> {
                     List<DockerContainer> containers = docker.containers();
                     Platform.runLater(() -> {
+                        if (manual) {
+                            busy(-1, null);
+                        }
                         cluster.setLoading(false);
                         cluster.setContainers(containers);
+                        drawTally(containers);
                         onFirstRead.run();
                         onFirstRead = () -> { };
                         if (selected != null) {
@@ -271,7 +286,12 @@ public final class DockerScope extends StackPane {
                 }
                 worker.execute(() -> {
                     var images = docker.images();
-                    Platform.runLater(() -> imagesView.setImages(images));
+                    Platform.runLater(() -> {
+                        if (manual) {
+                            busy(-1, null);
+                        }
+                        imagesView.setImages(images);
+                    });
                 });
             }
             case NETWORKS -> {
@@ -280,58 +300,90 @@ public final class DockerScope extends StackPane {
                 }
                 worker.execute(() -> {
                     var networks = docker.networks();
-                    Platform.runLater(() -> networksView.setNetworks(networks));
+                    Platform.runLater(() -> {
+                        if (manual) {
+                            busy(-1, null);
+                        }
+                        networksView.setNetworks(networks);
+                    });
                 });
             }
         }
     }
 
+    /** How many run and how many are down, in the bar, on the tile and in the line at the bottom. */
+    private void drawTally(List<DockerContainer> containers) {
+        long up = containers.stream().filter(c -> c.state().isRunning()).count();
+        long unhealthy = containers.stream().filter(c -> c.health() == Health.UNHEALTHY).count();
+        tally.setText(containers.size() + " containers  ·  " + up + " up"
+                + (unhealthy > 0 ? "  ·  " + unhealthy + " unhealthy" : ""));
+        if (view == View.CONTAINERS) {
+            leftTile.setTag(up + " of " + containers.size() + " up");
+        }
+        long down = containers.size() - up;
+        statusMode.getStyleClass().setAll("label", "status-mode", unhealthy > 0 || down > 0 ? "status-mode-error"
+                : "status-mode-ok");
+        statusMode.setText(unhealthy > 0 ? "unhealthy" : down > 0 ? "down" : "up");
+        if (statusMessage.getUserData() == null) {
+            statusMessage.setText(unhealthy > 0 ? unhealthy + (unhealthy == 1 ? " container fails" : " containers fail")
+                    + " its health check" : down > 0 ? down + (down == 1 ? " container is" : " containers are")
+                    + " not running" : "every container runs");
+        }
+        readLabel.setText("read " + CLOCK.format(Instant.now()));
+    }
+
     private void updateSelected(DockerContainer container) {
         selected = container;
-        stateValue.setText(container.state().name());
-        stateValue.setStyle("-fx-text-fill: " + web(container.state().isRunning() ? RUNNING : STOPPED) + ";");
-        setHealth(container.health());
-        restartStackButton.setVisible(container.inStack());
-        restartStackButton.setManaged(container.inStack());
+        Color colour = colour(container);
+        stateValue.setText(container.state().name().toLowerCase(Locale.ROOT)
+                + (container.health().isKnown() ? "  ·  " + container.health().name().toLowerCase(Locale.ROOT) : ""));
+        stateValue.setStyle("-fx-text-fill: " + web(colour) + ";");
+        square.setStyle("-fx-background-color: " + web(colour) + ";");
+        stateWord.setText("●  " + (container.health().isKnown() ? container.health().name().toLowerCase(Locale.ROOT)
+                : container.state().name().toLowerCase(Locale.ROOT)));
+        stateWord.setStyle("-fx-text-fill: " + web(colour) + ";");
+        show(restartStackButton, container.inStack());
         updateActions(container.state());
     }
 
     private void showContainer(DockerContainer container) {
         selected = container;
         deleteArmed = false;
-        actionStatus.setText("");
+        say(actionStatus, "", false);
         cluster.setBusy(Set.of());
+        show(pickedBox, container != null);
+        show(emptyPick, container == null);
         if (container == null) {
-            nameLabel.setText("SELECT A CONTAINER");
-            idLabel.setText("");
-            setHealth(Health.NONE);
-            restartStackButton.setVisible(false);
-            restartStackButton.setManaged(false);
-            for (Label value : new Label[]{imageValue, stateValue, commandValue, restartValue}) {
-                value.setText("—");
-            }
+            containerTile.setTag("");
             portsBox.getChildren().clear();
             mountsBox.getChildren().clear();
             envBox.getChildren().clear();
             updateActions(null);
+            consoleOut.getChildren().clear();
+            consoleSource.setText("");
             return;
         }
         cluster.select(container.id());
         nameLabel.setText(container.name());
-        idLabel.setText(container.shortId() + (container.inStack() ? "  ·  " + container.project() + " / "
-                + container.service() : ""));
+        containerTile.setTag(container.inStack() ? container.project() : "");
         imageValue.setText(container.image());
+        idValue.setText(container.shortId() + (container.inStack() ? "  ·  " + container.project() + " / "
+                + container.service() : ""));
         updateSelected(container);
-        commandValue.setText("READING…");
+        commandValue.setText("reading…");
+        restartValue.setText("…");
         loadDetails(container);
         switch (console) {
             case LOGS -> loadLogs(container);
-            case SHELL -> consoleOut.getChildren().clear();
+            case SHELL -> setConsoleMode(Console.SHELL);
             case FILES -> browse(container, "/");
         }
     }
 
     private void loadDetails(DockerContainer container) {
+        if (docker == null) {
+            return;
+        }
         cluster.setBusy(Set.of(container.id()));
         worker.execute(() -> {
             ContainerDetails details = docker.inspect(container.id());
@@ -341,10 +393,11 @@ public final class DockerScope extends StackPane {
                 }
                 cluster.setBusy(Set.of());
                 if (details == null) {
-                    commandValue.setText("—");
+                    commandValue.setText("–");
+                    restartValue.setText("–");
                     return;
                 }
-                commandValue.setText(details.command().isEmpty() ? "—" : details.command());
+                commandValue.setText(details.command().isEmpty() ? "–" : details.command());
                 restartValue.setText(details.restartPolicy());
                 fillPorts(details.ports());
                 fillMounts(details.mounts());
@@ -353,36 +406,26 @@ public final class DockerScope extends StackPane {
         });
     }
 
-    private void setHealth(Health health) {
-        healthBadge.setVisible(health.isKnown());
-        healthBadge.setManaged(health.isKnown());
-        if (!health.isKnown()) {
-            return;
-        }
-        healthBadge.setText(health.name());
-        Color color = switch (health) {
-            case HEALTHY -> RUNNING;
-            case UNHEALTHY -> STOPPED;
-            case STARTING -> AMBER;
-            case NONE -> LOCAL;
-        };
-        healthBadge.setStyle("-fx-text-fill: " + web(color) + "; -fx-border-color: " + web(color) + ";");
-    }
-
     private void fillPorts(List<PortMapping> ports) {
         portsBox.getChildren().clear();
         if (ports.isEmpty()) {
-            portsBox.getChildren().add(label("NONE", "mono-muted"));
+            portsBox.getChildren().add(muted("none"));
             return;
         }
         for (PortMapping port : ports) {
-            Circle dot = new Circle(4, port.exposure() == Exposure.PUBLIC ? PUBLIC
-                    : port.exposure() == Exposure.INTERNAL ? INTERNAL : LOCAL);
+            Color colour = port.exposure() == Exposure.PUBLIC ? PUBLIC
+                    : port.exposure() == Exposure.INTERNAL ? INTERNAL : LOCAL;
+            Circle dot = new Circle(4, colour);
             String text = port.isPublished()
                     ? (port.hostIp().isEmpty() ? "0.0.0.0" : port.hostIp()) + ":" + port.hostPort()
                     + "  →  " + port.containerPort() + "/" + port.protocol()
-                    : port.containerPort() + "/" + port.protocol() + "  (INTERNAL)";
-            HBox row = new HBox(9, dot, label(text, "mono"));
+                    : port.containerPort() + "/" + port.protocol();
+            HBox row = new HBox(9, dot, valueOf(text));
+            if (!port.isPublished()) {
+                row.getChildren().add(KuboCard.pill("inside only", LOCAL));
+            } else if (port.exposure() == Exposure.PUBLIC) {
+                row.getChildren().add(KuboCard.pill("open to all", PUBLIC));
+            }
             row.setAlignment(Pos.CENTER_LEFT);
             portsBox.getChildren().add(row);
         }
@@ -391,16 +434,18 @@ public final class DockerScope extends StackPane {
     private void fillMounts(List<Mount> mounts) {
         mountsBox.getChildren().clear();
         if (mounts.isEmpty()) {
-            mountsBox.getChildren().add(label("NONE", "mono-muted"));
+            mountsBox.getChildren().add(muted("none"));
             return;
         }
         for (Mount mount : mounts) {
-            Label kind = label(mount.isBind() ? "BIND" : "VOL", "badge");
-            Label text = label(clip(mount.source()) + "  →  " + mount.destination()
-                    + (mount.readWrite() ? "" : "  (RO)"), "mono");
+            Label kind = KuboCard.pill(mount.isBind() ? "folder" : "volume", mount.isBind() ? AMBER : INTERNAL);
+            Label text = valueOf(clip(mount.source()) + "  →  " + mount.destination());
             text.setWrapText(true);
             HBox row = new HBox(9, kind, text);
-            row.setAlignment(Pos.TOP_LEFT);
+            if (!mount.readWrite()) {
+                row.getChildren().add(KuboCard.pill("read only", LOCAL));
+            }
+            row.setAlignment(Pos.CENTER_LEFT);
             mountsBox.getChildren().add(row);
         }
     }
@@ -409,7 +454,7 @@ public final class DockerScope extends StackPane {
         envBox.getChildren().clear();
         revealed.clear();
         if (env.isEmpty()) {
-            envBox.getChildren().add(label("NONE", "mono-muted"));
+            envBox.getChildren().add(muted("none"));
             return;
         }
         for (EnvVar var : env) {
@@ -418,18 +463,22 @@ public final class DockerScope extends StackPane {
     }
 
     private HBox envRow(EnvVar var) {
-        Label key = label(var.key(), "env-key");
+        Label key = new Label(var.key());
+        key.getStyleClass().add("env-key");
         key.setMinWidth(Region.USE_PREF_SIZE);
-        Label value = label(displayEnv(var), "env-value");
+        Label value = new Label(displayEnv(var));
+        value.getStyleClass().add("env-value");
         value.setWrapText(true);
         HBox.setHgrow(value, Priority.ALWAYS);
         value.setMaxWidth(Double.MAX_VALUE);
         HBox row = new HBox(8, key, value);
         row.setAlignment(Pos.TOP_LEFT);
         if (var.sensitive()) {
-            Button eye = new Button("👁");
-            eye.getStyleClass().add("env-eye");
+            Button eye = new Button();
+            eye.setGraphic(com.kubo.ui.Glyph.of(com.kubo.ui.Glyph.Kind.EYE, 12, LOCAL));
+            eye.getStyleClass().add("kicon-button");
             eye.setFocusTraversable(false);
+            eye.setTooltip(new javafx.scene.control.Tooltip("show or hide the value"));
             eye.setOnAction(event -> {
                 if (!revealed.add(var.key())) {
                     revealed.remove(var.key());
@@ -453,30 +502,30 @@ public final class DockerScope extends StackPane {
         stopButton.setDisable(!has || !state.canStop());
         restartButton.setDisable(!has || !state.isRunning());
         deleteButton.setDisable(!has);
-        deleteButton.setText(deleteArmed ? "CONFIRM DELETE" : "🗑 DELETE");
+        deleteButton.setText(deleteArmed ? "delete it, for good" : "delete");
     }
 
     private void act(String verb, java.util.function.Function<String, CommandEntry> action) {
         DockerContainer container = selected;
-        if (container == null) {
+        if (container == null || docker == null) {
             return;
         }
         runWithRoot(() -> {
             setActionsBusy(true);
             cluster.setBusy(Set.of(container.id()));
-            actionStatus.getStyleClass().setAll("label", "card-note");
-            actionStatus.setText(verb + " " + container.name() + "…");
+            busy(+1, verb + " " + container.name());
+            say(actionStatus, verb + " " + container.name() + "…", false);
             worker.execute(() -> {
                 CommandEntry result = action.apply(container.id());
                 Platform.runLater(() -> {
+                    busy(-1, null);
                     setActionsBusy(false);
                     cluster.setBusy(Set.of());
                     if (result.success()) {
-                        actionStatus.getStyleClass().setAll("label", "card-success");
-                        actionStatus.setText(verb + " DONE");
+                        say(actionStatus, verb + ": done", false);
+                        notice(container.name() + ": " + verb + " done", false);
                     } else {
-                        actionStatus.getStyleClass().setAll("label", "card-problem");
-                        actionStatus.setText(problem(result));
+                        say(actionStatus, problem(result), true);
                     }
                     refresh();
                 });
@@ -487,31 +536,37 @@ public final class DockerScope extends StackPane {
     private void delete() {
         if (!deleteArmed) {
             deleteArmed = true;
-            deleteButton.setText("CONFIRM DELETE");
-            actionStatus.getStyleClass().setAll("label", "card-problem");
-            actionStatus.setText("A CONTAINER CANNOT BE UNDELETED. CLICK AGAIN TO CONFIRM.");
+            updateActions(selected == null ? null : selected.state());
+            say(actionStatus, "a container cannot be brought back: click again to delete it", true);
             return;
         }
         deleteArmed = false;
-        act("DELETE", docker::remove);
+        act("delete", docker::remove);
         Platform.runLater(() -> showContainer(null));
     }
 
     private void restartStack(String project) {
+        if (docker == null) {
+            return;
+        }
         // The stack's containers are read fresh from the daemon so a just-added one is included.
         runWithRoot(() -> {
-            notice("RESTARTING STACK " + project.toUpperCase(Locale.ROOT) + "…", false);
+            busy(+1, "restarting the stack " + project);
             worker.execute(() -> {
                 List<String> stackIds = docker.containers().stream()
                         .filter(c -> project.equals(c.project())).map(DockerContainer::id).toList();
                 if (stackIds.isEmpty()) {
-                    Platform.runLater(() -> notice("STACK " + project + " HAS NO CONTAINERS", true));
+                    Platform.runLater(() -> {
+                        busy(-1, null);
+                        notice("the stack " + project + " has no container", true);
+                    });
                     return;
                 }
                 CommandEntry result = docker.restartStack(stackIds);
                 Platform.runLater(() -> {
-                    notice(result.success() ? "STACK " + project.toUpperCase(Locale.ROOT) + " RESTARTED"
-                            : problem(result), !result.success());
+                    busy(-1, null);
+                    notice(result.success() ? "the stack " + project + " restarted" : problem(result),
+                            !result.success());
                     refresh();
                 });
             });
@@ -519,13 +574,17 @@ public final class DockerScope extends StackPane {
     }
 
     private void prune() {
+        if (docker == null) {
+            return;
+        }
         runWithRoot(() -> {
-            notice("FREEING DISK SPACE…", false);
+            busy(+1, "freeing disk space");
             worker.execute(() -> {
                 CommandEntry result = docker.prune();
                 long freed = DockerCommands.parseReclaimed(result.output());
                 Platform.runLater(() -> {
-                    notice(result.success() ? "FREED " + Format.bytes(freed) : problem(result), !result.success());
+                    busy(-1, null);
+                    notice(result.success() ? "freed " + Format.bytes(freed) : problem(result), !result.success());
                     refresh();
                 });
             });
@@ -539,7 +598,7 @@ public final class DockerScope extends StackPane {
                 if (result.success()) {
                     done.accept(null);
                     hideOverlay();
-                    notice("STARTED " + request.image(), false);
+                    notice("started " + request.image(), false);
                     refresh();
                 } else {
                     done.accept(problem(result));
@@ -551,11 +610,12 @@ public final class DockerScope extends StackPane {
 
     private void removeImage(com.kubo.model.docker.DockerImage image) {
         runWithRoot(() -> {
-            notice("REMOVING " + image.reference() + "…", false);
+            busy(+1, "removing " + image.reference());
             worker.execute(() -> {
                 CommandEntry result = docker.removeImage(image.dangling() ? image.id() : image.reference());
                 Platform.runLater(() -> {
-                    notice(result.success() ? "REMOVED " + image.reference() : problem(result), !result.success());
+                    busy(-1, null);
+                    notice(result.success() ? "removed " + image.reference() : problem(result), !result.success());
                     refresh();
                 });
             });
@@ -564,12 +624,14 @@ public final class DockerScope extends StackPane {
 
     private void pruneImages() {
         runWithRoot(() -> {
-            notice("SWEEPING DANGLING IMAGES…", false);
+            busy(+1, "sweeping the dangling images");
             worker.execute(() -> {
                 CommandEntry result = docker.pruneImages();
                 long freed = DockerCommands.parseReclaimed(result.output());
                 Platform.runLater(() -> {
-                    notice(result.success() ? "SWEPT  ·  FREED " + Format.bytes(freed) : problem(result), !result.success());
+                    busy(-1, null);
+                    notice(result.success() ? "swept: freed " + Format.bytes(freed) : problem(result),
+                            !result.success());
                     refresh();
                 });
             });
@@ -585,47 +647,58 @@ public final class DockerScope extends StackPane {
         }
     }
 
-    // Console
+    /** The pulse beside the actions: on while anything is out, with what was asked last. */
+    private void busy(int by, String what) {
+        busyCount = Math.max(0, busyCount + by);
+        if (what != null) {
+            working.setText(what);
+        }
+        working.setRunning(busyCount > 0);
+    }
+
+    // The tile under the container
 
     private void setConsoleMode(Console mode) {
         console = mode;
         for (Button tab : new Button[]{logsTab, shellTab, filesTab}) {
-            tab.getStyleClass().remove("mode-toggle-active");
+            tab.getStyleClass().remove("tab-on");
         }
-        (mode == Console.SHELL ? shellTab : mode == Console.FILES ? filesTab : logsTab)
-                .getStyleClass().add("mode-toggle-active");
-        consoleTitle.setText(switch (mode) {
-            case LOGS -> "LOGS";
-            case SHELL -> "SHELL  ·  docker exec";
-            case FILES -> "FILES  ·  READ-ONLY";
+        (mode == Console.SHELL ? shellTab : mode == Console.FILES ? filesTab : logsTab).getStyleClass().add("tab-on");
+        consoleTile.setTitle(switch (mode) {
+            case LOGS -> "logs";
+            case SHELL -> "shell";
+            case FILES -> "files";
         });
-        if (execRow != null) {
-            execRow.setVisible(mode == Console.SHELL);
-            execRow.setManaged(mode == Console.SHELL);
-        }
+        consoleSource.setText(switch (mode) {
+            case LOGS -> "the last 200 lines";
+            case SHELL -> "docker exec: one command at a time";
+            case FILES -> "read only";
+        });
+        show(execRow, mode == Console.SHELL);
         consoleOut.getChildren().clear();
         if (selected == null) {
-            appendConsole("SELECT A CONTAINER.", "prompt-meta");
+            appendConsole("pick a container first", "prompt-meta");
             return;
         }
         switch (mode) {
             case LOGS -> loadLogs(selected);
-            case SHELL -> appendConsole("RUNS ONE COMMAND INSIDE " + selected.name()
-                    + " (docker exec, non-interactive).", "prompt-meta");
+            case SHELL -> appendConsole("runs one command inside " + selected.name() + ", without a terminal",
+                    "prompt-meta");
             case FILES -> browse(selected, containerPath);
         }
     }
 
-    // Looking inside a container
-
     /**
-     * Lists one folder inside the selected container. Read-only: Kubo shows what is in the image and what the
-     * container has written since, and changes nothing - a container is meant to be rebuilt, not edited by hand.
+     * Lists one folder inside the selected container. Read only: Kubo shows what is in the image and what the
+     * container has written since, and changes nothing; a container is meant to be rebuilt, not edited by hand.
      */
     private void browse(DockerContainer container, String path) {
         containerPath = path == null || path.isBlank() ? "/" : path;
         consoleOut.getChildren().clear();
-        appendConsole("READING " + containerPath + "…", "prompt-meta");
+        appendConsole("reading " + containerPath + "…", "prompt-meta");
+        if (docker == null) {
+            return;
+        }
         String asked = containerPath;
         worker.execute(() -> {
             ContainerFiles.Listing listing = docker.browse(container.id(), asked);
@@ -641,37 +714,36 @@ public final class DockerScope extends StackPane {
 
     private void showListing(DockerContainer container, String path, ContainerFiles.Listing listing) {
         consoleOut.getChildren().clear();
-        consoleOut.getChildren().add(label(container.name() + "  ·  " + path, "prompt-command"));
+        consoleOut.getChildren().add(text(container.name() + "  ·  " + path, "prompt-command"));
         if (!path.equals("/")) {
             consoleOut.getChildren().add(row("↑  ..", "prompt-meta", () -> browse(container, parentOf(path))));
         }
         if (listing.failed()) {
-            appendConsole(listing.problem().toUpperCase(Locale.ROOT), "card-problem");
+            appendConsole(lower(listing.problem()), "card-problem");
             return;
         }
         for (RemoteEntry entry : listing.entries()) {
             String mark = entry.isDirectory() ? "▸ " : entry.type() == RemoteEntry.Type.LINK ? "→ " : "  ";
-            String text = mark + entry.name() + (entry.isDirectory() ? "" : "   " + bytes(entry.sizeBytes()));
+            String line = mark + entry.name() + (entry.isDirectory() ? "" : "   " + bytes(entry.sizeBytes()));
             if (entry.isDirectory()) {
-                consoleOut.getChildren().add(row(text, "prompt-output", () -> browse(container, entry.path())));
+                consoleOut.getChildren().add(row(line, "prompt-output", () -> browse(container, entry.path())));
             } else if (ContainerFiles.viewable(entry)) {
-                consoleOut.getChildren().add(row(text, "prompt-output", () -> view(container, entry)));
+                consoleOut.getChildren().add(row(line, "prompt-output", () -> view(container, entry)));
             } else {
-                consoleOut.getChildren().add(label(text, "prompt-meta"));
+                consoleOut.getChildren().add(text(line, "prompt-meta"));
             }
         }
         if (listing.entries().isEmpty()) {
-            appendConsole("THIS FOLDER IS EMPTY.", "prompt-meta");
+            appendConsole("this folder is empty", "prompt-meta");
         }
         if (listing.truncated()) {
-            appendConsole("… ONLY THE FIRST " + ContainerFiles.MAX_ENTRIES + " ENTRIES ARE SHOWN.",
-                    "prompt-meta");
+            appendConsole("only the first " + ContainerFiles.MAX_ENTRIES + " are shown", "prompt-meta");
         }
     }
 
     private void view(DockerContainer container, RemoteEntry entry) {
         consoleOut.getChildren().clear();
-        appendConsole("READING " + entry.path() + "…", "prompt-meta");
+        appendConsole("reading " + entry.path() + "…", "prompt-meta");
         worker.execute(() -> {
             ContainerFiles.FileRead read = docker.readInContainer(container.id(), entry.path());
             Platform.runLater(() -> {
@@ -681,26 +753,24 @@ public final class DockerScope extends StackPane {
                 consoleOut.getChildren().clear();
                 consoleOut.getChildren().add(row("↑  " + parentOf(entry.path()), "prompt-meta",
                         () -> browse(container, parentOf(entry.path()))));
-                consoleOut.getChildren().add(label(entry.path(), "prompt-command"));
+                consoleOut.getChildren().add(text(entry.path(), "prompt-command"));
                 if (read.failed()) {
-                    appendConsole(read.problem().toUpperCase(Locale.ROOT), "card-problem");
+                    appendConsole(lower(read.problem()), "card-problem");
                     return;
                 }
-                appendConsole(read.text().isBlank() ? "THIS FILE IS EMPTY." : read.text().stripTrailing(),
+                appendConsole(read.text().isBlank() ? "this file is empty" : read.text().stripTrailing(),
                         read.text().isBlank() ? "prompt-meta" : "prompt-output");
                 if (entry.sizeBytes() >= ContainerFiles.MAX_VIEW_BYTES) {
-                    appendConsole("… ONLY THE FIRST " + bytes(ContainerFiles.MAX_VIEW_BYTES) + " ARE SHOWN.",
+                    appendConsole("only the first " + bytes(ContainerFiles.MAX_VIEW_BYTES) + " are shown",
                             "prompt-meta");
                 }
             });
         });
     }
 
-    /**
-     * A console line you can click.
-     */
-    private Label row(String text, String styleClass, Runnable action) {
-        Label label = label(text, styleClass);
+    /** A line of the tile you can click. */
+    private Label row(String line, String styleClass, Runnable action) {
+        Label label = text(line, styleClass);
         label.setCursor(javafx.scene.Cursor.HAND);
         label.setOnMouseClicked(event -> action.run());
         return label;
@@ -723,7 +793,10 @@ public final class DockerScope extends StackPane {
 
     private void loadLogs(DockerContainer container) {
         consoleOut.getChildren().clear();
-        appendConsole("READING LAST 200 LINES…", "prompt-meta");
+        appendConsole("reading the last 200 lines…", "prompt-meta");
+        if (docker == null) {
+            return;
+        }
         worker.execute(() -> {
             CommandEntry entry = docker.logs(container.id(), 200);
             Platform.runLater(() -> {
@@ -731,25 +804,27 @@ public final class DockerScope extends StackPane {
                     return;
                 }
                 consoleOut.getChildren().clear();
-                String text = entry.output().isBlank() ? entry.error() : entry.output();
-                appendConsole(text.isBlank() ? "NO LOGS." : text.stripTrailing(),
-                        text.isBlank() ? "prompt-meta" : "prompt-output");
+                String out = entry.output().isBlank() ? entry.error() : entry.output();
+                appendConsole(out.isBlank() ? "it has written nothing" : out.stripTrailing(),
+                        out.isBlank() ? "prompt-meta" : "prompt-output");
             });
         });
     }
 
     private void runExec() {
         String command = execInput.getText().strip();
-        if (command.isEmpty() || selected == null) {
+        if (command.isEmpty() || selected == null || docker == null) {
             return;
         }
         DockerContainer container = selected;
         execInput.clear();
         appendConsole(CLOCK.format(Instant.now()) + "  " + container.name() + " $ " + command, "prompt-command");
         execInput.setDisable(true);
+        busy(+1, "running it in " + container.name());
         worker.execute(() -> {
             CommandEntry entry = docker.exec(container.id(), command);
             Platform.runLater(() -> {
+                busy(-1, null);
                 execInput.setDisable(false);
                 if (!entry.output().isEmpty()) {
                     appendConsole(entry.output().stripTrailing(), "prompt-output");
@@ -763,8 +838,8 @@ public final class DockerScope extends StackPane {
         });
     }
 
-    private void appendConsole(String text, String styleClass) {
-        Label block = new Label(text);
+    private void appendConsole(String line, String styleClass) {
+        Label block = new Label(line);
         block.getStyleClass().add(styleClass);
         block.setWrapText(true);
         block.setMinHeight(Region.USE_PREF_SIZE);
@@ -804,6 +879,7 @@ public final class DockerScope extends StackPane {
         scrim.getStyleClass().add("picker-scrim");
         overlay = new StackPane(scrim, card);
         overlay.setMinSize(0, 0);
+        overlay.setPadding(new Insets(24));
         getChildren().add(overlay);
     }
 
@@ -819,14 +895,12 @@ public final class DockerScope extends StackPane {
         }
     }
 
+    /** The line at the bottom: what happened last, kept until the next thing does. */
     private void notice(String text, boolean error) {
-        notice.setText(text);
-        notice.getStyleClass().setAll("label", "files-notice");
-        if (error) {
-            notice.getStyleClass().add("files-notice-error");
-        }
-        notice.setVisible(true);
-        noticeTimer.playFromStart();
+        statusMessage.setText(text);
+        statusMessage.setUserData(Boolean.TRUE);
+        statusMode.getStyleClass().setAll("label", "status-mode", error ? "status-mode-error" : "status-mode-ok");
+        statusMode.setText(error ? "refused" : "done");
     }
 
     private void switchView(View next) {
@@ -834,201 +908,287 @@ public final class DockerScope extends StackPane {
         cluster.setVisible(next == View.CONTAINERS);
         imagesView.setVisible(next == View.IMAGES);
         networksView.setVisible(next == View.NETWORKS);
-        containersTab.getStyleClass().remove("mode-toggle-active");
-        imagesTab.getStyleClass().remove("mode-toggle-active");
-        networksTab.getStyleClass().remove("mode-toggle-active");
+        for (Button tab : new Button[]{containersTab, imagesTab, networksTab}) {
+            tab.getStyleClass().remove("tab-on");
+        }
         (next == View.CONTAINERS ? containersTab : next == View.IMAGES ? imagesTab : networksTab)
-                .getStyleClass().add("mode-toggle-active");
+                .getStyleClass().add("tab-on");
+        leftTile.setTitle(switch (next) {
+            case CONTAINERS -> "containers";
+            case IMAGES -> "images";
+            case NETWORKS -> "networks";
+        });
+        leftTile.setTag("");
         refresh();
     }
 
     // Building
 
-    private HBox buildHeader() {
+    private HBox buildBar() {
         Label wordmark = com.kubo.ui.RootButton.wordmark();
-        HBox brand = new HBox(wordmark);
-        brand.setAlignment(Pos.BOTTOM_LEFT);
+        Label window = new Label("docker");
+        window.getStyleClass().add("term-window");
+        Label who = new Label(status.usable() ? "engine " + status.version()
+                + (docker != null && docker.needsRoot() ? "  ·  through root" : "") : "docker is not usable here");
+        who.getStyleClass().add("term-window-quiet");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        rootSlot.setAlignment(Pos.CENTER_LEFT);
+        HBox bar = new HBox(14, wordmark, window, who, spacer, rootSlot);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.getStyleClass().add("term-bar");
+        return bar;
+    }
 
-        Label kicker = label("DOCKER.SCOPE", "series");
-        Label versionLabel = label(status.usable() ? "ENGINE v" + status.version()
-                + (docker != null && docker.needsRoot() ? "  ·  VIA ROOT" : "") : "DOCKER UNAVAILABLE", "header-note");
-
-        containersTab.getStyleClass().add("mode-toggle-active");
+    private HBox buildActions() {
+        containersTab.getStyleClass().add("tab-on");
         containersTab.setOnAction(event -> switchView(View.CONTAINERS));
         imagesTab.setOnAction(event -> switchView(View.IMAGES));
         networksTab.setOnAction(event -> switchView(View.NETWORKS));
-        HBox tabs = new HBox(6, containersTab, imagesTab, networksTab);
-        tabs.setAlignment(Pos.CENTER_LEFT);
-
+        Button run = bar("run a container");
+        run.getStyleClass().add("apps-lit");
+        run.setOnAction(event -> showRun());
+        Button free = bar("free space");
+        free.setOnAction(event -> prune());
+        Button reread = bar("re-read");
+        reread.setOnAction(event -> refresh());
+        Button help = bar("?");
+        help.setOnAction(event -> showOverlay(new DockerHelp(this::hideOverlay)));
+        Region rule = new Region();
+        rule.getStyleClass().add("rail-separator");
+        rule.setMinSize(1, 16);
+        rule.setMaxSize(1, 16);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button run = new Button("＋ RUN");
-        run.getStyleClass().add("ghost-button");
-        run.setOnAction(event -> showRun());
-        Button free = new Button("⌁ FREE SPACE");
-        free.getStyleClass().add("ghost-button");
-        free.setOnAction(event -> prune());
-        Button refresh = new Button("↻ REFRESH");
-        refresh.getStyleClass().add("ghost-button");
-        refresh.setOnAction(event -> refresh());
-        Button help = new Button("? HELP");
-        help.getStyleClass().add("ghost-button");
-        help.setOnAction(event -> showOverlay(new DockerHelp(this::hideOverlay)));
-
-        HBox header = new HBox(16, brand, kicker, versionLabel, tabs, spacer, rootSlot, run, free, refresh, help);
-        header.setAlignment(Pos.CENTER_LEFT);
-        header.setPadding(new Insets(22, 40, 10, 36));
-        HBox.setMargin(tabs, new Insets(0, 0, 0, 14));
-        return header;
+        working.setRunning(false);
+        tally.getStyleClass().add("home-muted");
+        tally.setMinWidth(Region.USE_PREF_SIZE);
+        HBox row = new HBox(18, containersTab, imagesTab, networksTab, rule, reread, run, free, help, spacer,
+                working, tally);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().addAll("home-nav", "redis-actions");
+        return row;
     }
 
-    private VBox buildDetails() {
+    private HBox buildBody() {
+        leftTile = new Tile("containers", center).accent("tile-cyan");
+        leftTile.setMinWidth(520);
+        HBox.setHgrow(leftTile, Priority.ALWAYS);
+
+        // The container picked.
+        square.setMinSize(10, 10);
+        square.setMaxSize(10, 10);
+        nameLabel.getStyleClass().add("kpanel-name");
+        nameLabel.setMinWidth(0);
+        stateWord.getStyleClass().add("home-muted");
+        stateWord.setMinWidth(Region.USE_PREF_SIZE);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox head = new HBox(10, square, nameLabel, gap, stateWord);
+        head.setAlignment(Pos.CENTER_LEFT);
         commandValue.setWrapText(true);
-        commandValue.setMinHeight(Region.USE_PREF_SIZE);
-        nameLabel.setWrapText(true);
-        healthBadge.setVisible(false);
-        healthBadge.setManaged(false);
-        HBox nameRow = new HBox(10, nameLabel, healthBadge);
-        nameRow.setAlignment(Pos.CENTER_LEFT);
+        facts.getChildren().setAll(fact("image", imageValue), fact("state", stateValue), fact("restart", restartValue),
+                fact("runs", commandValue), fact("id", idValue));
 
-        GridPane grid = new GridPane();
-        grid.setHgap(16);
-        grid.setVgap(9);
-        String[] names = {"IMAGE", "STATE", "RESTART"};
-        Label[] values = {imageValue, stateValue, restartValue};
-        for (int i = 0; i < names.length; i++) {
-            grid.add(label(names[i], "metric-label"), 0, i);
-            grid.add(values[i], 1, i);
-        }
-
-        startButton.setOnAction(event -> act("START", docker::start));
-        stopButton.setOnAction(event -> act("STOP", docker::stop));
-        restartButton.setOnAction(event -> act("RESTART", docker::restart));
+        startButton.setOnAction(event -> act("start", docker::start));
+        stopButton.setOnAction(event -> act("stop", docker::stop));
+        restartButton.setOnAction(event -> act("restart", docker::restart));
+        deleteButton.getStyleClass().add("port-danger");
         deleteButton.setOnAction(event -> delete());
         restartStackButton.setOnAction(event -> {
             if (selected != null) {
                 restartStack(selected.project());
             }
         });
-        restartStackButton.setVisible(false);
-        restartStackButton.setManaged(false);
-        HBox actionRow = new HBox(10, startButton, stopButton, restartButton);
-        actionRow.setAlignment(Pos.CENTER_LEFT);
-        HBox deleteRow = new HBox(12, deleteButton, restartStackButton);
-        deleteRow.setAlignment(Pos.CENTER_LEFT);
+        show(restartStackButton, false);
+        HBox actions = new HBox(18, startButton, stopButton, restartButton, deleteButton, restartStackButton);
+        actions.setAlignment(Pos.CENTER_LEFT);
         actionStatus.setWrapText(true);
         actionStatus.setMinHeight(Region.USE_PREF_SIZE);
+        show(actionStatus, false);
 
-        VBox column = new VBox(6,
-                label("CONTAINER", "series"), nameRow, idLabel, grid,
-                label("COMMAND", "metric-label"), commandValue,
-                label("ACTIONS", "series"), actionRow, deleteRow, actionStatus,
-                label("PORTS", "series"), portsBox,
-                label("VOLUMES", "series"), mountsBox,
-                label("ENVIRONMENT", "series"), envBox);
-        VBox.setMargin(nameRow, new Insets(10, 0, 0, 0));
-        VBox.setMargin(grid, new Insets(14, 0, 4, 0));
-        marginBefore(column, "ACTIONS", 20);
-        VBox.setMargin(actionRow, new Insets(4, 0, 0, 0));
-        marginBefore(column, "PORTS", 22);
-        marginBefore(column, "VOLUMES", 20);
-        marginBefore(column, "ENVIRONMENT", 20);
+        pickedBox.getChildren().setAll(new VBox(7, head, facts), rule(), new VBox(8, actions, actionStatus),
+                part("ports", portsBox), part("volumes", mountsBox), part("environment", envBox));
+        VBox column = new VBox(pickedBox, emptyPick);
+        column.setMinWidth(0);
+        ScrollPane pickedScroll = scroll(column);
+        containerTile = new Tile("container", pickedScroll).accent("tile-violet");
+        containerTile.setMinHeight(240);
+        VBox.setVgrow(containerTile, Priority.ALWAYS);
 
-        ScrollPane scroll = new ScrollPane(column);
-        scroll.setFitToWidth(true);
-        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        column.setPadding(new Insets(20, 34, 24, 14));
-        VBox holder = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-        holder.setPrefWidth(346);
-        holder.setMinWidth(300);
-        return holder;
-    }
-
-    private static void marginBefore(VBox column, String seriesText, double top) {
-        for (javafx.scene.Node node : column.getChildren()) {
-            if (node instanceof Label label && label.getText().equals(seriesText)
-                    && label.getStyleClass().contains("series")) {
-                VBox.setMargin(node, new Insets(top, 0, 4, 0));
-                return;
-            }
-        }
-    }
-
-    private VBox buildConsole() {
-        logsTab.getStyleClass().add("mode-toggle-active");
+        // Its logs, a shell into it, or its files.
+        logsTab.getStyleClass().add("tab-on");
         logsTab.setOnAction(event -> setConsoleMode(Console.LOGS));
         shellTab.setOnAction(event -> setConsoleMode(Console.SHELL));
         filesTab.setOnAction(event -> setConsoleMode(Console.FILES));
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label hint = label("LOGS = LAST 200 LINES (REFRESH TO UPDATE)  ·  SHELL RUNS ONE COMMAND INSIDE THE "
-                + "CONTAINER  ·  EVERY COMMAND IS LISTED IN THE LOGS", "metric-label");
-        HBox tabs = new HBox(10, consoleTitle, logsTab, shellTab, filesTab, spacer, hint);
+        consoleSource.getStyleClass().add("home-muted");
+        consoleSource.setMinWidth(0);
+        Region tabGap = new Region();
+        HBox.setHgrow(tabGap, Priority.ALWAYS);
+        HBox tabs = new HBox(16, logsTab, shellTab, filesTab, tabGap, consoleSource);
         tabs.setAlignment(Pos.CENTER_LEFT);
-
         consoleScroll.setFitToWidth(true);
         consoleScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        consoleScroll.getStyleClass().add("track-scroll");
         VBox.setVgrow(consoleScroll, Priority.ALWAYS);
-
-        Label sign = label("$", "prompt-sign");
-        execInput.getStyleClass().add("prompt-input");
-        execInput.setPromptText("run a command inside the container");
+        Label sign = new Label("$");
+        sign.getStyleClass().add("prompt-sign");
+        execInput.getStyleClass().add("kfind");
+        execInput.setPromptText("a command to run inside the container");
         execInput.setOnAction(event -> runExec());
         HBox.setHgrow(execInput, Priority.ALWAYS);
         execRow = new HBox(10, sign, execInput);
         execRow.setAlignment(Pos.CENTER_LEFT);
-        execRow.setVisible(false);
-        execRow.setManaged(false);
+        show(execRow, false);
+        VBox consoleBox = new VBox(8, tabs, consoleScroll, execRow);
+        consoleTile = new Tile("logs", consoleBox).accent("tile-green");
+        consoleTile.setMinHeight(200);
+        consoleTile.setPrefHeight(300);
+        VBox.setVgrow(consoleTile, Priority.ALWAYS);
 
-        VBox console = new VBox(8, tabs, consoleScroll, execRow);
-        console.getStyleClass().add("prompt-panel");
-        console.setPadding(new Insets(12, 40, 14, 36));
-        console.setPrefHeight(220);
-        console.setMinHeight(150);
-        return console;
+        VBox right = new VBox(18, containerTile, consoleTile);
+        right.setMinWidth(360);
+        right.setPrefWidth(440);
+        right.setMaxWidth(500);
+
+        HBox body = new HBox(18, leftTile, right);
+        body.getStyleClass().add("tiles");
+        return body;
     }
 
-    private static Button tab(String text) {
-        Button button = new Button(text);
-        button.getStyleClass().add("mode-toggle");
-        button.setFocusTraversable(false);
-        button.setMinWidth(Region.USE_PREF_SIZE);
-        return button;
+    private HBox buildStatus() {
+        statusMode.getStyleClass().addAll("status-mode", "status-mode-ok");
+        statusMessage.getStyleClass().add("status-message");
+        statusMessage.setMinWidth(0);
+        readLabel.getStyleClass().add("status-fact");
+        Label engine = new Label(status.usable() ? "engine " + status.version() : "no engine");
+        engine.getStyleClass().add("status-fact");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox line = new HBox(14, statusMode, statusMessage, spacer, engine, readLabel);
+        line.setAlignment(Pos.CENTER_LEFT);
+        line.getStyleClass().add("status-line");
+        return line;
     }
 
-    private static Button actionButton(String text, String styleClass) {
-        Button button = new Button(text);
-        button.getStyleClass().add(styleClass);
-        if (styleClass.equals("primary-button") || styleClass.equals("danger-button")) {
-            button.getStyleClass().add("compact-button");
+    /** A part of the container tile: a small heading, then its rows. */
+    private static VBox part(String name, Node rows) {
+        Label title = new Label(name);
+        title.getStyleClass().add("fetch-key");
+        return new VBox(6, title, rows);
+    }
+
+    private static HBox fact(String key, Label value) {
+        Label name = new Label(key);
+        name.getStyleClass().add("fetch-key");
+        name.setMinWidth(62);
+        value.setMinWidth(0);
+        value.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(value, Priority.ALWAYS);
+        HBox row = new HBox(10, name, value);
+        row.setAlignment(Pos.TOP_LEFT);
+        return row;
+    }
+
+    private static Region rule() {
+        Region rule = new Region();
+        rule.getStyleClass().add("fetch-rule");
+        rule.setMinHeight(1);
+        rule.setMaxHeight(1);
+        return rule;
+    }
+
+    private static ScrollPane scroll(Node content) {
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("track-scroll");
+        return scroll;
+    }
+
+    private static Color colour(DockerContainer container) {
+        if (container.health() == Health.UNHEALTHY) {
+            return STOPPED;
         }
+        if (container.health() == Health.STARTING) {
+            return AMBER;
+        }
+        return container.state().isRunning() ? RUNNING : STOPPED;
+    }
+
+    private static Button bar(String text) {
+        Button button = new Button(text);
+        button.getStyleClass().add("ghost-button");
         button.setFocusTraversable(false);
         button.setMinWidth(Region.USE_PREF_SIZE);
+        button.setMnemonicParsing(false);
         return button;
+    }
+
+    private static Label value() {
+        Label label = new Label("–");
+        label.getStyleClass().add("fetch-value");
+        label.setMnemonicParsing(false);
+        return label;
+    }
+
+    private static Label valueOf(String text) {
+        Label label = value();
+        label.setText(text);
+        return label;
+    }
+
+    private static Label muted(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("home-muted");
+        label.setWrapText(true);
+        return label;
+    }
+
+    private static Label text(String line, String styleClass) {
+        Label label = new Label(line);
+        label.getStyleClass().add(styleClass);
+        return label;
+    }
+
+    private static void say(Label label, String line, boolean bad) {
+        label.getStyleClass().setAll("label", bad ? "kstatus-problem" : "kstatus-note");
+        label.setText(line);
+        show(label, line != null && !line.isEmpty());
+    }
+
+    private static void show(Node node, boolean shown) {
+        if (node != null) {
+            node.setVisible(shown);
+            node.setManaged(shown);
+        }
     }
 
     private static String problem(CommandEntry entry) {
         String error = entry.error().strip();
         if (!error.isEmpty()) {
-            return error.lines().findFirst().orElse("").toUpperCase(Locale.ROOT);
+            return lower(error.lines().findFirst().orElse(""));
         }
-        return entry.ran() ? "FAILED WITH EXIT CODE " + entry.exitCode() : "COULD NOT RUN";
+        return entry.ran() ? "it ended with exit code " + entry.exitCode() : "it could not run";
     }
 
-    private static String clip(String text) {
-        return text.length() > 42 ? "…" + text.substring(text.length() - 41) : text;
+    private static String lower(String line) {
+        if (line == null || line.isEmpty()) {
+            return "";
+        }
+        if (line.length() > 1 && Character.isUpperCase(line.charAt(1))) {
+            return line;
+        }
+        return Character.toLowerCase(line.charAt(0)) + line.substring(1);
+    }
+
+    private static String clip(String line) {
+        return line.length() > 42 ? "…" + line.substring(line.length() - 41) : line;
     }
 
     private static String web(Color color) {
         return String.format(Locale.ROOT, "#%02x%02x%02x",
                 Math.round(color.getRed() * 255), Math.round(color.getGreen() * 255), Math.round(color.getBlue() * 255));
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
     }
 
     // Previews reach in through these.
@@ -1038,12 +1198,7 @@ public final class DockerScope extends StackPane {
     }
 
     void selectForPreview(DockerContainer container, ContainerDetails details) {
-        selected = container;
-        cluster.select(container.id());
-        nameLabel.setText(container.name());
-        idLabel.setText(container.shortId() + (container.inStack() ? "  ·  " + container.project() : ""));
-        imageValue.setText(container.image());
-        updateSelected(container);
+        showContainer(container);
         commandValue.setText(details.command());
         restartValue.setText(details.restartPolicy());
         fillPorts(details.ports());
@@ -1060,9 +1215,9 @@ public final class DockerScope extends StackPane {
         showListing(selected, path, listing);
     }
 
-    void showLogsForPreview(String text) {
+    void showLogsForPreview(String line) {
         consoleOut.getChildren().clear();
-        appendConsole(text, "prompt-output");
+        appendConsole(line, "prompt-output");
     }
 
     void showImagesForPreview(List<com.kubo.model.docker.DockerImage> images) {
@@ -1080,5 +1235,12 @@ public final class DockerScope extends StackPane {
         cluster.setVisible(next == View.CONTAINERS);
         imagesView.setVisible(next == View.IMAGES);
         networksView.setVisible(next == View.NETWORKS);
+        leftTile.setTitle(next == View.IMAGES ? "images" : next == View.NETWORKS ? "networks" : "containers");
+        leftTile.setTag("");
+        for (Button tab : new Button[]{containersTab, imagesTab, networksTab}) {
+            tab.getStyleClass().remove("tab-on");
+        }
+        (next == View.CONTAINERS ? containersTab : next == View.IMAGES ? imagesTab : networksTab)
+                .getStyleClass().add("tab-on");
     }
 }

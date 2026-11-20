@@ -1,267 +1,211 @@
 package com.kubo.ui.network;
 
 import com.kubo.model.network.Identity;
+import com.kubo.model.network.ProbeReading;
 import com.kubo.model.tools.Tool;
-import com.kubo.ui.Pulse;
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
- * Asking the questions the left panel could only answer with a list: does the gateway reply, do these resolvers
- * resolve, where does the traffic stop.
+ * Asking the network a question from the server: does the gateway answer, do the resolvers resolve, where does
+ * the traffic to somewhere stop, is a port open over there. Each question is a tile; the answer comes under them,
+ * in one coloured line first, the route as a chain of hops, and what the tool printed folded below.
  *
- * <p>Every button here needs a tool the server may not have. A button whose tool is missing is disabled and says
- * which one and where to get it, rather than running something that fails with a message about a command not
- * being found.
+ * <p>A tile whose tool the server lacks is locked and says which one under the pointer; the tools button opens
+ * the card that adds it.
  */
-final class DiagnosticsCard extends VBox {
+final class DiagnosticsCard extends KuboCard {
 
     interface Hands {
         /** Runs one probe and hands back what the server printed. */
-        void probe(String title, java.util.function.Supplier<String> command,
-                   java.util.function.Consumer<String> done);
+        void probe(String title, Supplier<String> command, java.util.function.Consumer<String> done);
 
-        /** Opens the tools card, for the buttons that cannot work yet. */
+        /** Opens the tools card, for the tiles that cannot work yet. */
         void openTools();
     }
-
-    private final TextArea output = new TextArea();
-    private final Pulse pulse = new Pulse();
-    private final Label heading = new Label();
-    /** The answer in one line, coloured, above the raw text. */
-    private final Label verdict = new Label();
-    private ScrollPane scroll;
-    /** A trace, hop by hop, when the question was the route. */
-    private final com.kubo.ui.Chain route = new com.kubo.ui.Chain();
 
     /** How to read what a probe printed. */
     private enum Reading { PING, ROUTE, PORT, RAW }
 
+    private final Set<Tool> tools;
+    private final Hands hands;
+    private final Label verdict = new Label();
+    private final com.kubo.ui.Chain route = new com.kubo.ui.Chain();
+    private final TextArea output = new TextArea();
+    private final Button showRaw = ghost("what it printed");
+    private final VBox answer;
+    private String asked = "";
+
     DiagnosticsCard(Identity identity, Set<Tool> tools, Hands hands, Runnable onClose) {
-        getStyleClass().addAll("float-card", "help-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(14);
-        setPadding(new Insets(24, 30, 24, 28));
+        super(Glyph.Kind.PULSE, GREEN, "check the server's connection", "ask the network a question, see where it "
+                + "stops", onClose);
+        this.tools = tools;
+        this.hands = hands;
+        setPrefWidth(700);
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button tooling = new Button("TOOLS");
-        tooling.getStyleClass().addAll("ghost-button", "compact-button");
-        tooling.setFocusTraversable(false);
-        tooling.setOnAction(event -> hands.openTools());
-        Button close = new Button("✕");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        HBox header = new HBox(12, label("CHECK THE SERVER'S OWN CONNECTION", "card-title"), spacer,
-                tooling, close);
-        header.setAlignment(Pos.CENTER_LEFT);
-
-        VBox body = new VBox(16);
-
-        // Reaching out
-        body.getChildren().add(label("DOES IT ANSWER", "series"));
-        FlowPane reach = new FlowPane(8, 8);
-        String gateway = identity.defaultRoute().map(route -> route.gateway()).orElse("");
+        // Does it answer.
+        FlowPane reach = new FlowPane(10, 10);
+        String gateway = identity.defaultRoute().map(r -> r.gateway()).orElse("");
         if (!gateway.isBlank()) {
-            // The address on the button: which gateway is being asked is half of what the answer means.
-            reach.getChildren().add(probeButton("PING THE GATEWAY  ·  " + gateway, Tool.PING, tools, hands,
-                    () -> com.kubo.tools.ProbeCommands.ping(gateway),
-                    "Ping the gateway " + gateway, Reading.PING));
+            reach.getChildren().add(probe(Glyph.Kind.LINK, "the gateway", gateway, Tool.PING,
+                    () -> com.kubo.tools.ProbeCommands.ping(gateway), "ping the gateway " + gateway, Reading.PING));
         }
-        reach.getChildren().add(probeButton("PING 1.1.1.1", Tool.PING, tools, hands,
-                () -> com.kubo.tools.ProbeCommands.ping("1.1.1.1"), "Ping 1.1.1.1", Reading.PING));
-        body.getChildren().add(reach);
-        body.getChildren().add(note(gateway.isBlank()
-                ? "No default route, so there is no gateway to try."
-                : "The gateway is the first thing outside this machine. If it does not answer, nothing else will."));
+        reach.getChildren().add(probe(Glyph.Kind.GLOBE, "the internet", "ping 1.1.1.1", Tool.PING,
+                () -> com.kubo.tools.ProbeCommands.ping("1.1.1.1"), "ping 1.1.1.1", Reading.PING));
+        section("does it answer", gateway.isBlank() ? "no default route: there is no gateway to try."
+                : "the gateway is the first machine outside this one. if it does not answer, nothing else will.",
+                reach);
 
-        // Resolvers
-        body.getChildren().add(label("DO THE RESOLVERS RESOLVE", "series"));
-        TextField name = new TextField("example.com");
-        name.getStyleClass().add("card-field");
-        name.setPrefColumnCount(18);
-        FlowPane resolvers = new FlowPane(8, 8);
+        // The resolvers.
+        Field name = Field.text(null, "a name to look up", "example.com");
+        name.setMaxWidth(300);
+        FlowPane resolvers = new FlowPane(10, 10);
         for (String server : identity.resolvers().servers()) {
-            resolvers.getChildren().add(probeButton("ASK " + server, Tool.DIG, tools, hands,
-                    () -> com.kubo.tools.ProbeCommands.dig(name.getText(), server),
-                    "Ask " + server, Reading.RAW));
+            resolvers.getChildren().add(probe(Glyph.Kind.SERVER, "ask " + server, "", Tool.DIG,
+                    () -> com.kubo.tools.ProbeCommands.dig(name.text(), server), "ask " + server, Reading.RAW));
         }
         if (identity.resolvers().servers().isEmpty()) {
-            resolvers.getChildren().add(probeButton("ASK THE DEFAULT RESOLVER", Tool.DIG, tools, hands,
-                    () -> com.kubo.tools.ProbeCommands.dig(name.getText(), ""), "Ask the default resolver",
-                    Reading.RAW));
+            resolvers.getChildren().add(probe(Glyph.Kind.SERVER, "the default resolver", "", Tool.DIG,
+                    () -> com.kubo.tools.ProbeCommands.dig(name.text(), ""), "ask the default resolver", Reading.RAW));
         }
-        HBox dnsRow = new HBox(10, label("NAME", "metric-label"), name);
-        dnsRow.setAlignment(Pos.CENTER_LEFT);
-        body.getChildren().addAll(dnsRow, resolvers);
-        body.getChildren().add(note("The left panel lists these. This asks them a question and shows the answer."));
+        section("do the resolvers resolve", "the left panel lists them; this asks each one the name and shows "
+                + "the answer.", new VBox(10, name, resolvers));
 
-        // Anything else
-        body.getChildren().add(label("SOMEWHERE ELSE", "series"));
-        TextField target = new TextField();
-        target.getStyleClass().add("card-field");
-        target.setPromptText("an address or a host name");
-        target.setPrefColumnCount(20);
-        HBox row = new HBox(8, target,
-                probeButton("PING", Tool.PING, tools, hands,
-                        () -> com.kubo.tools.ProbeCommands.ping(target.getText()), "Ping", Reading.PING),
-                probeButton("TRACE THE ROUTE", Tool.MTR, tools, hands,
-                        () -> com.kubo.tools.ProbeCommands.route(target.getText()), "Trace the route",
-                        Reading.ROUTE),
-                probeButton("WHO OWNS IT", Tool.WHOIS, tools, hands,
-                        () -> com.kubo.tools.ProbeCommands.whois(target.getText()), "Who owns it", Reading.RAW));
-        row.setAlignment(Pos.CENTER_LEFT);
-        body.getChildren().add(row);
+        // Somewhere else.
+        Field target = Field.text(null, "an address or a host name", "");
+        Field port = Field.text(null, "443", "");
+        port.setPrefWidth(90);
+        port.setMaxWidth(90);
+        port.setMinWidth(90);
+        HBox fields = new HBox(10, target, port);
+        HBox.setHgrow(target, Priority.ALWAYS);
+        FlowPane elsewhere = new FlowPane(10, 10);
+        elsewhere.getChildren().addAll(
+                probe(Glyph.Kind.PULSE, "ping", "does it answer", Tool.PING,
+                        () -> com.kubo.tools.ProbeCommands.ping(target.text()), "ping " + target.text(), Reading.PING),
+                probe(Glyph.Kind.ARROWS, "trace the route", "where it stops", Tool.MTR,
+                        () -> com.kubo.tools.ProbeCommands.route(target.text()), "the route", Reading.ROUTE),
+                probe(Glyph.Kind.EYE, "who owns it", "whois", Tool.WHOIS,
+                        () -> com.kubo.tools.ProbeCommands.whois(target.text()), "who owns it", Reading.RAW),
+                probe(Glyph.Kind.PORT, "check the port", "open or not", null,
+                        () -> com.kubo.tools.ProbeCommands.checkPort(target.text(), number(port)), "the port",
+                        Reading.PORT));
+        section("somewhere else", "a refused port means the machine answered and nothing listens there. no answer "
+                + "at all means something in between drops it. checking a port needs no tool: bash does it.",
+                new VBox(10, fields, elsewhere));
 
-        // One port, which tells a service that is down from a firewall that is in the way.
-        TextField port = new TextField();
-        port.getStyleClass().add("card-field");
-        port.setPromptText("443");
-        port.setPrefColumnCount(5);
-        HBox portRow = new HBox(8, label("PORT", "metric-label"), port,
-                probeButton("CHECK THE PORT", null, tools, hands,
-                        () -> com.kubo.tools.ProbeCommands.checkPort(target.getText(), portNumber(port)),
-                        "Check the port", Reading.PORT));
-        portRow.setAlignment(Pos.CENTER_LEFT);
-        body.getChildren().addAll(portRow, note("A refusal means the machine answered and nothing listens there. "
-                + "No answer at all means something in between is dropping it. Needs no tool: bash does it."));
-
-        heading.getStyleClass().add("metric-label");
-        output.setEditable(false);
-        output.setWrapText(false);
-        output.getStyleClass().add("redis-diagnostic-output");
-        output.setPrefRowCount(12);
-        output.setText("Nothing asked yet.");
+        // The answer.
         verdict.setWrapText(true);
-        verdict.setMaxWidth(700);
         verdict.setMinHeight(Region.USE_PREF_SIZE);
-        verdict.setVisible(false);
-        verdict.setManaged(false);
+        verdict.getStyleClass().add("kverdict");
         route.setVisible(false);
         route.setManaged(false);
-        body.getChildren().addAll(heading, pulse, verdict, route, output);
-
-        scroll = new ScrollPane(body);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("plain-scroll");
-        scroll.setPrefViewportHeight(520);
-        scroll.setMaxWidth(760);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-
-        getChildren().addAll(header, scroll);
-    }
-
-    /**
-     * A button that runs a probe, or says which tool it is waiting for.
-     */
-    private Button probeButton(String text, Tool needs, Set<Tool> tools, Hands hands,
-                               java.util.function.Supplier<String> command, String title, Reading reading) {
-        Button button = new Button(text);
-        button.getStyleClass().addAll("rail-button", "compact-button");
-        button.setFocusTraversable(false);
-        if (needs != null && !tools.contains(needs)) {
-            button.setDisable(true);
-            button.setTooltip(new javafx.scene.control.Tooltip(
-                    "This needs " + needs.binary() + ", which this server does not have. Open TOOLS to add it."));
-            button.setText(text + "  ·  NEEDS " + needs.binary().toUpperCase(java.util.Locale.ROOT));
-            return button;
-        }
-        button.setOnAction(event -> {
-            heading.setText(title.toUpperCase(java.util.Locale.ROOT));
-            output.setText("");
-            verdict.setVisible(false);
-            verdict.setManaged(false);
-            route.setVisible(false);
-            route.setManaged(false);
-            pulse.setRunning(true);
-            hands.probe(title, command, answer -> {
-                pulse.setRunning(false);
-                show(reading, answer);
-            });
+        output.setEditable(false);
+        output.setWrapText(false);
+        output.setPrefRowCount(8);
+        output.getStyleClass().add("redis-diagnostic-output");
+        output.setVisible(false);
+        output.setManaged(false);
+        showRaw.setOnAction(event -> {
+            boolean shown = !output.isVisible();
+            output.setVisible(shown);
+            output.setManaged(shown);
+            showRaw.setText(shown ? "hide what it printed" : "what it printed");
         });
-        return button;
+        answer = section("the answer", new VBox(10, verdict, route, showRaw, output));
+        answer.setVisible(false);
+        answer.setManaged(false);
+
+        secondary("tools", hands::openTools);
     }
 
-    private static int portNumber(TextField field) {
+    /** A question as a tile; locked, with the missing tool named, when the server cannot ask it. */
+    private VBox probe(Glyph.Kind icon, String title, String line, Tool needs, Supplier<String> command,
+                       String heading, Reading reading) {
+        String locked = needs != null && !tools.contains(needs) ? "needs " + needs.binary()
+                + ", which this server does not have: the tools button adds it" : null;
+        return actionTile(icon, title, locked != null ? "needs " + needs.binary() : line, GREEN, locked, () -> {
+            asked = heading;
+            say(Tone.WORKING, "asking: " + heading);
+            hands.probe(heading, command, printed -> show(reading, printed));
+        });
+    }
+
+    private static int number(Field field) {
         try {
-            return Integer.parseInt(field.getText().strip());
+            return Integer.parseInt(field.text().strip());
         } catch (NumberFormatException notANumber) {
             return 0;
         }
     }
 
-    /**
-     * The raw answer, and above it what it means: a coloured line for a ping or a port, the route as a chain of
-     * hops for a trace.
-     */
-    private void show(Reading reading, String answer) {
-        output.setText(answer);
+    /** The answer: a coloured line for what it means, the route as a chain, what was printed folded under. */
+    private void show(Reading reading, String printed) {
+        answer.setVisible(true);
+        answer.setManaged(true);
+        output.setText(printed);
+        route.setVisible(false);
+        route.setManaged(false);
+        say(Tone.DONE, asked);
         switch (reading) {
             case PING -> {
-                com.kubo.model.network.ProbeReading.Ping ping = com.kubo.model.network.ProbeReading.Ping.parse(answer);
-                say(ping.sentence(), ping.verdict());
+                ProbeReading.Ping ping = ProbeReading.Ping.parse(printed);
+                judge(ping.sentence(), ping.verdict());
             }
             case PORT -> {
-                com.kubo.model.network.ProbeReading.PortState state =
-                        com.kubo.model.network.ProbeReading.PortState.parse(answer);
-                say(state.word() + "  ·  " + state.meaning(), state.verdict());
+                ProbeReading.PortState state = ProbeReading.PortState.parse(printed);
+                judge(state.word() + "  ·  " + state.meaning(), state.verdict());
             }
-            case ROUTE -> drawRoute(answer);
-            case RAW -> {
-                // A resolver's answer or a whois is read by the person asking; nothing to judge.
-            }
+            case ROUTE -> drawRoute(printed);
+            case RAW -> judge(firstLine(printed), ProbeReading.Verdict.UNKNOWN);
         }
     }
 
-    private void say(String text, com.kubo.model.network.ProbeReading.Verdict how) {
-        verdict.setText(text);
-        verdict.getStyleClass().setAll("label", switch (how) {
-            case GOOD -> "card-success";
-            case SLOW -> "card-warning";
-            case BAD -> "card-problem";
-            case UNKNOWN -> "card-note";
-        });
-        verdict.setVisible(true);
-        verdict.setManaged(true);
+    private void judge(String text, ProbeReading.Verdict how) {
+        verdict.setText(lower(text));
+        Color colour = switch (how) {
+            case GOOD -> GREEN;
+            case SLOW -> AMBER;
+            case BAD -> RED;
+            case UNKNOWN -> Color.web("#d2d2de");
+        };
+        verdict.setStyle("-fx-text-fill: " + hex(colour) + ";");
     }
 
     /** The trace as a chain: this server, then each hop, red from where nothing answers any more. */
-    private void drawRoute(String answer) {
-        java.util.List<com.kubo.model.network.ProbeReading.Hop> hops =
-                com.kubo.model.network.ProbeReading.hops(answer);
+    private void drawRoute(String printed) {
+        java.util.List<ProbeReading.Hop> hops = ProbeReading.hops(printed);
         if (hops.isEmpty()) {
-            say("mtr printed no hop Kubo could read. The answer is below.",
-                    com.kubo.model.network.ProbeReading.Verdict.UNKNOWN);
+            judge("mtr printed no hop kubo could read: what it printed is below", ProbeReading.Verdict.UNKNOWN);
             return;
         }
         java.util.List<com.kubo.ui.Chain.Link> links = new java.util.ArrayList<>();
-        links.add(new com.kubo.ui.Chain.Link("FROM", "this server", "", com.kubo.ui.Chain.State.WORKS, null));
+        links.add(new com.kubo.ui.Chain.Link("from", "this server", "", com.kubo.ui.Chain.State.WORKS, null));
         boolean stopped = false;
         for (int i = 0; i < hops.size(); i++) {
-            com.kubo.model.network.ProbeReading.Hop hop = hops.get(i);
-            com.kubo.model.network.ProbeReading.Verdict judged = com.kubo.model.network.ProbeReading.judge(hops, i);
-            if (judged == com.kubo.model.network.ProbeReading.Verdict.BAD) {
-                // Every silent hop after the break says the same thing; one red link is the answer.
-                links.add(new com.kubo.ui.Chain.Link("HOP " + hop.number(), "no answer",
-                        com.kubo.model.network.ProbeReading.note(hops, i), com.kubo.ui.Chain.State.BROKEN, null));
+            ProbeReading.Hop hop = hops.get(i);
+            ProbeReading.Verdict judged = ProbeReading.judge(hops, i);
+            if (judged == ProbeReading.Verdict.BAD) {
+                links.add(new com.kubo.ui.Chain.Link("hop " + hop.number(), "no answer", ProbeReading.note(hops, i),
+                        com.kubo.ui.Chain.State.BROKEN, null));
                 stopped = true;
                 break;
             }
-            links.add(new com.kubo.ui.Chain.Link("HOP " + hop.number(), hop.silent() ? "a quiet router" : hop.host(),
-                    com.kubo.model.network.ProbeReading.note(hops, i), switch (judged) {
+            links.add(new com.kubo.ui.Chain.Link("hop " + hop.number(), hop.silent() ? "a quiet router" : hop.host(),
+                    ProbeReading.note(hops, i), switch (judged) {
                         case GOOD -> com.kubo.ui.Chain.State.WORKS;
                         case SLOW -> com.kubo.ui.Chain.State.WARNS;
                         default -> com.kubo.ui.Chain.State.UNKNOWN;
@@ -270,31 +214,22 @@ final class DiagnosticsCard extends VBox {
         route.setLinks(links);
         route.setVisible(true);
         route.setManaged(true);
-        say(stopped ? "The route stops before it gets there: nothing answers from the red hop on. The hop above it is the "
-                        + "last one that did."
-                        : "It gets there, in " + hops.size() + (hops.size() == 1 ? " hop." : " hops."),
-                stopped ? com.kubo.model.network.ProbeReading.Verdict.BAD
-                        : com.kubo.model.network.ProbeReading.Verdict.GOOD);
+        judge(stopped ? "it stops before it gets there: the hop above the red one is the last that answered"
+                : "it gets there, in " + hops.size() + (hops.size() == 1 ? " hop" : " hops"),
+                stopped ? ProbeReading.Verdict.BAD : ProbeReading.Verdict.GOOD);
     }
 
     /** Only for the previews: an answer already in, without a server. */
-    void showForPreview(String title, boolean trace, String answer) {
-        heading.setText(title.toUpperCase(java.util.Locale.ROOT));
-        show(trace ? Reading.ROUTE : Reading.PING, answer);
-        scroll.setVvalue(1);
+    void showForPreview(String title, boolean trace, String printed) {
+        asked = title.toLowerCase(java.util.Locale.ROOT);
+        show(trace ? Reading.ROUTE : Reading.PING, printed);
     }
 
-    private static Label note(String text) {
-        Label label = label(text, "card-note");
-        label.setWrapText(true);
-        label.setMaxWidth(700);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
+    private static String firstLine(String text) {
+        return text == null ? "" : text.strip().lines().findFirst().orElse("");
     }
 
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    private static String lower(String text) {
+        return text.isEmpty() ? text : Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

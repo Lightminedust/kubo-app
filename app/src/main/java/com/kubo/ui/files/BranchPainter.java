@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.ui.BranchCamera;
 
 import com.kubo.model.files.RemoteEntry;
@@ -146,9 +148,9 @@ final class BranchPainter {
         int dropColumn = dropTarget == null ? -1 : tree.columnOf(dropTarget);
         Color dropColor = dropProblem == null ? LOCAL : ALERT;
         String dropCaption = dropTarget == null ? "" : dropProblem != null ? "·  " + dropProblem
-                : "·  DROP TO SEND HERE";
+                : t("·  drop to send here");
         boolean space = dropTarget == null && shownSpace >= 1 && shownSpace < columns.size() && spaceAlpha > 0.01;
-        String spaceCaption = "·  CLICK: NEW FILE  ·  NEW FOLDER  ·  PERMISSIONS";
+        String spaceCaption = t("·  click: new file  ·  new folder  ·  permissions");
         if (space) {
             drawSpace(gc, shownSpace, width, true, FOLDER, spaceAlpha, spaceCaption);
         }
@@ -255,7 +257,7 @@ final class BranchPainter {
             gc.strokeLine(x, y, x, y + mark * corner[3]);
         }
         Column column = tree.column(k);
-        String name = column.directory.path().equals("/") ? "ROOT" : column.directory.name().toUpperCase(Locale.ROOT);
+        String name = column.directory.path().equals("/") ? "root" : column.directory.name();
         // Above the folder's first entry, where no name of this column or the previous one reaches.
         double captionX = Math.max(left + 12, sx(columnX(k)) - 6);
         double captionY = Math.max(top + 18, HEADER_HEIGHT + 14);
@@ -290,7 +292,7 @@ final class BranchPainter {
         gc.setFont(CHIP_FONT);
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
-        gc.fillText(dropTarget.name().toUpperCase(Locale.ROOT) + "  " + caption, point[0] + ring + 12, point[1] - ring - 4);
+        gc.fillText(dropTarget.name() + "  " + caption, point[0] + ring + 12, point[1] - ring - 4);
     }
 
     /**
@@ -382,8 +384,8 @@ final class BranchPainter {
             gc.setFont(SMALL_FONT);
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setTextBaseline(VPos.CENTER);
-            String message = failed ? column.error.toUpperCase(Locale.ROOT)
-                    : column.entries.isEmpty() ? "EMPTY FOLDER" : "NOTHING TO SHOW WITH THIS FILTER";
+            String message = failed ? column.error
+                    : column.entries.isEmpty() ? t("empty folder") : t("nothing to show with this filter");
             gc.fillText(message, cx + 12, py);
             return;
         }
@@ -625,17 +627,17 @@ final class BranchPainter {
         gc.setTextBaseline(VPos.CENTER);
         gc.setFont(bold);
         gc.setFill(TEXT);
-        gc.fillText("reading", wordX, first);
+        gc.fillText(t("reading"), wordX, first);
         gc.setFont(plain);
         gc.setFill(FOLDER_TEXT);
-        gc.fillText(path, wordX + textWidth("reading", bold) + size * 0.9, first);
+        gc.fillText(path, wordX + textWidth(t("reading"), bold) + size * 0.9, first);
         gc.setFill(Color.web("#e8c35a"));
         gc.fillText(com.kubo.ui.Spinner.glyph(t), x, second);
         gc.setFill(MUTED);
-        gc.fillText("waiting for the server", wordX, second);
+        gc.fillText(t("waiting for the server"), wordX, second);
         gc.setFill(FOLDER_TEXT);
-        gc.fillText(String.format(Locale.ROOT, "%.1f s", t),
-                wordX + textWidth("waiting for the server", plain) + size, second);
+        gc.fillText(String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, "%.1f s", t),
+                wordX + textWidth(t("waiting for the server"), plain) + size, second);
     }
 
     private static double textWidth(String text, Font font) {
@@ -822,8 +824,8 @@ final class BranchPainter {
                 continue;
             }
             int maxCharacters = Math.max(3, (int) ((Math.min(columnWidth, 300) - 40) / 6.2));
-            String title = k == 0 ? "SERVER" : column.directory.path().equals("/") ? "ROOT"
-                    : column.directory.name().toUpperCase(Locale.ROOT);
+            String title = k == 0 ? t("server") : column.directory.path().equals("/") ? "root"
+                    : column.directory.name();
             if (title.length() > maxCharacters) {
                 title = title.substring(0, maxCharacters - 1) + "…";
             }
@@ -832,7 +834,7 @@ final class BranchPainter {
             gc.setGlobalAlpha(1);
             gc.setFont(SMALL_FONT);
             gc.setFill(system ? MUTED : FOLDER);
-            gc.fillText(system ? "SYS" : "USR", x - 6, 30);
+            gc.fillText(system ? "sys" : "usr", x - 6, 30);
             gc.setFont(HEADER_FONT);
             gc.setFill(column.error.isEmpty() ? TEXT : ALERT);
             gc.fillText(title, x + 18, 30);
@@ -849,12 +851,12 @@ final class BranchPainter {
             }
             double chipX = x + 18;
             gc.setFill(MUTED);
-            gc.fillText("SORT", chipX, 66);
+            gc.fillText(t("sort"), chipX, 66);
             chipX += 32;
             gc.setFont(CHIP_FONT);
             for (SortKey key : SortKey.values()) {
                 boolean active = column.sortKey == key;
-                String text = key.label + (active ? (column.ascending ? " ↑" : " ↓") : "");
+                String text = t(key.label) + (active ? (column.ascending ? " ↑" : " ↓") : "");
                 double textWidth = text.length() * 5.6;
                 gc.setFill(active ? TEXT : MUTED);
                 gc.fillText(text, chipX, 66);
@@ -874,18 +876,18 @@ final class BranchPainter {
             return "/";
         }
         if (column.loading) {
-            return "READING…";
+            return t("reading…");
         }
         if (column.refreshing) {
-            return "READING AGAIN…";
+            return t("reading again…");
         }
         if (!column.error.isEmpty()) {
-            return "PERMISSION DENIED";
+            return t("permission denied");
         }
         int filtered = column.entries.size() - column.visible.size();
-        return column.entries.size() + (column.entries.size() == 1 ? " ITEM" : " ITEMS")
-                + (filtered > 0 ? "  ·  " + filtered + " FILTERED" : "")
-                + (column.truncated ? "  ·  FIRST " + column.entries.size() : "");
+        return (column.entries.size() == 1 ? t("1 item") : t("{0} items", column.entries.size()))
+                + (filtered > 0 ? "  ·  " + t("{0} filtered", filtered) : "")
+                + (column.truncated ? "  ·  " + t("first {0}", column.entries.size()) : "");
     }
 
     /**

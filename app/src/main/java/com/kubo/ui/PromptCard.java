@@ -1,122 +1,96 @@
 package com.kubo.ui;
 
 import javafx.application.Platform;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 
 import java.util.function.BiConsumer;
 
 /**
- * A small Kubo card that either asks for one value before doing something, or shows the output of a command.
+ * A small card that either asks for one value before doing something, or shows the output of a command.
  *
- * <p>The asking form is what stands between the user and anything irreversible: it states plainly what will happen
- * and makes them type the name of the thing back before the button does anything.
+ * <p>The asking form stands between the user and anything irreversible: it says plainly what will happen and wants
+ * the name of the thing typed back before the button does anything.
  */
-public final class PromptCard extends VBox {
+public final class PromptCard extends KuboCard {
 
     /**
-     * @param danger   styles the card as a warning and the button as destructive
+     * @param danger   paints the card red, for what takes something away
      * @param onSubmit receives what was typed and a callback taking an error message, or null on success
      */
     public PromptCard(String series, String title, String note, String prompt, String action, boolean danger,
                       BiConsumer<String, java.util.function.Consumer<String>> onSubmit, Runnable onCancel) {
-        getStyleClass().addAll("float-card", "redis-prompt-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setPadding(new Insets(24, 28, 24, 26));
-        setSpacing(12);
-        Label explanation = label(note, danger ? "card-problem" : "card-note");
-        explanation.setWrapText(true);
-        explanation.setMaxWidth(440);
-        explanation.setMinHeight(Region.USE_PREF_SIZE);
-        TextField input = new TextField();
-        input.getStyleClass().add("card-field");
-        input.setPromptText(prompt);
-        Label status = label("", "card-problem");
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        Button submit = new Button(action);
-        submit.getStyleClass().addAll(danger ? "danger-button" : "primary-button", "compact-button");
-        Button cancel = new Button("CANCEL");
-        cancel.getStyleClass().add("ghost-button");
-        cancel.setOnAction(event -> onCancel.run());
+        this(danger ? Glyph.Kind.TRASH : Glyph.Kind.TERMINAL, danger ? RED : CYAN, title, series, onCancel);
+        setPrefWidth(500);
+        explain(note, danger);
+        Field input = Field.text(null, prompt, "");
+        add(input);
+        secondary("cancel", onCancel);
+        Button submit = primary(lower(action), () -> { });
         Runnable send = () -> {
-            String value = input.getText().strip();
+            String value = input.text().strip();
             if (value.isEmpty()) {
-                status.setText("A value is required.");
+                input.say("a value first", false);
                 return;
             }
             submit.setDisable(true);
-            input.setDisable(true);
-            submit.setText("WORKING…");
+            input.input().setDisable(true);
+            say(Tone.WORKING, "sending it");
             onSubmit.accept(value, error -> {
                 submit.setDisable(false);
-                input.setDisable(false);
-                submit.setText(action);
+                input.input().setDisable(false);
                 if (error != null) {
-                    status.setText(error);
+                    say(Tone.PROBLEM, lower(error));
+                } else {
+                    say(Tone.DONE, "done");
                 }
             });
         };
         submit.setOnAction(event -> send.run());
-        input.setOnAction(event -> send.run());
-        HBox buttons = new HBox(16, submit, cancel);
-        buttons.setAlignment(Pos.CENTER_LEFT);
-        getChildren().addAll(label(series, "series"), label(title, "card-title"), explanation, input, status, buttons);
-        Platform.runLater(input::requestFocus);
+        if (input.input() instanceof TextField field) {
+            field.setOnAction(event -> send.run());
+        }
+        Platform.runLater(() -> input.input().requestFocus());
+    }
+
+    private PromptCard(Glyph.Kind icon, Color accent, String title, String series, Runnable onClose) {
+        super(icon, accent, lower(title), lower(series), onClose);
     }
 
     /**
      * A card that asks for nothing but a yes: what will happen, and the button that does it.
      *
-     * <p>Typing the name of a thing back is what stands in front of something with nothing behind it. Asking
-     * for it before every small irreversible act teaches people to type it without reading, which is the
-     * opposite of what the asking is for. So this is the form for the ordinary ones, and the form above is
-     * kept for the rest.
+     * <p>Typing a name back before every small irreversible act teaches people to type it without reading, which is
+     * the opposite of what the asking is for. So this is the form for the ordinary ones, and the one above is kept
+     * for the rest.
      *
      * @param onConfirm receives a callback taking the reason it did not work, or null when it did
      */
     public static PromptCard confirm(String series, String title, String note, String action, boolean danger,
                                      java.util.function.Consumer<java.util.function.Consumer<String>> onConfirm,
                                      Runnable onCancel) {
-        PromptCard card = new PromptCard();
-        card.getStyleClass().addAll("float-card", "redis-prompt-card");
-        card.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        card.setPadding(new Insets(24, 28, 24, 26));
-        card.setSpacing(12);
-        Label explanation = label(note, danger ? "card-problem" : "card-note");
-        explanation.setWrapText(true);
-        explanation.setMaxWidth(440);
-        explanation.setMinHeight(Region.USE_PREF_SIZE);
-        Label status = label("", "card-problem");
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        Button submit = new Button(action);
-        submit.getStyleClass().addAll(danger ? "danger-button" : "primary-button", "compact-button");
-        Button cancel = new Button("CANCEL");
-        cancel.getStyleClass().add("ghost-button");
-        cancel.setOnAction(event -> onCancel.run());
+        PromptCard card = new PromptCard(danger ? Glyph.Kind.TRASH : Glyph.Kind.CHECK, danger ? RED : CYAN, title,
+                series, onCancel);
+        card.setPrefWidth(500);
+        card.explain(note, danger);
+        Button cancel = card.secondary("cancel", onCancel);
+        Button submit = card.primary(lower(action), () -> { });
         submit.setOnAction(event -> {
             submit.setDisable(true);
-            submit.setText("WORKING\u2026");
+            card.say(Tone.WORKING, "sending it");
             onConfirm.accept(error -> {
                 submit.setDisable(false);
-                submit.setText(action);
                 if (error != null) {
-                    status.setText(error);
+                    card.say(Tone.PROBLEM, lower(error));
+                } else {
+                    card.say(Tone.DONE, "done");
                 }
             });
         });
-        HBox buttons = new HBox(16, submit, cancel);
-        buttons.setAlignment(Pos.CENTER_LEFT);
-        card.getChildren().addAll(label(series, "series"), label(title, "card-title"), explanation, status,
-                buttons);
         Platform.runLater(cancel::requestFocus);
         return card;
     }
@@ -125,29 +99,43 @@ public final class PromptCard extends VBox {
      * A card showing the plain output of a command, such as a slowlog or a failed configuration test.
      */
     public static PromptCard output(String series, String title, String text, Runnable onClose) {
-        PromptCard card = new PromptCard();
-        card.getStyleClass().addAll("float-card", "redis-output-card");
-        card.setMaxSize(760, 570);
-        card.setPadding(new Insets(24, 28, 24, 26));
-        card.setSpacing(12);
-        TextArea output = new TextArea(text == null || text.isBlank() ? "NO ENTRIES" : text);
+        PromptCard card = new PromptCard(Glyph.Kind.LOG, VIOLET, title, series, onClose);
+        card.setPrefWidth(760);
+        TextArea output = new TextArea(text == null || text.isBlank() ? "nothing" : text);
         output.getStyleClass().add("redis-diagnostic-output");
         output.setEditable(false);
         output.setWrapText(false);
-        output.setPrefSize(700, 430);
-        Button close = new Button("CLOSE");
-        close.getStyleClass().add("ghost-button");
-        close.setOnAction(event -> onClose.run());
-        card.getChildren().addAll(label(series, "series"), label(title, "card-title"), output, close);
+        output.setPrefSize(700, 420);
+        card.add(output);
+        card.primary("close", onClose);
         return card;
     }
 
-    private PromptCard() {
+    private void explain(String note, boolean danger) {
+        if (note == null || note.isBlank()) {
+            return;
+        }
+        Label words = line(lower(note));
+        if (danger) {
+            words.setStyle("-fx-text-fill: #e8b4be;");
+            VBox box = new VBox(words);
+            box.getStyleClass().add("kdanger");
+            add(box);
+        } else {
+            add(words);
+        }
     }
 
-    private static Label label(String text, String style) {
-        Label label = new Label(text);
-        label.getStyleClass().add(style);
-        return label;
+    private static String lower(String text) {
+        if (text == null || text.isEmpty()) {
+            return text == null ? "" : text;
+        }
+        if (text.chars().filter(Character::isLetter).allMatch(Character::isUpperCase)) {
+            return text.toLowerCase(java.util.Locale.ROOT);
+        }
+        if (text.length() > 1 && Character.isUpperCase(text.charAt(1))) {
+            return text;
+        }
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

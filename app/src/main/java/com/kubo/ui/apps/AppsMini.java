@@ -59,7 +59,12 @@ public final class AppsMini extends VBox {
         thread.setDaemon(true);
         return thread;
     });
-    private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(5), event -> refresh()));
+    // Held back while another Kubo window is in front, like every other screen's reads: one connection.
+    private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(5), event -> {
+        if (com.kubo.ui.Attentive.inFront(this)) {
+            refresh();
+        }
+    }));
     private final Map<String, Color> colours = new HashMap<>();
     private final Label who = new Label();
     private final VBox rows = new VBox(0);

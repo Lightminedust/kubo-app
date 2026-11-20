@@ -21,8 +21,15 @@ public record Endpoint(ListeningSocket socket, ServiceOwner owner, List<Vhost> s
         ISOLATED,
         /** Bound to a private network, such as a Docker bridge. */
         PRIVATE,
+        /** Bound to every interface, the firewall letting in only the addresses it names. */
+        TRUSTED,
         /** Bound to every interface, but the firewall stops the internet reaching it. */
         SHIELDED,
+        /**
+         * Bound to every interface, behind a firewall Kubo could not read: whether the internet reaches it is not
+         * known. Never counted as open, never as protected.
+         */
+        UNKNOWN,
         /** Bound to every interface with nothing in the way: open to the internet. */
         OPEN
     }
@@ -45,7 +52,13 @@ public record Endpoint(ListeningSocket socket, ServiceOwner owner, List<Vhost> s
         if (exposure == Exposure.INTERNAL) {
             return Reach.PRIVATE;
         }
-        return firewall.blocks(socket.port()) ? Reach.SHIELDED : Reach.OPEN;
+        if (firewall.unread()) {
+            return Reach.UNKNOWN;
+        }
+        if (!firewall.blocks(socket.port())) {
+            return Reach.OPEN;
+        }
+        return firewall.trusted(socket.port()).isEmpty() ? Reach.SHIELDED : Reach.TRUSTED;
     }
 
     public int port() {

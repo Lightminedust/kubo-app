@@ -1,15 +1,16 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.files.FileBrowser;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -27,32 +28,37 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 
 /**
- * The right column of the file manager: what the selected entry is, what the user may do with it, the size of a
- * folder measured on demand, and the legend of the tree.
+ * The right tile of the file manager: what the picked entry is and what the account may do with it, the size of a
+ * folder measured when it is picked, what the colours of the tree mean, and the few keys worth knowing.
  */
 final class DetailsPanel extends VBox {
 
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm")
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("EEE d MMM yyyy  HH:mm", Locale.ENGLISH)
             .withZone(ZoneId.systemDefault());
 
     private final FileBrowser browser;
     private final Executor worker;
     private final BranchCanvas canvas;
 
-    private final Label nameLabel = label("—", "files-title");
-    private final Label pathValue = label("", "mono-muted");
-    private final Label typeValue = label("—", "metric-value");
-    private final Label sizeValue = label("—", "metric-value");
-    private final Label itemsValue = label("—", "metric-value");
-    private final Label modifiedValue = label("—", "metric-value");
-    private final Label permissionsValue = label("—", "metric-value");
-    private final Label ownerValue = label("—", "metric-value");
-    private final Label linkValue = label("—", "metric-value");
-    private final Label accessValue = label("", "metric-label");
+    private final Region square = new Region();
+    private final Label nameLabel = new Label("–");
+    private final Label kindLabel = new Label();
+    private final Label pathValue = new Label();
+    private final Label accessValue = new Label();
+    private final Label sizeValue = value();
+    private final Label itemsValue = value();
+    private final Label modifiedValue = value();
+    private final Label permissionsValue = value();
+    private final Label ownerValue = value();
+    private final Label linkValue = value();
+    private final HBox linkRow;
+    private final HBox itemsRow;
 
     private final Map<String, Long> measured = new HashMap<>();
     private final Set<String> measuring = new HashSet<>();
     private String selectedPath;
+    private final HBox gitRow;
+    private Runnable openRepository = () -> { };
 
     /**
      * @param browser null without a server (previews): folder sizes are then not measured
@@ -62,75 +68,90 @@ final class DetailsPanel extends VBox {
         this.worker = worker;
         this.canvas = canvas;
 
+        square.setMinSize(10, 10);
+        square.setMaxSize(10, 10);
+        square.setStyle("-fx-background-color: #3a3a4a;");
+        nameLabel.getStyleClass().add("kpanel-name");
         nameLabel.setWrapText(true);
-        nameLabel.setMinHeight(Region.USE_PREF_SIZE);
+        nameLabel.setMinWidth(0);
+        nameLabel.setMnemonicParsing(false);
+        kindLabel.getStyleClass().add("home-muted");
+        kindLabel.setMinWidth(Region.USE_PREF_SIZE);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox head = new HBox(10, square, nameLabel, gap, kindLabel);
+        head.setAlignment(Pos.CENTER_LEFT);
+        pathValue.getStyleClass().add("home-muted");
         pathValue.setWrapText(true);
         pathValue.setMinHeight(Region.USE_PREF_SIZE);
-        linkValue.setWrapText(true);
+        accessValue.getStyleClass().add("ktile-line");
         accessValue.setWrapText(true);
         accessValue.setMinHeight(Region.USE_PREF_SIZE);
+        linkValue.setWrapText(true);
 
-        GridPane grid = new GridPane();
-        grid.setHgap(16);
-        grid.setVgap(9);
-        String[] names = {"TYPE", "SIZE", "ITEMS", "MODIFIED", "MODE", "OWNER", "LINK"};
-        Label[] values = {typeValue, sizeValue, itemsValue, modifiedValue, permissionsValue, ownerValue, linkValue};
-        for (int i = 0; i < names.length; i++) {
-            grid.add(label(names[i], "metric-label"), 0, i);
-            grid.add(values[i], 1, i);
-        }
+        itemsRow = fact(t("items"), itemsValue);
+        linkRow = fact(t("points to"), linkValue);
+        Label gitValue = value();
+        gitValue.setText(t("a repository"));
+        gitRow = fact("git", gitValue);
+        javafx.scene.control.Button gitOpen = com.kubo.ui.KuboCard.smallQuiet(t("open in github"),
+                () -> openRepository.run());
+        gitRow.getChildren().add(gitOpen);
+        gitRow.setVisible(false);
+        gitRow.setManaged(false);
+        VBox facts = new VBox(7, fact(t("size"), sizeValue), itemsRow, fact(t("changed"), modifiedValue),
+                fact(t("mode"), permissionsValue), fact(t("owner"), ownerValue), linkRow, gitRow);
 
-        Label hint = label("RIGHT-CLICK AN ENTRY: EDIT, RENAME, COPY, MOVE, PERMISSIONS, DELETE  ·  CLICK THE EMPTY "
-                + "SPACE OF A FOLDER'S BRANCH: NEW FILE, NEW FOLDER, PERMISSIONS  ·  ENTER OPENS, F2 RENAMES, DEL "
-                + "DELETES  ·  DOUBLE-CLICK A FOLDER TO OPEN IT, BACKSPACE CLOSES THE LAST ONE  ·  DRAG, THROW OR "
-                + "WHEEL TO MOVE, CTRL+WHEEL TO ZOOM  ·  SORT EACH COLUMN FROM ITS HEADER", "lede");
-        hint.setWrapText(true);
-        hint.setMinHeight(Region.USE_PREF_SIZE);
+        VBox legend = new VBox(5,
+                legendRow(BranchStyle.FOLDER, t("folder: its size is what it holds"), false),
+                legendRow(BranchStyle.CODE, t("code, settings and text"), false),
+                legendRow(BranchStyle.MEDIA, t("pictures, video, sound, pdf"), false),
+                legendRow(BranchStyle.ARCHIVE, t("archives, programs, databases"), false),
+                legendRow(BranchStyle.OTHER, t("anything else"), false),
+                legendRow(BranchStyle.LINK, t("a link"), true),
+                legendRow(Color.web("#ff2d55"), t("closed to this account"), true));
 
-        VBox legend = new VBox(6,
-                legendRow(BranchStyle.FOLDER, "FOLDER  ·  SIZE = ITEMS INSIDE", false),
-                legendRow(BranchStyle.CODE, "CODE, CONFIG & TEXT  ·  SIZE = WEIGHT", false),
-                legendRow(BranchStyle.MEDIA, "IMAGES, VIDEO, AUDIO, PDF", false),
-                legendRow(BranchStyle.ARCHIVE, "ARCHIVES, BINARIES, DATABASES", false),
-                legendRow(BranchStyle.OTHER, "OTHER", false),
-                legendRow(BranchStyle.LINK, "LINK", true),
-                legendRow(Color.web("#ff2d55"), "NO PERMISSION  ·  RED LINE AND FIBER", true));
+        VBox keys = new VBox(4,
+                key(t("right click"), t("what can be done to it")),
+                key(t("click a branch"), t("new file, new folder")),
+                key(t("enter  f2  del"), t("open, rename, delete")),
+                key(t("backspace"), t("closes the last folder")),
+                key(t("ctrl + wheel"), t("zooms")));
 
-        Label legendTitle = label("LEGEND", "series");
-        getChildren().addAll(label("DETAILS", "series"), nameLabel, pathValue, accessValue, grid, legendTitle,
-                legend, hint);
-        VBox.setMargin(nameLabel, new Insets(12, 0, 4, 0));
-        VBox.setMargin(accessValue, new Insets(6, 0, 0, 0));
-        VBox.setMargin(grid, new Insets(18, 0, 0, 0));
-        VBox.setMargin(legendTitle, new Insets(28, 0, 10, 0));
-        VBox.setMargin(hint, new Insets(22, 0, 0, 0));
-        setPadding(new Insets(20, 40, 20, 12));
-        setPrefWidth(310);
-        setMinWidth(280);
+        getChildren().addAll(new VBox(6, head, pathValue, accessValue), rule(), facts, rule(),
+                part(t("colours"), legend), part(t("keys"), keys));
+        setSpacing(14);
+        setMinWidth(0);
     }
 
     /**
-     * A message instead of an entry, e.g. while the home folder is being located.
+     * A message instead of an entry, such as while the home folder is being found.
      */
     void status(String title, String detail) {
         nameLabel.setText(title);
-        pathValue.setText(detail);
+        pathValue.setText(detail == null ? "" : lower(detail));
+        kindLabel.setText("");
     }
 
     void show(RemoteEntry entry, Account account, boolean elevated) {
         selectedPath = entry.path();
+        Color colour = BranchStyle.color(entry);
+        square.setStyle("-fx-background-color: " + web(colour) + ";");
         nameLabel.setText(ActionCard.displayName(entry));
+        kindLabel.setText("●  " + ActionCard.typeName(entry));
+        kindLabel.setStyle("-fx-text-fill: " + web(colour) + ";");
         pathValue.setText(entry.path());
-        typeValue.setText(ActionCard.typeName(entry));
-        typeValue.setStyle("-fx-text-fill: " + web(BranchStyle.color(entry)) + ";");
-        modifiedValue.setText(entry.modified().equals(Instant.EPOCH) ? "—" : DATE.format(entry.modified()));
-        permissionsValue.setText(entry.permissions().isEmpty() ? "—" : entry.permissions());
-        ownerValue.setText(entry.owner().isEmpty() ? "—" : entry.owner() + " : " + entry.group());
-        linkValue.setText(entry.linkTarget().isEmpty() ? "—" : entry.linkTarget());
+        modifiedValue.setText(entry.modified().equals(Instant.EPOCH) ? "–" : (com.kubo.i18n.Words.french() ? DATE.withLocale(Locale.FRANCE) : DATE).format(entry.modified()));
+        permissionsValue.setText(entry.permissions().isEmpty() ? "–" : entry.permissions());
+        ownerValue.setText(entry.owner().isEmpty() ? "–" : entry.owner() + " : " + entry.group());
+        linkValue.setText(entry.linkTarget());
+        linkRow.setVisible(!entry.linkTarget().isEmpty());
+        linkRow.setManaged(!entry.linkTarget().isEmpty());
         accessValue.setText(ActionCard.accessText(account, entry, elevated));
-        itemsValue.setText(!entry.isDirectory() ? "—"
-                : !entry.readable() ? "LOCKED"
-                : entry.childCount() >= 0 ? String.valueOf(entry.childCount()) : "—");
+        itemsRow.setVisible(entry.isDirectory());
+        itemsRow.setManaged(entry.isDirectory());
+        itemsValue.setText(!entry.readable() ? t("closed to this account")
+                : entry.childCount() >= 0 ? String.valueOf(entry.childCount()) : "–");
 
         if (!entry.isDirectory()) {
             sizeValue.setText(Format.bytes(entry.sizeBytes()));
@@ -139,9 +160,18 @@ final class DetailsPanel extends VBox {
         } else if (entry.readable() && browser != null) {
             measure(entry.path());
         } else {
-            sizeValue.setText("—");
+            sizeValue.setText("–");
         }
         canvas.setMeasuring(measuring.contains(entry.path()) ? entry.path() : null);
+    }
+
+    /**
+     * Says the folder shown is a git repository, with the way to it; null when it is not, or not known.
+     */
+    void repository(Runnable open) {
+        openRepository = open == null ? () -> { } : open;
+        gitRow.setVisible(open != null);
+        gitRow.setManaged(open != null);
     }
 
     /**
@@ -150,11 +180,13 @@ final class DetailsPanel extends VBox {
     void forget(String path) {
         if (selectedPath != null && (selectedPath.equals(path) || selectedPath.startsWith(path + "/"))) {
             selectedPath = null;
-            nameLabel.setText("—");
+            nameLabel.setText("–");
+            kindLabel.setText("");
             pathValue.setText("");
-            for (Label value : new Label[]{typeValue, sizeValue, itemsValue, modifiedValue, permissionsValue,
-                    ownerValue, linkValue}) {
-                value.setText("—");
+            square.setStyle("-fx-background-color: #3a3a4a;");
+            for (Label value : new Label[]{sizeValue, itemsValue, modifiedValue, permissionsValue, ownerValue,
+                    linkValue}) {
+                value.setText("–");
             }
             accessValue.setText("");
         }
@@ -168,7 +200,7 @@ final class DetailsPanel extends VBox {
     }
 
     private void measure(String path) {
-        sizeValue.setText("MEASURING…");
+        sizeValue.setText(t("measuring…"));
         if (!measuring.add(path)) {
             return;
         }
@@ -178,11 +210,46 @@ final class DetailsPanel extends VBox {
                 measuring.remove(path);
                 size.ifPresent(bytes -> measured.put(path, bytes));
                 if (path.equals(selectedPath)) {
-                    sizeValue.setText(size.isPresent() ? Format.bytes(size.getAsLong()) : "TOO LARGE OR NOT READABLE");
+                    sizeValue.setText(size.isPresent() ? Format.bytes(size.getAsLong()) : t("too large, or not readable"));
                     canvas.setMeasuring(null);
                 }
             });
         });
+    }
+
+    private static HBox fact(String key, Label value) {
+        Label name = new Label(key);
+        name.getStyleClass().add("fetch-key");
+        name.setMinWidth(70);
+        value.setMinWidth(0);
+        value.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(value, Priority.ALWAYS);
+        HBox row = new HBox(10, name, value);
+        row.setAlignment(Pos.TOP_LEFT);
+        return row;
+    }
+
+    private static VBox part(String name, VBox rows) {
+        Label title = new Label(name);
+        title.getStyleClass().add("fetch-key");
+        return new VBox(7, title, rows);
+    }
+
+    private static HBox key(String keys, String does) {
+        Label name = new Label(keys);
+        name.getStyleClass().add("kfact-value");
+        name.setMinWidth(110);
+        name.setPrefWidth(110);
+        name.setWrapText(true);
+        name.setMinHeight(Region.USE_PREF_SIZE);
+        Label what = new Label(does);
+        what.getStyleClass().add("home-muted");
+        what.setWrapText(true);
+        what.setMinHeight(Region.USE_PREF_SIZE);
+        HBox.setHgrow(what, Priority.ALWAYS);
+        HBox row = new HBox(8, name, what);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
     }
 
     private static HBox legendRow(Color color, String text, boolean ring) {
@@ -193,19 +260,37 @@ final class DetailsPanel extends VBox {
         } else {
             marker.setFill(color);
         }
-        HBox row = new HBox(10, marker, label(text, "metric-label"));
+        Label label = new Label(text);
+        label.getStyleClass().add("home-muted");
+        label.setWrapText(true);
+        label.setMinHeight(Region.USE_PREF_SIZE);
+        HBox.setHgrow(label, Priority.ALWAYS);
+        HBox row = new HBox(10, marker, label);
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
+    }
+
+    private static Region rule() {
+        Region rule = new Region();
+        rule.getStyleClass().add("fetch-rule");
+        rule.setMinHeight(1);
+        rule.setMaxHeight(1);
+        return rule;
+    }
+
+    private static Label value() {
+        Label label = new Label("–");
+        label.getStyleClass().add("fetch-value");
+        label.setMnemonicParsing(false);
+        return label;
+    }
+
+    private static String lower(String text) {
+        return text.isEmpty() ? text : Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 
     private static String web(Color color) {
         return String.format(Locale.ROOT, "#%02x%02x%02x",
                 Math.round(color.getRed() * 255), Math.round(color.getGreen() * 255), Math.round(color.getBlue() * 255));
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
     }
 }

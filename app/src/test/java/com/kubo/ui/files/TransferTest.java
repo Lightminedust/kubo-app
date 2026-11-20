@@ -15,10 +15,10 @@ class TransferTest {
 
     @Test
     void durationsReadNaturally() {
-        assertEquals("0 S", Transfer.duration(-3));
-        assertEquals("42 S", Transfer.duration(42.4));
-        assertEquals("2 MIN 5 S", Transfer.duration(125));
-        assertEquals("1 H 1 MIN", Transfer.duration(3_660));
+        assertEquals("0 s", Transfer.duration(-3));
+        assertEquals("42 s", Transfer.duration(42.4));
+        assertEquals("2 min 5 s", Transfer.duration(125));
+        assertEquals("1 h 1 min", Transfer.duration(3_660));
     }
 
     @Test
@@ -47,8 +47,8 @@ class TransferTest {
 
         String status = transfer.statusText();
         assertTrue(status.startsWith("40 %  ·  "), status);
-        assertTrue(status.contains("4 S LEFT"), status);
-        assertTrue(status.endsWith("INTO /home/xana/projects"), status);
+        assertTrue(status.contains("4 s left"), status);
+        assertTrue(status.endsWith("into /home/xana/projects"), status);
     }
 
     @Test
@@ -75,6 +75,6 @@ class TransferTest {
     void downloadSaysWhereItLands() {
         Transfer transfer = new Transfer(true, Path.of("C:\\Users\\xana\\Downloads"), PROJECTS, "projects");
 
-        assertEquals("WAITING  ·  TO C:\\Users\\xana\\Downloads", transfer.statusText());
+        assertEquals("waiting  ·  to C:\\Users\\xana\\Downloads", transfer.statusText());
     }
 }

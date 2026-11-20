@@ -186,6 +186,17 @@ public final class BranchCanvas extends Pane {
     }
 
     /**
+     * Opens the path down to a folder, as {@link #showPath(String, String)}, and picks one of its entries once
+     * the folder is read.
+     *
+     * @param select the entry to pick, or null
+     */
+    public void showPath(String homePath, String path, String select) {
+        pendingSelect = select;
+        showPath(homePath, path);
+    }
+
+    /**
      * Reads an open folder again after a change, keeping the path open when its folders still exist.
      * Entries that appeared light up, entries that vanished dissolve.
      *
@@ -507,6 +518,7 @@ public final class BranchCanvas extends Pane {
     private void continueChain(int columnIndex) {
         RemoteEntry next = tree.nextInChain(columnIndex);
         if (next == null) {
+            selectPending(columnIndex);
             return;
         }
         select(next);
@@ -518,6 +530,23 @@ public final class BranchCanvas extends Pane {
             camera.center(columnX(columnIndex), tree.nodeY(column, indexOf(column.visible, next.path())),
                     canvas.getWidth(), canvas.getHeight());
         }
+    }
+
+    /** Once the folder a path was opened down to is read: picks the entry asked for in it, and centres it. */
+    private void selectPending(int columnIndex) {
+        String wanted = pendingSelect;
+        if (wanted == null || columnIndex < 0 || columnIndex >= tree.size()) {
+            return;
+        }
+        Column column = tree.column(columnIndex);
+        int index = indexOf(column.visible, wanted);
+        if (index < 0) {
+            return;
+        }
+        pendingSelect = null;
+        select(column.visible.get(index));
+        tree.layout();
+        camera.center(columnX(columnIndex), tree.nodeY(column, index), canvas.getWidth(), canvas.getHeight());
     }
 
     private void select(RemoteEntry entry) {

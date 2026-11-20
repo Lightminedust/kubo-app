@@ -11,7 +11,6 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -130,11 +129,6 @@ final class MachinePanel extends ScrollPane {
         }
     }
 
-    /** Kept for the screen that drives it; reading is said once, in the status line. */
-    void setReading(boolean reading) {
-        // Nothing here moves while the server is being read.
-    }
-
     private void linkLines(Link link) {
         Label name = new Label(link.name());
         name.getStyleClass().add("fetch-key");
@@ -146,7 +140,7 @@ final class MachinePanel extends ScrollPane {
         head.setAlignment(Pos.CENTER_LEFT);
         String role = naming.role(link);
         if (!role.isEmpty()) {
-            Tooltip.install(head, new Tooltip(role));
+            com.kubo.ui.Tips.later(head, role);
         }
         column.getChildren().add(head);
         for (Link.Address address : link.addresses()) {
@@ -156,7 +150,7 @@ final class MachinePanel extends ScrollPane {
             value.getStyleClass().add("fetch-value");
             if (open) {
                 value.setStyle("-fx-text-fill: #ffb347;");
-                value.setTooltip(new Tooltip("public: reachable from the internet"));
+                com.kubo.ui.Tips.later(value, "public: reachable from the internet");
             }
             value.setMinWidth(0);
             value.setPadding(new Insets(0, 0, 0, KEY_WIDTH + 10));
@@ -183,7 +177,7 @@ final class MachinePanel extends ScrollPane {
         Label text = new Label(value);
         text.getStyleClass().add("fetch-value");
         text.setMinWidth(0);
-        text.setTooltip(new Tooltip(value));
+        com.kubo.ui.Tips.later(text, value);
         HBox row = new HBox(10, name, text);
         row.setAlignment(Pos.CENTER_LEFT);
         return row;

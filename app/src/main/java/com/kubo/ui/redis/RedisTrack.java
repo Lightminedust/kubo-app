@@ -131,7 +131,7 @@ final class RedisTrack extends ScrollPane {
         rebuild();
     }
 
-    void setMemoryUsage(Map<String, Long> memory, boolean unusedSort) {
+    void setMemoryUsage(Map<String, Long> memory) {
         this.memory = Map.copyOf(memory);
         rebuild();
     }

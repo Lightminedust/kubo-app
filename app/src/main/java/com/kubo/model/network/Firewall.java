@@ -243,6 +243,11 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         return state == State.ACTIVE;
     }
 
+    /** True when a firewall may be there but what it lets in could not be read: usually it needs root. */
+    public boolean unread() {
+        return state == State.UNREADABLE || state == State.UNRECOGNISED || state == State.UNCHECKED;
+    }
+
     /**
      * Whether Kubo can switch this firewall on and off at all.
      *
@@ -326,6 +331,29 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
     /**
      * The rule that decides this port's fate, if any: the first one naming it.
      */
+    /**
+     * The rules that let this port in for named addresses only: what makes a port trusted rather than open. Each
+     * address once, v4 and v6 of the same rule counted as one.
+     */
+    public java.util.List<FirewallRule> trusted(int port) {
+        if (!isEnforcing()) {
+            return java.util.List.of();
+        }
+        java.util.List<FirewallRule> found = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (FirewallRule rule : rules) {
+            if (rule.trusts(port) && seen.add(rule.source())) {
+                found.add(rule);
+            }
+        }
+        return found;
+    }
+
+    /** The rules Kubo opened for a time whose time is up, by their numbers. */
+    public java.util.List<FirewallRule> expired(java.time.Instant now) {
+        return rules.stream().filter(rule -> rule.expiresAt() != null && !rule.expiresAt().isAfter(now)).toList();
+    }
+
     public Optional<FirewallRule> ruleFor(int port) {
         return rules.stream().filter(rule -> !rule.ports().isEmpty() && rule.ports().contains(port)).findFirst();
     }
@@ -368,8 +396,8 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
             case ABSENT -> "No firewall was found on this server, so nothing here is filtered by the machine "
                     + "itself. Your provider may still filter in front of it.";
             case UNREADABLE -> title() + " is installed but only root may read its rules. Turn on ROOT in the "
-                    + "header and refresh, and this screen will show what it allows. Until then nothing below "
-                    + "counts it as protection.";
+                    + "header and refresh, and this screen will show what it allows. Until then the ports it may "
+                    + "cover are under needs root: neither open nor protected.";
             case UNRECOGNISED -> title() + " is running, but Kubo cannot read which ports it allows: either its "
                     + "rules need root — turn on ROOT in the header and refresh — or they are in a form Kubo does "
                     + "not read. Your server may well be protected; nothing below assumes it is.";

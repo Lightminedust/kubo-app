@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.concurrent.TimeUnit;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * Encrypts secrets with Windows DPAPI for the current Windows account: only this user, logged into this
  * computer, can decrypt them. Kubo holds no key of its own. PowerShell does the work; secrets travel through
@@ -36,8 +38,8 @@ public final class WindowsSecrets implements SessionStore.Protection {
 
     @Override
     public String explanation() {
-        return "Encrypted by Windows for your account only (DPAPI). Anyone using your open Windows session "
-                + "could connect with it.";
+        return t("Encrypted by Windows for your account only (DPAPI). Anyone using your open Windows session "
+                + "could connect with it.");
     }
 
     @Override

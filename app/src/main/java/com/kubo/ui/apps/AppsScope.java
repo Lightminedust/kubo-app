@@ -124,6 +124,7 @@ public final class AppsScope extends StackPane {
     private boolean reading;
     private boolean everRead;
     private boolean closed;
+    private java.util.function.BiConsumer<String, App> onCode;
     private int wantedWorkers = -1;
     private String preferred;
     private Runnable onFirstRead = () -> { };
@@ -202,6 +203,31 @@ public final class AppsScope extends StackPane {
     }
 
     /** Picks this application as soon as it is known, as if it had been clicked. */
+    /**
+     * What "its code" opens: the folder an app runs from, in the github screen.
+     */
+    public void setOnCode(java.util.function.BiConsumer<String, App> onCode) {
+        this.onCode = onCode;
+        drawChosen();
+    }
+
+    /** Restarts one app, as its restart button does: what the github screen offers after a pull. */
+    public void restart(String key) {
+        if (closed || report == null) {
+            return;
+        }
+        for (App app : report.apps()) {
+            if (app.key().equals(key)) {
+                if (app.manager() == Manager.PM2) {
+                    pm2(app, AppCommands.Pm2Verb.RESTART);
+                } else {
+                    supervise(app, AppCommands.SupervisorVerb.RESTART);
+                }
+                return;
+            }
+        }
+    }
+
     public void prefer(String key) {
         preferred = key;
         takePreferred();
@@ -494,8 +520,14 @@ public final class AppsScope extends StackPane {
         if (first != null && !first.script().isEmpty()) {
             facts.getChildren().add(fact("runs", first.script(), "fetch-value"));
         }
-        if (first != null && !first.cwd().isEmpty() && !first.script().startsWith(first.cwd() + "/")) {
-            facts.getChildren().add(fact("in", first.cwd(), "port-quiet"));
+        if (first != null && !first.cwd().isEmpty()) {
+            // Where its code is, and the way to the repository it was pulled from.
+            Button code = onCode == null ? null : action("its code", event -> onCode.accept(first.cwd(), app));
+            if (!first.script().startsWith(first.cwd() + "/")) {
+                facts.getChildren().add(fact("in", first.cwd(), "port-quiet", code));
+            } else if (code != null) {
+                facts.getChildren().add(fact("code", first.cwd(), "port-quiet", code));
+            }
         }
         if (app.ports().isEmpty()) {
             facts.getChildren().add(fact("listens", app.online() == 0 ? "—" : "no port found", "port-quiet"));

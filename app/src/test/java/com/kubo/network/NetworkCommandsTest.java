@@ -86,7 +86,7 @@ class NetworkCommandsTest {
                 [ 4] 22/tcp (v6)                ALLOW IN    Anywhere (v6)
                 """;
 
-        Firewall firewall = NetworkCommands.parseFirewall(output);
+        Firewall firewall = FirewallCommands.parseUfw(output);
 
         assertTrue(firewall.isEnforcing());
         assertEquals(4, firewall.rules().size());
@@ -98,16 +98,16 @@ class NetworkCommandsTest {
 
     @Test
     void aFirewallThatIsOffOrUnreadableProtectsNothing() {
-        assertEquals(Firewall.State.INACTIVE, NetworkCommands.parseFirewall("Status: inactive").state());
+        assertEquals(Firewall.State.INACTIVE, FirewallCommands.parseUfw("Status: inactive").state());
         assertEquals(Firewall.State.UNREADABLE,
-                NetworkCommands.parseFirewall("ERROR: You need to be root to run this script").state());
-        assertFalse(NetworkCommands.parseFirewall("Status: inactive").blocks(27017));
-        assertFalse(NetworkCommands.parseFirewall("nonsense").blocks(27017));
+                FirewallCommands.parseUfw("ERROR: You need to be root to run this script").state());
+        assertFalse(FirewallCommands.parseUfw("Status: inactive").blocks(27017));
+        assertFalse(FirewallCommands.parseUfw("nonsense").blocks(27017));
     }
 
     @Test
     void anActivefirewallBlocksWhatItDoesNotOpen() {
-        Firewall firewall = NetworkCommands.parseFirewall("""
+        Firewall firewall = FirewallCommands.parseUfw("""
                 Status: active
                 [ 1] 22/tcp                     ALLOW IN    Anywhere
                 [ 2] 27017                      DENY IN     Anywhere
@@ -121,7 +121,7 @@ class NetworkCommandsTest {
 
     @Test
     void rulesAreReadWhateverSpacingUfwUses() {
-        Firewall tight = NetworkCommands.parseFirewall("Status: active\n[ 1] 80,443/tcp ALLOW IN Anywhere\n");
+        Firewall tight = FirewallCommands.parseUfw("Status: active\n[ 1] 80,443/tcp ALLOW IN Anywhere\n");
 
         FirewallRule rule = tight.rules().get(0);
         assertEquals(FirewallRule.Action.ALLOW, rule.action());

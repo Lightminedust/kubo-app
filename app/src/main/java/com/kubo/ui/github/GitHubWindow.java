@@ -1,0 +1,185 @@
+package com.kubo.ui.github;
+
+import com.kubo.KuboApp;
+import com.kubo.command.CommandService;
+import com.kubo.connection.ssh.SshConnection;
+import com.kubo.files.FileBrowser;
+import com.kubo.github.GitHubService;
+import com.kubo.github.GitService;
+import com.kubo.model.files.DirectoryListing;
+import com.kubo.model.tools.Software;
+import com.kubo.privilege.Privilege;
+import com.kubo.privilege.RootSession;
+import com.kubo.ui.Attentive;
+import com.kubo.ui.KuboWindow;
+import com.kubo.ui.PathPicker;
+import com.kubo.ui.RootButton;
+import com.kubo.ui.SoftwareCard;
+import javafx.application.Platform;
+import javafx.geometry.Rectangle2D;
+import javafx.scene.Scene;
+import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
+
+import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+/**
+ * The github screen in its own window. One per session: every screen that opens it, from the files menu to an
+ * app's folder, opens the same one at the folder it asks for.
+ */
+public final class GitHubWindow {
+
+    private static GitHubWindow shared;
+
+    private final Stage stage = new Stage();
+    private final SshConnection connection;
+    private final GitHubScope scope;
+    private final ExecutorService lister = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-github-folders");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** Shows the github window of this server, opening it when it is not there yet. */
+    public static GitHubWindow open(SshConnection connection, CommandService commands, RootSession root) {
+        if (shared == null || !shared.isShowing() || shared.connection != connection) {
+            if (shared != null) {
+                shared.close();
+            }
+            shared = new GitHubWindow(connection, commands, root);
+        }
+        shared.show();
+        return shared;
+    }
+
+    /**
+     * Shows one folder of the server as a repository.
+     *
+     * @param followUp what to offer once a pull has brought new code, or null
+     */
+    public static void openPath(SshConnection connection, CommandService commands, RootSession root, String path,
+                                GitHubScope.FollowUp followUp) {
+        GitHubWindow window = open(connection, commands, root);
+        if (followUp != null) {
+            window.scope.setFollowUp(followUp);
+        }
+        window.scope.open(path);
+    }
+
+    /** Opens the clone card, set to clone inside this folder. */
+    public static void cloneInto(SshConnection connection, CommandService commands, RootSession root,
+                                 String folder) {
+        open(connection, commands, root).scope.cloneInto(folder);
+    }
+
+    /** Closes the session's github window, when the server is left. */
+    public static void closeShared() {
+        if (shared != null) {
+            shared.close();
+            shared = null;
+        }
+    }
+
+    private GitHubWindow(SshConnection connection, CommandService commands, RootSession root) {
+        this.connection = connection;
+        FileBrowser browser = new FileBrowser(connection, commands);
+        browser.setRootSession(root);
+        ExecutorService checks = lister;
+        GitHubScope.Hands hands = new GitHubScope.Hands() {
+            @Override
+            public void openFiles(String path, boolean folder) {
+                com.kubo.ui.files.FilesWindow.reveal(connection, commands, root, path, folder);
+            }
+
+            @Override
+            public void software(Consumer<Region> show, Runnable hide) {
+                SoftwareCard.open(connection, commands, root, show, hide, screen -> {
+                    if (screen == Software.Screen.GITHUB) {
+                        // git or gh just arrived: read everything again.
+                        GitHubWindow.this.scope.start();
+                    } else {
+                        SoftwareCard.openScreen(screen);
+                    }
+                });
+            }
+
+            @Override
+            public PathPicker.Lister folders() {
+                return (path, done) -> checks.execute(() -> {
+                    DirectoryListing listing;
+                    try {
+                        listing = browser.list(path);
+                    } catch (RuntimeException failed) {
+                        listing = DirectoryListing.failed(path, failed.getMessage() == null ? "unreadable"
+                                : failed.getMessage());
+                    }
+                    DirectoryListing read = listing;
+                    Platform.runLater(() -> done.accept(read));
+                });
+            }
+
+            @Override
+            public void browse(String url) {
+                if (!url.startsWith("https://github.com/") && !url.equals("https://cli.github.com")) {
+                    return;
+                }
+                checks.execute(() -> {
+                    try {
+                        com.kubo.platform.Host.openLink(url);
+                    } catch (java.io.IOException | RuntimeException unavailable) {
+                        Platform.runLater(() -> {
+                            javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+                            content.putString(url);
+                            javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+                        });
+                    }
+                });
+            }
+
+            @Override
+            public BiConsumer<Privilege.Command, Consumer<Boolean>> verify() {
+                return RootButton.verifyWith(checks, command -> connection.exec(command.command(), command.input(),
+                        Duration.ofSeconds(20)));
+            }
+        };
+        scope = new GitHubScope(new GitService(connection, commands, root), new GitHubService(connection, commands),
+                hands, connection.target().toString());
+        scope.setRootSession(root);
+
+        Rectangle2D screen = Screen.getPrimary().getVisualBounds();
+        Scene scene = new Scene(KuboWindow.install(stage, scope),
+                Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        stage.setScene(scene);
+        stage.setTitle("Kubo — github — " + connection.target());
+        stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
+        stage.setMinHeight(Math.min(640, screen.getHeight() - 48));
+        KuboWindow.maximize(stage);
+        stage.setOnHidden(event -> {
+            scope.shutdown();
+            lister.shutdownNow();
+        });
+        Attentive.bind(stage, GitHubScope.ATTENTION);
+        scope.openJournal(commands, connection.target().username() + "@" + connection.target().host());
+        scope.start();
+    }
+
+    public void show() {
+        stage.show();
+        stage.toFront();
+    }
+
+    public boolean isShowing() {
+        return stage.isShowing();
+    }
+
+    public void close() {
+        stage.close();
+    }
+}

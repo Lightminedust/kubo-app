@@ -9,6 +9,7 @@ commons-compress = "1.28.0"
 [libraries]
 sshj = { module = "com.hierynomus:sshj", version.ref = "sshj" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
+jackson-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 # Integration tests only: an SSH server started inside the test.

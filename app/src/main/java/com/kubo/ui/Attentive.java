@@ -22,6 +22,21 @@ public final class Attentive {
     }
 
     /**
+     * Whether this window is the one in front. A window tied to no screen (the connection screen, a preview, a
+     * dialog of its own) always is: nothing ever asks it to wait.
+     */
+    public static boolean inFront(javafx.stage.Window window) {
+        Object scope = window == null ? null : window.getProperties().get(BOUND);
+        return !(scope instanceof String name) || Attention.holds(name);
+    }
+
+    /** Whether the window this node is in is the one in front; true for a node in no window. */
+    public static boolean inFront(javafx.scene.Node node) {
+        javafx.scene.Scene scene = node.getScene();
+        return inFront(scene == null ? null : scene.getWindow());
+    }
+
+    /**
      * @param onResume runs when this window comes back to the front after another one had it, so the screen can
      *                 catch up on what it did not read while it was behind
      */

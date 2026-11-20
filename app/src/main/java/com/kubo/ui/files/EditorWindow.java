@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.files.FileBrowser;
 import com.kubo.ui.KuboWindow;
@@ -35,7 +37,7 @@ public final class EditorWindow {
         stage.setMinHeight(Math.min(480, screen.getHeight() - 48));
         com.kubo.ui.KuboWindow.maximize(stage);
 
-        editor.setOnTitle(title -> stage.setTitle(title + " — Kubo Edit — " + browser.target()));
+        editor.setOnTitle(title -> stage.setTitle(title + t(" — Kubo Edit — ") + browser.target()));
         editor.setOnClose(stage::close);
         stage.setOnCloseRequest(event -> {
             if (editor.isDirty()) {

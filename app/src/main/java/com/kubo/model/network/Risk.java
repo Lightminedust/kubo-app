@@ -40,11 +40,17 @@ public record Risk(Level level, int port, String title, String detail) {
      * Judges one endpoint. Returns nothing when there is nothing worth saying.
      */
     public static java.util.Optional<Risk> of(Endpoint endpoint) {
+        int port = endpoint.port();
+        String service = SENSITIVE.get(port);
+        if (endpoint.reach() == Endpoint.Reach.UNKNOWN && service != null) {
+            return java.util.Optional.of(new Risk(Level.NOTE, port,
+                    service + " listens on every interface on port " + port,
+                    "Whether the firewall keeps the internet out of it can only be read as root. Turn on root and "
+                            + "refresh, or bind it to 127.0.0.1 so the question does not arise."));
+        }
         if (!endpoint.isOpenToTheWorld()) {
             return java.util.Optional.empty();
         }
-        int port = endpoint.port();
-        String service = SENSITIVE.get(port);
         if (service != null) {
             return java.util.Optional.of(new Risk(Level.ALERT, port,
                     service + " is open to the internet on port " + port,

@@ -68,6 +68,27 @@ talk to the internet: `apt` downloads packages from your distribution's mirrors,
 owns an address. That is the server reaching out because you asked it to, exactly as if you had typed the command
 yourself in a terminal. Kubo says so on the tools that do this, before they run.
 
+The **github** screen uses the GitHub CLI (`gh`) of your computer, with the login you already have there; when
+it is missing, it falls back to `gh` on the server. Kubo never asks for or saves a GitHub token. Commands run on
+your computer are marked `[local]` in the session log.
+
+### GitHub
+
+Open **github** in the server navigation, or type `github` in **Ctrl+K**.
+
+- **Server repositories.** Kubo lists the Git repositories under `/srv`, `/var/www`, `/opt` and the home folders,
+  with what is behind, ahead or changed. On one repository: fetch, pull (`--ff-only`, so it never merges or
+  rewrites), switch branch, stash. Local changes are stashed, never discarded. With root on, git runs as the
+  repository's owner, so file ownership does not change.
+- **Clone.** Clones a GitHub repository into a folder of the server. For a private one, Kubo makes a deploy key on
+  the server: the private half never leaves it, and only the public half is added to GitHub, with `gh` on your
+  computer.
+- **Graph.** The history of a repository as a commit graph, with the files and the diff of each commit.
+- **My GitHub.** Your repositories, pull requests, issues, Actions runs and releases, read with `gh` on your
+  computer (`gh auth login`).
+
+Push, merge and GitHub Enterprise are not supported.
+
 ### How you can check this yourself
 
 You do not have to take any of the above on faith.
@@ -77,31 +98,77 @@ You do not have to take any of the above on faith.
    The updater uses Java's HTTPS client and the public GitHub release API.
 2. **Watch the connections.** Run Kubo and look at your own machine's open connections (`netstat`, Resource
    Monitor, Little Snitch, whatever you use). Expect SSH to your server, HTTPS to GitHub during an enabled update
-   check, and GitHub's release CDN during a download you requested.
-3. **Read the log.** Every command Kubo sends is written to a JSON file on your computer, as it is sent. Open it in
-   any text editor. If Kubo ever sent something you did not ask for, it would be in there.
+   check, GitHub's release CDN during a download you requested, and HTTPS from local `gh` when you read your
+   account in the GitHub scope.
+3. **Read the log.** Every command Kubo sends is written to your computer as it is sent, sealed with a key only
+   your server can give back (see [Locked to your server](#locked-to-your-server)). Open the **LOGS** screen while
+   connected, or export a session to plain JSON and read it in any text editor. If Kubo ever sent something you did
+   not ask for, it would be in there.
 4. **Read the source.** It is in this repository.
+5. **Check a release.** Since 1.6.0 the published builds are not obfuscated, and the app jar is reproducible:
+   built from the same tag, it is the same file, byte for byte. Each release lists the SHA-256 of every package
+   and of that jar in `SHA256SUMS-*.txt`. To compare:
+
+   ```bash
+   git checkout v1.6.0
+   ./gradlew jar -PappVersion=1.6.0
+   sha256sum app/build/libs/app-1.6.0.jar
+   ```
+
+   The jar inside an installed Kubo is in its `app` folder (`lib/app` on Linux, `Contents/app` on macOS). Build
+   with a Java 21 JDK, as the release does.
 
 ---
 
 ## What it saves, and where
 
-Everything is under your home folder, and all of it is plain text you can open.
+Everything is under your home folder, and what says anything about your servers is sealed: the session logs with
+a key from each server, the saved servers, trusted host keys and key list with a key of this computer. Those files
+are also readable by your account alone: 0600 on Linux and macOS, and an access list naming only your account on
+Windows, which shuts out the other accounts and groups that can often read a home folder.
 
 | Path | What is in it |
 | --- | --- |
-| `.kubo/known_hosts` | The fingerprint of each server you chose to trust |
-| `.kubo/sessions.json` | Your saved servers: address, user, which method, path to a key file |
-| `.kubo/logs/*.json` | One file per session: every command, when, from which screen, exit code, how long it took |
+| `.kubo/device.key` | The key that seals the three files below, kept only as its guard sealed it: Windows' DPAPI for your account, or this computer's id on Linux and macOS |
+| `.kubo/known_hosts` | The fingerprint of each server you chose to trust. Sealed |
+| `.kubo/sessions.json` | Your saved servers: address, user, which method, path to a key file. Sealed |
+| `.kubo/keys.json` | The keys Kubo knows: their name, fingerprint, public half, the path to the private one and the servers they were put on. Sealed |
+| `.kubo/vaults/<id>/*.klog` | One sealed file per session: every command, when, from which screen, exit code, how long it took. One folder per server and account; neither the folder nor the file names say which. |
+| `.kubo/logs/*.json` | Logs written before they were sealed. Each moves into its server's vault the next time Kubo reaches that server, and the clear file is deleted. |
 | `.kubo/media/` | Only while a picture, sound or film is open. Kubo copies the file here to play it and deletes it when the window closes. |
 | `.kubo/updates/` | Update preferences, downloaded packages and installer logs; contains no SSH credentials |
 
 On Windows that is `%USERPROFILE%\.kubo`. On Linux, `~/.kubo`. Delete the folder and Kubo has forgotten
 everything.
 
+### Sealed with a key of this computer
+
+Kubo has to read the saved servers, the trusted host keys and the key list before it reaches any server, so a
+server's key cannot seal them. They are sealed (AES-256-GCM) with 256 random bits drawn on first start, kept in
+`device.key` only as its guard sealed them. Each start, the guard is asked once, in the background; the key then
+stays in memory until Kubo closes. The list of saved servers shows that it is opening, and fills itself a moment
+later; connecting by typing an address works meanwhile.
+
+- **On Windows** the guard is DPAPI. Somebody with your disk but without your Windows password reads none of the
+  three files.
+- **On Linux and macOS** the guard is a key worked out from this computer's id (`/etc/machine-id`, or the platform
+  UUID). A copy of the Kubo folder taken to another computer does not open there, even with Kubo. The whole disk of
+  this one does, since its id is on it: disk encryption (LUKS, FileVault) is what closes that.
+- **Anybody using your open session** can read them, as they can run Kubo. An administrator can take any file.
+
+The key belongs to this computer: on a second computer, Kubo starts with an empty list, and your servers are added
+there again. The session logs never leave the computer they were written on either.
+
+If the guard does not give the key back, Kubo touches nothing: the files are neither set aside nor written over, the
+list says why it is empty, and the next start tries again. Without its `device.key` they no longer open.
+
+The trusted host keys cannot be edited by hand any more. When a server's key changes, Kubo refuses it as before, and
+offers to forget the old key: for a server you reinstalled, after which the next connection shows the new one to
+check. If you did not reinstall it, do not: someone may be between you and the server.
+
 ### About the log
 
-The log is the heart of the thing, so it is worth saying exactly what is in it.
+Exactly what the log contains:
 
 **It records every command Kubo sends.** Not a summary, not the interesting ones. Every one, including the ones
 Kubo sent on its own to refresh a screen, each marked with which screen asked for it and whether it ran as root.
@@ -110,8 +177,36 @@ Kubo sent on its own to refresh a screen, each marked with which screen asked fo
 the size of what came back. A log that captured output would be a copy of your server's secrets sitting on your
 laptop, and the point of the log is to be safe to keep.
 
-**You can read it inside the app.** The **LOGS** screen lists every session, filters by screen or by failures, and
-exports to JSON. You can also just open the files.
+**You can read it inside the app.** The **LOGS** screen lists the sessions of the server you are connected to,
+filters by screen or by failures, and exports a session to plain JSON.
+
+### Locked to your server
+
+The logs on your computer are sealed (AES-256-GCM) with a key that is never written anywhere. Each time Kubo
+connects, it reads the server's machine id (`/etc/machine-id`: 128 random bits drawn when the system was installed)
+and works the key out from it, the account you signed in as, and, when you sign in with a key, that private key's
+own secret number. Nothing is written on the server. The key stays in memory while you are connected and is wiped
+when you leave; so is the part your private key adds.
+
+What that protects: somebody who has your computer's disk but cannot sign in to your server reads nothing of its
+history, not even which servers you visit. Somebody on the server can read the machine id, but not your private key,
+which never leaves your computer.
+
+What it does not:
+
+- **After a password**, there is no private key to add: anyone who can sign in to the server, under any account,
+  can read the machine id.
+- **Your key file and a way onto the server, together, open it.** A key without a passphrase is both. Give your key
+  a passphrase. If a computer is lost, take its key off the server: the history left on it can no longer be opened.
+- **Another key is another vault**, and **a server installed again** draws a new machine id. Either way the history
+  kept before no longer opens.
+- **The server's host key is not part of it**, on purpose. It is public, anybody can ask the server for it, so it
+  adds no secret, and `known_hosts` has to keep it to refuse a server whose key changed. The machine id itself is
+  never written anywhere.
+- **A server with no machine id** (some containers and minimal systems) gets no log on your computer at all,
+  rather than one in clear. Kubo says so on the main screen.
+- **A deleted file is not a scrubbed disk.** Clear logs from before are deleted once their sealed copy reads back,
+  but a recovery tool may find the old bytes until the space is written over.
 
 ### About passwords
 
@@ -229,6 +324,9 @@ they were for:
 | **Packages** | What is installed and what is waiting to be updated, security updates first. Every install and removal is simulated first and shows what would really change, including anything it would drag out with it. |
 | **Docker** | Containers, their state, processor and memory use, ports, volumes. Start, stop, restart, delete, read logs, open a terminal inside a container, browse its filesystem. |
 | **Redis** | Keys by type, editing a hash or list or set as JSON, memory use, slow queries, a live monitor and a Redis console. It never runs `KEYS *` on your database. |
+| **Databases** | PostgreSQL and MySQL or MariaDB, on the host or in Docker: size of each database and table, who is connected and what they run, the slowest queries. Kubo asks the database as its own administrator through root, so no database password is ever typed or saved. |
+| **Kubernetes** | Nodes, workloads, pods and services of the cluster `kubectl`, `k3s` or `microk8s` reaches, with what each uses. Restart or scale a workload, delete a pod, read its logs. |
+| **Machines** | Proxmox or libvirt virtual machines and containers, with their state and use. Start, shut down, reboot, force off, pause, resume. |
 | **Logs** | Every session, every command, filterable and exportable. |
 | **Pictures, sounds, films** | A `.png`, `.mp4` or `.mp3` on the server opens in a small window, with a bar while it is copied across. The arrows walk through the other files of the same kind in that folder, so opening one holiday video opens the folder it is in. Kubo plays what JavaFX can decode: H.264 in MP4, AAC, MP3, WAV, AIFF, PNG, JPEG, GIF, BMP. It recognises Matroska, WebM, FLAC and the rest well enough to say it has no decoder for them, rather than offering a player that would show nothing. |
 
@@ -327,7 +425,8 @@ sample data and no server, into `app/build/previews`. The pictures in this file 
 | --- | --- |
 | `connection`, `connection.ssh` | SSH transport, host key trust, saved sessions, secret protection |
 | `command` | One command and its result; the history of a session |
-| `logs` | Writing and reading the session logs |
+| `logs` | Writing and reading the session logs, and sealing the ones written in clear before |
+| `vault` | The key worked out from the server's machine id, and the sealed file format |
 | `monitor`, `monitor.parse` | Polling the machine, and reading the answers |
 | `files` | File commands, uploads and downloads |
 | `network` | Reading `ss`, the firewalls, PM2 and Nginx, and cross-referencing them |

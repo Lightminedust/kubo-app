@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.files.Download;
 import com.kubo.files.FileBrowser;
@@ -68,10 +70,10 @@ final class TransferPanel extends VBox {
         setMaxWidth(WIDTH);
         setMaxHeight(Region.USE_PREF_SIZE);
 
-        Label title = label("TRANSFERS", "local-kicker");
+        Label title = label(t("transfers"), "local-kicker");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button clear = new Button("CLEAR");
+        Button clear = new Button(t("clear"));
         clear.getStyleClass().add("ghost-button");
         clear.setFocusTraversable(false);
         clear.setOnAction(event -> clearFinished());
@@ -109,7 +111,7 @@ final class TransferPanel extends VBox {
             Transfer transfer = add(new Transfer(false, path, folder, fileName == null ? path.toString() : fileName.toString()));
             var problem = FileCommands.nameProblem(transfer.name);
             if (problem.isPresent()) {
-                finish(transfer, State.FAILED, "THIS NAME CANNOT BE USED ON THE SERVER: " + problem.get());
+                finish(transfer, State.FAILED, t("this name cannot be used on the server: ") + problem.get());
             } else {
                 submit(transfer);
             }
@@ -208,7 +210,7 @@ final class TransferPanel extends VBox {
                 transfer.total = FileBrowser.uploadBytes(transfer.scan);
             }
         } catch (IOException e) {
-            Platform.runLater(() -> finish(transfer, State.FAILED, "CANNOT READ IT HERE: " + e.getMessage()));
+            Platform.runLater(() -> finish(transfer, State.FAILED, t("cannot read it here: ") + e.getMessage()));
             return;
         }
         if (transfer.cancelled) {
@@ -241,19 +243,19 @@ final class TransferPanel extends VBox {
             transfer.destination = UploadCommands.parseDestination(result)
                     .orElse(RemoteEntry.join(transfer.remote.path(), transfer.name));
             String skipped = transfer.scan.skipped() > 0
-                    ? "  ·  " + transfer.scan.skipped() + " LINKS OR UNREADABLE ITEMS LEFT OUT" : "";
-            finish(transfer, State.DONE, "SENT TO " + transfer.destination + skipped);
+                    ? "  ·  " + t("{0} links or unreadable items left out", transfer.scan.skipped()) : "";
+            finish(transfer, State.DONE, t("sent to {0}", transfer.destination) + skipped);
             view.changed(transfer.destination, transfer.remote.path());
         } else if (transfer.cancelled || result.error().equals("Cancelled")) {
-            finish(transfer, State.CANCELLED, "CANCELLED  ·  NOTHING WAS KEPT ON THE SERVER");
+            finish(transfer, State.CANCELLED, t("cancelled  ·  nothing was kept on the server"));
         } else if (result.exitCode() == FileCommands.EXISTS_EXIT) {
             boolean folderInTheWay = transfer.conflict == Conflict.REPLACE;
             transfer.message = folderInTheWay
-                    ? "A FOLDER HAS THIS NAME THERE AND IS NEVER REPLACED"
-                    : "SOMETHING NAMED " + transfer.name + " IS ALREADY IN " + transfer.remote.path();
+                    ? t("a folder has this name there and is never replaced")
+                    : t("something named {0} is already in {1}", transfer.name, transfer.remote.path());
             conflict(transfer, folderInTheWay);
         } else {
-            finish(transfer, State.FAILED, FileCommands.problem(result).toUpperCase(Locale.ROOT));
+            finish(transfer, State.FAILED, FileCommands.problem(result));
         }
         refresh();
     }
@@ -263,22 +265,22 @@ final class TransferPanel extends VBox {
             transfer.saved = result.saved();
             List<String> notes = new ArrayList<>();
             if (result.left() > 0) {
-                notes.add(result.left() + " ITEMS COULD NOT BE READ OR CREATED");
+                notes.add(t("{0} items could not be read or created", result.left()));
             }
             if (result.renamed() > 0) {
-                notes.add(result.renamed() + " NAMES CHANGED FOR WINDOWS");
+                notes.add(t("{0} names changed for windows", result.renamed()));
             }
-            finish(transfer, State.DONE, "SAVED TO " + result.saved()
+            finish(transfer, State.DONE, t("saved to {0}", result.saved())
                     + (notes.isEmpty() ? "" : "  ·  " + String.join("  ·  ", notes)));
             showSaved(transfer);
             view.downloaded(result.saved());
         } else if (result.cancelled() || transfer.cancelled) {
-            finish(transfer, State.CANCELLED, "CANCELLED  ·  NOTHING WAS KEPT ON THIS COMPUTER");
+            finish(transfer, State.CANCELLED, t("cancelled  ·  nothing was kept on this computer"));
         } else if (!transfer.remote.isDirectory() && Files.exists(transfer.local.resolve(transfer.name))
                 && transfer.conflict != Conflict.REPLACE) {
             conflict(transfer, false);
         } else {
-            finish(transfer, State.FAILED, result.problem().lines().findFirst().orElse("").toUpperCase(Locale.ROOT));
+            finish(transfer, State.FAILED, result.problem().lines().findFirst().orElse(""));
         }
         refresh();
     }
@@ -289,18 +291,18 @@ final class TransferPanel extends VBox {
     private void conflict(Transfer transfer, boolean folderInTheWay) {
         transfer.state = State.CONFLICT;
         if (transfer.message.isEmpty() || transfer.download) {
-            transfer.message = "SOMETHING NAMED " + transfer.name + " IS ALREADY IN "
-                    + (transfer.download ? transfer.local : transfer.remote.path());
+            transfer.message = t("something named {0} is already in {1}", transfer.name,
+                    transfer.download ? transfer.local : transfer.remote.path());
         }
         boolean folder = transfer.download ? transfer.remote.isDirectory()
                 : transfer.scan != null && transfer.scan.isDirectory();
         boolean localFolderInTheWay = transfer.download && Files.isDirectory(transfer.local.resolve(transfer.name));
         List<Button> buttons = new ArrayList<>();
         if (!folderInTheWay && !folder && !localFolderInTheWay) {
-            buttons.add(button("REPLACE", "danger-button", () -> retry(transfer, Conflict.REPLACE)));
+            buttons.add(button(t("replace"), "danger-button", () -> retry(transfer, Conflict.REPLACE)));
         }
-        buttons.add(button("KEEP BOTH", "ghost-button", () -> retry(transfer, Conflict.KEEP_BOTH)));
-        buttons.add(button("SKIP", "ghost-button", () -> finish(transfer, State.CANCELLED, "SKIPPED")));
+        buttons.add(button(t("keep both"), "ghost-button", () -> retry(transfer, Conflict.KEEP_BOTH)));
+        buttons.add(button(t("skip"), "ghost-button", () -> finish(transfer, State.CANCELLED, t("skipped"))));
         transfers.get(transfer).showActions(buttons);
     }
 
@@ -316,7 +318,7 @@ final class TransferPanel extends VBox {
     }
 
     private void showSaved(Transfer transfer) {
-        transfers.get(transfer).showActions(List.of(button("SHOW IN FOLDER", "ghost-button", () -> reveal(transfer.saved))));
+        transfers.get(transfer).showActions(List.of(button(t("show in folder"), "ghost-button", () -> reveal(transfer.saved))));
     }
 
     private static void reveal(Path saved) {
@@ -339,7 +341,7 @@ final class TransferPanel extends VBox {
         if (transfer.running()) {
             transfer.cancelled = true;
             if (transfer.state != State.SENDING) {
-                finish(transfer, State.CANCELLED, "CANCELLED BEFORE STARTING");
+                finish(transfer, State.CANCELLED, t("cancelled before starting"));
             }
             return;
         }
@@ -406,7 +408,7 @@ final class TransferPanel extends VBox {
             parts.add("⇩ " + Format.bytes((long) down) + "/S");
         }
         if (waiting > 0) {
-            parts.add(waiting + " WAITING");
+            parts.add(t("{0} waiting", waiting));
         }
         summary.setText(String.join("  ·  ", parts));
         if (!active() && transfers.keySet().stream().noneMatch(t -> t.finishedAt >= 0 && clock - t.finishedAt < 1.2)) {

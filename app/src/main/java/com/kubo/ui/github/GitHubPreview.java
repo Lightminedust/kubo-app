@@ -1,0 +1,301 @@
+package com.kubo.ui.github;
+
+import com.kubo.KuboApp;
+import com.kubo.github.Git;
+import com.kubo.github.GitHubService;
+import com.kubo.model.tools.PackageManager;
+import com.kubo.model.tools.Software;
+import com.kubo.privilege.Privilege;
+import com.kubo.tools.SoftwareService;
+import com.kubo.ui.PathPicker;
+import com.kubo.ui.SoftwareCard;
+import javafx.application.Platform;
+import javafx.embed.swing.SwingFXUtils;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
+
+import javax.imageio.ImageIO;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+/** Offline renders of the github screen and the download page, with made up repositories. */
+public final class GitHubPreview {
+
+    private static final Instant NOW = Instant.now();
+
+    public static void main(String[] args) throws Exception {
+        Path output = Path.of(args.length > 0 ? args[0] : "build/previews");
+        Files.createDirectories(output);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Platform.startup(() -> {
+            try {
+                render(output, "github", 1400, 860, scope -> scope.previewServer("2.43.0", found(), repository(),
+                        "CHANGES", "src/server.js", DIFF, null));
+                render(output, "github-history", 1400, 860, scope -> scope.previewServer("2.43.0", found(),
+                        repository(), "HISTORY", null, null, null));
+                render(output, "github-pulling", 1400, 860, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "BRANCHES", null, null, null);
+                    scope.previewActing("pulling 3 commits", List.of("From github.com:acme/shop-api",
+                            "   4c1d2e9..9ab31f0  main       -> origin/main", "Updating 4c1d2e9..9ab31f0",
+                            "Fast-forward"));
+                });
+                render(output, "github-activity", 1400, 860, scope -> scope.previewServer("2.43.0", found(),
+                        repository(), "GITHUB", null, null, new GitHubService.Listing(List.of(
+                        new GitHubService.Item("48", "Pay with a saved card", "OPEN", "feature/saved-cards",
+                                "https://github.com/acme/shop-api/pull/48", "nadia", NOW.minusSeconds(3600 * 5)),
+                        new GitHubService.Item("47", "Rate limit the login route", "DRAFT", "fix/login-limit",
+                                "https://github.com/acme/shop-api/pull/47", "tom", NOW.minusSeconds(86_400 * 2)),
+                        new GitHubService.Item("44", "Move images to the cdn", "OPEN", "cdn",
+                                "https://github.com/acme/shop-api/pull/44", "nadia", NOW.minusSeconds(86_400 * 6))),
+                        GitHubService.Source.THIS_COMPUTER)));
+                render(output, "github-graph", 1500, 900, scope -> scope.previewGraph("2.43.0", found(), repository(),
+                        history(), hash(1), new Git.CommitDetail(hash(1), List.of(hash(2)), "Nadia",
+                                NOW.minusSeconds(3600 * 3), "Pay with a saved card",
+                                "Customers who saved a card pay in one click.\nThe card is never stored here: only "
+                                        + "the token the payment provider gives back.",
+                                List.of(new Git.FileStat("src/payments/cards.js", "src/payments/cards.js", 48, 3),
+                                        new Git.FileStat("src/routes/checkout.js", "src/routes/checkout.js", 12, 7),
+                                        new Git.FileStat("test/cards.test.js", "test/cards.test.js", 64, 0),
+                                        new Git.FileStat("package.json", "package.json", 1, 1),
+                                        new Git.FileStat("docs/cards.png", "docs/cards.png", -1, -1))),
+                        "src/routes/checkout.js", CHECKOUT_DIFF));
+                render(output, "github-empty", 1100, 720, scope -> scope.previewServer("", List.of(), null,
+                        "CHANGES", null, null, null));
+                render(output, "github-account", 1400, 860, scope -> {
+                    scope.previewServer("2.43.0", found(), null, "CHANGES", null, null, null);
+                    scope.previewAccount(page(), null, null);
+                });
+                render(output, "github-account-nogh", 1100, 720, scope -> scope.previewAccount(null,
+                        "GitHub CLI is not on this computer.", null));
+                render(output, "github-clone", 1400, 860, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
+                    scope.previewClone("acme/shop-web", "/var/www/", List.of("Cloning into '/var/www/shop-web'...",
+                            "remote: Enumerating objects: 1824, done.", "Receiving objects:  64% (1168/1824)"),
+                            null);
+                });
+                render(output, "github-clone-key", 1400, 860, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
+                    scope.previewClone("acme/billing", "/srv/", null,
+                            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk3d9bQ2mF0Wq8rL1cZ7yVtP4sN6eXa2uJ0kR5oG3hD kubo acme/billing");
+                });
+                renderSoftware(output, "software", false, null);
+                renderSoftware(output, "software-root", true, Software.DOCKER);
+            } catch (Throwable exception) {
+                failure.set(exception);
+            } finally {
+                done.countDown();
+            }
+        });
+        done.await();
+        Platform.exit();
+        if (failure.get() != null) {
+            throw new IllegalStateException("GitHub preview failed", failure.get());
+        }
+    }
+
+    private static void render(Path output, String name, int width, int height, Consumer<GitHubScope> fill)
+            throws Exception {
+        GitHubScope scope = new GitHubScope(null, null, hands(), "deploy@production");
+        try {
+            fill.accept(scope);
+            snap(output, name, scope, width, height);
+        } finally {
+            scope.shutdown();
+        }
+    }
+
+    private static void renderSoftware(Path output, String name, boolean root, Software busy) throws Exception {
+        SoftwareCard card = new SoftwareCard(null, Runnable::run, screen -> { }, () -> { });
+        card.showForPreview(new SoftwareService.Reading(EnumSet.of(Software.GIT, Software.NGINX, Software.CURL,
+                Software.RSYNC, Software.UFW, Software.HTOP), PackageManager.APT), root, busy, busy == null ? List.of()
+                : List.of("Reading package lists...", "Building dependency tree...",
+                "The following NEW packages will be installed:", "  containerd docker.io runc",
+                "Get:1 http://archive.ubuntu.com/ubuntu noble/universe amd64 runc 1.1.12 [8,599 kB]",
+                "Get:2 http://archive.ubuntu.com/ubuntu noble/universe amd64 containerd 1.7.12 [38.6 MB]"));
+        Region scrim = new Region();
+        scrim.getStyleClass().add("picker-scrim");
+        StackPane root2 = new StackPane(scrim, card);
+        root2.getStyleClass().add("scope-view");
+        snap(output, name, root2, 1100, 900);
+    }
+
+    private static void snap(Path output, String name, Parent root, int width, int height) throws Exception {
+        Scene scene = new Scene(root, width, height);
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        root.applyCss();
+        root.layout();
+        ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png",
+                output.resolve(name + ".png").toFile());
+    }
+
+    private static GitHubScope.Hands hands() {
+        return new GitHubScope.Hands() {
+            @Override
+            public void openFiles(String path, boolean folder) {
+            }
+
+            @Override
+            public void software(Consumer<Region> show, Runnable hide) {
+            }
+
+            @Override
+            public PathPicker.Lister folders() {
+                return (path, done) -> { };
+            }
+
+            @Override
+            public void browse(String url) {
+            }
+
+            @Override
+            public BiConsumer<Privilege.Command, Consumer<Boolean>> verify() {
+                return com.kubo.ui.RootButton.noVerification();
+            }
+        };
+    }
+
+    private static List<Git.Summary> found() {
+        return List.of(
+                new Git.Summary("/srv/shop-api", "deploy", "main", "origin/main", 0, 3, 2, 0,
+                        "git@github.com:acme/shop-api.git", "acme/shop-api", NOW.minusSeconds(86_400 * 2),
+                        "Cache the product list", NOW.minusSeconds(600)),
+                new Git.Summary("/var/www/shop-web", "www-data", "main", "origin/main", 0, 5, 0, 0,
+                        "https://github.com/acme/shop-web.git", "acme/shop-web", NOW.minusSeconds(86_400 * 4),
+                        "New checkout page", NOW.minusSeconds(86_400 * 9)),
+                new Git.Summary("/opt/billing", "root", "release", "origin/release", 2, 0, 0, 0,
+                        "git@github.com:acme/billing.git", "acme/billing", NOW.minusSeconds(3600 * 7),
+                        "Hotfix the invoice totals", NOW.minusSeconds(3600)),
+                new Git.Summary("/home/deploy/notes", "deploy", "master", "", 0, 0, 0, 0, "", "",
+                        NOW.minusSeconds(86_400 * 40), "Notes", null),
+                new Git.Summary("/srv/status", "deploy", "main", "origin/main", 0, 0, 0, 0,
+                        "git@github.com:acme/status.git", "acme/status", NOW.minusSeconds(86_400 * 12),
+                        "Bump the uptime checks", NOW.minusSeconds(3600 * 3)),
+                new Git.Summary("/srv/legacy", "deploy", "main", "origin/main", 0, 0, 1, 1,
+                        "git@github.com:acme/legacy.git", "acme/legacy", NOW.minusSeconds(86_400 * 90),
+                        "Merge branch 'old'", NOW.minusSeconds(86_400 * 30)));
+    }
+
+    private static Git.Repository repository() {
+        return new Git.Repository("/srv/shop-api", "deploy", "main", "4c1d2e9", "origin/main", 0, 3, false,
+                List.of(new Git.Change("src/server.js", Git.Kind.MODIFIED, false),
+                        new Git.Change("config/limits.json", Git.Kind.MODIFIED, false),
+                        new Git.Change("notes-from-server.txt", Git.Kind.UNTRACKED, false)),
+                List.of(new Git.Commit("4c1d2e9", "Nadia", NOW.minusSeconds(86_400 * 2), "Cache the product list"),
+                        new Git.Commit("b81f0aa", "Tom", NOW.minusSeconds(86_400 * 3), "Log slow queries"),
+                        new Git.Commit("77e2c41", "Nadia", NOW.minusSeconds(86_400 * 5), "Health route for the "
+                                + "load balancer"),
+                        new Git.Commit("0d93b6e", "Tom", NOW.minusSeconds(86_400 * 8), "First version of the api")),
+                List.of(new Git.Commit("9ab31f0", "Nadia", NOW.minusSeconds(3600 * 3), "Pay with a saved card"),
+                        new Git.Commit("e4a77c2", "Tom", NOW.minusSeconds(3600 * 20), "Rate limit the login route"),
+                        new Git.Commit("31bb0d8", "Nadia", NOW.minusSeconds(86_400), "Update dependencies")),
+                List.of(),
+                List.of(new Git.Branch("main", false, "origin/main", NOW.minusSeconds(86_400 * 2),
+                                "Cache the product list"),
+                        new Git.Branch("staging", false, "origin/staging", NOW.minusSeconds(86_400 * 6), "Try the cdn"),
+                        new Git.Branch("origin/main", true, "", NOW.minusSeconds(3600 * 3), "Pay with a saved card"),
+                        new Git.Branch("origin/feature/saved-cards", true, "", NOW.minusSeconds(3600 * 5),
+                                "Saved cards")),
+                "git@github.com:acme/shop-api.git", "acme/shop-api", 0, NOW.minusSeconds(600),
+                "ssh -i /home/deploy/.ssh/kubo_acme_shop-api -o IdentitiesOnly=yes", "");
+    }
+
+    /** A history with a merged branch, a branch still open, tags, three commits to pull and one not pushed. */
+    private static List<Git.GraphCommit> history() {
+        return List.of(
+                commit(1, List.of(2), "Nadia", 3, "Pay with a saved card", remote("origin/main")),
+                commit(2, List.of(3), "Tom", 20, "Rate limit the login route"),
+                commit(10, List.of(11), "Nadia", 26, "Saved cards: remember the last four digits",
+                        local("feature/saved-cards", false), remote("origin/feature/saved-cards")),
+                commit(20, List.of(4), "Deploy", 30, "Tune the cache size on the server", local("main", true)),
+                commit(3, List.of(4), "Nadia", 34, "Update dependencies"),
+                commit(11, List.of(5), "Nadia", 50, "Saved cards: first version"),
+                commit(4, List.of(5, 30), "Tom", 60, "Merge branch 'staging'", tag("v1.4.0")),
+                commit(30, List.of(31), "Tom", 70, "Try the cdn for images", local("staging", false),
+                        remote("origin/staging")),
+                commit(31, List.of(6), "Tom", 80, "Move images to the cdn"),
+                commit(5, List.of(6), "Nadia", 90, "Cache the product list"),
+                commit(6, List.of(7), "Tom", 120, "Log slow queries", tag("v1.3.0")),
+                commit(7, List.of(8), "Nadia", 150, "Health route for the load balancer"),
+                commit(8, List.of(), "Tom", 200, "First version of the api"));
+    }
+
+    private static Git.GraphCommit commit(int id, List<Integer> parents, String author, int hoursAgo, String subject,
+                                          Git.Ref... refs) {
+        return new Git.GraphCommit(hash(id), parents.stream().map(GitHubPreview::hash).toList(), author,
+                NOW.minusSeconds(3600L * hoursAgo), List.of(refs), subject);
+    }
+
+    private static String hash(int id) {
+        return String.format("%07x", id * 0x1f3a5c7 + 0x9ab31f0).substring(0, 7) + "0".repeat(33);
+    }
+
+    private static Git.Ref local(String name, boolean head) {
+        return new Git.Ref(name, Git.RefKind.LOCAL, head);
+    }
+
+    private static Git.Ref remote(String name) {
+        return new Git.Ref(name, Git.RefKind.REMOTE, false);
+    }
+
+    private static Git.Ref tag(String name) {
+        return new Git.Ref(name, Git.RefKind.TAG, false);
+    }
+
+    private static final String CHECKOUT_DIFF = """
+            diff --git a/src/routes/checkout.js b/src/routes/checkout.js
+            --- a/src/routes/checkout.js
+            +++ b/src/routes/checkout.js
+            @@ -21,9 +21,14 @@ router.post('/checkout', async (req, res) => {
+               const cart = await carts.find(req.user.id);
+            -  const payment = await provider.charge(cart.total, req.body.card);
+            +  const card = req.body.savedCard
+            +    ? await cards.token(req.user.id, req.body.savedCard)
+            +    : req.body.card;
+            +  const payment = await provider.charge(cart.total, card);
+               if (!payment.ok) {
+            -    return res.status(402).send('payment refused');
+            +    return res.status(402).json({ error: 'payment refused' });
+               }
+            """;
+
+    private static GitHubService.Page page() {
+        return new GitHubService.Page(new GitHubService.Account("nadia-acme", "Nadia"), List.of(
+                new GitHubService.Repository("acme/shop-api", "The shop's api", true, false, "main", "JavaScript",
+                        NOW.minusSeconds(3600 * 3)),
+                new GitHubService.Repository("acme/shop-web", "The shop's website", false, false, "main",
+                        "TypeScript", NOW.minusSeconds(86_400)),
+                new GitHubService.Repository("acme/billing", "Invoices and payments", true, false, "release", "Go",
+                        NOW.minusSeconds(86_400 * 2)),
+                new GitHubService.Repository("nadia-acme/dotfiles", "", false, false, "main", "Shell",
+                        NOW.minusSeconds(86_400 * 20)),
+                new GitHubService.Repository("acme/old-site", "The site before 2024", false, true, "master", "PHP",
+                        NOW.minusSeconds(86_400 * 400))), 1, false);
+    }
+
+    private static final String DIFF = """
+            diff --git a/src/server.js b/src/server.js
+            index 4c1d2e9..0000000 100644
+            --- a/src/server.js
+            +++ b/src/server.js
+            @@ -12,7 +12,8 @@ const app = express();
+             app.use(express.json());
+            -app.listen(3000);
+            +// changed on the server during the outage
+            +app.listen(process.env.PORT || 3000, '127.0.0.1');
+
+             app.get('/health', (req, res) => res.send('ok'));
+            """;
+
+    private GitHubPreview() {
+    }
+}

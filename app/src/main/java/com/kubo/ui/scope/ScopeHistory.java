@@ -15,6 +15,8 @@ import javafx.scene.text.TextAlignment;
 
 import java.util.Locale;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * The last three minutes of the machine as three bands: the processor, the memory, the network.
  *
@@ -141,8 +143,8 @@ public final class ScopeHistory extends Pane {
                     area(g, x, y, cellWidth, cellHeight, ram, 1, RAM, true);
                 }
                 default -> {
-                    strip(g, x, y, cellWidth, "net", DOWN, rates,
-                            stacked ? "peak " + Format.rate((long) netPeak) : null);
+                    strip(g, x, y, cellWidth, t("net"), DOWN, rates,
+                            stacked ? t("peak {0}", Format.rate((long) netPeak)) : null);
                     area(g, x, y, cellWidth, cellHeight, down, netPeak * 1.15, DOWN, true);
                     area(g, x, y, cellWidth, cellHeight, up, netPeak * 1.15, UP, false);
                 }

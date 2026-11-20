@@ -17,10 +17,13 @@ import java.util.function.DoubleSupplier;
  * window spends minimized. Nothing is presented then, so nothing paces the pulses any more, and they spin. Measured
  * on the connection screen: about a quarter of one core with the window visible, more than a whole core minimized.
  *
- * <p>This clock does two things about it:
+ * <p>This clock does three things about it:
  * <ul>
  *   <li>it stops outright while its window is minimized or closed, and starts again when the window comes back.
  *       A JavaFX animation that is stopped costs nothing at all;</li>
+ *   <li>it stops as well while another Kubo window is in front of its own ({@link Attentive}): every screen opens
+ *       maximized, so the one behind is not seen, and its reads already wait. Measured on the apps and network
+ *       screens: about 60% of one core each while moving, under 1% stopped;</li>
  *   <li>it draws at most {@code maxFps} frames a second. Every animation in Kubo is driven by elapsed time, not by
  *       counting frames, so a lower rate changes nothing about how fast things move — only how often the picture
  *       is redrawn.</li>
@@ -43,9 +46,19 @@ public final class LiveTimer {
     private final DoubleConsumer frame;
     private final AnimationTimer timer;
     private final InvalidationListener recheck = observable -> update();
+    /** Another screen came to the front, or this one did. Claims are made on the FX thread. */
+    private final Runnable attentionMoved = () -> {
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            update();
+        } else {
+            javafx.application.Platform.runLater(this::update);
+        }
+    };
 
     private boolean wanted;
     private boolean running;
+    /** Set while the window is on screen: the clock listens to who is in front only then, so it never leaks. */
+    private Runnable unwatch;
     private long origin = -1;
     private long lastFrame = -1;
 
@@ -129,7 +142,14 @@ public final class LiveTimer {
     }
 
     private void update() {
-        boolean run = wanted && onScreen();
+        boolean present = wanted && onScreen();
+        if (present && unwatch == null) {
+            unwatch = com.kubo.command.Attention.watch(attentionMoved);
+        } else if (!present && unwatch != null) {
+            unwatch.run();
+            unwatch = null;
+        }
+        boolean run = present && Attentive.inFront(node);
         if (run && !running) {
             timer.start();
         } else if (!run && running) {

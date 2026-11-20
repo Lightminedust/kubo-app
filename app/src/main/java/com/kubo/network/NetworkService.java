@@ -143,9 +143,14 @@ public final class NetworkService {
         List<PmApp> pm2 = NetworkCommands.parsePm2(run(NetworkCommands.PM2).output());
 
         Firewall firewall = readFirewall(notes);
+        firewall = closeExpired(firewall, notes);
         List<Vhost> vhosts = readNginx(notes);
 
         List<DockerContainer> containers = docker == null ? List.<DockerContainer>of() : safeContainers();
+        if (docker != null && docker.hiddenWithoutRoot()) {
+            notes.add("Docker refuses this account, so its containers are not named here. Turn on root to see "
+                    + "them, or add this account to the docker group.");
+        }
 
         List<Endpoint> endpoints = correlate(sockets, pm2, containers, vhosts, firewall);
         List<Risk> risks = endpoints.stream()
@@ -379,6 +384,29 @@ public final class NetworkService {
      * unreadable stops the search, since falling through to a lower-level view of the same rules would only produce
      * a second unreliable answer.
      */
+    /**
+     * Deletes the rules Kubo opened for a time whose time is up, when systemd's timer has not: after a reboot, or
+     * on a server without systemd-run. Only as root, and only Kubo's own rules, known by their comment.
+     */
+    private Firewall closeExpired(Firewall firewall, List<String> notes) {
+        List<com.kubo.model.network.FirewallRule> expired = firewall.expired(java.time.Instant.now());
+        if (expired.isEmpty() || firewall.kind() != Firewall.Kind.UFW) {
+            return firewall;
+        }
+        if (!usesSudo()) {
+            notes.add(expired.size() + (expired.size() == 1 ? " rule" : " rules") + " opened for a time should have "
+                    + "closed. Turn on root and Kubo closes them.");
+            return firewall;
+        }
+        CommandEntry deleted = runAsRoot(NetworkCommands.ufwDeleteRules(expired.stream()
+                .map(com.kubo.model.network.FirewallRule::index).toList()), ACTION_TIMEOUT);
+        if (!deleted.success()) {
+            notes.add("A rule opened for a time could not be closed: " + firstLine(deleted.error()));
+            return firewall;
+        }
+        return readFirewall(notes);
+    }
+
     private Firewall readFirewall(List<String> notes) {
         // Asked as root. On plenty of servers /usr/sbin/nft and /usr/sbin/iptables are executable by root
         // only, and command -v answers nothing for anybody else. Looking as the connected user and concluding
@@ -568,6 +596,41 @@ public final class NetworkService {
 
     // Actions
 
+    /**
+     * Opens a port, to everyone or to each of the sources, for a time or for good. See
+     * {@link NetworkCommands#ufwOpen}.
+     *
+     * @param until when it closes, or null to stay
+     */
+    public CommandEntry open(java.util.List<String> sources, int port, Protocol protocol, java.time.Instant until) {
+        long now = java.time.Instant.now().getEpochSecond();
+        long end = until == null ? 0 : until.getEpochSecond();
+        java.util.List<String> steps = new java.util.ArrayList<>();
+        if (sources == null || sources.isEmpty()) {
+            steps.add(NetworkCommands.ufwOpen("", port, protocol, end, now));
+        } else {
+            for (String source : sources) {
+                steps.add(NetworkCommands.ufwOpen(source, port, protocol, end, now));
+            }
+        }
+        return runAsRoot(String.join(" && ", steps), ACTION_TIMEOUT);
+    }
+
+    /**
+     * The address this computer reaches the server from, as the server sees it: what a rule for "this computer"
+     * names. Empty when the server does not say.
+     */
+    public String clientAddress() {
+        CommandEntry entry = run("printf '%s' \"${SSH_CLIENT%% *}\"");
+        String address = entry.output().strip();
+        try {
+            GuardCommands.checkedAddress(address);
+            return address;
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
+    }
+
     public CommandEntry allow(int port, Protocol protocol) {
         return runAsRoot(NetworkCommands.ufwAllow(port, protocol), ACTION_TIMEOUT);
     }
@@ -587,6 +650,18 @@ public final class NetworkService {
      */
     public CommandEntry allowFrom(String source, int port, Protocol protocol) {
         return runAsRoot(NetworkCommands.ufwAllowFrom(source, port, protocol), ACTION_TIMEOUT);
+    }
+
+    /** Refuses a port to each of the sources, or to everyone when there are none. */
+    public CommandEntry block(java.util.List<String> sources, int port, Protocol protocol) {
+        if (sources == null || sources.isEmpty()) {
+            return runAsRoot(NetworkCommands.ufwDenyFrom("", port, protocol), ACTION_TIMEOUT);
+        }
+        java.util.List<String> steps = new java.util.ArrayList<>();
+        for (String source : sources) {
+            steps.add(NetworkCommands.ufwDenyFrom(source, port, protocol));
+        }
+        return runAsRoot(String.join(" && ", steps), ACTION_TIMEOUT);
     }
 
     /** Refuses a port to one source, or to everyone when the source is empty. */

@@ -54,7 +54,9 @@ public final class NetworkPreview {
                 renderReading(output);
                 renderFirstReading(output);
                 renderPortCard(output);
+                renderTrustedCard(output);
                 renderZoomed(output);
+                render(output, "network-no-root", unreadServer(), -1);
                 com.kubo.ui.ToolsCard toolsCard = new com.kubo.ui.ToolsCard((tool, report) -> { }, true, "",
                         () -> { });
                 toolsCard.show(java.util.Set.of(com.kubo.model.tools.Tool.PING,
@@ -642,6 +644,22 @@ public final class NetworkPreview {
         scope.shutdown();
     }
 
+    /** The port card on trusted addresses, for two hours. */
+    private static void renderTrustedCard(Path output) throws IOException {
+        NetworkScope scope = new NetworkScope();
+        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        scope.applyCss();
+        scope.layout();
+        scope.showForPreview(exposedServer(), -1);
+        scope.ports().freeze(2.4);
+        scope.trustedCardForPreview();
+        scope.applyCss();
+        scope.layout();
+        write(scene, output, "network-port-trusted");
+        scope.shutdown();
+    }
+
     /** The form a right-click on the map opens. */
     private static void renderPortCard(Path output) throws IOException {
         NetworkScope scope = new NetworkScope();
@@ -692,13 +710,27 @@ public final class NetworkPreview {
     /**
      * A server with a real mistake on it: MongoDB bound to every interface with the firewall switched off.
      */
+    /** The same server read without root: ufw is there, and only root may read what it lets in. */
+    private static NetworkMap unreadServer() {
+        NetworkMap read = exposedServer();
+        Firewall unread = Firewall.of(Firewall.Kind.UFW, Firewall.State.UNREADABLE);
+        List<Endpoint> endpoints = read.endpoints().stream().map(endpoint -> new Endpoint(endpoint.socket(),
+                endpoint.owner(), endpoint.servedBy(), Endpoint.reachOf(endpoint.socket(), unread))).toList();
+        List<Risk> risks = endpoints.stream().map(Risk::of).flatMap(java.util.Optional::stream).toList();
+        return new NetworkMap(unread, read.vhosts(), endpoints, read.pm2(), risks, read.notes(), read.identity(),
+                read.connections(), read.rates(), read.jails(), read.certificates(), read.naming());
+    }
+
     private static NetworkMap exposedServer() {
-        Firewall firewall = NetworkCommands.parseFirewall("""
+        // PostgreSQL let in for two addresses only, one of them for two hours: the trusted branch.
+        Firewall firewall = FirewallCommands.parseUfw("""
                 Status: active
                 [ 1] 22/tcp                     ALLOW IN    Anywhere
                 [ 2] 80,443/tcp                 ALLOW IN    Anywhere
                 [ 3] 27017/tcp                  ALLOW IN    Anywhere
-                """);
+                [ 4] 5432/tcp                   ALLOW IN    102.22.143.244             # kubo until %d
+                [ 5] 5432/tcp                   ALLOW IN    203.0.113.9
+                """.formatted(java.time.Instant.now().plusSeconds(6_300).getEpochSecond()));
         List<Vhost> vhosts = List.of(
                 new Vhost(List.of("gemmie.rw", "www.gemmie.rw"), List.of(443), true,
                         List.of(NetworkCommands.target("http://127.0.0.1:3000")),
@@ -728,6 +760,7 @@ public final class NetworkPreview {
                 socket("127.0.0.1", 8080, "node", 1533),
                 socket("127.0.0.1", 6379, "docker-proxy", 2100),
                 socket("0.0.0.0", 27017, "docker-proxy", 2140),
+                socket("0.0.0.0", 5432, "postgres", 880),
                 socket("127.0.0.53", 53, "systemd-resolve", 500),
                 // Bound to the world but not allowed through: the case the firewall pane exists to show.
                 socket("0.0.0.0", 9090, "cockpit", 1700));
@@ -896,7 +929,7 @@ public final class NetworkPreview {
      * The same server once the database has been put back behind loopback.
      */
     private static NetworkMap tidyServer() {
-        Firewall firewall = NetworkCommands.parseFirewall("""
+        Firewall firewall = FirewallCommands.parseUfw("""
                 Status: active
                 [ 1] 22/tcp                     ALLOW IN    Anywhere
                 [ 2] 80,443/tcp                 ALLOW IN    Anywhere

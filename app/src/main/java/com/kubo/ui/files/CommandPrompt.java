@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.files.FileBrowser;
 import javafx.animation.KeyFrame;
@@ -52,8 +54,8 @@ public final class CommandPrompt extends VBox {
 
     private static final double MIN_EXPANDED = 140;
 
-    private final Label hint = new Label("EVERY COMMAND SENT FROM THIS WINDOW IS LISTED  ·  YOURS SHOW THEIR OUTPUT  ·  "
-            + "NON-INTERACTIVE, 15 S MAX  ·  ↑↓ HISTORY  ·  CTRL+L CLEAR");
+    private final Label hint = new Label(t("every command sent from this window is listed  ·  yours show their output  ·  "
+            + "non-interactive, 15 s max  ·  ↑↓ history  ·  ctrl+l clear"));
     private final Label lastLine = new Label();
     private final Button sizeButton = new Button();
     private final Region grip = new Region();
@@ -81,7 +83,7 @@ public final class CommandPrompt extends VBox {
         this.executor = executor;
         getStyleClass().add("prompt-panel");
 
-        Label title = new Label("SHELL");
+        Label title = new Label(t("shell"));
         title.getStyleClass().add("series");
         directoryLabel.getStyleClass().add("mono-muted");
         directoryLabel.setMinWidth(Region.USE_PREF_SIZE);
@@ -101,8 +103,8 @@ public final class CommandPrompt extends VBox {
         sizeButton.setFocusTraversable(false);
         sizeButton.setMinWidth(Region.USE_PREF_SIZE);
         sizeButton.setOnAction(event -> setExpanded(!expanded));
-        Button logsButton = headerButton("≡ LOGS", () -> onLogs.run());
-        Button hideButton = headerButton("✕ HIDE", () -> onHide.run());
+        Button logsButton = headerButton(t("≡ logs"), () -> onLogs.run());
+        Button hideButton = headerButton(t("✕ hide"), () -> onHide.run());
         HBox header = new HBox(14, title, directoryLabel, runningLabel, lastLine, hint, logsButton, sizeButton, hideButton);
         header.setAlignment(Pos.CENTER_LEFT);
 
@@ -113,7 +115,7 @@ public final class CommandPrompt extends VBox {
         Label promptSign = new Label("$");
         promptSign.getStyleClass().add("prompt-sign");
         input.getStyleClass().add("prompt-input");
-        input.setPromptText("type a command and press Enter");
+        input.setPromptText(t("type a command and press Enter"));
         HBox.setHgrow(input, Priority.ALWAYS);
         HBox inputRow = new HBox(10, promptSign, input);
         inputRow.setAlignment(Pos.CENTER_LEFT);
@@ -139,7 +141,7 @@ public final class CommandPrompt extends VBox {
         input.setOnAction(event -> submit());
         input.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKey);
 
-        String[] frames = {"RUNNING", "RUNNING.", "RUNNING..", "RUNNING..."};
+        String[] frames = {t("running"), t("running."), t("running.."), t("running...")};
         int[] frame = {0};
         runningAnimation = new Timeline(new KeyFrame(Duration.millis(300), event ->
                 runningLabel.setText(frames[frame[0]++ % frames.length])));
@@ -156,7 +158,7 @@ public final class CommandPrompt extends VBox {
      * Lists a command sent by Kubo itself: time, status, duration and the full command, never its output.
      */
     void appendSystem(CommandEntry entry) {
-        String status = entry.success() ? "ok  " : entry.ran() ? "exit " + entry.exitCode() : "fail";
+        String status = entry.success() ? "ok  " : entry.ran() ? t("exit {0}", entry.exitCode()) : t("fail");
         String line = CLOCK.format(entry.executedAt()) + "  " + String.format("%-6s", status)
                 + String.format("%5d ms  ", entry.duration().toMillis()) + entry.command();
         appendBlock(line, entry.success() ? "prompt-system" : entry.ran() ? "prompt-system-failed" : "prompt-system-error");
@@ -174,7 +176,7 @@ public final class CommandPrompt extends VBox {
         lastLine.setVisible(!value);
         lastLine.setManaged(!value);
         grip.setVisible(value);
-        sizeButton.setText(value ? "▾ REDUCE" : "▴ EXPAND");
+        sizeButton.setText(value ? t("▾ reduce") : t("▴ expand"));
         setPrefHeight(value ? expandedHeight : Region.USE_COMPUTED_SIZE);
         setMinHeight(value ? MIN_EXPANDED : Region.USE_PREF_SIZE);
         setMaxHeight(value ? Double.MAX_VALUE : Region.USE_PREF_SIZE);
@@ -280,7 +282,7 @@ public final class CommandPrompt extends VBox {
                         setDirectory(result.get());
                         onDirectoryChanged.accept(result.get());
                     } else {
-                        appendBlock("cd: cannot enter " + target, "prompt-error");
+                        appendBlock(t("cd: cannot enter {0}", target), "prompt-error");
                     }
                 });
             });
@@ -306,13 +308,13 @@ public final class CommandPrompt extends VBox {
         if (!entry.error().isBlank()) {
             appendBlock(entry.error(), "prompt-error");
         }
-        String status = entry.ran() ? "exit " + entry.exitCode() : "not run";
+        String status = entry.ran() ? t("exit {0}", entry.exitCode()) : t("not run");
         appendBlock(status + "  ·  " + entry.duration().toMillis() + " ms", "prompt-meta");
     }
 
     private void appendBlock(String text, String styleClass) {
         String shown = text.length() > MAX_CHARACTERS
-                ? text.substring(0, MAX_CHARACTERS) + "\n… " + (text.length() - MAX_CHARACTERS) + " more characters"
+                ? text.substring(0, MAX_CHARACTERS) + "\n… " + t("{0} more characters", text.length() - MAX_CHARACTERS)
                 : text;
         Label block = new Label(shown.stripTrailing());
         block.getStyleClass().add(styleClass);

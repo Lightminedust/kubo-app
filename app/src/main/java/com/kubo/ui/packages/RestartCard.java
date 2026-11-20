@@ -1,20 +1,23 @@
 package com.kubo.ui.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.packages.RestartNeeds;
 import com.kubo.model.packages.ServiceRisk;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.animation.FadeTransition;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextField;
 import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 import javafx.util.Duration;
 
 import java.util.ArrayDeque;
@@ -26,16 +29,12 @@ import java.util.function.Consumer;
 /**
  * What is still running on libraries that were replaced under it, and the smallest thing that fixes each.
  *
- * <p>The screen said RESTART REQUIRED, which is true and useless: it reads as "reboot this server", and on a
- * machine serving traffic that is a decision somebody puts off for weeks. Almost always the honest answer is
- * smaller, and this is where it is said.
- *
- * <p>Two things this card refuses to do. It does not present seventeen identical buttons, because a few of them
- * are not like the others and a flat list invites somebody to work down it without noticing. And it does not
- * put the kernel among them, because no service restart replaces a running kernel and a button there would be
- * promising something it cannot do.
+ * <p>"Restart required" reads as "reboot this server", and on a machine serving traffic that is put off for
+ * weeks. Almost always the honest answer is two services, and this is where it is said. The few that the
+ * machine, or the way into it, stands on are kept apart and asked about one at a time; the kernel is kept apart
+ * too, because no service restart replaces it.
  */
-final class RestartCard extends VBox {
+final class RestartCard extends KuboCard {
 
     /** How the card reaches the server. */
     interface Hands {
@@ -49,222 +48,152 @@ final class RestartCard extends VBox {
 
         /** Reboots the whole machine, which is the only thing that changes a running kernel. */
         default void reboot(Consumer<String> done) {
-            done.accept("This screen was opened without a way to reboot.");
+            done.accept(t("this screen was opened without a way to reboot"));
         }
     }
 
     private final Hands hands;
     private final RestartNeeds needs;
-    private final Label status = new Label();
-    private final Label counter = new Label();
-    private final Button batch = new Button();
-    private final VBox confirmRow = new VBox(8);
     private final List<Row> rows = new ArrayList<>();
+    private final VBox rebootBox = new VBox(10);
+    private Button batch;
     private int left;
 
     RestartCard(RestartNeeds needs, Hands hands, Runnable onClose) {
+        super(Glyph.Kind.RESTART, AMBER, t("what needs a restart"), "", onClose);
         this.hands = hands;
         this.needs = needs;
         this.left = needs.services().size();
-        getStyleClass().addAll("float-card", "wide-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(14);
-        setPadding(new Insets(24, 30, 24, 28));
+        setPrefWidth(720);
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("✕");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        counter.getStyleClass().add("mono-muted");
-        HBox header = new HBox(12, label("WHAT IS STILL RUNNING ON OLD LIBRARIES", "card-title"),
-                counter, spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
-
-        VBox body = new VBox(12);
-        body.getChildren().add(lede(needs.headline()));
         if (!needs.available()) {
-            body.getChildren().addAll(
-                    note("needrestart is what answers this, and it is not installed here. Without it Kubo can "
-                            + "only repeat what the system file says, which is that a restart is due somewhere."),
-                    note("To install it yourself:  apt-get install needrestart"));
-        } else {
-            body.getChildren().add(note("Upgrading a library writes a new file. Anything already running keeps "
-                    + "using the old one, still in memory, until it is restarted. Until then the machine is "
-                    + "patched on disk and not in fact."));
+            add(new VBox(10, locked(t("needrestart is not here"), t("needrestart is what answers this. without it kubo can "
+                    + "only repeat what the system says, which is that a restart is due somewhere.")),
+                    line(t("the tools card can add it, or: apt-get install needrestart"))));
+        } else if (needs.settled()) {
+            add(new HBox(10, Glyph.of(Glyph.Kind.CHECK, 16, GREEN), line(t("nothing runs on anything that was "
+                    + "replaced"))));
         }
 
         if (!needs.kernelNote().isEmpty()) {
-            body.getChildren().add(kernelBlock());
+            add(kernelBlock());
         }
 
         List<String> ordinary = needs.services().stream().filter(ServiceRisk::safeToBatch).toList();
         List<String> careful = needs.services().stream().filter(unit -> !ServiceRisk.safeToBatch(unit)).toList();
 
         if (!careful.isEmpty()) {
-            body.getChildren().addAll(label("THESE ARE NOT LIKE THE OTHERS  ·  " + careful.size(), "series"),
-                    note("Each of these is something the machine, or your way into it, is standing on. They "
-                            + "are asked about one at a time and never included in the batch below."));
-            VBox list = new VBox(4);
+            VBox list = new VBox(6);
             for (String unit : careful) {
-                list.getChildren().add(add(new Row(unit)));
+                list.getChildren().add(keep(new Row(unit)));
             }
-            body.getChildren().add(list);
+            section(t("one at a time  {0}", careful.size()), t("the machine, or your way into it, stands on each of these. "
+                    + "they are asked about one by one and never part of restart all."), list);
         }
-
         if (!ordinary.isEmpty()) {
-            batch.setText("RESTART ALL " + ordinary.size());
-            batch.getStyleClass().addAll("rail-button", "compact-button");
-            batch.setFocusTraversable(false);
-            batch.setOnAction(event -> runBatch(ordinary));
-            HBox heading = new HBox(12, label("RESTART THESE  ·  " + ordinary.size(), "series"), batch);
-            heading.setAlignment(Pos.CENTER_LEFT);
-            body.getChildren().addAll(heading,
-                    note("Each takes about a second, and drops whatever that service was doing at that "
-                            + "instant. A busy one is worth doing when it suits you."));
-            body.getChildren().add(grid(ordinary));
+            section(t("restart these  {0}", ordinary.size()), t("each takes about a second and drops whatever that service "
+                    + "was doing at that instant. a library replaced on disk is still the old one in memory until "
+                    + "then."), grid(ordinary));
+            batch = primary(t("restart all {0}", ordinary.size()), () -> runBatch(ordinary));
         }
-
         if (!needs.sessions().isEmpty()) {
-            body.getChildren().addAll(label("LOGGED IN, AND IN THE SAME POSITION", "series"),
-                    note("These are people's own sessions, and only they can end them. Yours is one of them "
-                            + "if you are reading this over SSH."));
-            VBox list = new VBox(2);
+            FlowPane sessions = new FlowPane(6, 6);
             for (String session : needs.sessions()) {
-                list.getChildren().add(label(session, "mono-muted"));
+                sessions.getChildren().add(pill(session, GREY));
             }
-            body.getChildren().add(list);
+            section(t("signed in sessions"), t("people's own sessions, in the same position. only they can end them; "
+                    + "yours is one of them if you read this over ssh."), sessions);
         }
-
-        status.getStyleClass().add("card-note");
-        status.setWrapText(true);
-        status.setMaxWidth(780);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        status.setVisible(false);
-        status.setManaged(false);
-
-        ScrollPane scroll = new ScrollPane(body);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("plain-scroll");
-        scroll.setPrefViewportHeight(430);
-        scroll.setMaxWidth(900);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-        getChildren().addAll(header, scroll, confirmRow, status);
         countDown(0);
     }
 
     /** The kernel, kept apart, with the only thing that actually changes it. */
     private VBox kernelBlock() {
-        VBox box = new VBox(8, label("THE KERNEL", "series"));
+        Color colour = needs.needsReboot() ? RED : GREY;
+        Label title = new Label(t("the kernel"));
+        title.getStyleClass().add("ktile-title");
+        HBox head = new HBox(10, Glyph.of(Glyph.Kind.SERVER, 15, colour), title);
+        head.setAlignment(Pos.CENTER_LEFT);
         if (!needs.running().isBlank() && !needs.expected().isBlank()) {
-            HBox versions = new HBox(10, label(needs.running(), "mono-muted"), label("→", "mono-muted"),
-                    label(needs.expected(), "card-success"));
-            versions.setAlignment(Pos.CENTER_LEFT);
-            box.getChildren().add(versions);
+            Label to = mono(needs.expected());
+            to.setStyle("-fx-text-fill: " + hex(GREEN) + ";");
+            head.getChildren().addAll(mono(needs.running()), line("→"), to);
         }
-        box.getChildren().add(note(needs.kernelNote()));
+        VBox block = block(colour, head, line(needs.needsReboot() ? t("only a reboot runs the new one: no service "
+                + "restart can") : t("their interfaces match: a reboot can wait for a moment that suits you")));
         if (needs.needsReboot()) {
-            Button reboot = new Button("REBOOT THE SERVER");
-            reboot.getStyleClass().addAll("danger-quiet", "compact-button");
-            reboot.setFocusTraversable(false);
-            reboot.setOnAction(event -> askToReboot());
-            box.getChildren().add(reboot);
+            Button reboot = smallDanger(t("reboot the server"), this::askToReboot);
+            rebootBox.setVisible(false);
+            rebootBox.setManaged(false);
+            block.getChildren().addAll(reboot, rebootBox);
         }
-        box.getStyleClass().add(needs.needsReboot() ? "lockout-box" : "server-card");
-        box.setPadding(new Insets(12, 14, 12, 14));
-        return box;
+        return block;
     }
 
     /**
-     * Rebooting is the one action here that ends every session on the machine, including this one, and takes
-     * it away for as long as it takes to come back. It is typed out in full.
+     * Rebooting is the one action here that ends every session on the machine, this one included, and takes it
+     * away until it comes back. Its word is typed out.
      */
     private void askToReboot() {
-        TextField typed = new TextField();
-        typed.getStyleClass().add("card-field");
-        typed.setPromptText("REBOOT");
-        typed.setPrefColumnCount(8);
-        Button go = new Button("REBOOT IT");
-        go.getStyleClass().addAll("danger-button", "compact-button");
-        go.setFocusTraversable(false);
-        go.setDisable(true);
-        typed.textProperty().addListener((observable, before, now) ->
-                go.setDisable(!now.strip().equalsIgnoreCase("REBOOT")));
-        go.setOnAction(event -> {
-            hideConfirm();
-            report("Asking the server to reboot. The connection will drop; that is what is meant to happen.",
-                    false);
+        Button go = smallDanger(t("reboot it"), () -> {
+            rebootBox.setVisible(false);
+            rebootBox.setManaged(false);
+            say(Tone.WORKING, t("asking the server to reboot: the connection drops, that is what is meant to happen"));
             hands.reboot(trouble -> {
                 if (trouble != null) {
-                    report(trouble, true);
+                    say(Tone.PROBLEM, trouble);
                 }
             });
         });
-        Button keep = new Button("NOT NOW");
-        keep.getStyleClass().addAll("ghost-button", "compact-button");
-        keep.setFocusTraversable(false);
-        keep.setOnAction(event -> hideConfirm());
-
-        Label why = label("Every session on this machine ends, this one included, and it is gone until it "
-                + "comes back. Anything it was serving stops for that long. Nothing else runs the new kernel.",
-                "card-problem");
-        why.setWrapText(true);
-        why.setMaxWidth(700);
-        why.setMinHeight(Region.USE_PREF_SIZE);
-        HBox line = new HBox(10, label("TYPE REBOOT TO CONFIRM", "metric-label"), typed, go, keep);
-        line.setAlignment(Pos.CENTER_LEFT);
-        confirmRow.getChildren().setAll(label("THIS TAKES THE WHOLE MACHINE AWAY", "series"), why, line);
-        confirmRow.getStyleClass().setAll("lockout-box");
-        confirmRow.setPadding(new Insets(12, 14, 12, 14));
-        confirmRow.setVisible(true);
-        confirmRow.setManaged(true);
-    }
-
-    private void hideConfirm() {
-        confirmRow.setVisible(false);
-        confirmRow.setManaged(false);
+        HBox row = new HBox(10, typedGuard(t("reboot"), go), go);
+        row.setAlignment(Pos.BOTTOM_LEFT);
+        rebootBox.getChildren().setAll(line(t("every session ends, this one too, and whatever it serves stops until "
+                + "it is back")), row);
+        rebootBox.getStyleClass().setAll("kdanger");
+        rebootBox.setVisible(true);
+        rebootBox.setManaged(true);
     }
 
     /** Two columns: one long thin list left a wide empty half beside it. */
     private GridPane grid(List<String> units) {
         GridPane grid = new GridPane();
-        grid.setHgap(20);
-        grid.setVgap(4);
+        grid.setHgap(10);
+        grid.setVgap(6);
         for (int column = 0; column < 2; column++) {
             ColumnConstraints width = new ColumnConstraints();
             width.setPercentWidth(50);
             grid.getColumnConstraints().add(width);
         }
         for (int i = 0; i < units.size(); i++) {
-            grid.add(add(new Row(units.get(i))), i % 2, i / 2);
+            grid.add(keep(new Row(units.get(i))), i % 2, i / 2);
         }
         return grid;
     }
 
-    private HBox add(Row row) {
+    private HBox keep(Row row) {
         rows.add(row);
         return row.node;
     }
 
     /**
-     * Restarts the ordinary ones one after another rather than all at once.
-     *
-     * <p>One connection carries one command at a time, and a server asked to restart fifteen services in
-     * parallel is a server doing fifteen things at once for no reason.
+     * Restarts the ordinary ones one after another rather than all at once: a server asked to restart fifteen
+     * services in parallel is doing fifteen things at once for no reason.
      */
     private void runBatch(List<String> units) {
         batch.setDisable(true);
         Deque<String> queue = new ArrayDeque<>(units);
-        report("Restarting " + units.size() + ", one after another.", false);
+        say(Tone.WORKING, t("restarting {0}, one after another", units.size()));
         next(queue, units.size(), 0);
     }
 
     private void next(Deque<String> queue, int total, int failed) {
         String unit = queue.poll();
         if (unit == null) {
-            report(failed == 0 ? "All " + total + " restarted."
-                    : total - failed + " restarted, " + failed + " refused. Their rows say which.", failed > 0);
+            if (failed == 0) {
+                say(Tone.DONE, t("all {0} restarted", total));
+            } else {
+                say(Tone.PROBLEM, t("{0} restarted, {1} refused: their rows say which", total - failed, failed));
+            }
             batch.setDisable(false);
             return;
         }
@@ -285,42 +214,45 @@ final class RestartCard extends VBox {
 
     private void countDown(int by) {
         left -= by;
-        counter.setText(needs.services().isEmpty() ? ""
-                : left == 0 ? "ALL DONE" : left + " LEFT");
+        List<String> parts = new ArrayList<>();
+        if (!needs.services().isEmpty()) {
+            parts.add(left == 0 ? t("all restarted") : (left == 1 ? t("1 service left") : t("{0} services left", left)));
+        }
+        if (needs.needsReboot()) {
+            parts.add(t("a new kernel waits for a reboot"));
+        }
+        if (!needs.available()) {
+            parts.add(t("needrestart would say which services"));
+        }
+        setSubtitle(parts.isEmpty() ? t("nothing waits for a restart") : String.join("  ·  ", parts));
     }
 
-    private void report(String text, boolean bad) {
-        status.getStyleClass().setAll("label", bad ? "card-problem" : "card-note");
-        status.setText(text);
-        status.setVisible(true);
-        status.setManaged(true);
-    }
-
-    /** One service, its risk, and the button. */
+    /** One service, its risk, and its button. */
     private final class Row {
 
         private final String unit;
         private final HBox node;
-        private final Label state = label("", "card-note");
-        private final Button button = new Button("RESTART");
+        private final Label state = new Label();
+        private final Button button;
         private boolean done;
         private boolean confirming;
 
         Row(String unit) {
             this.unit = unit;
             ServiceRisk risk = ServiceRisk.of(unit);
-            Label name = label(unit, "log-command");
-            name.setMinWidth(220);
-            state.setMinWidth(110);
-            button.getStyleClass().addAll(risk.asks() ? "danger-quiet" : "rail-button", "compact-button");
-            button.setFocusTraversable(false);
+            Label name = mono(unit);
+            name.setMinWidth(0);
+            HBox.setHgrow(name, Priority.ALWAYS);
+            name.setMaxWidth(Double.MAX_VALUE);
+            state.getStyleClass().add("ktile-line");
+            state.setMinWidth(Region.USE_PREF_SIZE);
+            button = smallQuiet(t("restart"), () -> { });
             button.setOnAction(event -> {
                 if (risk.asks() && !confirming) {
                     confirming = true;
-                    button.setText("RESTART IT ANYWAY");
-                    state.getStyleClass().setAll("label", "card-problem");
-                    state.setText(risk.badge());
-                    report(risk.warning(), true);
+                    button.setText(t("restart it anyway"));
+                    button.getStyleClass().setAll("button", "ksmall-primary", "ksmall-danger");
+                    say(Tone.PROBLEM, lower(risk.warning()));
                     return;
                 }
                 working();
@@ -331,35 +263,35 @@ final class RestartCard extends VBox {
                     }
                 });
             });
-
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
-            node = new HBox(10, name, state, spacer, button);
+            Color colour = risk.asks() ? AMBER : CYAN;
+            node = new HBox(10, Glyph.of(Glyph.Kind.RESTART, 13, colour), name, state, button);
             node.setAlignment(Pos.CENTER_LEFT);
+            node.getStyleClass().add("krow");
+            node.setStyle("-fx-padding: 5 8 5 8; -fx-background-color: rgba(255, 255, 255, 0.02);");
             if (risk.asks()) {
-                state.getStyleClass().setAll("label", "card-warning");
                 state.setText(risk.badge());
+                state.setStyle("-fx-text-fill: " + hex(AMBER) + ";");
             }
         }
 
         void working() {
             button.setDisable(true);
-            state.getStyleClass().setAll("label", "card-note");
-            state.setText("RESTARTING…");
+            state.setStyle("");
+            state.setText(t("restarting…"));
         }
 
         void finished(String trouble) {
             done = trouble == null;
-            state.getStyleClass().setAll("label", trouble == null ? "card-success" : "card-problem");
-            state.setText(trouble == null ? "RESTARTED" : "REFUSED");
+            state.setText(trouble == null ? t("restarted") : t("refused"));
+            state.setStyle("-fx-text-fill: " + hex(trouble == null ? GREEN : RED) + ";");
             button.setDisable(trouble == null);
             if (trouble == null) {
-                // It is settled, so it stops competing for attention with the ones that are not.
+                // Settled, so it stops competing for attention with the ones that are not.
                 FadeTransition fade = new FadeTransition(Duration.millis(600), node);
                 fade.setToValue(0.45);
                 fade.play();
             } else {
-                report(trouble, true);
+                say(Tone.PROBLEM, trouble);
             }
         }
     }
@@ -373,25 +305,7 @@ final class RestartCard extends VBox {
                 });
     }
 
-    private static Label lede(String text) {
-        Label label = label(text, "lede");
-        label.setWrapText(true);
-        label.setMaxWidth(780);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
-    }
-
-    private static Label note(String text) {
-        Label label = label(text, "card-note");
-        label.setWrapText(true);
-        label.setMaxWidth(780);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    private static String lower(String text) {
+        return text == null || text.isEmpty() ? "" : Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

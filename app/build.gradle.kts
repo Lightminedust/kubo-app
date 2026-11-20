@@ -1,14 +1,3 @@
-// ProGuard is a task class, not a plugin id, so it arrives on the build classpath rather than through
-// plugins {}. A buildscript block has to come before plugins {}.
-buildscript {
-    repositories {
-        mavenCentral()
-    }
-    dependencies {
-        classpath("com.guardsquare:proguard-gradle:7.7.0")
-    }
-}
-
 plugins {
     application
     jacoco
@@ -28,6 +17,8 @@ version = appVersion
 dependencies {
     implementation(libs.sshj)
     implementation(libs.jackson.databind)
+    // Reads YAML into the same tree as JSON, for the structured view of compose files and manifests.
+    implementation(libs.jackson.yaml)
     implementation(libs.commons.compress)
     runtimeOnly(libs.slf4j.simple)
 }
@@ -61,6 +52,11 @@ tasks.named("check") {
     dependsOn(testing.suites.named("integrationTest"))
 }
 
+// Tests read what Kubo says in English, whatever language this computer or its user picked.
+tasks.withType<Test>().configureEach {
+    systemProperty("kubo.language", "en")
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
@@ -85,7 +81,7 @@ sourceSets {
     }
 }
 
-// The running version is available in development and survives obfuscation. Package type is stamped by
+// The running version is available in development and in every package. Package type is stamped by
 // jpackage below, separately for EXE, MSI, DEB, RPM and each portable archive.
 val buildInfo = tasks.register("buildInfo") {
     val output = layout.buildDirectory.dir("generated/build-info")
@@ -99,6 +95,13 @@ val buildInfo = tasks.register("buildInfo") {
     }
 }
 sourceSets.main { resources.srcDir(buildInfo) }
+
+// Reproducible archives: no file dates, a fixed file order. The same commit gives a byte-identical app jar, so
+// anyone can build it and compare its SHA-256 with the jar inside a release (see "Check a release" in the README).
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
 
 // Coverage
 
@@ -137,77 +140,15 @@ tasks.named("check") {
     dependsOn(tasks.jacocoTestCoverageVerification)
 }
 
-// Obfuscation
-//
-// Kubo's own jar is rewritten so that its class, field and method names say nothing about what the code does,
-// and anything no entry point reaches is dropped. The libraries beside it are passed in as library jars and
-// ship exactly as published: renaming Bouncy Castle would break the lookups it does on itself, and would
-// protect nothing that is not public already. The rules, and the reason behind each one, are in
-// app/proguard-rules.pro.
-//
-// Only the packages go through it. `run`, the tests and the preview tasks use the plain classes, so what is
-// developed against is readable and what is shipped is not.
-//
-//   gradlew jpackage -PskipObfuscation     packages the readable jar, for pinning down a packaging problem
-
-val obfuscating = !project.hasProperty("skipObfuscation")
-val obfuscatedDir = layout.buildDirectory.dir("obfuscated")
-
-val obfuscate = tasks.register<proguard.gradle.ProGuardTask>("obfuscate") {
-    group = "distribution"
-    description = "Renames Kubo's own classes and drops what nothing reaches."
-    dependsOn(tasks.jar, tasks.installDist)
-
-    val ourJar = tasks.jar.get().archiveFileName.get()
-    injars(tasks.jar.get().archiveFile)
-    outjars(obfuscatedDir.get().file(ourJar))
-
-    configuration(rootProject.file("app/proguard-rules.pro"))
-
-    // The runtime Kubo is compiled against. Java 9 and later keep the platform in jmods rather than in a
-    // rt.jar, and module-info is dropped because this jar is not modular.
-    val javaHome = packageLauncher.get().metadata.installationPath.asFile
-    libraryjars(
-        mapOf("jarfilter" to "!**.jar", "filter" to "!module-info.class"),
-        File(javaHome, "jmods").listFiles()?.sorted() ?: emptyList<File>(),
-    )
-
-    // Everything that ships beside our jar: read, never rewritten.
-    doFirst {
-        layout.buildDirectory.dir("install/app/lib").get().asFile.listFiles()
-            ?.filter { it.name.endsWith(".jar") && it.name != ourJar }
-            ?.sorted()
-            ?.forEach { libraryjars(it) }
-    }
-
-    printmapping(layout.buildDirectory.file("obfuscated/mapping.txt"))
-}
-
-// What jpackage is handed: the same runtime jars, with the obfuscated one in place of ours. Built as its own
-// folder rather than by overwriting install/app/lib, so `installDist` keeps meaning what it says and a
-// packaging run never leaves an obfuscated jar behind for the next `run`.
+// What jpackage is handed: the runtime jars exactly as `installDist` lays them out, Kubo's own jar included and
+// readable. Nothing is renamed or stripped, so anyone can open the package and compare it with the source.
+// Copied into its own folder so jpackage never sees the launch scripts installDist writes beside them.
 val packageLib = tasks.register<Sync>("packageLib") {
     group = "distribution"
-    description = "The runtime jars jpackage is given, with Kubo's own jar obfuscated."
+    description = "The runtime jars jpackage is given, unchanged."
     dependsOn(tasks.installDist)
-    if (obfuscating) {
-        dependsOn(obfuscate)
-    }
-    val ourJar = tasks.jar.get().archiveFileName.get()
-    from(layout.buildDirectory.dir("install/app/lib")) {
-        if (obfuscating) {
-            exclude(ourJar)
-        }
-    }
-    if (obfuscating) {
-        from(obfuscatedDir) {
-            include(ourJar)
-        }
-    }
+    from(layout.buildDirectory.dir("install/app/lib"))
     into(layout.buildDirectory.dir("package-lib"))
-    doLast {
-        logger.lifecycle(if (obfuscating) "Packaging the obfuscated jar." else "Packaging the readable jar.")
-    }
 }
 
 // Desktop packages. Everything below comes from one application image, so what someone unzips and what an
@@ -449,6 +390,46 @@ tasks.register<JavaExec>("previewRedis") {
     description = "Renders the Redis screen with a sample keyspace to PNG files in build/previews."
     classpath = sourceSets["main"].runtimeClasspath
     mainClass = "com.kubo.ui.redis.RedisPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("previewTasks") {
+    group = "application"
+    description = "Renders the scheduled tasks screen against a sample server to PNG files in build/previews."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.tasks.TasksPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("previewHealth") {
+    group = "application"
+    description = "Renders the health tab against sample answers to PNG files in build/previews."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.health.HealthPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("previewUsers") {
+    group = "application"
+    description = "Renders the users screen against a sample server to PNG files in build/previews."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.users.UsersPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("previewServers") {
+    group = "application"
+    description = "Renders the databases, Kubernetes and virtual machines screens with sample servers."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.ServersPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("previewGitHub") {
+    group = "application"
+    description = "Renders the GitHub scope with sample repository activity."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.github.GitHubPreview"
     args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
 }
 

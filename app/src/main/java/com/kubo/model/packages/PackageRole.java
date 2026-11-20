@@ -1,5 +1,7 @@
 package com.kubo.model.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.Locale;
 import java.util.Set;
 
@@ -12,12 +14,12 @@ import java.util.Set;
  */
 public enum PackageRole {
 
-    SYSTEM("SYSTEM", "What the machine needs to boot and run"),
-    LIBRARIES("LIBRARIES", "Shared code that other packages depend on"),
-    SERVICES("SERVICES", "Things that listen and serve"),
-    DEVELOPMENT("DEVELOPMENT", "Compilers, headers and source tools"),
-    APPLICATIONS("APPLICATIONS", "Programs meant to be run"),
-    DOCUMENTATION("DOCS & DATA", "Manuals, fonts and translations");
+    SYSTEM("system", "what the machine needs to boot and run"),
+    LIBRARIES("libraries", "shared code that other packages depend on"),
+    SERVICES("services", "things that listen and serve"),
+    DEVELOPMENT("development", "compilers, headers and source tools"),
+    APPLICATIONS("applications", "programs meant to be run"),
+    DOCUMENTATION("docs & data", "manuals, fonts and translations");
 
     private static final Set<String> SYSTEM_SECTIONS = Set.of("admin", "base", "kernel", "init", "shells",
             "metapackages", "misc", "oldlibs");
@@ -37,11 +39,11 @@ public enum PackageRole {
     }
 
     public String title() {
-        return title;
+        return t(title);
     }
 
     public String note() {
-        return note;
+        return t(note);
     }
 
     /**

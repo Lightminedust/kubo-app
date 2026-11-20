@@ -56,6 +56,9 @@ public final class Journal extends StackPane {
     private PauseTransition hold;
     private FadeTransition out;
     private String waitingText = "waiting for the server";
+    private boolean opening;
+    private String openingTrouble;
+    private Runnable unfollow = () -> { };
 
     /**
      * @param words what a command does, in a few words, or null for a command not worth a line
@@ -183,6 +186,53 @@ public final class Journal extends StackPane {
                 Platform.runLater(() -> answered(entry));
             }
         });
+    }
+
+    /**
+     * Shows a screen's first reading, from the moment it opens: what is asked, each answer as it lands, until
+     * {@link #idle} says the screen has nothing left in flight.
+     */
+    public void opening(CommandService commands, String who, String reason, CommandService.Origin first,
+                        CommandService.Origin... more) {
+        start("reading", who, reason);
+        opening = true;
+        openingTrouble = null;
+        unfollow.run();
+        unfollow = follow(commands, first, more);
+    }
+
+    /**
+     * The screen has nothing in flight. During the opening that ends the journal, one pulse later, unless the
+     * answer has started another reading by then: a search that goes on to read what it found is one wait.
+     *
+     * @param stillIdle asked again at that pulse
+     */
+    public void idle(java.util.function.BooleanSupplier stillIdle) {
+        if (!opening) {
+            return;
+        }
+        Platform.runLater(() -> {
+            if (opening && stillIdle.getAsBoolean()) {
+                opening = false;
+                unfollow.run();
+                unfollow = () -> { };
+                finish("read", openingTrouble);
+            }
+        });
+    }
+
+    /** Something failed during the opening: the last line says it instead of read. */
+    public void trouble(String text) {
+        if (opening && text != null && !text.isBlank()) {
+            openingTrouble = text;
+        }
+    }
+
+    /** Stops following the commands: the window is closing. */
+    public void close() {
+        opening = false;
+        unfollow.run();
+        unfollow = () -> { };
     }
 
     /**

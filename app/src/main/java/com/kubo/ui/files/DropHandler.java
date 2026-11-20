@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.files.Account;
 import com.kubo.model.files.RemoteEntry;
 import javafx.geometry.Point2D;
@@ -32,10 +34,10 @@ final class DropHandler {
      */
     static String problem(RemoteEntry folder, Account account) {
         if (!folder.readable()) {
-            return "NO PERMISSION TO ENTER";
+            return t("no permission to enter");
         }
         if (account != null && !account.canCreateIn(folder)) {
-            return "NO WRITE PERMISSION HERE";
+            return t("no write permission here");
         }
         return null;
     }

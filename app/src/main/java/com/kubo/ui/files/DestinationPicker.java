@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.RemoteEntry;
@@ -35,7 +37,7 @@ final class DestinationPicker extends VBox {
     private final Label resultLabel = label("", "mono-muted");
     private final Label status = label("", "card-note");
     private final Button confirm = new Button();
-    private final Button cancel = new Button("CANCEL");
+    private final Button cancel = new Button(t("cancel"));
     private final Timeline working;
 
     private RemoteEntry destination;
@@ -50,20 +52,19 @@ final class DestinationPicker extends VBox {
         this.account = view.account();
         getStyleClass().add("picker-card");
 
-        String verb = move ? "MOVE" : "COPY";
-        Label kicker = label(verb + " TO…", "series");
-        Label title = label("Where should " + ActionCard.displayName(source) + " go?", "files-title");
-        Label hint = label("THE TREE OPENS WHERE " + ActionCard.displayName(source).toUpperCase(Locale.ROOT)
-                + " IS  ·  DOUBLE-CLICK A FOLDER TO GO FORWARD  ·  BACK OR BACKSPACE TO GO BACK  ·  "
-                + "CLICK A FOLDER TO CHOOSE IT  ·  DRAG, WHEEL AND CTRL+WHEEL AS IN THE MAIN TREE", "lede");
+        String verb = move ? t("move to…") : t("copy to…");
+        Label kicker = label(verb, "series");
+        Label title = label(t("Where should {0} go?", ActionCard.displayName(source)), "files-title");
+        Label hint = label(t("the tree opens where {0} is  ·  double-click a folder to go forward  ·  back or backspace to go back  ·  "
+                + "click a folder to choose it  ·  drag, wheel and ctrl+wheel as in the main tree", ActionCard.displayName(source)), "lede");
         hint.setWrapText(true);
         VBox heading = new VBox(4, kicker, title, hint);
         HBox.setHgrow(heading, Priority.ALWAYS);
 
-        Button back = ghost("← BACK", () -> tree.back());
-        Button home = ghost("⌂ HOME", tree::goHome);
-        Button here = ghost("◎ START", () -> tree.showPath(homePath, sourceFolder.path()));
-        Button fit = ghost("FIT", tree::fit);
+        Button back = ghost(t("← back"), () -> tree.back());
+        Button home = ghost(t("⌂ home"), tree::goHome);
+        Button here = ghost(t("◎ start"), () -> tree.showPath(homePath, sourceFolder.path()));
+        Button fit = ghost(t("fit"), tree::fit);
         HBox navigation = new HBox(18, here, home, back, fit);
         navigation.setAlignment(Pos.TOP_RIGHT);
         HBox header = new HBox(24, heading, navigation);
@@ -73,14 +74,14 @@ final class DestinationPicker extends VBox {
         VBox.setVgrow(tree, Priority.ALWAYS);
 
         confirm.getStyleClass().addAll("primary-button", "compact-button");
-        confirm.setText(verb + " HERE");
+        confirm.setText(move ? t("move here") : t("copy here"));
         confirm.setOnAction(event -> confirm());
         cancel.getStyleClass().add("ghost-button");
         cancel.setOnAction(event -> view.closePicker());
         status.setWrapText(true);
         destinationLabel.setWrapText(true);
         resultLabel.setWrapText(true);
-        VBox chosen = new VBox(3, label("DESTINATION", "metric-label"), destinationLabel, resultLabel, status);
+        VBox chosen = new VBox(3, label(t("destination"), "metric-label"), destinationLabel, resultLabel, status);
         HBox.setHgrow(chosen, Priority.ALWAYS);
         HBox footer = new HBox(22, chosen, cancel, confirm);
         footer.setAlignment(Pos.CENTER_LEFT);
@@ -92,7 +93,7 @@ final class DestinationPicker extends VBox {
         String[] frames = {"", ".", "..", "..."};
         int[] frame = {0};
         working = new Timeline(new KeyFrame(Duration.millis(300), event ->
-                status.setText((move ? "MOVING" : "COPYING") + frames[frame[0]++ % frames.length])));
+                status.setText((move ? t("moving") : t("copying")) + frames[frame[0]++ % frames.length])));
         working.setCycleCount(Timeline.INDEFINITE);
 
         tree.setOnOpen(directory -> view.load(tree, directory));
@@ -135,7 +136,7 @@ final class DestinationPicker extends VBox {
             destinationLabel.setText(folder.path());
             resultLabel.setText("");
             setStatus(folder.type() == RemoteEntry.Type.LINK
-                    ? "THIS IS A LINK: OPEN THE FOLDER IT POINTS TO INSTEAD" : "CHOOSE A FOLDER", true);
+                    ? t("this is a link: open the folder it points to instead") : t("choose a folder"), true);
             confirm.setDisable(true);
             return;
         }
@@ -150,13 +151,13 @@ final class DestinationPicker extends VBox {
         boolean gated = account != null && !view.elevated();
         Optional<String> problem = FileCommands.destinationProblem(source.path(), folder.path(), move)
                 .or(() -> !view.elevated() && !folder.readable()
-                        ? Optional.of("No permission to enter this folder") : Optional.empty())
+                        ? Optional.of(t("No permission to enter this folder")) : Optional.empty())
                 .or(() -> gated && !account.canCreateIn(folder)
-                        ? Optional.of("No write permission in " + ActionCard.displayName(folder)) : Optional.empty());
+                        ? Optional.of(t("No write permission in {0}", ActionCard.displayName(folder))) : Optional.empty());
         if (problem.isPresent()) {
-            setStatus(problem.get().toUpperCase(Locale.ROOT), true);
+            setStatus(problem.get(), true);
         } else if (folder.path().equals(sourceFolder.path())) {
-            setStatus("A COPY NEXT TO THE ORIGINAL, UNDER A NEW NAME", false);
+            setStatus(t("a copy next to the original, under a new name"), false);
         } else {
             setStatus("", false);
         }
@@ -184,7 +185,7 @@ final class DestinationPicker extends VBox {
                             view.forget(source.path());
                         }
                         view.changed(target, folder.path(), move ? sourceFolder.path() : null);
-                        view.notice((move ? "MOVED  " : "COPIED  ") + source.path() + "  →  " + target, false);
+                        view.notice(move ? t("moved  {0}  →  {1}", source.path(), target) : t("copied  {0}  →  {1}", source.path(), target), false);
                     } else {
                         setStatus(FileCommands.problem(result), true);
                         confirm.setDisable(false);

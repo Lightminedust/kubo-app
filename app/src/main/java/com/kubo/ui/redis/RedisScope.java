@@ -78,9 +78,13 @@ public final class RedisScope extends StackPane {
     private final com.kubo.ui.Tile valueTile;
     private final RedisKeyList keyList = new RedisKeyList();
     // Held back while another window is in front: one connection, one command at a time.
+    // One quiet read at a time, so a slow answer never piles reads up behind it.
+    private final java.util.concurrent.atomic.AtomicBoolean quietOut = new java.util.concurrent.atomic.AtomicBoolean();
     private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(3), event -> {
-        if (com.kubo.command.Attention.holds(ATTENTION)) {
+        if (com.kubo.command.Attention.holds(ATTENTION) && quietOut.compareAndSet(false, true)) {
             loadInfo();
+            // The worker runs one task after the other: this one runs once the read is over, however it ended.
+            worker.execute(() -> quietOut.set(false));
         }
     }));
 
@@ -140,19 +144,14 @@ public final class RedisScope extends StackPane {
         this(List.of(new RedisService.Detected(redis, status)), privilege, commands);
     }
 
-    public RedisScope(List<RedisService.Detected> instances, Privilege privilege, CommandService commands) {
-        this(instances, privilege, commands, false);
-    }
-
     /**
      * Builds the screen without a live service, for previews.
      */
     RedisScope(RedisStatus status) {
-        this(List.of(new RedisService.Detected(null, status)), null, new CommandService(), false);
+        this(List.of(new RedisService.Detected(null, status)), null, new CommandService());
     }
 
-    private RedisScope(List<RedisService.Detected> instances, Privilege privilege, CommandService commands,
-                       boolean unused) {
+    public RedisScope(List<RedisService.Detected> instances, Privilege privilege, CommandService commands) {
         if (instances == null || instances.isEmpty()) {
             throw new IllegalArgumentException("At least one Redis service is required");
         }
@@ -361,7 +360,7 @@ public final class RedisScope extends StackPane {
         cursor = 0;
         loadingKeys = false;
         keys.clear();
-        track.setMemoryUsage(Map.of(), false);
+        track.setMemoryUsage(Map.of());
         keyList.setMemoryUsage(Map.of());
         showKey(null);
         applyInstance();
@@ -377,7 +376,7 @@ public final class RedisScope extends StackPane {
             return;
         }
         keys.clear();
-        track.setMemoryUsage(Map.of(), false);
+        track.setMemoryUsage(Map.of());
         keyList.setMemoryUsage(Map.of());
         cursor = 0;
         loadingKeys = false;
@@ -815,7 +814,7 @@ public final class RedisScope extends StackPane {
                             names.subList(from, Math.min(names.size(), from + 100))));
                 }
                 Platform.runLater(() -> {
-                    track.setMemoryUsage(measured, true);
+                    track.setMemoryUsage(measured);
                     keyList.setMemoryUsage(measured);
                     inspectorStatus.getStyleClass().setAll("label", "card-success");
                     inspectorStatus.setText("weighed " + measured.size() + " keys, the sizes are beside each name");

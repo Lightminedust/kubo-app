@@ -3290,3 +3290,357 @@
 }
 .toggle-button.service-chip:disabled { -fx-opacity: 0.45; }
 .connection-view .text-field { -fx-font-size: 14px; }
+
+/* The tasks screen: the moments of a task, and what it is made of down a spine. */
+.task-moment {
+    -fx-background-color: rgba(255, 255, 255, 0.025);
+    -fx-background-radius: 6;
+    -fx-border-color: #262633;
+    -fx-border-radius: 6;
+    -fx-padding: 8 10 8 10;
+}
+.task-moment-key { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #b58cff; }
+.task-moment-value { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #f0f0f5; }
+.task-moment-value-ok { -fx-text-fill: #35e0a1; }
+.task-moment-value-warn { -fx-text-fill: #ffb347; }
+.task-moment-value-bad { -fx-text-fill: #ff2d55; }
+.task-moment-value-quiet { -fx-text-fill: #77798e; }
+.task-moment-detail { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #8a8ca0; }
+.anatomy-heading { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #ff2d55; }
+.anatomy-rule { -fx-background-color: #24242f; }
+.anatomy-role { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; }
+.anatomy-value { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #eaeaf2; }
+.anatomy-value-small { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d2d2de; }
+.anatomy-missing { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #ff2d55; -fx-strikethrough: true; }
+.anatomy-row:hover { -fx-background-color: rgba(255, 255, 255, 0.02); }
+.task-line {
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 11.5px;
+    -fx-text-fill: #c9c9d6;
+    -fx-background-color: #0b0b12;
+    -fx-background-radius: 5;
+    -fx-border-color: #1c1c26;
+    -fx-border-radius: 5;
+    -fx-padding: 7 10 7 10;
+}
+
+/* A group as strong as root, among the chips of an account's groups. */
+.toggle-button.service-chip.chip-strong { -fx-border-color: rgba(255, 179, 71, 0.45); }
+.toggle-button.service-chip.chip-strong:selected { -fx-text-fill: #ffb347; -fx-border-color: #ffb347; -fx-background-color: rgba(255, 179, 71, 0.10); }
+
+/* A quick look at a path: the tasks screen's preview tab. */
+.peek-path { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d2d2de; }
+.peek-row:hover { -fx-background-color: rgba(255, 255, 255, 0.03); }
+.peek-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d2d2de; }
+.peek-name-folder { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #b58cff; }
+.peek-name-hidden { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #6b6b80; }
+.peek-mark-folder { -fx-background-color: #b58cff; -fx-background-radius: 2; }
+.peek-mark-file { -fx-background-color: #4a4a5c; -fx-background-radius: 4; }
+
+/* Ctrl+K: the palette of screens and actions. */
+.palette-card { -fx-background-color: #0d0d14; -fx-border-color: #33333f; -fx-border-radius: 8; -fx-background-radius: 8;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 30, 0.2, 0, 8); }
+.palette-field { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 15px; }
+.palette-row { -fx-background-radius: 5; }
+.palette-row-on { -fx-background-color: rgba(255, 45, 85, 0.12); -fx-background-radius: 5; }
+.palette-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-text-fill: #d2d2de; }
+.palette-name-on { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-text-fill: #ffffff; -fx-font-weight: bold; }
+.palette-kind { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #ff2d55; }
+
+/* The health tab: what is broken, what is worth a look, what is fine. */
+.health-card { -fx-background-color: #08080d; -fx-background-radius: 0; -fx-border-radius: 0; -fx-border-width: 1; -fx-border-color: #262633; }
+.health-fix, .health-look, .health-fine, .health-unseen, .health-card-zero { -fx-border-color: #262633; }
+.health-card-number { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 22px; -fx-font-weight: bold; }
+.health-zero { -fx-text-fill: #4a4a5c; }
+.health-fix-text { -fx-text-fill: #ff2d55; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-weight: bold; }
+.health-look-text { -fx-text-fill: #ffb347; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-weight: bold; }
+.health-fine-text { -fx-text-fill: #35e0a1; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-weight: bold; }
+.health-unseen-text { -fx-text-fill: #77798e; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-weight: bold; }
+.health-check-idle { -fx-text-fill: #4a4a5c; -fx-font-family: "Consolas", "Cascadia Mono", monospace; }
+.health-check { -fx-background-color: #08080d; -fx-background-radius: 0; -fx-border-color: #262633; -fx-border-radius: 0; -fx-padding: 5 10 5 10; }
+.health-fix-bar { -fx-background-color: #ff2d55; }
+.health-look-bar { -fx-background-color: #ffb347; }
+.health-unseen-bar { -fx-background-color: #3a3a4a; }
+.health-fine-bar { -fx-background-color: #35e0a1; -fx-opacity: 0.5; }
+.health-title { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #d8d8e2; }
+.health-area { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #77798e; }
+.health-heading { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; }
+.health-heading-fix { -fx-text-fill: #ff2d55; }
+.health-heading-look { -fx-text-fill: #ffb347; }
+.health-heading-unseen { -fx-text-fill: #77798e; }
+.health-heading-fine { -fx-text-fill: #35e0a1; }
+
+/* ---------------------------------------------------------------------------------------------------------
+   KuboCard: the card every screen opens over itself. Its colour, -k-accent, is set on the card and runs
+   through its fields, tiles and button.
+   --------------------------------------------------------------------------------------------------------- */
+.kcard {
+    -k-accent: #ff2d55;
+    -k-accent-soft: rgba(255, 45, 85, 0.12);
+    -k-accent-line: rgba(255, 45, 85, 0.5);
+    -fx-background-color: linear-gradient(to bottom, #11111a 0%, #0b0b11 100%);
+    -fx-background-radius: 12;
+    -fx-border-color: #2a2a36;
+    -fx-border-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.65), 40, 0.25, 0, 12);
+}
+.kcard-title { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #f4f4f8; }
+.kcard-sub { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8ca0; }
+.kcard-close { -fx-background-color: transparent; -fx-background-radius: 6; -fx-padding: 6; -fx-cursor: hand; }
+.kcard-close:hover { -fx-background-color: rgba(255, 255, 255, 0.06); }
+.kcard-scroll, .kcard-scroll > .viewport { -fx-background-color: transparent; }
+.kcard-footer { -fx-background-color: rgba(255, 255, 255, 0.018); -fx-border-color: #20202a transparent transparent transparent; -fx-background-radius: 0 0 12 12; }
+.ksection-title { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: -k-accent; }
+.kinfo { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 9.5px; -fx-font-weight: bold; -fx-text-fill: #8a8ca0;
+    -fx-border-color: #3a3a48; -fx-border-radius: 9; -fx-background-radius: 9; -fx-padding: 0 5 0 5; -fx-cursor: hand; }
+.kinfo:hover { -fx-text-fill: #eaeaf2; -fx-border-color: #8a8ca0; }
+
+.kfield-label { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #8a8ca0; }
+.text-field.kfield, .password-field.kfield, .text-area.kfield {
+    -fx-background-color: #08080d;
+    -fx-background-radius: 7;
+    -fx-border-color: #2a2a36;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-padding: 8 11 8 11;
+    -fx-text-fill: #eaeaf2;
+    -fx-prompt-text-fill: #4e4e60;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 13px;
+}
+.text-field.kfield:focused, .password-field.kfield:focused, .text-area.kfield:focused { -fx-border-color: -k-accent; }
+.text-area.kfield .content { -fx-background-color: #08080d; -fx-background-radius: 7; }
+.kfield-message { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; }
+.kfield-good { -fx-text-fill: #35e0a1; }
+.kfield-bad { -fx-text-fill: #ffb347; }
+
+.ktile {
+    -fx-background-color: rgba(255, 255, 255, 0.025);
+    -fx-background-radius: 8;
+    -fx-border-color: #2a2a36;
+    -fx-border-radius: 8;
+}
+.ktile:hover { -fx-background-color: rgba(255, 255, 255, 0.05); -fx-border-color: #3c3c4c; }
+.ktile-title { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-font-weight: bold; -fx-text-fill: #d8d8e2; }
+.ktile-on .ktile-title { -fx-text-fill: #ffffff; }
+.ktile-line { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #7a7c90; }
+.ktile-on .ktile-line { -fx-text-fill: #a9abbd; }
+.ktile-locked { -fx-opacity: 0.55; }
+
+.kprimary {
+    -fx-background-color: -k-accent;
+    -fx-background-radius: 7;
+    -fx-text-fill: #0a0a10;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-padding: 8 18 8 18;
+    -fx-cursor: hand;
+}
+.kprimary:hover { -fx-effect: dropshadow(gaussian, -k-accent-line, 14, 0.2, 0, 0); }
+.kprimary:disabled { -fx-opacity: 0.35; }
+.kstatus-working { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #a9abbd; }
+.kstatus-done { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #35e0a1; }
+.kstatus-problem { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #ff2d55; }
+.kstatus-note { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
+.klock { -fx-background-color: rgba(255, 255, 255, 0.03); -fx-background-radius: 6; -fx-border-color: #2a2a36; -fx-border-radius: 6; -fx-padding: 4 9 4 8; }
+.klock-text { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
+.kdanger { -fx-background-color: rgba(255, 45, 85, 0.04); -fx-background-radius: 8; -fx-border-color: rgba(255, 45, 85, 0.3); -fx-border-radius: 8; -fx-padding: 10 12 10 12; }
+.kmeter-track { -fx-background-color: #1c1c26; -fx-background-radius: 2; }
+.kunderstood { -fx-background-color: rgba(53, 224, 161, 0.05); -fx-background-radius: 8; -fx-border-color: rgba(53, 224, 161, 0.35); -fx-border-radius: 8; }
+.ksource { -fx-background-color: rgba(91, 140, 255, 0.10); -fx-background-radius: 16; -fx-border-color: rgba(91, 140, 255, 0.5); -fx-border-radius: 16; -fx-padding: 3 4 3 10; }
+.kdiagram { -fx-background-color: rgba(255, 255, 255, 0.015); -fx-background-radius: 10; -fx-border-color: #1e1e28; -fx-border-radius: 10; }
+
+/* ---------------------------------------------------------------------------------------------------------
+   The cards written before KuboCard, given its frame while each is rewritten with it: the same background,
+   corners, border and shadow, titles in the same type. Last in the file so it wins.
+   --------------------------------------------------------------------------------------------------------- */
+.float-card, .float-card.help-card, .float-card.redis-help, .float-card.wide-card {
+    -fx-background-color: linear-gradient(to bottom, #11111a 0%, #0b0b11 100%);
+    -fx-background-radius: 12;
+    -fx-border-color: #2a2a36;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.65), 40, 0.25, 0, 12);
+}
+.float-card.float-card-danger { -fx-border-color: rgba(255, 45, 85, 0.55); }
+.float-card .card-title, .float-card .fetch-host {
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f4f4f8;
+}
+.float-card .text-field, .float-card .password-field {
+    -fx-background-color: #08080d;
+    -fx-background-radius: 7;
+    -fx-border-color: #2a2a36;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-padding: 7 10 7 10;
+}
+.float-card .text-field:focused, .float-card .password-field:focused { -fx-border-color: #ff2d55; }
+.float-card .redis-diagnostic-output, .float-card .redis-diagnostic-output .content {
+    -fx-background-color: #08080d;
+    -fx-background-radius: 8;
+}
+.float-card .redis-diagnostic-output { -fx-border-color: #20202a; -fx-border-radius: 8; }
+.float-card .service-chip { -fx-background-radius: 6; -fx-border-radius: 6; }
+.kport { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-font-weight: bold;
+    -fx-border-radius: 6; -fx-background-radius: 6; -fx-background-color: #08080d; -fx-padding: 5 9 5 9; -fx-min-width: 54; -fx-alignment: center; }
+.kblock { -fx-background-color: rgba(255, 255, 255, 0.02); -fx-background-radius: 9; -fx-border-radius: 9; -fx-border-width: 1 1 1 3; }
+.krow { -fx-background-radius: 6; }
+.krow:hover { -fx-background-color: rgba(255, 255, 255, 0.035); }
+.kaddress { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #eaeaf2; }
+.kaddress-banned { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #ff2d55; -fx-strikethrough: true; }
+.kbanned { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #ff2d55;
+    -fx-border-color: rgba(255, 45, 85, 0.5); -fx-border-radius: 10; -fx-padding: 1 8 1 8; }
+.kicon-button { -fx-background-color: transparent; -fx-background-radius: 6; -fx-padding: 5; -fx-cursor: hand; }
+.kicon-button:hover { -fx-background-color: rgba(255, 255, 255, 0.07); }
+.kfold { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 15px; -fx-text-fill: #8a8ca0; -fx-padding: 0 4 0 8; }
+.kverdict { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 14px; -fx-font-weight: bold; }
+.khere { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #35e0a1;
+    -fx-border-color: rgba(53, 224, 161, 0.5); -fx-border-radius: 10; -fx-padding: 1 8 1 8; }
+.ksmall-primary { -fx-background-color: -k-accent; -fx-background-radius: 6; -fx-text-fill: #0a0a10;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 4 11 4 11; -fx-cursor: hand; }
+.ksmall-primary:disabled { -fx-opacity: 0.35; }
+
+/* More of the card kit: pills, fact chips, small row buttons, counts that filter. */
+.kpill { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-border-radius: 10; -fx-background-radius: 10; -fx-padding: 1 8 1 8; }
+.kfact { -fx-background-color: rgba(255, 255, 255, 0.03); -fx-background-radius: 6; -fx-border-color: #24242f; -fx-border-radius: 6; -fx-padding: 4 10 4 10; }
+.kfact-value { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #eaeaf2; }
+.ksmall-primary.ksmall-danger { -fx-background-color: #ff2d55; -fx-text-fill: #0a0a10; }
+.ksmall-quiet { -fx-background-color: transparent; -fx-background-radius: 6; -fx-border-color: #3a3a48; -fx-border-radius: 6;
+    -fx-text-fill: #d2d2de; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-padding: 3 10 3 10; -fx-cursor: hand; }
+.ksmall-quiet:hover { -fx-border-color: -k-accent; -fx-text-fill: #ffffff; }
+.ksmall-quiet:disabled { -fx-opacity: 0.35; }
+.klede { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-text-fill: #d8d8e2; }
+.kchip { -fx-background-color: rgba(255, 255, 255, 0.03); -fx-background-radius: 6; -fx-border-color: #2a2a36; -fx-border-radius: 6;
+    -fx-text-fill: #c8c8d4; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-padding: 3 9 3 9; -fx-cursor: hand; }
+.kchip:hover { -fx-border-color: -k-accent; -fx-text-fill: #ffffff; }
+.kstat { -fx-background-radius: 8; -fx-border-radius: 8; -fx-border-width: 1 1 1 3; }
+.kstat-number { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 22px; -fx-font-weight: bold; }
+.kstat-words { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #8a8ca0; }
+.kfilter { -fx-background-color: transparent; -fx-background-radius: 6; -fx-border-color: #2a2a36; -fx-border-radius: 6;
+    -fx-text-fill: #8a8ca0; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-padding: 3 10 3 10; -fx-cursor: hand; }
+.kfilter:selected { -fx-border-color: #35e8ff; -fx-text-fill: #35e8ff; -fx-background-color: rgba(53, 232, 255, 0.08); }
+.kfind { -fx-background-color: transparent; -fx-border-color: transparent transparent #2a2a36 transparent; -fx-border-width: 0 0 1 0;
+    -fx-text-fill: #d8d8e2; -fx-prompt-text-fill: #4e4e60; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-padding: 3 2 3 2; }
+.kfind:focused { -fx-border-color: transparent transparent #35e8ff transparent; }
+.kpanel-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #f4f4f8; }
+.kmenu-item { -fx-background-color: transparent; -fx-background-radius: 7; -fx-padding: 7 11 7 11; -fx-cursor: hand; }
+.kmenu-item:hover { -fx-background-color: rgba(255, 255, 255, 0.05); }
+.kmenu-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #e2e2ea; }
+.kmenu-danger .kmenu-name { -fx-text-fill: #ff5a6e; }
+.kmenu-danger:hover { -fx-background-color: rgba(255, 45, 85, 0.08); }
+.kmenu-locked { -fx-cursor: default; }
+.kmenu-locked .kmenu-name { -fx-text-fill: #6b6b80; }
+.kmenu-locked:hover { -fx-background-color: transparent; }
+
+/* A card's small buttons take the card's colour. Outside a card, on a screen, they take cyan. */
+.root { -k-accent: #35e8ff; }
+
+/* The structured view of a file: a tree for JSON and YAML, columns for CSV, names and values for settings. */
+.jv-view { -fx-background-color: transparent; }
+.jv-row { -fx-padding: 2 6 2 4; -fx-background-radius: 4; -fx-cursor: hand; }
+.jv-row:hover { -fx-background-color: rgba(255, 255, 255, 0.035); }
+.jv-picked { -fx-background-color: rgba(53, 232, 255, 0.09); }
+.jv-guide { -fx-border-color: transparent transparent transparent #22222e; -fx-border-width: 0 0 0 1;
+    -fx-translate-x: 7; }
+.jv-fold { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #5c5e72; }
+.jv-key, .jv-index, .jv-punct, .jv-count, .jv-string, .jv-number, .jv-bool, .jv-null, .jv-plain, .jv-section,
+.jv-comment, .jv-head, .jv-cell {
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px;
+}
+.jv-key { -fx-text-fill: #7fdcff; }
+.jv-index { -fx-text-fill: #6b6d82; }
+.jv-punct { -fx-text-fill: #4f5164; }
+.jv-count { -fx-text-fill: #6b6d82; }
+.jv-string { -fx-text-fill: #8ee6b8; }
+.jv-number { -fx-text-fill: #ffc278; }
+.jv-bool { -fx-text-fill: #c9a4ff; }
+.jv-null { -fx-text-fill: #5c5e72; -fx-font-style: italic; }
+.jv-plain { -fx-text-fill: #c9cad8; }
+.jv-section { -fx-text-fill: #b58cff; -fx-font-weight: bold; }
+.jv-comment { -fx-text-fill: #55576a; -fx-font-style: italic; }
+.jv-hit { -fx-background-color: rgba(255, 179, 71, 0.22); -fx-background-radius: 3; }
+.jv-table { -fx-hgap: 0; -fx-vgap: 0; }
+.jv-head { -fx-text-fill: #35e8ff; -fx-font-weight: bold; -fx-padding: 6 12 6 10;
+    -fx-background-color: rgba(53, 232, 255, 0.06); -fx-border-color: transparent transparent #22222e transparent; }
+.jv-cell { -fx-padding: 4 12 4 10; }
+.jv-even { -fx-background-color: rgba(255, 255, 255, 0.022); }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   The terminal: what every display of Kubo reads like, after its journal. A plain box with a thin line around it,
+   a red block that says what it is about, the name in green, grey words under it, answers as [  OK  ] and
+   [FAILED]. Square corners everywhere, and only a terminal's few colours: green, red, amber, grey, light.
+   These rules come last so they replace the rounded, tinted look the card kit had before.
+   --------------------------------------------------------------------------------------------------------------- */
+.kcard {
+    -fx-background-color: #08080d;
+    -fx-background-radius: 0;
+    -fx-border-color: #262633;
+    -fx-border-radius: 0;
+    -fx-border-width: 1;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.7), 30, 0.2, 0, 8);
+}
+.kcard-mark {
+    -fx-background-color: #ff2d55;
+    -fx-text-fill: #08080d;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 3 10 3 10;
+}
+.kcard-title { -fx-font-size: 14px; -fx-text-fill: -k-title; }
+.kcard-sub { -fx-font-size: 10.5px; -fx-text-fill: #77798e; }
+.kcard-close {
+    -fx-background-color: transparent; -fx-background-radius: 0; -fx-padding: 0 6 2 6;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 16px; -fx-text-fill: #77798e;
+}
+.kcard-close:hover { -fx-background-color: #262633; -fx-text-fill: #ffffff; }
+.kcard-footer { -fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: #262633 transparent transparent transparent; }
+.ksection-title { -fx-text-fill: #d8d8e2; }
+.kinfo { -fx-background-radius: 0; -fx-border-radius: 0; }
+.kprimary {
+    -fx-background-color: #d8d8e2; -fx-background-radius: 0; -fx-border-radius: 0; -fx-text-fill: #08080d;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-weight: bold; -fx-effect: null;
+}
+.kprimary:hover { -fx-background-color: #ffffff; -fx-effect: null; }
+.ktile { -fx-background-radius: 0; -fx-border-radius: 0; -fx-background-color: #0b0b11; -fx-border-color: #262633; }
+.ktile:hover { -fx-background-color: #111118; -fx-border-color: #3a3a48; }
+.kpill { -fx-background-color: transparent; -fx-border-color: transparent; -fx-background-radius: 0; -fx-border-radius: 0;
+    -fx-padding: 0; -fx-font-size: 11px; }
+.kfact, .kchip, .klock, .kdanger, .kblock, .kicon-button, .jv-row, .kmenu-item {
+    -fx-background-radius: 0; -fx-border-radius: 0;
+}
+.kblock { -fx-background-color: #0b0b11; -fx-border-width: 1 1 1 2; }
+.kdanger { -fx-background-color: #0b0b11; -fx-border-color: #ff2d55; }
+.klock { -fx-background-color: transparent; -fx-border-color: #262633; }
+.kstat { -fx-background-radius: 0; -fx-border-radius: 0; -fx-border-width: 1; }
+.kstat-number { -fx-font-size: 20px; }
+.kmeter-track { -fx-background-radius: 0; }
+.ksmall-primary {
+    -fx-background-color: #d8d8e2; -fx-background-radius: 0; -fx-text-fill: #08080d; -fx-font-weight: bold;
+}
+.ksmall-primary:hover { -fx-background-color: #ffffff; }
+.ksmall-primary.ksmall-danger { -fx-background-color: #ff2d55; -fx-text-fill: #08080d; }
+.ksmall-quiet { -fx-background-radius: 0; -fx-border-radius: 0; -fx-border-color: #33333f; -fx-text-fill: #c8c9d6; }
+.ksmall-quiet:hover { -fx-border-color: #d8d8e2; -fx-text-fill: #ffffff; }
+.kfilter { -fx-background-radius: 0; -fx-border-radius: 0; -fx-border-color: #262633; -fx-text-fill: #9a9caf; }
+.kfilter:selected { -fx-background-color: #d8d8e2; -fx-border-color: #d8d8e2; -fx-text-fill: #08080d; }
+.kfind:focused { -fx-border-color: transparent transparent #d8d8e2 transparent; }
+
+/* A menu, the way a terminal draws one: the line under the pointer in inverse video. */
+.kmenu-item { -fx-padding: 5 10 5 6; }
+.kmenu-item:hover { -fx-background-color: #d8d8e2; }
+.kmenu-item:hover .kmenu-name, .kmenu-item:hover .ktile-line, .kmenu-item:hover .kmenu-cursor { -fx-text-fill: #08080d; }
+.kmenu-item.kmenu-danger:hover { -fx-background-color: #ff2d55; }
+.kmenu-item.kmenu-danger .kmenu-name { -fx-text-fill: #ff2d55; }
+.kmenu-item.kmenu-danger:hover .kmenu-name { -fx-text-fill: #08080d; }
+.kmenu-item.kmenu-locked:hover { -fx-background-color: transparent; }
+.kmenu-item.kmenu-locked .kmenu-name { -fx-text-fill: #55576a; }
+.kmenu-cursor { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: transparent; }
+.kmenu-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #d8d8e2; }
+.text-field.kfield, .password-field.kfield, .text-area.kfield { -fx-background-radius: 0; -fx-border-radius: 0; }
+.text-field.kfield:focused, .password-field.kfield:focused, .text-area.kfield:focused { -fx-border-color: #d8d8e2; }
+.text-area.kfield .content { -fx-background-radius: 0; }

@@ -2,17 +2,19 @@ package com.kubo.ui.network;
 
 import com.kubo.model.network.Certificate;
 import com.kubo.model.network.Jail;
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextField;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 
 import java.time.Instant;
 import java.util.List;
@@ -20,10 +22,11 @@ import java.util.List;
 /**
  * The two things standing at the edge: fail2ban, and the certificates.
  *
- * <p>They are on one card because they answer the same question. A brute force that nothing bans and a
- * certificate nobody renewed both end the same way, with the site unreachable and no warning beforehand.
+ * <p>One card because they answer the same question: a brute force that nothing bans and a certificate nobody
+ * renewed both end with the site unreachable and no warning beforehand. A banned address is a chip: clicking it
+ * asks who owns it, and only its small cross lets it back in.
  */
-final class GuardCard extends VBox {
+final class GuardCard extends KuboCard {
 
     interface Hands {
         void ban(String jail, String address);
@@ -36,13 +39,13 @@ final class GuardCard extends VBox {
         }
     }
 
-    private final Label status = new Label();
+    private final Hands hands;
     private final VBox certificates = new VBox(8);
-
-    /** What the last lookup said: one line, then the raw answer. */
+    private final VBox lookupBox = new VBox(8);
     private final Label lookupLine = new Label();
-    private final javafx.scene.control.TextArea lookup = new javafx.scene.control.TextArea();
+    private final TextArea lookup = new TextArea();
     private boolean canWhois;
+    private boolean busy;
 
     /** Only when whois is on the server: an address becomes a thing to look up before a ban is lifted. */
     void setCanWhois(boolean canWhois) {
@@ -50,65 +53,54 @@ final class GuardCard extends VBox {
     }
 
     GuardCard(List<Jail> jails, Instant now, Hands hands, Runnable onClose) {
-        getStyleClass().addAll("float-card", "help-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(14);
-        setPadding(new Insets(24, 30, 24, 28));
+        super(Glyph.Kind.SHIELD, RED, "bans & certificates", "", onClose);
+        this.hands = hands;
+        setPrefWidth(720);
+        int banned = jails.stream().mapToInt(Jail::currentlyBanned).sum();
+        setSubtitle(jails.isEmpty() ? "fail2ban not read" : jails.size() + (jails.size() == 1 ? " jail" : " jails")
+                + "  ·  " + banned + " banned now");
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("✕");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        HBox header = new HBox(12, label("THE EDGE", "card-title"), spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
-
-        status.getStyleClass().add("card-note");
-        status.setWrapText(true);
-        status.setVisible(false);
-        status.setManaged(false);
-
-        VBox body = new VBox(14, label("FAIL2BAN", "series"));
+        VBox blocks = new VBox(10);
         if (jails.isEmpty()) {
-            body.getChildren().add(note("No jail could be read. Either fail2ban is not installed, or reading it "
-                    + "needs root and root is off."));
+            blocks.getChildren().add(locked("no jail read", "either fail2ban is not installed, or reading it needs "
+                    + "root and root is off."));
         } else {
             for (Jail jail : jails) {
-                body.getChildren().add(jailBlock(jail, hands));
+                blocks.getChildren().add(jailBlock(jail));
             }
         }
+        section("fail2ban", "it bans an address after too many failed tries. click an address to see who owns "
+                + "it; its cross lifts the ban.", blocks);
 
-        // Certificates are read when this card opens rather than on every poll: they change once every few
-        // months and the screen re-reads every twelve seconds.
-        com.kubo.ui.Spinner spinner = new com.kubo.ui.Spinner();
-        spinner.getStyleClass().add("connection-progress");
-        HBox reading = new HBox(10, spinner, label("READING THE CERTIFICATES", "card-note"));
-        reading.setAlignment(Pos.CENTER_LEFT);
-        certificates.getChildren().add(reading);
-
-        lookupLine.getStyleClass().add("mono");
+        lookupLine.getStyleClass().add("kverdict");
         lookupLine.setWrapText(true);
-        lookupLine.setMaxWidth(640);
-        lookupLine.setVisible(false);
-        lookupLine.setManaged(false);
+        lookupLine.setMinHeight(Region.USE_PREF_SIZE);
         lookup.setEditable(false);
         lookup.getStyleClass().add("redis-diagnostic-output");
         lookup.setPrefRowCount(7);
         lookup.setVisible(false);
         lookup.setManaged(false);
-        body.getChildren().addAll(lookupLine, lookup);
-        body.getChildren().addAll(label("CERTIFICATES", "series"), certificates);
-        body.getChildren().add(status);
+        Button raw = ghost("what it printed");
+        raw.setOnAction(event -> {
+            boolean shown = !lookup.isVisible();
+            lookup.setVisible(shown);
+            lookup.setManaged(shown);
+            raw.setText(shown ? "fold it" : "what it printed");
+        });
+        lookupBox.getChildren().addAll(lookupLine, raw, lookup);
+        VBox lookupSection = section("who owns it", null, lookupBox);
+        lookupSection.setVisible(false);
+        lookupSection.setManaged(false);
+        lookupBox.setUserData(lookupSection);
 
-        ScrollPane scroll = new ScrollPane(body);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("plain-scroll");
-        scroll.setPrefViewportHeight(520);
-        scroll.setMaxWidth(720);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-
-        getChildren().addAll(header, scroll);
+        // Certificates are read when this card opens rather than on every poll: they change every few months, and
+        // the screen re-reads every twelve seconds.
+        com.kubo.ui.Pulse reading = new com.kubo.ui.Pulse();
+        reading.setText("reading the certificates");
+        reading.setRunning(true);
+        certificates.getChildren().add(reading);
+        section("certificates", "the ones nginx serves. a certificate nobody renewed ends the site the day it "
+                + "runs out.", certificates);
     }
 
     /** Fills the certificates once they come back. */
@@ -116,47 +108,54 @@ final class GuardCard extends VBox {
         certificates.getChildren().setAll(certificateList(found, now));
     }
 
-    /** What came of the last ban or unban, kept until the next one. */
+    /** What came of the last ban or unban. */
     void report(String trouble, String done) {
-        status.getStyleClass().setAll("label", trouble == null ? "card-success" : "card-problem");
-        status.setText(trouble == null ? done : trouble);
-        status.setVisible(true);
-        status.setManaged(true);
+        busy = false;
+        if (trouble == null) {
+            say(Tone.DONE, lower(done));
+        } else {
+            say(Tone.PROBLEM, lower(trouble));
+        }
     }
 
-    private VBox jailBlock(Jail jail, Hands hands) {
-        Label name = label(jail.name(), "card-title");
-        Label counts = label(jail.currentlyBanned() + " banned now, " + jail.totalBanned() + " in total, "
-                + jail.currentlyFailed() + " failing", "mono-muted");
-        VBox block = new VBox(8, name, counts);
+    private VBox jailBlock(Jail jail) {
+        Color colour = jail.currentlyBanned() > 0 ? RED : jail.currentlyFailed() > 0 ? AMBER : GREEN;
+        Label name = new Label(jail.name());
+        name.getStyleClass().add("ktile-title");
+        name.setMnemonicParsing(false);
+        HBox head = new HBox(10, Glyph.of(Glyph.Kind.SHIELD, 15, colour), name,
+                pill(jail.currentlyBanned() + " banned now", jail.currentlyBanned() > 0 ? RED : GREY),
+                pill(jail.totalBanned() + " in all", GREY),
+                pill(jail.currentlyFailed() + " failing", jail.currentlyFailed() > 0 ? AMBER : GREY));
+        head.setAlignment(Pos.CENTER_LEFT);
+        VBox block = block(colour, head);
 
         if (jail.banned().isEmpty()) {
-            block.getChildren().add(note("Nobody is banned in this jail."));
+            block.getChildren().add(line("nobody is banned here"));
         } else {
-            FlowPane banned = new FlowPane(8, 8);
-            fillBanned(banned, jail, hands, "");
-            // A jail that has been busy holds dozens. Past a dozen, a field narrows them down.
+            FlowPane banned = new FlowPane(6, 6);
+            fillBanned(banned, jail, "");
+            // A busy jail holds dozens. Past a dozen, a field narrows them down.
             if (jail.banned().size() > 12) {
-                TextField filter = new TextField();
-                filter.getStyleClass().add("card-field");
-                filter.setPromptText("find an address among the " + jail.banned().size());
-                filter.setPrefColumnCount(22);
-                filter.textProperty().addListener((observable, before, typed) ->
-                        fillBanned(banned, jail, hands, typed.strip()));
+                Field filter = Field.text(null, "find an address among the " + jail.banned().size(), "");
+                filter.input().textProperty().addListener((observable, before, typed) ->
+                        fillBanned(banned, jail, typed.strip()));
                 block.getChildren().add(filter);
             }
             block.getChildren().add(banned);
         }
 
-        TextField address = new TextField();
-        address.getStyleClass().add("card-field");
-        address.setPromptText("45.135.232.17");
-        Button ban = new Button("BAN IN " + jail.name().toUpperCase(java.util.Locale.ROOT));
-        ban.getStyleClass().addAll("danger-button", "compact-button");
-        ban.setFocusTraversable(false);
-        ban.setOnAction(event -> {
-            String typed = address.getText().strip();
-            if (!typed.isEmpty()) {
+        Field address = Field.text(null, "an address to ban here", "");
+        HBox.setHgrow(address, Priority.ALWAYS);
+        Button ban = smallDanger("ban", () -> {
+            String typed = address.text().strip();
+            if (typed.isEmpty()) {
+                address.say("an address first", false);
+                return;
+            }
+            if (!busy) {
+                busy = true;
+                say(Tone.WORKING, "banning " + typed + " in " + jail.name());
                 hands.ban(jail.name(), typed);
             }
         });
@@ -167,105 +166,112 @@ final class GuardCard extends VBox {
     }
 
     /**
-     * One pill per banned address: the address, which asks who owns it, and a cross, which lifts the ban.
-     *
-     * <p>The whole pill used to lift the ban, so a click meant to read the address let it back in. Now the two
-     * do different things, and the one that lets somebody back in is the small one.
+     * One chip per banned address: the address asks who owns it, the small cross lifts the ban. The whole chip used
+     * to lift it, so a click meant to read the address let it back in.
      */
-    private void fillBanned(FlowPane banned, Jail jail, Hands hands, String filter) {
+    private void fillBanned(FlowPane banned, Jail jail, String filter) {
         banned.getChildren().clear();
         for (String address : jail.banned()) {
             if (!filter.isEmpty() && !address.contains(filter)) {
                 continue;
             }
             Button who = new Button(address);
-            who.getStyleClass().addAll("banned-address");
+            who.getStyleClass().add("kchip");
+            who.setStyle("-fx-text-fill: " + hex(RED) + ";");
             who.setFocusTraversable(false);
-            who.setTooltip(new javafx.scene.control.Tooltip("Who owns " + address));
-            who.setOnAction(event -> whois(hands, address));
-            Button lift = new Button("✕");
-            lift.getStyleClass().add("banned-lift");
+            who.setMnemonicParsing(false);
+            who.setTooltip(new Tooltip("who owns " + address));
+            who.setOnAction(event -> whois(address));
+            Button lift = new Button();
+            lift.setGraphic(Glyph.of(Glyph.Kind.CROSS, 10, GREY));
+            lift.getStyleClass().add("kchip");
+            lift.setStyle("-fx-background-radius: 0 6 6 0; -fx-border-radius: 0 6 6 0; -fx-padding: 3 7 3 7;");
             lift.setFocusTraversable(false);
-            lift.setTooltip(new javafx.scene.control.Tooltip("Lift the ban on " + address));
-            lift.setOnAction(event -> hands.unban(jail.name(), address));
-            HBox pill = new HBox(0, who, lift);
-            pill.getStyleClass().add("banned-pill");
-            pill.setAlignment(Pos.CENTER_LEFT);
-            banned.getChildren().add(pill);
+            lift.setTooltip(new Tooltip("lift the ban on " + address));
+            lift.setOnAction(event -> {
+                if (!busy) {
+                    busy = true;
+                    say(Tone.WORKING, "lifting the ban on " + address);
+                    hands.unban(jail.name(), address);
+                }
+            });
+            HBox chip = new HBox(0, who, lift);
+            chip.setAlignment(Pos.CENTER_LEFT);
+            banned.getChildren().add(chip);
         }
     }
 
-    private void whois(Hands hands, String address) {
-        lookupLine.setVisible(true);
-        lookupLine.setManaged(true);
+    private void whois(String address) {
+        Region section = (Region) lookupBox.getUserData();
+        section.setVisible(true);
+        section.setManaged(true);
+        lookupLine.setStyle("");
         if (!canWhois) {
-            // Decided at the click rather than when the pills were drawn: whether whois is there is known a
-            // moment after the card opens, not before.
-            lookupLine.setText("whois is not installed on this server. It is one click in TOOLS.");
+            // Decided at the click: whether whois is there is known a moment after the card opens, not before.
+            lookupLine.setText("whois is not on this server: the tools card adds it");
             return;
         }
-        lookupLine.setText("Asking who owns " + address + "…");
+        lookupLine.setText("asking who owns " + address + "…");
         hands.whois(address, answer -> {
             com.kubo.model.network.WhoisSummary summary = com.kubo.model.network.WhoisSummary.parse(answer);
             lookupLine.setText(address + "  ·  " + summary.line());
             lookup.setText(answer);
-            lookup.setVisible(true);
-            lookup.setManaged(true);
         });
     }
 
-    private Region certificateList(List<Certificate> certificates, Instant now) {
-        if (certificates.isEmpty()) {
-            return note("No certificate found. Either no Nginx server block uses TLS, or the configuration could "
-                    + "not be read.");
+    private Region certificateList(List<Certificate> found, Instant now) {
+        if (found.isEmpty()) {
+            return line("none found: no nginx site uses tls, or its configuration could not be read");
         }
-        VBox rows = new VBox(8);
-        for (Certificate certificate : certificates) {
-            Label file = label(certificate.file(), "mono");
-            Region gap = new Region();
-            HBox.setHgrow(gap, Priority.ALWAYS);
-
-            String verdict = switch (certificate.urgency(now)) {
-                case UNREAD -> "could not be read";
-                case EXPIRED -> "EXPIRED " + Math.abs(certificate.daysLeft(now)) + " days ago";
+        VBox rows = new VBox(6);
+        for (Certificate certificate : found) {
+            Certificate.Urgency urgency = certificate.urgency(now);
+            Color colour = switch (urgency) {
+                case UNREAD, EXPIRED, URGENT -> RED;
+                case SOON -> AMBER;
+                case FINE -> GREEN;
+            };
+            String verdict = switch (urgency) {
+                case UNREAD -> "not readable";
+                case EXPIRED -> "expired " + Math.abs(certificate.daysLeft(now)) + " days ago";
                 default -> certificate.daysLeft(now) + " days left";
             };
-            String style = switch (certificate.urgency(now)) {
-                case UNREAD, EXPIRED, URGENT -> "card-problem";
-                case SOON -> "card-warning";
-                case FINE -> "card-success";
-            };
-
-            HBox row = new HBox(12, file, gap, label(verdict, style));
-            row.setAlignment(Pos.CENTER_LEFT);
-            VBox block = new VBox(2, row);
+            Label file = mono(certificate.file());
+            file.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(file, Priority.ALWAYS);
+            HBox head = new HBox(10, Glyph.of(Glyph.Kind.LOCK, 14, colour), file, pill(verdict, colour));
+            head.setAlignment(Pos.CENTER_LEFT);
+            VBox block = new VBox(3, head);
             if (!certificate.subject().isBlank()) {
-                block.getChildren().add(label(certificate.subject(), "mono-muted"));
+                block.getChildren().add(indented(line(certificate.subject())));
             }
             if (!certificate.problem().isBlank()) {
-                block.getChildren().add(note(certificate.problem()));
+                block.getChildren().add(indented(line(lower(certificate.problem()))));
             }
             if (!certificate.caveat().isEmpty()) {
-                Label caveat = note(certificate.caveat());
-                caveat.getStyleClass().setAll("label", "card-warning");
-                block.getChildren().add(caveat);
+                Label caveat = line(lower(certificate.caveat()));
+                caveat.setStyle("-fx-text-fill: " + hex(AMBER) + ";");
+                block.getChildren().add(indented(caveat));
             }
+            block.getStyleClass().add("krow");
+            block.setStyle("-fx-padding: 6 8 6 8; -fx-background-color: rgba(255, 255, 255, 0.02);");
             rows.getChildren().add(block);
         }
         return rows;
     }
 
-    private static Label note(String text) {
-        Label label = label(text, "card-note");
-        label.setWrapText(true);
-        label.setMaxWidth(660);
-        label.setMinHeight(Region.USE_PREF_SIZE);
+    private static Label indented(Label label) {
+        label.setPadding(new javafx.geometry.Insets(0, 0, 0, 24));
         return label;
     }
 
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    private static String lower(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        if (text.length() > 1 && Character.isUpperCase(text.charAt(1))) {
+            return text;
+        }
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

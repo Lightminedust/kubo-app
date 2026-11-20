@@ -1,5 +1,7 @@
 package com.kubo.ui.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.model.packages.AptStatus;
 import com.kubo.model.packages.PackageEntry;
@@ -49,6 +51,10 @@ public final class PackagesPreview {
                 render(output, "packages-sheet", sample(true), null, null);
                 render(output, "packages-sources", sample(true), null, null);
                 render(output, "packages-reading", sample(true), null, null);
+                render(output, "packages-install", sample(true), null, null);
+                render(output, "packages-picked", sample(true), null, null);
+                render(output, "packages-security", sample(true), null, null);
+                render(output, "packages-autoremove", sample(true), null, null);
             } catch (IOException e) {
                 e.printStackTrace();
             } finally {
@@ -78,6 +84,16 @@ public final class PackagesPreview {
         }
         if (name.endsWith("-legend")) {
             view.showLegendForPreview();
+        }
+        if (name.endsWith("-install")) {
+            view.showInstallForPreview();
+        }
+        if (name.endsWith("-picked")) {
+            view.pickForPreview(inventory.waiting().stream().filter(PackageEntry::security).findFirst()
+                    .orElseThrow().name());
+        }
+        if (name.endsWith("-security")) {
+            view.chooseForPreview("SECURITY");
         }
         if (name.endsWith("-reading")) {
             view.readingForPreview();
@@ -216,7 +232,7 @@ public final class PackagesPreview {
         }
         AptStatus status = new AptStatus(AptStatus.Availability.USABLE, "2.6.1", updates);
         return new PackageInventory(status, packages,
-                updates ? List.of("An update has asked for a restart: the running kernel or libraries are not the "
-                        + "installed ones any more.") : List.of());
+                updates ? List.of(t("An update has asked for a restart: the running kernel or libraries are not the "
+                        + "installed ones any more.")) : List.of());
     }
 }

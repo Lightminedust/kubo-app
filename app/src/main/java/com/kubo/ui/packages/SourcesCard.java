@@ -1,17 +1,20 @@
 package com.kubo.ui.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.packages.AptSource;
 import com.kubo.model.packages.SigningKey;
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextField;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -20,15 +23,11 @@ import java.util.function.Consumer;
 /**
  * Where this machine gets its software, and what it checks the signatures against.
  *
- * <p>Everything installed came from one of these, so the list is really the list of who is allowed to put
- * software on the server. A repository added years ago for one tool is still being asked every time, and is
- * still allowed to ship whatever it likes. Nobody looks at this file until something breaks.
- *
- * <p>The keys are here rather than on their own screen because they are the same subject seen from the other
- * end: when one expires, the repository it belongs to silently stops updating, and the only sign is an
- * {@code apt update} that fails on one line somebody scrolled past.
+ * <p>Everything installed came from one of these, so the list is the list of who may put software on the server.
+ * The keys are here because they are the same subject from the other end: when one expires, the repository it
+ * belongs to quietly stops updating, and the only sign is one failing line in an index somebody scrolled past.
  */
-final class SourcesCard extends VBox {
+final class SourcesCard extends KuboCard {
 
     /** How the card reaches the server. */
     interface Hands {
@@ -43,192 +42,130 @@ final class SourcesCard extends VBox {
         /** Writes a new source as its own file under sources.list.d. */
         default void addSource(String name, String uri, String suite, String components, String signedBy,
                                Consumer<String> done) {
-            done.accept("This screen was opened without a way to write.");
+            done.accept(t("this screen was opened without a way to write"));
         }
     }
 
     private final Hands hands;
-    private final LocalDate today;
     private final List<AptSource> sources;
-    private final Label status = new Label();
-    private final VBox form = new VBox(10);
+    private final VBox form = new VBox(12);
+    private Button addButton;
 
     SourcesCard(List<AptSource> sources, List<SigningKey> keys, LocalDate today, long cacheBytes,
                 Hands hands, Runnable onClose) {
+        super(Glyph.Kind.GLOBE, VIOLET, t("where the software comes from"), "", onClose);
         this.hands = hands;
-        this.today = today;
         this.sources = List.copyOf(sources);
-        getStyleClass().addAll("float-card", "wide-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(14);
-        setPadding(new Insets(24, 30, 24, 28));
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("✕");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        HBox header = new HBox(12, label("WHERE THE SOFTWARE COMES FROM", "card-title"), spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
+        setPrefWidth(740);
 
         List<AptSource> programs = sources.stream().filter(source -> !source.sourceCode()).toList();
-        long added = programs.stream().filter(source -> !source.fromTheDistribution()).count();
-        VBox body = new VBox(14);
-        body.getChildren().add(lede(programs.size() + (programs.size() == 1 ? " place" : " places")
-                + " apt is allowed to fetch from" + (added == 0 ? ", all of them the distribution's own."
-                        : ", " + added + " of them added to this machine afterwards.")));
-        body.getChildren().add(note("Everything installed here came from one of these, so this is the list of "
-                + "who may put software on the server."
-                + (cacheBytes <= 0 ? ""
-                        : "  The downloaded index and package cache take "
-                                + com.kubo.model.packages.PackageSheet.bytes(cacheBytes)
-                                + "; CLEAN CACHE gives that back.")));
+        List<AptSource> own = programs.stream().filter(AptSource::fromTheDistribution).toList();
+        List<AptSource> third = programs.stream().filter(source -> !source.fromTheDistribution()).toList();
+        List<AptSource> code = sources.stream().filter(AptSource::sourceCode).toList();
+        setSubtitle((programs.size() == 1 ? t("1 source") : t("{0} sources", programs.size()))
+                + (third.isEmpty() ? t(", all the distribution's own") : "  ·  " + t("{0} added afterwards", third.size()))
+                + (cacheBytes > 0 ? "  ·  cache " + com.kubo.model.packages.PackageSheet.bytes(cacheBytes) : ""));
 
-        Button add = new Button("+ ADD A SOURCE");
-        add.getStyleClass().addAll("rail-button", "compact-button");
-        add.setFocusTraversable(false);
-        add.setOnAction(event -> showForm());
         form.setVisible(false);
         form.setManaged(false);
-        body.getChildren().addAll(add, form);
+        add(form);
 
-        // Only keys apt would actually check against. The retired ones Debian keeps for the archive are not
-        // a problem to be solved, and listing twenty of them from 2005 hides the one that matters.
+        // Only keys apt would check against. The retired ones Debian keeps for the archive are not a problem to
+        // solve, and twenty of them from 2005 would hide the one that matters.
         List<SigningKey> trouble = keys.stream().filter(SigningKey::inUse)
                 .filter(key -> key.expiredOn(today) || key.expiringSoon(today)).toList();
         if (!trouble.isEmpty()) {
-            VBox box = new VBox(6, label("A SIGNING KEY NEEDS ATTENTION", "series"));
+            VBox blocks = new VBox(8);
             for (SigningKey key : trouble) {
-                box.getChildren().add(note(key.identity() + "  ·  " + key.shortId()));
-                box.getChildren().add(label(key.note(today), key.expiredOn(today)
-                        ? "card-problem" : "card-warning"));
-                // Which repository it belongs to, which is what somebody has to go and fix. There is no
-                // command that renews a key: each publisher hands theirs out from their own address, so the
-                // useful thing Kubo can do is say whose it is and let their instructions do the rest.
-                String uses = uses(key);
-                box.getChildren().add(note(key.keyring()
-                        + (uses.isEmpty() ? "   ·   no source here names this keyring"
-                                : "   ·   used by " + uses)));
+                blocks.getChildren().add(keyBlock(key, today));
             }
-            box.getStyleClass().add("lockout-box");
-            box.setPadding(new Insets(12, 14, 12, 14));
-            body.getChildren().add(box);
+            section(t("a key needs you"), t("a publisher hands out its new key from its own address: kubo says whose it "
+                    + "is and which source uses it, and their instructions do the rest."), blocks);
         }
-
-        body.getChildren().addAll(label("THE DISTRIBUTION'S OWN", "series"),
-                note("What this machine is built out of. Switching one of these off stops it receiving the "
-                        + "updates it was installed with, security ones included."));
-        body.getChildren().add(rows(programs.stream().filter(AptSource::fromTheDistribution).toList()));
-
-        List<AptSource> third = programs.stream().filter(source -> !source.fromTheDistribution()).toList();
-        body.getChildren().addAll(label("ADDED AFTERWARDS  ·  " + third.size(), "series"),
-                note(third.isEmpty() ? "Nothing was added to this machine."
-                        : "Each of these was added for something. One that no longer has a reason is one more "
-                                + "place that can ship a package to this server."));
-        if (!third.isEmpty()) {
-            body.getChildren().add(rows(third));
-        }
-
-        List<AptSource> code = sources.stream().filter(AptSource::sourceCode).toList();
+        section(t("the distribution's own  {0}", own.size()), t("what this machine is built of. switching one off stops "
+                + "the updates it was installed with, security ones included."), rows(own));
+        section(t("added afterwards  {0}", third.size()), t("each was added for something. one that no longer has a "
+                + "reason is one more place that can ship a package to this server."), third.isEmpty()
+                ? line(t("nothing was added to this machine")) : rows(third));
         if (!code.isEmpty()) {
-            body.getChildren().addAll(label("SOURCE CODE  ·  " + code.size(), "series"),
-                    note("Nothing on this machine came from these. They exist for building packages, and can "
-                            + "be switched off on a server that does not."));
-            body.getChildren().add(rows(code));
+            section(t("source code  {0}", code.size()), t("nothing installed came from these: they are for building "
+                    + "packages, and can be off on a server that does not."), rows(code));
         }
-
         if (keys.isEmpty()) {
-            body.getChildren().add(note("Kubo could not read any signing key. gpg may not be installed, or the "
-                    + "keyrings may be readable only by root. This is not the same as there being none."));
+            add(locked(t("keys not read"), t("kubo could not read any signing key: gpg may be missing, or the keyrings "
+                    + "readable by root only. that is not the same as there being none.")));
         }
+        addButton = secondary(t("add a source"), this::showForm);
+    }
 
-        status.getStyleClass().add("card-note");
-        status.setWrapText(true);
-        status.setMaxWidth(760);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        status.setVisible(false);
-        status.setManaged(false);
-
-        ScrollPane scroll = new ScrollPane(body);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("plain-scroll");
-        scroll.setPrefViewportHeight(460);
-        scroll.setMaxWidth(880);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-        getChildren().addAll(header, scroll, status);
+    /** A key that has run out, or is about to, with whose it is and which source stands on it. */
+    private VBox keyBlock(SigningKey key, LocalDate today) {
+        boolean expired = key.expiredOn(today);
+        Color colour = expired ? RED : AMBER;
+        Label who = new Label(key.identity());
+        who.getStyleClass().add("ktile-title");
+        who.setMnemonicParsing(false);
+        HBox head = new HBox(10, Glyph.of(Glyph.Kind.KEY, 15, colour), who, line(key.shortId()));
+        head.setAlignment(Pos.CENTER_LEFT);
+        Label note = line(lower(key.note(today)));
+        note.setStyle("-fx-text-fill: " + hex(colour) + ";");
+        String uses = uses(key);
+        return block(colour, head, note, line(key.keyring() + (uses.isEmpty() ? "  ·  " + t("no source here names it")
+                : "  ·  " + t("used by {0}", uses))));
     }
 
     /**
-     * The form that writes a new source.
-     *
-     * <p>Its own file under sources.list.d, named by the operator, so switching it off or deleting it later
-     * touches nothing anybody else wrote. Every field is checked before a command exists, and the line itself
-     * is written through standard input rather than built into one.
+     * The form that writes a new source: its own file under sources.list.d, named here, so switching it off or
+     * deleting it later touches nothing anybody else wrote. Each field is checked before a command exists, and the
+     * line goes through standard input rather than into one.
      */
     private void showForm() {
-        TextField name = field("docker", 14);
-        TextField uri = field("https://download.docker.com/linux/debian", 34);
-        TextField suite = field("bookworm", 14);
-        TextField components = field("stable", 16);
-        TextField keyring = field("/etc/apt/keyrings/docker.gpg", 30);
+        Field name = Field.text(t("name of its file"), "docker", "");
+        Field uri = Field.text(t("address"), "https://download.docker.com/linux/debian", "");
+        Field suite = Field.text(t("suite"), "bookworm", "");
+        Field components = Field.text(t("components"), "stable", "");
+        Field keyring = Field.text(t("keyring"), "/etc/apt/keyrings/docker.gpg", "");
+        GridPane grid = new GridPane();
+        grid.setHgap(12);
+        grid.setVgap(10);
+        grid.add(name, 0, 0);
+        grid.add(uri, 1, 0);
+        grid.add(suite, 0, 1);
+        grid.add(components, 1, 1);
+        grid.add(keyring, 0, 2, 2, 1);
+        javafx.scene.layout.ColumnConstraints narrow = new javafx.scene.layout.ColumnConstraints();
+        narrow.setPercentWidth(36);
+        javafx.scene.layout.ColumnConstraints wide = new javafx.scene.layout.ColumnConstraints();
+        wide.setPercentWidth(64);
+        grid.getColumnConstraints().setAll(narrow, wide);
 
-        Button write = new Button("WRITE IT");
-        write.getStyleClass().addAll("primary-button", "compact-button");
-        write.setFocusTraversable(false);
-        write.setOnAction(event -> {
-            write.setDisable(true);
-            hands.addSource(name.getText(), uri.getText(), suite.getText(), components.getText(),
-                    keyring.getText(), trouble -> {
-                        write.setDisable(false);
-                        if (trouble == null) {
-                            form.setVisible(false);
-                            form.setManaged(false);
-                            report("Written. Read the index again for apt to use it.", false);
-                        } else {
-                            report(trouble, true);
-                        }
-                    });
-        });
-        Button cancel = new Button("CANCEL");
-        cancel.getStyleClass().addAll("ghost-button", "compact-button");
-        cancel.setFocusTraversable(false);
-        cancel.setOnAction(event -> {
-            form.setVisible(false);
-            form.setManaged(false);
-        });
-
-        form.getChildren().setAll(
-                note("A new source goes in its own file under /etc/apt/sources.list.d, so it can be switched "
-                        + "off or thrown away later without touching anything else."),
-                row("NAME FOR THE FILE", name),
-                row("ADDRESS", uri),
-                row("SUITE", suite),
-                row("COMPONENTS", components),
-                row("KEYRING", keyring),
-                note("Without a keyring, apt refuses anything this source offers. The publisher says where to "
-                        + "get theirs; Kubo does not fetch keys for you."),
-                new HBox(10, write, cancel));
-        form.getStyleClass().setAll("server-card");
-        form.setPadding(new Insets(12, 14, 12, 14));
+        Label title = new Label(t("a new source"));
+        title.getStyleClass().add("ksection-title");
+        HBox head = new HBox(8, title, info(t("without a keyring apt refuses all it offers. the publisher says where "
+                + "to get theirs: kubo does not fetch keys.")));
+        head.setAlignment(Pos.CENTER_LEFT);
+        form.getChildren().setAll(head, grid);
+        form.getStyleClass().setAll("kunderstood");
+        form.setStyle("-fx-padding: 12 14 14 14; -fx-background-color: rgba(181, 140, 255, 0.05); "
+                + "-fx-border-color: rgba(181, 140, 255, 0.35);");
         form.setVisible(true);
         form.setManaged(true);
-    }
-
-    private static HBox row(String name, TextField field) {
-        Label label = label(name, "metric-label");
-        label.setMinWidth(180);
-        HBox row = new HBox(10, label, field);
-        row.setAlignment(Pos.CENTER_LEFT);
-        return row;
-    }
-
-    private static TextField field(String hint, int columns) {
-        TextField field = new TextField();
-        field.getStyleClass().add("card-field");
-        field.setPromptText(hint);
-        field.setPrefColumnCount(columns);
-        return field;
+        addButton.setVisible(false);
+        addButton.setManaged(false);
+        primary(t("write it"), () -> {
+            say(Tone.WORKING, t("writing {0}", name.text().strip()));
+            hands.addSource(name.text(), uri.text(), suite.text(), components.text(), keyring.text(), trouble -> {
+                if (trouble == null) {
+                    form.setVisible(false);
+                    form.setManaged(false);
+                    clearActions();
+                    addButton = secondary(t("add a source"), this::showForm);
+                    say(Tone.DONE, t("written: read the index again for apt to use it"));
+                } else {
+                    say(Tone.PROBLEM, trouble);
+                }
+            });
+        });
     }
 
     /** Which repositories point at this keyring, by name. */
@@ -239,93 +176,67 @@ final class SourcesCard extends VBox {
         return String.join(", ", hosts);
     }
 
-    private VBox rows(List<AptSource> sources) {
-        VBox rows = new VBox(4);
-        if (sources.isEmpty()) {
-            rows.getChildren().add(note("None."));
+    private VBox rows(List<AptSource> list) {
+        VBox rows = new VBox(6);
+        if (list.isEmpty()) {
+            rows.getChildren().add(line(t("none")));
             return rows;
         }
-        for (AptSource source : sources) {
+        for (AptSource source : list) {
             rows.getChildren().add(row(source));
         }
         return rows;
     }
 
+    /** One source: where, what it offers, on or off, and the switch. */
     private VBox row(AptSource source) {
-        Label where = label(source.host(), "log-command");
-        where.setMinWidth(260);
-        Label what = label(source.suites() + (source.components().isBlank() ? ""
-                : "  " + source.components()), "mono-muted");
-        Label state = label(source.enabled() ? "ON" : "OFF",
-                source.enabled() ? "card-success" : "card-note");
-        state.setMinWidth(48);
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button toggle = new Button(source.enabled() ? "SWITCH OFF" : "SWITCH ON");
-        toggle.getStyleClass().addAll(source.enabled() && source.fromTheDistribution()
-                ? "danger-quiet" : "rail-button", "compact-button");
-        toggle.setFocusTraversable(false);
+        boolean[] on = {source.enabled()};
+        Color colour = source.fromTheDistribution() ? CYAN : VIOLET;
+        Label where = mono(source.host());
+        Label state = pill(on[0] ? t("on") : t("off"), on[0] ? GREEN : GREY);
+        Label what = line(source.suites() + (source.components().isBlank() ? "" : "  " + source.components()));
+        HBox.setHgrow(what, Priority.ALWAYS);
+        what.setMaxWidth(Double.MAX_VALUE);
+        HBox line = new HBox(10, Glyph.of(Glyph.Kind.GLOBE, 14, on[0] ? colour : GREY), where, state, what);
+        line.setAlignment(Pos.CENTER_LEFT);
         if (source.deb822()) {
-            // Commenting a line does not switch off a deb822 paragraph; that needs Enabled: no, which is a
-            // different edit. Saying so beats offering a button that would quietly do nothing.
-            toggle.setDisable(true);
-            toggle.setText("EDIT THE FILE");
-            toggle.setTooltip(new javafx.scene.control.Tooltip(
-                    "This one is written in the newer format, which Kubo reads but does not switch. "
-                            + "Its file is " + source.file() + "."));
+            // Commenting a line does not switch off a deb822 paragraph: that needs Enabled: no, a different edit.
+            line.getChildren().add(locked(t("edit its file"), t("written in the newer format, which kubo reads but does not switch. its file is {0}.", source.file())));
         } else {
+            Button toggle = on[0] && source.fromTheDistribution() ? smallDanger(t("switch off"), () -> { })
+                    : smallQuiet(on[0] ? t("switch off") : t("switch on"), () -> { });
             toggle.setOnAction(event -> {
                 toggle.setDisable(true);
-                hands.switchSource(source, !source.enabled(), trouble -> {
+                say(Tone.WORKING, (on[0] ? t("switching off {0}", source.host()) : t("switching on {0}", source.host())));
+                hands.switchSource(source, !on[0], trouble -> {
+                    toggle.setDisable(false);
                     if (trouble == null) {
-                        state.getStyleClass().setAll("label", "card-note");
-                        state.setText(source.enabled() ? "OFF" : "ON");
-                        report("Changed. Read the index again for apt to notice.", false);
+                        on[0] = !on[0];
+                        state.setText(on[0] ? t("on") : t("off"));
+                        state.setStyle(pill("", on[0] ? GREEN : GREY).getStyle());
+                        toggle.setText(on[0] ? t("switch off") : t("switch on"));
+                        say(Tone.DONE, t("changed: read the index again for apt to notice"));
                     } else {
-                        toggle.setDisable(false);
-                        report(trouble, true);
+                        say(Tone.PROBLEM, trouble);
                     }
                 });
             });
+            line.getChildren().add(toggle);
         }
-
-        HBox line = new HBox(10, where, state, what, spacer, toggle);
-        line.setAlignment(Pos.CENTER_LEFT);
-        Label origin = label(source.file() + "  line " + source.line()
-                + (source.signedBy().isBlank() ? "   ·   no keyring named"
-                        : "   ·   signed by " + source.signedBy()), "metric-label");
-        VBox box = new VBox(2, line, origin);
-        box.setPadding(new Insets(4, 0, 4, 0));
+        Label origin = line(source.file() + ":" + source.line() + (source.signedBy().isBlank()
+                ? "  ·  " + t("no keyring named") : "  ·  " + t("signed by {0}", source.signedBy())));
+        origin.setPadding(new javafx.geometry.Insets(0, 0, 0, 24));
+        VBox box = new VBox(3, line, origin);
+        box.getStyleClass().add("krow");
+        box.setStyle("-fx-padding: 6 8 6 8; -fx-background-color: rgba(255, 255, 255, 0.02);");
+        if (!on[0]) {
+            box.setOpacity(0.7);
+        }
+        box.setMinHeight(Region.USE_PREF_SIZE);
         return box;
     }
 
-    private void report(String text, boolean bad) {
-        status.getStyleClass().setAll("label", bad ? "card-problem" : "card-note");
-        status.setText(text);
-        status.setVisible(true);
-        status.setManaged(true);
-    }
-
-    private static Label lede(String text) {
-        Label label = label(text, "lede");
-        label.setWrapText(true);
-        label.setMaxWidth(780);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
-    }
-
-    private static Label note(String text) {
-        Label label = label(text, "card-note");
-        label.setWrapText(true);
-        label.setMaxWidth(780);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    private static String lower(String text) {
+        return text == null || text.isEmpty() ? "" : Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

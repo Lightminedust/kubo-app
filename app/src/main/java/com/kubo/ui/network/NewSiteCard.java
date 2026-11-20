@@ -7,22 +7,18 @@ import com.kubo.model.network.SiteDraft.RateLimit;
 import com.kubo.model.network.SiteDraft.Security;
 import com.kubo.model.network.SiteDraft.Target;
 import com.kubo.model.network.Upstream;
-import com.kubo.ui.Pulse;
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.FlowPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,16 +29,13 @@ import java.util.Map;
 /**
  * The form that writes a new site, with the file it will write beside it.
  *
- * <p>Read the way the machine block is read: one key, its answer, one line each. Nobody should agree to a change
- * to their web server on the strength of a form, so the file is on screen the whole time, updating as the
- * answers change. It is the same text that will be written, not an illustration of it: {@link SiteDraft#toConfig()}
- * produces both.
- *
- * <p>Nothing here is a free-form configuration editor. A shape, a domain, a destination and a few switches, each
- * refused before anything is written if it is not what it claims to be. The ports this server already answers on
- * are offered as buttons, because the port is the one answer somebody has to go and look up.
+ * <p>Nobody should agree to a change to their web server on the strength of a form, so the file is on screen the
+ * whole time, changing as the answers do: it is the text that will be written, from {@link SiteDraft#toConfig()}.
+ * A kind, a domain, a destination and a few switches, as tiles; each answer is refused before anything is written
+ * if it is not what it claims to be. The ports this server already answers on are offered as chips, because the
+ * port is the one answer somebody has to go and look up.
  */
-final class NewSiteCard extends VBox {
+final class NewSiteCard extends KuboCard {
 
     interface Hands {
         /** True when a file of this name is already on the server. Answers on the JavaFX thread. */
@@ -61,367 +54,273 @@ final class NewSiteCard extends VBox {
         void pick(com.kubo.model.files.PathKind kind, String start, java.util.function.Consumer<String> chosen);
     }
 
+    private enum Extra { WEBSOCKET, GZIP, SINGLE_PAGE }
+
     private final Hands hands;
     private final List<Upstream> pools;
     private final List<Endpoint> listening;
     private final Runnable onCreated;
 
-    private final TextField domains = new TextField();
-    private final TextField port = new TextField();
-    private final TextField root = new TextField();
-    private final TextField upstream = new TextField();
-    private final TextField socket = new TextField();
-    private final TextField certificate = new TextField();
-    private final TextField certificateKey = new TextField();
+    private final Field domains = Field.text(null, "api.example.com  www.api.example.com", "");
+    private final Field port = Field.text("port", "3000", "");
+    private final Field root = Field.text("folder", "/var/www/site", "");
+    private final Field upstream = Field.text("pool", "backend_nodes", "");
+    private final Field socket = Field.text("php-fpm socket", SiteDraft.DEFAULT_PHP_SOCKET, "");
+    private final Field certificate = Field.text("certificate", "/etc/letsencrypt/live/example.com/fullchain.pem",
+            "");
+    private final Field certificateKey = Field.text("its key", "/etc/letsencrypt/live/example.com/privkey.pem", "");
 
-    private final FlowPane presetPills = new FlowPane(6, 6);
-    private final Label presetNote = muted("");
-    private final FlowPane targetPills = new FlowPane(6, 6);
-    private final HBox securityPills = new HBox(6);
-    private final FlowPane ratePills = new FlowPane(6, 6);
-    private final VBox targetFields = new VBox(8);
-    private final VBox securityFields = new VBox(8);
-
-    private final Button websocket = new Button("websockets");
-    private final Button gzip = new Button("compression");
-    private final Button singlePage = new Button("unknown paths to index.html");
-    private final FlowPane switches = new FlowPane(6, 6);
+    private final Choice<Preset> presets;
+    private final Choice<Target> targets;
+    private final Choice<Security> securities;
+    private final Choice<RateLimit> rates;
+    private final VBox targetFields = new VBox(10);
+    private final VBox securityFields = new VBox(10);
+    private final VBox extrasBox = new VBox();
+    private final Label presetNote = line("");
 
     private final TextArea preview = new TextArea();
-    private final Label fileName = new Label();
+    private final Label fileName = line("");
     private final Label readsBack = new Label();
-    private final Label problems = new Label();
-    private final Label summary = new Label();
-    private final Button create = new Button("create and switch on");
-    private final Pulse working = new Pulse();
-    private final HBox rail = new HBox(14);
 
-    private Preset preset;
     private Target target = Target.PORT;
     private Security security = Security.PLAIN;
     private RateLimit rate = RateLimit.NONE;
     private boolean wantsWebsocket;
     private boolean wantsGzip;
     private boolean wantsSinglePage;
+    private Target drawnTarget;
+    private Security drawnSecurity;
+    private boolean busy;
+    private Button removeButton;
 
     /**
-     * @param listening what this server already answers on, for the port buttons
+     * @param listening what this server already answers on, for the port chips
      */
     NewSiteCard(Hands hands, List<Upstream> pools, List<Endpoint> listening, Runnable onCreated,
                 Runnable onClose) {
+        super(Glyph.Kind.GLOBE, GREEN, "new site", "nginx answers a domain, and kubo writes the file for it",
+                onClose);
         this.hands = hands;
         this.pools = pools == null ? List.of() : List.copyOf(pools);
         this.listening = listening == null ? List.of() : List.copyOf(listening);
         this.onCreated = onCreated;
+        setPrefWidth(1080);
 
-        getStyleClass().addAll("float-card", "wide-card", "redis-help");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(16);
-        setPadding(new Insets(24, 30, 22, 28));
+        presets = new Choice<>(List.of(
+                new Option<>(Preset.NODE, Glyph.Kind.TERMINAL, "node or react", "a program on a port", CYAN),
+                new Option<>(Preset.SPA, Glyph.Kind.FILE, "single page app", "files, routes to index", VIOLET),
+                new Option<>(Preset.STATIC, Glyph.Kind.FOLDER, "static site", "files as they are", GREEN),
+                new Option<>(Preset.PHP, Glyph.Kind.BOX, "php or wordpress", "files and php-fpm", AMBER)),
+                null, this::apply);
+        targets = new Choice<>(List.of(
+                new Option<>(Target.PORT, Glyph.Kind.PORT, "a program", "on a port here", CYAN),
+                new Option<>(Target.FILES, Glyph.Kind.FOLDER, "files", "in a folder", GREEN),
+                new Option<>(Target.UPSTREAM, Glyph.Kind.SERVER, "a pool", "of servers", VIOLET),
+                new Option<>(Target.PHP, Glyph.Kind.FILE, "php files", "through php-fpm", AMBER)),
+                target, chosen -> {
+                    target = chosen;
+                    presets.pick(null, false);
+                    redraw();
+                });
+        securities = new Choice<>(List.of(
+                new Option<>(Security.PLAIN, Glyph.Kind.GLOBE, "http", "port 80, https later", AMBER),
+                new Option<>(Security.HTTPS, Glyph.Kind.LOCK, "https", "a certificate it has", GREEN)),
+                security, chosen -> {
+                    security = chosen;
+                    redraw();
+                });
+        rates = new Choice<>(List.of(
+                new Option<>(RateLimit.NONE, Glyph.Kind.PULSE, "no limit", "as often as asked", GREY),
+                new Option<>(RateLimit.GENTLE, Glyph.Kind.PULSE, "30 a second", "per address", CYAN),
+                new Option<>(RateLimit.STRICT, Glyph.Kind.PULSE, "10 a second", "per address", AMBER),
+                new Option<>(RateLimit.TIGHT, Glyph.Kind.LOCK, "2 a second", "a login page", RED)),
+                rate, chosen -> {
+                    rate = chosen;
+                    redraw();
+                });
 
-        Label title = new Label("new site");
-        title.getStyleClass().add("fetch-host");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("close");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        HBox header = new HBox(12, title, spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
-
-        HBox body = new HBox(26, buildForm(), buildPreview());
-        body.setAlignment(Pos.TOP_LEFT);
-
-        problems.getStyleClass().add("card-problem");
-        problems.setWrapText(true);
-        problems.setMaxWidth(980);
-        problems.setMinHeight(Region.USE_PREF_SIZE);
-        summary.getStyleClass().add("fetch-value");
-        summary.setWrapText(true);
-        summary.setMaxWidth(980);
-        summary.setMinHeight(Region.USE_PREF_SIZE);
-
-        create.getStyleClass().addAll("primary-button", "compact-button");
-        create.setFocusTraversable(false);
-        create.setOnAction(event -> ask());
-        readsBack.getStyleClass().add("home-muted");
-        rail.getChildren().addAll(create, readsBack);
-        rail.setAlignment(Pos.CENTER_LEFT);
-
-        Region rule = new Region();
-        rule.getStyleClass().add("fetch-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
-        getChildren().addAll(header, body, rule, summary, problems, working, rail);
-        redraw();
-    }
-
-    // The form
-
-    private ScrollPane buildForm() {
-        domains.setPromptText("api.example.com  www.api.example.com");
-        watch(domains, 28);
-        port.setPromptText("3000");
-        watch(port, 7);
-        root.setPromptText("/var/www/site");
-        watch(root, 22);
-        upstream.setPromptText(pools.isEmpty() ? "backend_nodes" : pools.get(0).name());
-        watch(upstream, 22);
-        socket.setPromptText(SiteDraft.DEFAULT_PHP_SOCKET);
-        watch(socket, 22);
-        certificate.setPromptText("/etc/letsencrypt/live/example.com/fullchain.pem");
-        watch(certificate, 22);
-        certificateKey.setPromptText("/etc/letsencrypt/live/example.com/privkey.pem");
-        watch(certificateKey, 22);
-
-        for (Preset choice : Preset.values()) {
-            presetPills.getChildren().add(pill(choice.title().toLowerCase(Locale.ROOT), () -> preset == choice,
-                    () -> apply(choice)));
+        for (Field field : List.of(domains, port, root, upstream, socket, certificate, certificateKey)) {
+            field.input().textProperty().addListener((observable, before, now) -> redraw());
         }
-        for (Target choice : Target.values()) {
-            targetPills.getChildren().add(pill(choice.label().toLowerCase(Locale.ROOT), () -> target == choice, () -> {
-                target = choice;
-                preset = null;
-                redraw();
-            }));
+        if (!this.pools.isEmpty()) {
+            upstream.input().setPromptText(this.pools.get(0).name());
         }
-        for (Security choice : Security.values()) {
-            securityPills.getChildren().add(pill(choice.pill().toLowerCase(Locale.ROOT), () -> security == choice,
-                    () -> {
-                        security = choice;
-                        redraw();
-                    }));
-        }
-        for (RateLimit choice : RateLimit.values()) {
-            ratePills.getChildren().add(pill(choice.pill().toLowerCase(Locale.ROOT), () -> rate == choice, () -> {
-                rate = choice;
-                redraw();
-            }));
-        }
-        securityPills.setAlignment(Pos.CENTER_LEFT);
+        presetNote.setVisible(false);
+        presetNote.setManaged(false);
 
-        toggle(websocket, () -> wantsWebsocket = !wantsWebsocket);
-        toggle(gzip, () -> wantsGzip = !wantsGzip);
-        toggle(singlePage, () -> wantsSinglePage = !wantsSinglePage);
+        VBox form = new VBox(16,
+                part("kind", "a starting point: it answers the questions below the way that kind of site needs. "
+                        + "change any of them afterwards.", new VBox(8, presets, presetNote)),
+                part("domain", "one or more names, separated by spaces. each has to point at this server for nginx "
+                        + "to be asked for it.", domains),
+                part("answered by", null, new VBox(10, targets, targetFields)),
+                part("https", "plain http on port 80 is the shape certbot expects to add https to later; kubo does "
+                        + "not run certbot.", new VBox(10, securities, securityFields)),
+                part("limit", "how often one address may ask, with 20 allowed to bunch up.", rates),
+                part("extras", null, extrasBox));
+        form.setPrefWidth(500);
+        form.setMinWidth(460);
 
-        GridPane form = new GridPane();
-        form.setHgap(18);
-        form.setVgap(16);
-        ColumnConstraints keys = new ColumnConstraints();
-        keys.setMinWidth(78);
-        ColumnConstraints values = new ColumnConstraints();
-        values.setHgrow(Priority.ALWAYS);
-        form.getColumnConstraints().addAll(keys, values);
-        row(form, 0, "kind", new VBox(6, presetPills, presetNote));
-        row(form, 1, "domain", domains);
-        row(form, 2, "answered by", new VBox(8, targetPills, targetFields));
-        row(form, 3, "https", new VBox(8, securityPills, securityFields));
-        row(form, 4, "limit", ratePills);
-        row(form, 5, "extras", switches);
-        form.setPadding(new Insets(0, 14, 0, 0));
-
-        ScrollPane scroll = new ScrollPane(form);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("track-scroll");
-        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        scroll.setPrefViewportWidth(470);
-        scroll.setPrefViewportHeight(450);
-        scroll.setMinWidth(486);
-        return scroll;
-    }
-
-    private static void row(GridPane form, int at, String key, Node value) {
-        Label name = new Label(key);
-        name.getStyleClass().add("fetch-key");
-        name.setMinWidth(Region.USE_PREF_SIZE);
-        GridPane.setValignment(name, javafx.geometry.VPos.TOP);
-        name.setPadding(new Insets(4, 0, 0, 0));
-        form.add(name, 0, at);
-        form.add(value, 1, at);
-    }
-
-    private VBox buildPreview() {
         preview.setEditable(false);
         preview.setWrapText(false);
         preview.getStyleClass().add("redis-diagnostic-output");
-        preview.setPrefRowCount(24);
-        preview.setPrefColumnCount(56);
+        preview.setPrefRowCount(26);
+        preview.setPrefColumnCount(54);
         VBox.setVgrow(preview, Priority.ALWAYS);
-
         Label title = new Label("the file");
-        title.getStyleClass().add("fetch-key");
-        fileName.getStyleClass().add("home-muted");
-        HBox head = new HBox(12, title, fileName);
+        title.getStyleClass().add("ksection-title");
+        HBox head = new HBox(10, title, info("the text that will be written, word for word. kubo reads it back "
+                + "after writing, and nginx is asked before the site goes live."), fileName);
         head.setAlignment(Pos.CENTER_LEFT);
-        VBox column = new VBox(8, head, preview);
-        column.setPrefWidth(520);
-        column.setMinWidth(500);
-        return column;
-    }
+        readsBack.getStyleClass().add("kpill");
+        VBox file = new VBox(9, head, preview, readsBack);
+        file.setPrefWidth(520);
+        file.setMinWidth(480);
+        HBox.setHgrow(file, Priority.ALWAYS);
 
-    private void watch(TextField input, int columns) {
-        input.getStyleClass().add("card-field");
-        input.setPrefColumnCount(columns);
-        input.textProperty().addListener((observable, before, now) -> redraw());
-    }
-
-    private void toggle(Button button, Runnable flip) {
-        button.getStyleClass().add("service-chip");
-        button.setFocusTraversable(false);
-        button.setOnAction(event -> {
-            flip.run();
-            preset = null;
-            redraw();
-        });
-    }
-
-    /** Takes a preset's answers, leaving the domain and anything it says nothing about. */
-    private void apply(Preset choice) {
-        SiteDraft applied = draft().with(choice);
-        preset = choice;
-        target = applied.target();
-        wantsWebsocket = applied.websocket();
-        wantsGzip = applied.gzip();
-        wantsSinglePage = applied.singlePage();
-        if (!applied.socket().isEmpty()) {
-            socket.setText(applied.socket());
-        }
+        HBox body = new HBox(26, form, file);
+        body.setAlignment(Pos.TOP_LEFT);
+        add(body);
+        primary("create and switch on", this::ask);
         redraw();
     }
 
-    /** One answer under another, with a small key in front: the port, the folder, the certificate. */
-    private static HBox sub(String key, Node input) {
-        Label name = new Label(key);
-        name.getStyleClass().add("port-quiet");
-        name.setMinWidth(64);
-        HBox line = new HBox(10, name, input);
-        line.setAlignment(Pos.CENTER_LEFT);
-        return line;
-    }
-
-    /**
-     * A path field with a button beside it that walks there instead. Every path on this form has one: a path
-     * typed from memory is the likeliest thing on it to be wrong.
-     */
-    private HBox pathField(String key, TextField input, com.kubo.model.files.PathKind kind) {
-        Button choose = new Button("browse");
-        choose.getStyleClass().add("ghost-button");
-        choose.setFocusTraversable(false);
-        choose.setMinWidth(Region.USE_PREF_SIZE);
-        choose.setOnAction(event -> hands.pick(kind, startFor(input, kind), chosen -> {
-            input.setText(chosen);
-            // Let's Encrypt puts the key beside the certificate, under a name that never changes.
-            if (kind == com.kubo.model.files.PathKind.CERTIFICATE && certificateKey.getText().isBlank()) {
-                certificateKey.setText(com.kubo.model.files.PathKind.keyBeside(chosen));
-            }
-        }));
-        HBox.setHgrow(input, Priority.ALWAYS);
-        HBox line = sub(key, input);
-        line.getChildren().add(choose);
-        return line;
-    }
-
-    private Button pill(String text, java.util.function.BooleanSupplier on, Runnable action) {
-        Button button = new Button(text);
-        button.getStyleClass().add("service-chip");
-        button.setFocusTraversable(false);
-        button.setUserData(on);
-        button.setOnAction(event -> action.run());
-        return button;
-    }
-
-    /**
-     * Where a picker opens: the folder of what the field already says, or the certificate's folder for its key,
-     * or the kind's usual place.
-     */
-    private String startFor(TextField input, com.kubo.model.files.PathKind kind) {
-        String typed = input.getText().strip();
-        if (typed.startsWith("/")) {
-            return kind.wantsFolder() ? typed : com.kubo.ui.Crumbs.parent(typed);
+    /** A titled part of the form, the way a card's sections are titled. */
+    private static VBox part(String name, String more, Node content) {
+        Label title = new Label(name);
+        title.getStyleClass().add("ksection-title");
+        HBox head = new HBox(8, title);
+        head.setAlignment(Pos.CENTER_LEFT);
+        if (more != null) {
+            head.getChildren().add(info(more));
         }
-        if (kind == com.kubo.model.files.PathKind.PRIVATE_KEY && certificate.getText().strip().startsWith("/")) {
-            return com.kubo.ui.Crumbs.parent(certificate.getText().strip());
+        return new VBox(9, head, content);
+    }
+
+    /** Takes a kind's answers, leaving the domain and anything it says nothing about. */
+    private void apply(Preset choice) {
+        if (choice == null) {
+            return;
         }
-        return kind.start();
+        SiteDraft applied = draft().with(choice);
+        target = applied.target();
+        targets.pick(target, false);
+        wantsWebsocket = applied.websocket();
+        wantsGzip = applied.gzip();
+        wantsSinglePage = applied.singlePage();
+        drawnTarget = null;
+        if (!applied.socket().isEmpty()) {
+            socket.input().setText(applied.socket());
+        }
+        presetNote.setText(lower(choice.why()));
+        presetNote.setVisible(true);
+        presetNote.setManaged(true);
+        redraw();
     }
 
     // Drawing
 
     private void redraw() {
-        paintPills(presetPills.getChildren());
-        paintPills(targetPills.getChildren());
-        paintPills(securityPills.getChildren());
-        paintPills(ratePills.getChildren());
-        paint(websocket, wantsWebsocket);
-        paint(gzip, wantsGzip);
-        paint(singlePage, wantsSinglePage);
-        presetNote.setText(preset == null ? "" : preset.why());
-        presetNote.setVisible(preset != null);
-        presetNote.setManaged(preset != null);
-
-        switches.getChildren().setAll(gzip);
-        if (target == Target.PORT || target == Target.UPSTREAM) {
-            switches.getChildren().add(0, websocket);
+        if (presets.chosen() == null) {
+            presetNote.setVisible(false);
+            presetNote.setManaged(false);
         }
-        if (target == Target.FILES) {
-            switches.getChildren().add(singlePage);
+        // Only when what they show changed: re-adding a field takes the caret out of it mid-word.
+        if (drawnTarget != target) {
+            drawnTarget = target;
+            drawTarget();
+            drawExtras();
         }
-
-        drawTarget();
-        drawSecurity();
+        if (drawnSecurity != security) {
+            drawnSecurity = security;
+            drawSecurity();
+        }
 
         SiteDraft draft = draft();
         preview.setText(draft.toConfig());
         fileName.setText(draft.serverNames().isEmpty() ? "" : "/etc/nginx/sites-available/" + draft.fileName());
         List<String> wrong = draft.problems();
-        problems.getStyleClass().setAll("label", "card-problem");
-        problems.setText(String.join("\n", wrong));
-        problems.setVisible(!wrong.isEmpty());
-        problems.setManaged(!wrong.isEmpty());
-        summary.setText(wrong.isEmpty() ? draft.summary() : "");
-        summary.setVisible(wrong.isEmpty());
-        summary.setManaged(wrong.isEmpty());
-        create.setDisable(!wrong.isEmpty());
-
-        // Not "nginx -t": nothing is written yet, so nginx has nothing to test. What this says is what it
-        // checked, and the check is a real one: Kubo read its own file back and found what it put in. Nginx
-        // is still asked, before the site is switched on, and it is Nginx that decides.
+        if (!busy) {
+            if (wrong.isEmpty()) {
+                say(Tone.NOTE, lower(draft.summary()));
+            } else {
+                say(Tone.PROBLEM, lower(String.join("  ·  ", wrong)));
+            }
+        }
+        if (primaryButton() != null) {
+            primaryButton().setDisable(!wrong.isEmpty() || busy);
+        }
+        // Not "nginx -t": nothing is written yet, so nginx has nothing to test. This says what was checked: Kubo
+        // read its own file back and found what it put in. Nginx is still asked before the site is switched on.
         boolean round = draft.readsBack();
         readsBack.setText(round ? "read back: the file says what was asked" : "nginx is asked before it goes live");
-        readsBack.getStyleClass().setAll("label", round ? "journal-ok" : "home-muted");
+        Color colour = round ? GREEN : GREY;
+        readsBack.setStyle("-fx-text-fill: " + hex(colour) + "; -fx-border-color: " + rgba(colour, 0.5)
+                + "; -fx-background-color: " + rgba(colour, 0.08) + ";");
     }
 
     private void drawTarget() {
         targetFields.getChildren().clear();
         switch (target) {
             case PORT -> {
-                targetFields.getChildren().add(sub("port", port));
+                port.setMaxWidth(160);
+                targetFields.getChildren().add(port);
                 drawPortHints();
             }
-            case FILES -> targetFields.getChildren().add(
-                    pathField("folder", root, com.kubo.model.files.PathKind.FOLDER));
+            case FILES -> targetFields.getChildren().add(pathField(root, com.kubo.model.files.PathKind.FOLDER));
             case UPSTREAM -> {
-                targetFields.getChildren().add(sub("pool", upstream));
+                targetFields.getChildren().add(upstream);
                 if (pools.isEmpty()) {
-                    targetFields.getChildren().add(muted("this server names no pool, and Kubo does not write one"));
+                    targetFields.getChildren().add(line("this server names no pool, and kubo does not write one"));
                 } else {
                     FlowPane names = new FlowPane(6, 6);
                     for (Upstream pool : pools) {
                         names.getChildren().add(hint(pool.name(), pool.servers().size() + " servers",
-                                () -> upstream.setText(pool.name())));
+                                () -> upstream.input().setText(pool.name())));
                     }
                     targetFields.getChildren().add(names);
                 }
             }
             case PHP -> targetFields.getChildren().addAll(
-                    pathField("folder", root, com.kubo.model.files.PathKind.FOLDER),
-                    pathField("php-fpm", socket, com.kubo.model.files.PathKind.SOCKET));
+                    pathField(root, com.kubo.model.files.PathKind.FOLDER),
+                    pathField(socket, com.kubo.model.files.PathKind.SOCKET));
         }
     }
 
+    /** The switches that mean something for where it is sent. */
+    private void drawExtras() {
+        List<Option<Extra>> options = new ArrayList<>();
+        List<Extra> on = new ArrayList<>();
+        if (target == Target.PORT || target == Target.UPSTREAM) {
+            options.add(new Option<>(Extra.WEBSOCKET, Glyph.Kind.ARROWS, "websockets", "the two headers", CYAN));
+            if (wantsWebsocket) {
+                on.add(Extra.WEBSOCKET);
+            }
+        }
+        options.add(new Option<>(Extra.GZIP, Glyph.Kind.PACKAGE, "compression", "smaller answers", VIOLET));
+        if (wantsGzip) {
+            on.add(Extra.GZIP);
+        }
+        if (target == Target.FILES) {
+            options.add(new Option<>(Extra.SINGLE_PAGE, Glyph.Kind.FILE, "to index.html", "unknown paths", GREEN));
+            if (wantsSinglePage) {
+                on.add(Extra.SINGLE_PAGE);
+            }
+        }
+        extrasBox.getChildren().setAll(new Toggles<>(options, on, (extra, now) -> {
+            switch (extra) {
+                case WEBSOCKET -> wantsWebsocket = now;
+                case GZIP -> wantsGzip = now;
+                case SINGLE_PAGE -> wantsSinglePage = now;
+            }
+            presets.pick(null, false);
+            redraw();
+        }));
+    }
+
     /**
-     * The ports this server already answers on, as buttons. Ports the internet can already reach are left out:
+     * The ports this server already answers on, as chips. Ports the internet can already reach are left out:
      * putting a proxy in front of something already exposed is not what this form is for.
      */
     private void drawPortHints() {
@@ -440,7 +339,7 @@ final class NewSiteCard extends VBox {
         for (Map.Entry<Integer, String> entry : byPort.entrySet()) {
             int number = entry.getKey();
             hints.getChildren().add(hint(String.valueOf(number), entry.getValue(),
-                    () -> port.setText(String.valueOf(number))));
+                    () -> port.input().setText(String.valueOf(number))));
         }
         targetFields.getChildren().add(hints);
     }
@@ -451,8 +350,8 @@ final class NewSiteCard extends VBox {
             "Elasticsearch");
 
     /**
-     * Whether a port is worth offering as a proxy destination. An unnamed port is offered, because that is
-     * where every application somebody wrote themselves ends up. 80 and 443 are Nginx itself.
+     * Whether a port is worth offering as a proxy destination. An unnamed port is offered, because that is where
+     * every application somebody wrote themselves ends up. 80 and 443 are Nginx itself.
      */
     private static boolean speaksHttp(int number) {
         if (number == 80 || number == 443) {
@@ -463,59 +362,77 @@ final class NewSiteCard extends VBox {
 
     /** Something this server already has, as one click. */
     private Button hint(String value, String who, Runnable take) {
-        Button button = new Button(who.isBlank() ? value : value + "  " + who);
-        button.getStyleClass().addAll("net-chip", "net-chip-docker");
+        Button button = new Button(who.isBlank() ? value : value + "  ·  " + who);
+        button.getStyleClass().add("kchip");
+        button.setMnemonicParsing(false);
         button.setFocusTraversable(false);
         button.setOnAction(event -> {
             take.run();
-            preset = null;
+            presets.pick(null, false);
             redraw();
         });
         return button;
+    }
+
+    /**
+     * A path field with a button beside it that walks there instead: a path typed from memory is the likeliest
+     * thing on the form to be wrong.
+     */
+    private HBox pathField(Field field, com.kubo.model.files.PathKind kind) {
+        Button choose = smallQuiet("browse", () -> hands.pick(kind, startFor(field, kind), chosen -> {
+            field.input().setText(chosen);
+            // Let's Encrypt puts the key beside the certificate, under a name that never changes.
+            if (kind == com.kubo.model.files.PathKind.CERTIFICATE && certificateKey.text().isBlank()) {
+                certificateKey.input().setText(com.kubo.model.files.PathKind.keyBeside(chosen));
+            }
+        }));
+        HBox.setHgrow(field, Priority.ALWAYS);
+        HBox line = new HBox(8, field, choose);
+        line.setAlignment(Pos.BOTTOM_LEFT);
+        return line;
+    }
+
+    /**
+     * Where a picker opens: the folder of what the field already says, or the certificate's folder for its key,
+     * or the kind's usual place.
+     */
+    private String startFor(Field field, com.kubo.model.files.PathKind kind) {
+        String typed = field.text().strip();
+        if (typed.startsWith("/")) {
+            return kind.wantsFolder() ? typed : com.kubo.ui.Crumbs.parent(typed);
+        }
+        if (kind == com.kubo.model.files.PathKind.PRIVATE_KEY && certificate.text().strip().startsWith("/")) {
+            return com.kubo.ui.Crumbs.parent(certificate.text().strip());
+        }
+        return kind.start();
     }
 
     private void drawSecurity() {
         securityFields.getChildren().clear();
         if (security == Security.HTTPS) {
             securityFields.getChildren().addAll(
-                    pathField("cert", certificate, com.kubo.model.files.PathKind.CERTIFICATE),
-                    pathField("key", certificateKey, com.kubo.model.files.PathKind.PRIVATE_KEY),
-                    muted("port 443 with these files, port 80 sending everyone to it"));
-        } else {
-            securityFields.getChildren().add(muted("port 80, the shape certbot expects to add https to later"));
-        }
-    }
-
-    private void paintPills(List<javafx.scene.Node> row) {
-        for (javafx.scene.Node node : row) {
-            Button button = (Button) node;
-            paint(button, ((java.util.function.BooleanSupplier) button.getUserData()).getAsBoolean());
-        }
-    }
-
-    private static void paint(Button button, boolean on) {
-        button.getStyleClass().remove("service-chip-active");
-        if (on) {
-            button.getStyleClass().add("service-chip-active");
+                    pathField(certificate, com.kubo.model.files.PathKind.CERTIFICATE),
+                    pathField(certificateKey, com.kubo.model.files.PathKind.PRIVATE_KEY),
+                    line("port 443 with these files, port 80 sending everyone to it"));
         }
     }
 
     /** The draft as the form has it right now. */
     private SiteDraft draft() {
         List<String> names = new ArrayList<>();
-        for (String word : domains.getText().strip().split("[\\s,]+")) {
+        for (String word : domains.text().strip().split("[\\s,]+")) {
             if (!word.isBlank()) {
                 names.add(word.strip().toLowerCase(Locale.ROOT));
             }
         }
         int number;
         try {
-            number = Integer.parseInt(port.getText().strip());
+            number = Integer.parseInt(port.text().strip());
         } catch (NumberFormatException notANumber) {
             number = 0;
         }
-        return new SiteDraft(names, target, number, root.getText(), upstream.getText(), socket.getText(),
-                security, certificate.getText(), certificateKey.getText(), wantsWebsocket, wantsGzip,
+        return new SiteDraft(names, target, number, root.text(), upstream.text(), socket.text(),
+                security, certificate.text(), certificateKey.text(), wantsWebsocket, wantsGzip,
                 wantsSinglePage, rate);
     }
 
@@ -524,18 +441,17 @@ final class NewSiteCard extends VBox {
     /** Asks the server whether the file is already there before writing over anybody's work. */
     private void ask() {
         SiteDraft draft = draft();
-        if (!draft.ready()) {
+        if (!draft.ready() || busy) {
             return;
         }
-        create.setDisable(true);
-        working.setText("is " + draft.fileName() + " already there");
-        working.setRunning(true);
+        busy = true;
+        say(Tone.WORKING, "is " + draft.fileName() + " already there");
         hands.exists(draft.fileName(), exists -> {
             if (Boolean.TRUE.equals(exists)) {
-                working.setRunning(false);
-                say(draft.fileName() + " is already in sites-available and Kubo will not write over it. "
-                        + "Change the domain, or remove that file first.", true);
-                create.setDisable(false);
+                busy = false;
+                say(Tone.PROBLEM, draft.fileName() + " is already in sites-available and kubo will not write over "
+                        + "it: change the domain, or remove that file first");
+                primaryButton().setDisable(false);
                 return;
             }
             write(draft);
@@ -543,69 +459,63 @@ final class NewSiteCard extends VBox {
     }
 
     private void write(SiteDraft draft) {
-        working.setText("writing, testing, switching on");
-        working.setRunning(true);
+        say(Tone.WORKING, "writing, testing, switching on");
         hands.create(draft, trouble -> {
-            working.setRunning(false);
+            busy = false;
             if (trouble == null) {
-                say(draft.fileName() + " is written, switched on, and nginx reloaded", false);
+                say(Tone.DONE, draft.fileName() + " is written, switched on, and nginx reloaded");
                 onCreated.run();
                 return;
             }
-            say("nginx refused it, so nothing serves it: " + trouble + ". The file stays in sites-available, "
-                    + "switched off, so you can read what it says.", true);
+            say(Tone.PROBLEM, "nginx refused it, so nothing serves it: " + lower(trouble) + ". the file stays in "
+                    + "sites-available, switched off, to read what it says");
             offerToRemove(draft.fileName());
-            create.setDisable(false);
+            primaryButton().setDisable(false);
         });
     }
 
     /**
-     * A site Nginx refused is left on disk, off. The file is the only thing that says why, so it is kept, and
-     * removing it is offered rather than done.
+     * A site Nginx refused is left on disk, off: the file is the only thing that says why, so removing it is
+     * offered rather than done.
      */
     private void offerToRemove(String site) {
-        Button remove = new Button("remove the file");
-        remove.getStyleClass().addAll("ghost-button", "port-danger");
-        remove.setFocusTraversable(false);
-        remove.setOnAction(event -> {
-            working.setText("removing " + site);
-            working.setRunning(true);
+        if (removeButton != null) {
+            return;
+        }
+        removeButton = secondary("remove the file", () -> {
+            say(Tone.WORKING, "removing " + site);
             hands.delete(site, trouble -> {
-                working.setRunning(false);
-                say(trouble == null ? site + " is removed" : trouble, trouble != null);
-                rail.getChildren().remove(remove);
+                if (trouble == null) {
+                    say(Tone.DONE, site + " is removed");
+                } else {
+                    say(Tone.PROBLEM, lower(trouble));
+                }
+                removeAction(removeButton);
+                removeButton = null;
             });
         });
-        if (!rail.getChildren().contains(remove)) {
-            rail.getChildren().add(remove);
-        }
-    }
-
-    private void say(String text, boolean wrong) {
-        problems.getStyleClass().setAll("label", wrong ? "card-problem" : "card-success");
-        problems.setText(text);
-        problems.setVisible(true);
-        problems.setManaged(true);
+        removeButton.getStyleClass().add("port-danger");
     }
 
     /** Only for the previews: fills the form without anybody typing. */
     void showForPreview(String domainText, Preset which, String value) {
-        domains.setText(domainText);
-        apply(which);
+        domains.input().setText(domainText);
+        presets.pick(which, true);
         if (target == Target.PORT) {
-            port.setText(value);
+            port.input().setText(value);
         } else {
-            root.setText(value);
+            root.input().setText(value);
         }
         redraw();
     }
 
-    private static Label muted(String text) {
-        Label label = new Label(text);
-        label.getStyleClass().add("home-muted");
-        label.setWrapText(true);
-        label.setMaxWidth(380);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
+    private static String lower(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        if (text.length() > 1 && Character.isUpperCase(text.charAt(1))) {
+            return text;
+        }
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

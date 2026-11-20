@@ -8,6 +8,8 @@ import java.util.Locale;
 public final class Format {
 
     private static final String[] UNITS = {"B", "KB", "MB", "GB", "TB"};
+    /** Octets, as French writes sizes: 8,0 Go. */
+    private static final String[] FRENCH_UNITS = {"o", "Ko", "Mo", "Go", "To"};
     // Network full scale: 100 Mbit/s.
 
     private Format() {
@@ -23,7 +25,8 @@ public final class Format {
         String number = unit == 0 || value >= 100
                 ? String.format(Locale.ROOT, "%.0f", value)
                 : String.format(Locale.ROOT, "%.1f", value);
-        return number + " " + UNITS[unit];
+        boolean french = com.kubo.i18n.Words.french();
+        return (french ? number.replace('.', ',') : number) + " " + (french ? FRENCH_UNITS : UNITS)[unit];
     }
 
     static String rate(long bytesPerSecond) {
@@ -31,7 +34,8 @@ public final class Format {
     }
 
     static String percent(double value) {
-        return String.format(Locale.ROOT, value >= 10 ? "%.0f %%" : "%.1f %%", value);
+        String said = String.format(Locale.ROOT, value >= 10 ? "%.0f %%" : "%.1f %%", value);
+        return com.kubo.i18n.Words.french() ? said.replace('.', ',') : said;
     }
 
     static String uptime(long seconds) {
@@ -39,7 +43,7 @@ public final class Format {
         long hours = seconds % 86_400 / 3_600;
         long minutes = seconds % 3_600 / 60;
         if (days > 0) {
-            return days + "d " + hours + "h";
+            return days + (com.kubo.i18n.Words.french() ? "j " : "d ") + hours + "h";
         }
         if (hours > 0) {
             return hours + "h " + minutes + "m";

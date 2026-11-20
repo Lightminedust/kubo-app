@@ -140,6 +140,37 @@ public final class NetworkCommands {
     }
 
     /**
+     * Opens a port, to everyone or to one source, for a time or for good.
+     *
+     * <p>A rule for a time carries a comment saying when it ends, "kubo until SECONDS", and a timer of systemd's
+     * own is set to delete it then: nothing is installed for it, the timer goes when it has run. Where systemd
+     * cannot set one, the line says so, and Kubo deletes the rule itself the next time it reads the firewall after
+     * that time.
+     *
+     * @param source an address or a network, or empty for everyone
+     * @param until  when it closes, in seconds since 1970, or 0 to stay
+     * @param now    the time now, the same way, for how long the timer waits
+     */
+    public static String ufwOpen(String source, int port, Protocol protocol, long until, long now) {
+        boolean everyone = source == null || source.isBlank();
+        String rule = everyone ? requirePort(port) + "/" + suffix(protocol)
+                : "from " + ShellQuote.quote(GuardCommands.checkedAddress(source)) + " to any port " + requirePort(port)
+                + " proto " + suffix(protocol);
+        if (until <= 0) {
+            return "ufw allow " + rule;
+        }
+        if (until <= now) {
+            throw new IllegalArgumentException("A rule for a time ends after now");
+        }
+        String unit = "kubo-close-" + port + "-" + (everyone ? "all" : source.replaceAll("[^A-Za-z0-9]", "-")) + "-"
+                + until;
+        return "ufw allow " + rule + " comment " + ShellQuote.quote("kubo until " + until)
+                + " && { command -v systemd-run >/dev/null 2>&1 && systemd-run --quiet --collect --unit "
+                + ShellQuote.quote(unit) + " --on-active=" + (until - now) + "s \"$(command -v ufw)\" --force delete allow "
+                + rule + " >/dev/null 2>&1 || echo '@@no-timer'; }";
+    }
+
+    /**
      * Refuses a port to one source, or to everyone when the source is empty.
      *
      * @param source an address or a network in CIDR form, or empty for everyone
@@ -510,17 +541,6 @@ public final class NetworkCommands {
     /**
      * Reads {@code ufw status numbered}, including the case where it says the firewall is off.
      */
-    /**
-     * Reads {@code ufw status numbered}.
-     *
-     * @deprecated the firewall reading moved to {@link FirewallCommands}, which reads firewalld, nftables and
-     *         iptables too. Kept because UFW is still the one Kubo can change.
-     */
-    @Deprecated
-    public static Firewall parseFirewall(String output) {
-        return FirewallCommands.parseUfw(output);
-    }
-
     static List<Integer> portsIn(String to) {
         return FirewallCommands.portsIn(to);
     }

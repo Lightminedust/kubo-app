@@ -57,8 +57,19 @@ jobs:
           file /tmp/kubo-dmg/Kubo.app/Contents/MacOS/Kubo
           hdiutil detach /tmp/kubo-dmg
           shasum -a 256 "$dmg"
+      - name: Checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          sums="SHA256SUMS-macos-${{ matrix.arch }}.txt"
+          shasum -a 256 app/build/libs/app-*.jar | sed 's#app/build/libs/##' > "$sums"
+          (cd packages && shasum -a 256 *.dmg) >> "$sums"
+          mv "$sums" packages/
+          cat "packages/$sums"
       - uses: actions/upload-artifact@v4
         with:
           name: Kubo-macos-${{ matrix.arch }}
-          path: packages/*.dmg
+          path: |
+            packages/*.dmg
+            packages/SHA256SUMS-*.txt
           if-no-files-found: error

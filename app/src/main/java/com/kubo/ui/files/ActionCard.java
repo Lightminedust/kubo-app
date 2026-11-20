@@ -1,27 +1,29 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.PermissionMode;
 import com.kubo.model.files.RemoteEntry;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import com.kubo.ui.files.BranchCanvas.MenuRequest;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
-
 import javafx.stage.DirectoryChooser;
 
 import java.io.File;
@@ -30,18 +32,18 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * The floating card opened on an entry (right-click) or on a folder's space (click): its actions first,
- * then the form of the chosen action in the same place. Actions the user cannot do stay listed with the reason.
+ * The card opened on an entry (right click) or on a folder's space (click): what can be done to it first, then
+ * the chosen action's form in the same place. What cannot be done stays listed, locked, with the reason under the
+ * pointer.
  */
-final class ActionCard extends VBox {
+final class ActionCard extends KuboCard {
 
-    private static final double WIDTH = 300;
-    private static final double WIDE = 690;
+    private static final double WIDTH = 330;
+    private static final double WIDE = 700;
 
     private final FilesView view;
     private final RemoteEntry entry;
@@ -49,6 +51,9 @@ final class ActionCard extends VBox {
     private final Account account;
 
     ActionCard(FilesView view, MenuRequest request) {
+        super(icon(request.entry() != null ? request.entry() : request.folder()),
+                BranchStyle.color(request.entry() != null ? request.entry() : request.folder()),
+                displayName(request.entry() != null ? request.entry() : request.folder()), "", view::closeCard);
         this.view = view;
         this.entry = request.entry();
         this.folder = request.folder();
@@ -68,230 +73,273 @@ final class ActionCard extends VBox {
 
     void showEntryMenu() {
         RemoteEntry subject = entry;
+        begin(subject, WIDTH);
         String removal = removalProblem(subject);
-        List<Node> items = new ArrayList<>();
-        items.add(header(subject, typeName(subject)));
+        VBox items = new VBox(1);
         if (subject.isDirectory()) {
-            items.add(action("OPEN", "DOUBLE-CLICK", enterProblem(subject), false, () -> {
-                view.closeCard();
-                view.openFolder(subject);
-            }));
+            items.getChildren().add(item(Glyph.Kind.FOLDER, t("open"), t("double click"), enterProblem(subject), false,
+                    () -> {
+                        view.closeCard();
+                        view.openFolder(subject);
+                    }));
+            view.repositoryOf(subject).ifPresent(repository -> {
+                if (view.hasGitHub()) {
+                    items.getChildren().add(item(Glyph.Kind.BRANCH, t("its git repository"), "", null, false, () -> {
+                        view.closeCard();
+                        view.openRepository(repository);
+                    }));
+                }
+            });
         } else {
-            // A picture, a sound or a film is offered to the viewer first. An editor opening an MP4 shows a
-            // page of bytes, and the first thing it would do is offer to save them back.
-            java.util.Optional<com.kubo.model.media.MediaKind> shows =
-                    com.kubo.model.media.MediaKind.playable(subject.name());
-            java.util.Optional<com.kubo.model.media.MediaKind> media =
-                    com.kubo.model.media.MediaKind.of(subject.name());
+            // A picture, a sound or a film goes to the viewer first: an editor opening an MP4 shows a page of
+            // bytes, and the first thing it would do is offer to save them back.
+            Optional<com.kubo.model.media.MediaKind> shows = com.kubo.model.media.MediaKind.playable(subject.name());
+            Optional<com.kubo.model.media.MediaKind> media = com.kubo.model.media.MediaKind.of(subject.name());
             if (shows.isPresent()) {
                 com.kubo.model.media.MediaKind kind = shows.get();
-                items.add(action(kind == com.kubo.model.media.MediaKind.IMAGE ? "VIEW" : "PLAY", "ENTER",
-                        enterProblem(subject), false, () -> {
+                items.getChildren().add(item(Glyph.Kind.EYE, kind == com.kubo.model.media.MediaKind.IMAGE ? t("view")
+                        : t("play"), t("enter"), enterProblem(subject), false, () -> {
                             view.closeCard();
                             view.view(subject, kind);
                         }));
             } else if (media.isPresent()) {
-                // Named rather than silent. Somebody who right-clicks a .mkv and finds no PLAY has learnt
-                // nothing; told there is no decoder for it, they know to download it.
-                items.add(action("PLAY", "",
-                        com.kubo.model.media.MediaKind.whyNot(subject.name()).orElse(null), false, () -> { }));
+                // Named rather than silent: told there is no decoder for it, somebody knows to download it.
+                items.getChildren().add(item(Glyph.Kind.EYE, t("play"), "", lower(
+                        com.kubo.model.media.MediaKind.whyNot(subject.name()).orElse(null)), false, () -> { }));
             }
             boolean writable = account == null || view.elevated() || account.canWrite(subject);
-            items.add(action(writable ? "EDIT" : "VIEW", "", editProblem(subject), false, () -> {
-                view.closeCard();
-                view.edit(subject);
-            }));
+            items.getChildren().add(item(Glyph.Kind.FILE, writable ? t("edit") : t("read"), "", editProblem(subject),
+                    false, () -> {
+                        view.closeCard();
+                        view.edit(subject);
+                    }));
         }
-        items.add(action("DOWNLOAD", "⇩", downloadProblem(subject), false, () -> showDownload(subject)));
-        items.add(action("RENAME", "F2", removal, false, this::showRename));
-        items.add(action("COPY TO…", "", copyProblem(subject), false, () -> view.transfer(subject, folder, false)));
-        items.add(action("MOVE TO…", "", removal, false, () -> view.transfer(subject, folder, true)));
-        items.add(action("PERMISSIONS", "", modeProblem(subject), false, () -> showPermissions(subject)));
-        items.add(rule());
-        items.add(action("DELETE", "DEL", removal, true, this::showDelete));
-        setContent(WIDTH, false, 2, items);
+        items.getChildren().addAll(
+                item(Glyph.Kind.DOWNLOAD, t("download"), "", downloadProblem(subject), false,
+                        () -> showDownload(subject)),
+                item(Glyph.Kind.TERMINAL, t("rename"), "F2", removal, false, this::showRename),
+                item(Glyph.Kind.PLUS, t("copy to…"), "", copyProblem(subject), false,
+                        () -> view.transfer(subject, folder, false)),
+                item(Glyph.Kind.ARROWS, t("move to…"), "", removal, false, () -> view.transfer(subject, folder, true)),
+                item(Glyph.Kind.LOCK, t("permissions"), "", modeProblem(subject), false,
+                        () -> showPermissions(subject)),
+                separator(),
+                item(Glyph.Kind.TRASH, t("delete"), t("del"), removal, true, this::showDelete));
+        add(items);
     }
 
     void showFolderMenu() {
         RemoteEntry subject = folder;
-        String create = !view.elevated() && !subject.readable() ? "NO PERMISSION TO ENTER THIS FOLDER"
-                : gated() && !account.canCreateIn(subject) ? "NO WRITE PERMISSION IN THIS FOLDER" : null;
-        List<Node> items = new ArrayList<>();
-        items.add(header(subject, "FOLDER SPACE"));
-        items.add(action("NEW FILE", "", create, false, () -> showCreate(false)));
-        items.add(action("NEW FOLDER", "", create, false, () -> showCreate(true)));
-        items.add(action("PERMISSIONS", "", modeProblem(subject), false, () -> showPermissions(subject)));
-        items.add(action("DOWNLOAD THIS FOLDER", "⇩", downloadProblem(subject), false, () -> showDownload(subject)));
-        items.add(rule());
-        items.add(action("READ AGAIN", "", null, false, () -> {
-            view.closeCard();
-            view.changed(null, subject.path());
-        }));
-        setContent(WIDTH, false, 2, items);
+        begin(subject, WIDTH);
+        setSubtitle(t("the space of this folder"));
+        String create = !view.elevated() && !subject.readable() ? t("no permission to enter this folder")
+                : gated() && !account.canCreateIn(subject) ? t("no write permission in this folder") : null;
+        VBox items = new VBox(1,
+                item(Glyph.Kind.FILE, t("new file"), "", create, false, () -> showCreate(false)),
+                item(Glyph.Kind.FOLDER, t("new folder"), "", create, false, () -> showCreate(true)),
+                item(Glyph.Kind.LOCK, t("permissions"), "", modeProblem(subject), false, () -> showPermissions(subject)),
+                item(Glyph.Kind.DOWNLOAD, t("download this folder"), "", downloadProblem(subject), false,
+                        () -> showDownload(subject)));
+        if (view.hasGitHub()) {
+            items.getChildren().add(separator());
+            view.repositoryOf(subject).ifPresent(repository -> items.getChildren().add(item(Glyph.Kind.BRANCH,
+                    t("this git repository"), "", null, false, () -> {
+                        view.closeCard();
+                        view.openRepository(repository);
+                    })));
+            items.getChildren().add(item(Glyph.Kind.PLUS, t("clone from github here"), "", null, false, () -> {
+                view.closeCard();
+                view.cloneInside(subject.path());
+            }));
+        }
+        items.getChildren().addAll(
+                separator(),
+                item(Glyph.Kind.RESTART, t("read it again"), "", null, false, () -> {
+                    view.closeCard();
+                    view.changed(null, subject.path());
+                }));
+        add(items);
+    }
+
+    /** Back to a menu: its colour, its name, and what the account may do with it. */
+    private void begin(RemoteEntry subject, double width) {
+        clearBody();
+        clearActions();
+        say(Tone.NOTE, "");
+        setAccent(icon(subject), BranchStyle.color(subject));
+        setTitle(displayName(subject));
+        Optional<PermissionMode> mode = PermissionMode.parseSymbolic(subject.permissions());
+        setSubtitle(mode.isEmpty() ? subject.path() : mode.get().octal() + "  ·  " + subject.owner() + ":"
+                + subject.group());
+        setWidths(width);
+        String access = accessText(account, subject, view.elevated());
+        if (!access.isEmpty()) {
+            add(line(access));
+        }
     }
 
     // Forms
 
     void showRename() {
-        TextField field = field(entry.name(), "new name");
-        Label status = status();
-        Button apply = primary("RENAME");
-        Button back = ghost("BACK", this::showEntryMenu);
+        form(Glyph.Kind.TERMINAL, BranchStyle.color(entry), t("rename"), entry.path(), WIDTH + 60);
+        Field field = Field.text(t("its new name"), t("new name"), entry.name());
+        section(t("name"), null, field);
+        Button back = secondary(t("back"), this::showEntryMenu);
+        Button apply = primary(t("rename"), () -> { });
         Runnable check = () -> {
-            Optional<String> problem = FileCommands.nameProblem(field.getText());
-            setStatus(status, problem.orElse(""), "card-problem");
-            apply.setDisable(problem.isPresent() || field.getText().equals(entry.name()));
+            Optional<String> problem = FileCommands.nameProblem(field.text());
+            field.say(problem.map(ActionCard::lower).orElse(""), false);
+            apply.setDisable(problem.isPresent() || field.text().equals(entry.name()));
         };
-        field.textProperty().addListener((observable, previous, text) -> check.run());
+        field.input().textProperty().addListener((observable, previous, text) -> check.run());
         check.run();
-
         apply.setOnAction(event -> {
-            String name = field.getText();
+            String name = field.text();
             String target = RemoteEntry.join(folder.path(), name);
-            run("RENAMING…", status, List.of(apply, back, field), () -> view.browser().move(entry.path(), target), () -> {
+            run(t("renaming"), List.of(apply, back, field), () -> view.browser().move(entry.path(), target), () -> {
                 view.closeCard();
                 view.forget(entry.path());
                 view.changed(target, folder.path());
-                view.notice("RENAMED  " + entry.name() + "  →  " + name, false);
+                view.notice(t("renamed  {0}  →  {1}", entry.name(), name), false);
             });
         });
-        field.setOnAction(event -> apply.fire());
-
-        setContent(WIDTH, false, 10, List.of(title("RENAME", entry.path(), false), field, status, buttons(apply, back)));
+        enter(field, apply);
         int dot = entry.isDirectory() ? -1 : entry.name().lastIndexOf('.');
-        focus(field, dot > 0 ? dot : entry.name().length());
+        focus(field.input(), dot > 0 ? dot : entry.name().length());
     }
 
     void showDelete() {
         RemoteEntry subject = entry;
+        form(Glyph.Kind.TRASH, RED, t("delete for good"), subject.path(), WIDTH + 60);
         boolean confirmByName = subject.isDirectory() && subject.childCount() != 0;
-        Label what = note(deletionScope(subject));
-        Label warning = label("A SERVER HAS NO TRASH: THIS CANNOT BE UNDONE.", "card-problem");
-        warning.setWrapText(true);
-        TextField confirm = field("", "type " + subject.name() + " to confirm");
-        Label status = status();
-        Button delete = new Button("DELETE");
-        delete.getStyleClass().add("danger-button");
-        Button back = ghost("BACK", this::showEntryMenu);
-
-        List<Node> children = new ArrayList<>(List.of(title("DELETE PERMANENTLY", subject.path(), true), what, warning));
+        Label scope = line(deletionScope(subject));
+        Label warning = line(t("a server has no trash: this cannot be undone"));
+        warning.setStyle("-fx-text-fill: #ff8095;");
+        VBox box = new VBox(6, scope, warning);
+        box.getStyleClass().add("kdanger");
+        add(box);
+        Button back = secondary(t("back"), this::showEntryMenu);
+        Button delete = primary(t("delete it"), () -> { });
+        Field confirm = null;
         if (confirmByName) {
-            children.add(confirm);
-            delete.disableProperty().bind(confirm.textProperty().isNotEqualTo(subject.name()));
-            confirm.setOnAction(event -> delete.fire());
+            confirm = typedGuard(subject.name(), delete);
+            add(confirm);
         }
-        children.add(buttons(delete, back));
-        children.add(status);
-
-        delete.setOnAction(event -> {
-            delete.disableProperty().unbind();
-            run("DELETING…", status, List.of(delete, back, confirm), () -> view.browser().delete(subject), () -> {
-                view.closeCard();
-                view.forget(subject.path());
-                view.changed(null, folder.path());
-                view.notice("DELETED  " + subject.path(), false);
-            });
-        });
-        setContent(WIDTH, true, 10, children);
-        focus(confirmByName ? confirm : back, -1);
+        Field typed = confirm;
+        delete.setOnAction(event -> run(t("deleting"), typed == null ? List.of(delete, back) : List.of(delete, back, typed),
+                () -> view.browser().delete(subject), () -> {
+                    view.closeCard();
+                    view.forget(subject.path());
+                    view.changed(null, folder.path());
+                    view.notice(t("deleted  {0}", subject.path()), false);
+                }));
+        focus(confirmByName ? confirm.input() : back, -1);
     }
 
     void showCreate(boolean directory) {
-        TextField field = field("", directory ? "folder name" : "file-name.txt");
-        Label status = status();
-        Button create = primary("CREATE");
-        Button back = ghost("BACK", this::showFolderMenu);
+        form(directory ? Glyph.Kind.FOLDER : Glyph.Kind.FILE, directory ? Color.web("#9d4dff") : GREEN,
+                directory ? t("new folder") : t("new file"), t("in {0}", folder.path()), WIDTH + 60);
+        Field field = Field.text(null, directory ? t("folder name") : t("file-name.txt"), "");
+        section(t("its name"), directory ? t("an empty folder, with the server's usual mode.")
+                : t("an empty file, opened in the editor right after."), field);
+        Button back = secondary(t("back"), this::showFolderMenu);
+        Button create = primary(t("create it"), () -> { });
         Runnable check = () -> {
-            Optional<String> problem = FileCommands.nameProblem(field.getText());
-            setStatus(status, field.getText().isEmpty() ? "" : problem.orElse(""), "card-problem");
+            Optional<String> problem = FileCommands.nameProblem(field.text());
+            field.say(field.text().isEmpty() ? "" : problem.map(ActionCard::lower).orElse(""), false);
             create.setDisable(problem.isPresent());
         };
-        field.textProperty().addListener((observable, previous, text) -> check.run());
+        field.input().textProperty().addListener((observable, previous, text) -> check.run());
         check.run();
-
         create.setOnAction(event -> {
-            String name = field.getText();
+            String name = field.text();
             String path = RemoteEntry.join(folder.path(), name);
             Supplier<CommandEntry> action = directory
                     ? () -> view.browser().createFolder(path)
                     : () -> view.browser().createFile(path);
-            run("CREATING…", status, List.of(create, back, field), action, () -> {
+            run(t("creating"), List.of(create, back, field), action, () -> {
                 view.closeCard();
                 view.changed(path, folder.path());
-                view.notice("CREATED  " + path, false);
+                view.notice(t("created  {0}", path), false);
                 if (!directory) {
                     view.edit(new RemoteEntry(name, path, RemoteEntry.Type.FILE, 0, Instant.now(), "", "", "", "",
                             RemoteEntry.UNKNOWN, true));
                 }
             });
         });
-        field.setOnAction(event -> create.fire());
-
-        Label hint = note(directory ? "AN EMPTY FOLDER, WITH THE SERVER'S DEFAULT MODE."
-                : "AN EMPTY FILE, OPENED IN THE EDITOR RIGHT AFTER.");
-        setContent(WIDTH, false, 10, List.of(title(directory ? "NEW FOLDER" : "NEW FILE", "IN " + folder.path(), false),
-                field, hint, status, buttons(create, back)));
-        focus(field, 0);
+        enter(field, create);
+        focus(field.input(), 0);
     }
 
     void showDownload(RemoteEntry subject) {
-        Path[] folder = {view.downloadFolder()};
-        Label where = label(folder[0].toString(), "picker-destination");
+        form(Glyph.Kind.DOWNLOAD, CYAN, t("download"), subject.path(), WIDTH + 90);
+        Path[] target = {view.downloadFolder()};
+        add(line(subject.isDirectory()
+                ? t("the folder and all inside it, sent as one stream and rebuilt here. links are left out.")
+                : t("this file, {0}.", Format.bytes(subject.sizeBytes()))));
+        Label where = mono(target[0].toString());
         where.setWrapText(true);
         where.setMinHeight(Region.USE_PREF_SIZE);
-        Label status = status();
-        Button choose = ghost("CHOOSE ANOTHER FOLDER…", () -> {
+        Button choose = smallQuiet(t("another folder…"), () -> {
             DirectoryChooser chooser = new DirectoryChooser();
-            chooser.setTitle("Download " + displayName(subject) + " to");
-            if (Files.isDirectory(folder[0])) {
-                chooser.setInitialDirectory(folder[0].toFile());
+            chooser.setTitle(t("Download {0} to", displayName(subject)));
+            if (Files.isDirectory(target[0])) {
+                chooser.setInitialDirectory(target[0].toFile());
             }
             File picked = getScene() == null ? null : chooser.showDialog(getScene().getWindow());
             if (picked != null) {
-                folder[0] = picked.toPath();
-                where.setText(folder[0].toString());
+                target[0] = picked.toPath();
+                where.setText(target[0].toString());
             }
         });
-        Button download = primary("DOWNLOAD");
-        download.setOnAction(event -> {
-            if (!Files.isDirectory(folder[0]) || !Files.isWritable(folder[0])) {
-                setStatus(status, "THIS FOLDER CANNOT BE WRITTEN", "card-problem");
+        HBox row = new HBox(10, Glyph.of(Glyph.Kind.LAPTOP, 15, CYAN), where, choose);
+        row.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(where, Priority.ALWAYS);
+        section(t("to this computer"), t("or open this pc, and drag entries of the tree onto it."), row);
+        secondary(t("back"), entry != null ? this::showEntryMenu : this::showFolderMenu);
+        Button download = primary(t("download"), () -> {
+            if (!Files.isDirectory(target[0]) || !Files.isWritable(target[0])) {
+                say(Tone.PROBLEM, t("this folder cannot be written"));
                 return;
             }
             view.closeCard();
-            view.download(subject, folder[0]);
+            view.download(subject, target[0]);
         });
-        Button back = ghost("BACK", entry != null ? this::showEntryMenu : this::showFolderMenu);
-
-        Label what = note(subject.isDirectory()
-                ? "THE FOLDER AND EVERYTHING INSIDE IT, SENT AS ONE STREAM AND REBUILT HERE. LINKS ARE LEFT OUT."
-                : "THIS FILE, " + Format.bytes(subject.sizeBytes()) + ".");
-        Label tip = note("TIP: OPEN ⇅ THIS PC AND DRAG ENTRIES OF THE TREE ONTO IT.");
-        setContent(WIDTH + 40, false, 10, List.of(title("DOWNLOAD", subject.path(), false), what,
-                label("TO THIS COMPUTER", "metric-label"), where, choose, status, buttons(download, back), tip));
         focus(download, -1);
     }
 
     void showPermissions(RemoteEntry subject) {
+        form(Glyph.Kind.LOCK, VIOLET, t("permissions"), subject.path(), WIDE);
         PermissionMode mode = PermissionMode.parseSymbolic(subject.permissions()).orElseThrow();
         String lock = !gated() || account.canChangeMode(subject) ? null
-                : "ONLY " + subject.owner().toUpperCase(Locale.ROOT) + " (THE OWNER) OR ROOT CAN CHANGE THIS MODE. "
-                + "YOU CAN STILL READ IT HERE.";
+                : t("only {0} (the owner) or root can change this mode. you can still read it here.", subject.owner());
         PermissionsPanel panel = new PermissionsPanel(subject, mode, lock);
         panel.setOnBack(entry != null ? this::showEntryMenu : this::showFolderMenu);
         panel.setOnApply(next -> {
-            panel.working("APPLYING " + next.octal() + "…");
+            panel.working(t("applying {0}…", next.octal()));
             view.run(() -> view.browser().changeMode(subject.path(), next), result -> {
                 if (result.success()) {
                     view.closeCard();
                     view.changed(subject.path(), RemoteEntry.parentOf(subject.path()).orElse(null));
-                    view.notice("MODE " + next.octal() + "  (" + next.symbolic() + ")  SET ON  " + subject.path(), false);
+                    view.notice(t("mode {0}  ({1})  set on  {2}", next.octal(), next.symbolic(), subject.path()),
+                            false);
                 } else {
                     panel.failed(FileCommands.problem(result));
                 }
             });
         });
-        setContent(WIDE, false, 0, List.of(panel));
+        add(panel);
+    }
+
+    /** A form in place of the menu: its own sign and colour, the path under its title. */
+    private void form(Glyph.Kind icon, Color colour, String title, String detail, double width) {
+        clearBody();
+        clearActions();
+        say(Tone.NOTE, "");
+        setAccent(icon, colour);
+        setTitle(title);
+        setSubtitle(detail);
+        setWidths(width);
     }
 
     // Reasons an action is not offered
@@ -306,23 +354,23 @@ final class ActionCard extends VBox {
 
     private String removalProblem(RemoteEntry subject) {
         if (folder == null) {
-            return "THE SERVER ROOT CANNOT BE CHANGED";
+            return t("the server root cannot be changed");
         }
         if (gated() && !account.canRemove(subject, folder)) {
-            return "NEEDS WRITE PERMISSION ON " + displayName(folder).toUpperCase(Locale.ROOT);
+            return t("needs write permission on {0}", displayName(folder));
         }
         return null;
     }
 
     private String downloadProblem(RemoteEntry subject) {
         if (subject.path().equals("/")) {
-            return "THE WHOLE SERVER CANNOT BE DOWNLOADED";
+            return t("the whole server cannot be downloaded");
         }
         if (subject.type() == RemoteEntry.Type.OTHER) {
-            return "NOT A REGULAR FILE";
+            return t("not a regular file");
         }
         if (gated() && !account.canRead(subject)) {
-            return "NO READ PERMISSION";
+            return t("no read permission");
         }
         return subject.isDirectory() ? enterProblem(subject) : null;
     }
@@ -332,47 +380,46 @@ final class ActionCard extends VBox {
             return null;
         }
         return !subject.readable() || account != null && !account.canExecute(subject)
-                ? "NO PERMISSION TO ENTER" : null;
+                ? t("no permission to enter") : null;
     }
 
     private String copyProblem(RemoteEntry subject) {
         if (folder == null) {
-            return "THE SERVER ROOT CANNOT BE COPIED";
+            return t("the server root cannot be copied");
         }
         if (gated() && !account.canRead(subject)) {
-            return "NO READ PERMISSION";
+            return t("no read permission");
         }
         return subject.isDirectory() ? enterProblem(subject) : null;
     }
 
     private String editProblem(RemoteEntry subject) {
         if (subject.type() == RemoteEntry.Type.OTHER) {
-            return "NOT A REGULAR FILE";
+            return t("not a regular file");
         }
         if (gated() && !account.canRead(subject)) {
-            return "NO READ PERMISSION";
+            return t("no read permission");
         }
         if (subject.type() == RemoteEntry.Type.FILE && subject.sizeBytes() > FileCommands.MAX_EDIT_BYTES) {
-            return "TOO LARGE TO EDIT HERE (" + Format.bytes(FileCommands.MAX_EDIT_BYTES) + " AT MOST)";
+            return t("too large to edit here ({0} at most)", Format.bytes(FileCommands.MAX_EDIT_BYTES));
         }
         return null;
     }
 
     private static String modeProblem(RemoteEntry subject) {
         if (subject.type() == RemoteEntry.Type.LINK) {
-            return "A LINK USES THE MODE OF ITS TARGET";
+            return t("a link uses the mode of its target");
         }
-        return PermissionMode.parseSymbolic(subject.permissions()).isEmpty() ? "MODE NOT READ YET" : null;
+        return PermissionMode.parseSymbolic(subject.permissions()).isEmpty() ? t("its mode is not read yet") : null;
     }
 
     private static String deletionScope(RemoteEntry subject) {
         return switch (subject.type()) {
             case DIRECTORY -> subject.childCount() > 0
-                    ? "THIS FOLDER AND EVERYTHING INSIDE IT: " + subject.childCount() + " ENTRIES AT ITS FIRST LEVEL, "
-                    + "AND ALL THEIR CONTENT."
-                    : subject.childCount() == 0 ? "THIS EMPTY FOLDER." : "THIS FOLDER AND EVERYTHING INSIDE IT.";
-            case LINK -> "THIS LINK ONLY. WHAT IT POINTS TO (" + subject.linkTarget() + ") STAYS.";
-            default -> "THIS FILE, " + Format.bytes(subject.sizeBytes()) + ".";
+                    ? t("this folder and all inside it: {0} entries at its first level, and all their content.", subject.childCount())
+                    : subject.childCount() == 0 ? t("this empty folder.") : t("this folder and all inside it.");
+            case LINK -> t("this link only: what it points to ({0}) stays.", subject.linkTarget());
+            default -> t("this file, {0}.", Format.bytes(subject.sizeBytes()));
         };
     }
 
@@ -384,170 +431,107 @@ final class ActionCard extends VBox {
             return "";
         }
         if (elevated) {
-            return "ROOT MODE IS ON: EVERYTHING IS ALLOWED";
+            return t("root is on: everything is allowed");
         }
         if (account.isRoot()) {
-            return "YOU ARE ROOT: EVERYTHING IS ALLOWED";
+            return t("you are root: everything is allowed");
         }
         if (PermissionMode.parseSymbolic(subject.permissions()).isEmpty()) {
-            return "YOUR RIGHTS: NOT KNOWN YET";
+            return t("your rights: not known yet");
         }
         boolean folder = subject.isDirectory();
         List<String> rights = new ArrayList<>();
         if (account.canRead(subject)) {
-            rights.add(folder ? "LIST" : "READ");
+            rights.add(folder ? t("list") : t("read"));
         }
         if (account.canWrite(subject)) {
-            rights.add(folder ? "CHANGE INSIDE" : "WRITE");
+            rights.add(folder ? t("change inside") : t("write"));
         }
         if (account.canExecute(subject)) {
-            rights.add(folder ? "ENTER" : "RUN");
+            rights.add(folder ? t("enter") : t("run"));
         }
-        String as = " AS " + account.classOf(subject).name();
-        return rights.isEmpty() ? "YOU HAVE NO RIGHT HERE" + as : "YOU CAN " + String.join(" · ", rights) + as;
+        String as = t(" as {0}", t(account.classOf(subject).name().toLowerCase(java.util.Locale.ROOT)));
+        return rights.isEmpty() ? t("you have no right here") + as : t("you can {0}", String.join(" · ", rights)) + as;
     }
 
     // Building blocks
 
-    private void run(String working, Label status, List<Node> controls, Supplier<CommandEntry> action, Runnable done) {
-        setStatus(status, working, "card-note");
+    private void run(String working, List<Node> controls, Supplier<CommandEntry> action, Runnable done) {
+        say(Tone.WORKING, working);
         controls.forEach(control -> control.setDisable(true));
         view.run(action, result -> {
             if (result.success()) {
                 done.run();
             } else {
-                setStatus(status, FileCommands.problem(result), "card-problem");
+                say(Tone.PROBLEM, lower(FileCommands.problem(result)));
                 controls.forEach(control -> control.setDisable(false));
             }
         });
     }
 
-    private void setContent(double width, boolean danger, double spacing, List<Node> children) {
-        getStyleClass().setAll("float-card");
-        if (danger) {
-            getStyleClass().add("float-card-danger");
-        }
-        setSpacing(spacing);
+    private void setWidths(double width) {
         setPrefWidth(width);
         setMinWidth(width);
         setMaxWidth(width);
-        getChildren().setAll(children);
     }
 
-    private VBox header(RemoteEntry subject, String kicker) {
-        Circle dot = new Circle(4);
-        Color color = BranchStyle.color(subject);
-        boolean ring = subject.isDirectory() && !subject.readable() || subject.type() == RemoteEntry.Type.LINK;
-        dot.setFill(ring ? Color.TRANSPARENT : color);
-        dot.setStroke(subject.isDirectory() && !subject.readable() ? Color.web("#ff2d55") : color);
-        Label name = label(displayName(subject), "card-title");
-        name.setWrapText(true);
-        name.setMaxWidth(WIDTH - 60);
-        HBox title = new HBox(9, dot, name);
-        title.setAlignment(Pos.CENTER_LEFT);
-
-        Label path = label(subject.path(), "mono-muted");
-        path.setWrapText(true);
-        Optional<PermissionMode> mode = PermissionMode.parseSymbolic(subject.permissions());
-        Label modeLine = label(mode.isEmpty() ? "MODE NOT READ YET"
-                : subject.permissions() + "  ·  " + mode.get().octal() + "  ·  " + subject.owner() + " : "
-                + subject.group(), "mono");
-        VBox header = new VBox(3, label(kicker, "series"), title, path, modeLine);
-        String access = accessText(account, subject, view.elevated());
-        if (!access.isEmpty()) {
-            header.getChildren().add(label(access, "metric-label"));
-        }
-        VBox.setMargin(header, new Insets(0, 0, 10, 0));
-        return header;
-    }
-
-    private static Node action(String text, String key, String blocked, boolean danger, Runnable run) {
-        if (blocked != null) {
-            Label reason = label(blocked, "menu-blocked-reason");
-            reason.setWrapText(true);
-            VBox box = new VBox(1, label(text, "menu-blocked-name"), reason);
-            box.getStyleClass().add("menu-blocked");
-            return box;
-        }
+    /**
+     * One thing to do: its sign, its word, its key. One that cannot be done is locked, with why under the pointer.
+     */
+    private static Node item(Glyph.Kind icon, String text, String key, String blocked, boolean danger,
+                             Runnable run) {
+        // A line of a terminal menu: a cursor that shows on the line under the pointer, the word, its key.
+        Label cursor = new Label("›");
+        cursor.getStyleClass().add("kmenu-cursor");
+        cursor.setMinWidth(10);
         Label name = new Label(text);
+        name.getStyleClass().add("kmenu-name");
+        name.setMnemonicParsing(false);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label hint = label(key, "menu-key");
-        HBox graphic = new HBox(name, spacer, hint);
+        Label hint = new Label(blocked != null ? t("locked") : key);
+        hint.getStyleClass().add("ktile-line");
+        HBox graphic = new HBox(6, cursor, name, spacer, hint);
         graphic.setAlignment(Pos.CENTER_LEFT);
         Button button = new Button(null, graphic);
         button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
-        button.getStyleClass().add("menu-action");
+        button.getStyleClass().add("kmenu-item");
+        button.setFocusTraversable(false);
         if (danger) {
-            button.getStyleClass().add("menu-danger");
+            button.getStyleClass().add("kmenu-danger");
         }
         button.setMaxWidth(Double.MAX_VALUE);
-        graphic.prefWidthProperty().bind(button.widthProperty().subtract(16));
-        button.setOnAction(event -> run.run());
-        return button;
-    }
-
-    private static VBox title(String text, String detail, boolean danger) {
-        Label title = label(text, "card-title");
-        if (danger) {
-            title.getStyleClass().add("card-title-danger");
+        graphic.prefWidthProperty().bind(button.widthProperty().subtract(22));
+        if (blocked != null) {
+            button.getStyleClass().add("kmenu-locked");
+            Tooltip tip = new Tooltip(blocked);
+            tip.setWrapText(true);
+            tip.setMaxWidth(320);
+            tip.setShowDelay(javafx.util.Duration.millis(120));
+            button.setTooltip(tip);
+        } else {
+            button.setOnAction(event -> run.run());
         }
-        Label path = label(detail, "mono-muted");
-        path.setWrapText(true);
-        return new VBox(3, title, path);
-    }
-
-    private static TextField field(String text, String prompt) {
-        TextField field = new TextField(text);
-        field.setPromptText(prompt);
-        field.getStyleClass().add("card-field");
-        return field;
-    }
-
-    private static Label note(String text) {
-        Label note = label(text, "card-note");
-        note.setWrapText(true);
-        note.setMinHeight(Region.USE_PREF_SIZE);
-        return note;
-    }
-
-    private static Label status() {
-        Label status = label("", "card-problem");
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        return status;
-    }
-
-    private static void setStatus(Label status, String text, String styleClass) {
-        status.getStyleClass().setAll("label", styleClass);
-        status.setText(text);
-    }
-
-    private static Button primary(String text) {
-        Button button = new Button(text);
-        button.getStyleClass().addAll("primary-button", "compact-button");
         return button;
     }
 
-    private static Button ghost(String text, Runnable action) {
-        Button button = new Button(text);
-        button.getStyleClass().add("ghost-button");
-        button.setOnAction(event -> action.run());
-        return button;
-    }
-
-    private static HBox buttons(Node... buttons) {
-        HBox row = new HBox(18, buttons);
-        row.setAlignment(Pos.CENTER_LEFT);
-        VBox.setMargin(row, new Insets(4, 0, 0, 0));
-        return row;
-    }
-
-    private static Region rule() {
+    private static Region separator() {
         Region rule = new Region();
-        rule.getStyleClass().add("card-rule");
-        VBox.setMargin(rule, new Insets(4, 0, 4, 0));
+        rule.getStyleClass().add("fetch-rule");
+        rule.setMinHeight(1);
+        rule.setMaxHeight(1);
+        VBox.setMargin(rule, new javafx.geometry.Insets(5, 4, 5, 4));
         return rule;
+    }
+
+    private static void enter(Field field, Button button) {
+        if (field.input() instanceof TextField text) {
+            text.setOnAction(event -> {
+                if (!button.isDisabled()) {
+                    button.fire();
+                }
+            });
+        }
     }
 
     private static void focus(Node node, int caret) {
@@ -559,22 +543,37 @@ final class ActionCard extends VBox {
         });
     }
 
+    private static Glyph.Kind icon(RemoteEntry subject) {
+        return switch (subject.type()) {
+            case DIRECTORY -> Glyph.Kind.FOLDER;
+            case LINK -> Glyph.Kind.LINK;
+            default -> Glyph.Kind.FILE;
+        };
+    }
+
     static String displayName(RemoteEntry subject) {
         return subject.path().equals("/") ? "/" : subject.name();
     }
 
     static String typeName(RemoteEntry entry) {
         return switch (entry.type()) {
-            case DIRECTORY -> "FOLDER";
-            case LINK -> "LINK";
-            case OTHER -> "SPECIAL";
-            case FILE -> entry.extension().isEmpty() ? "FILE" : entry.extension().toUpperCase(Locale.ROOT) + " FILE";
+            case DIRECTORY -> t("folder");
+            case LINK -> t("link");
+            case OTHER -> t("special");
+            case FILE -> entry.extension().isEmpty() ? t("file")
+                    : t("{0} file", entry.extension().toLowerCase(java.util.Locale.ROOT));
         };
     }
 
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    private static String lower(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        // A line apt or the shell wrote in capitals reads as shouting here; anything else keeps its case past the
+        // first letter, so a name such as SSH stays one.
+        if (text.chars().filter(Character::isLetter).allMatch(Character::isUpperCase)) {
+            return text.toLowerCase(java.util.Locale.ROOT);
+        }
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

@@ -6,6 +6,7 @@ import com.kubo.logs.LogExport;
 import com.kubo.logs.SessionHistory;
 import com.kubo.logs.SessionHistory.Command;
 import com.kubo.ui.ListSelect;
+import com.kubo.vault.Vault;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -28,7 +29,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
-import javafx.stage.FileChooser;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -52,6 +52,10 @@ import java.util.function.Predicate;
  */
 public final class LogsView extends BorderPane {
 
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm:ss")
+            .withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
+            .withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm")
             .withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
@@ -79,12 +83,20 @@ public final class LogsView extends BorderPane {
         }
     }
 
-    private final Path directory;
+    /** The server's vault, which opens its sealed logs; null when there is none to open them with. */
+    private final Vault vault;
+    /** Why there is no vault, said where the sessions would be. */
+    private final String unsealed;
+    /** What each sealed file says on its first record: when, and which server. */
+    private final Map<Path, SessionHistory.Listed> listed = new java.util.HashMap<>();
     private final Path current;
     private final CommandService commands;
     private final ListView<Path> sessions = new ListView<>();
     private final ObservableList<Command> entries = FXCollections.observableArrayList();
     private final FilteredList<Command> shown = new FilteredList<>(entries);
+    /** How many commands each screen sent in {@link #entries}, kept as they arrive. */
+    private final Map<String, Long> sentBy = new java.util.HashMap<>();
+    private long failedCount;
     private final ListView<Command> list = new ListView<>(shown);
     private final ListView<CommandGroup> grouped = new ListView<>();
     private final Label titleLabel = label("—", "files-title");
@@ -121,11 +133,14 @@ public final class LogsView extends BorderPane {
             });
 
     /**
+     * @param vault    the server's vault, which alone opens its logs; null when it is not open
+     * @param unsealed why there is no vault, when there is none
      * @param current  the log of the running session, or null
      * @param commands the running session's commands, to follow it live; null for none
      */
-    public LogsView(Path directory, Path current, CommandService commands) {
-        this.directory = directory;
+    public LogsView(Vault vault, String unsealed, Path current, CommandService commands) {
+        this.vault = vault;
+        this.unsealed = unsealed == null ? "" : unsealed;
         this.current = current;
         this.commands = commands;
         getStyleClass().add("files-view");
@@ -171,15 +186,28 @@ public final class LogsView extends BorderPane {
     }
 
     private void refreshSessions() {
-        try {
-            sessions.getItems().setAll(SessionHistory.files(directory));
-        } catch (IOException e) {
+        listed.clear();
+        if (vault == null) {
             sessions.getItems().clear();
-            detailLabel.setText("CANNOT READ " + directory + ": " + e.getMessage());
+            detailLabel.setText(unsealed);
+            applyFilter();
+            return;
+        }
+        try {
+            List<SessionHistory.Listed> found = SessionHistory.list(vault);
+            for (SessionHistory.Listed session : found) {
+                listed.put(session.path(), session);
+            }
+            sessions.getItems().setAll(found.stream().map(SessionHistory.Listed::path).toList());
+        } catch (IOException | IllegalStateException e) {
+            sessions.getItems().clear();
+            detailLabel.setText("CANNOT READ THE SEALED LOGS: " + e.getMessage());
         }
         if (!sessions.getItems().isEmpty()) {
             Path first = current != null && sessions.getItems().contains(current) ? current : sessions.getItems().get(0);
             sessions.getSelectionModel().select(first);
+        } else {
+            applyFilter();
         }
     }
 
@@ -191,26 +219,25 @@ public final class LogsView extends BorderPane {
             return;
         }
         try {
-            SessionHistory.Session session = SessionHistory.read(path);
+            SessionHistory.Session session = SessionHistory.read(path, vault);
             boolean live = path.equals(current);
             openPath = path;
             openTarget = session.target();
             openStarted = session.startedAt();
             titleLabel.setText(session.target());
             detailLabel.setText("STARTED " + DAY.format(session.startedAt()) + (live ? "  ·  LIVE" : "")
-                    + "  ·  " + path.getFileName());
+                    + "  ·  SEALED WITH THIS SERVER'S KEY");
             entries.setAll(session.commands());
             if (live && commands != null) {
                 stopListening = commands.addLoggedListener(logged -> Platform.runLater(() -> {
                     boolean following = atTheEnd();
-                    entries.add(Command.of(logged.entry(), logged.origin(), logged.typed()));
-                    applyFilter();
+                    arrived(Command.of(logged.entry(), logged.origin(), logged.typed()));
                     if (following && list.getSelectionModel().isEmpty()) {
                         list.scrollTo(Math.max(0, shown.size() - 1));
                     }
                 }));
             }
-        } catch (IOException e) {
+        } catch (IOException | IllegalStateException e) {
             openPath = null;
             entries.clear();
             titleLabel.setText("UNREADABLE LOG");
@@ -265,12 +292,35 @@ public final class LogsView extends BorderPane {
                 && (text.isEmpty() || command.command().toLowerCase(Locale.ROOT).contains(text)
                 || command.error().toLowerCase(Locale.ROOT).contains(text)));
 
+        sentBy.clear();
+        failedCount = 0;
+        for (Command command : entries) {
+            sentBy.merge(command.origin(), 1L, Long::sum);
+            if (!command.success()) {
+                failedCount++;
+            }
+        }
+        showCounts();
+    }
+
+    /**
+     * One more command of the live session. The list filters the new one alone with the filter already set, and
+     * the counts go up by one: filtering and counting the whole session again for each command cost 5 ms at two
+     * thousand commands and 11 ms at twenty thousand, on the thread every window draws on.
+     */
+    private void arrived(Command command) {
+        entries.add(command);
+        sentBy.merge(command.origin(), 1L, Long::sum);
+        if (!command.success()) {
+            failedCount++;
+        }
+        showCounts();
+    }
+
+    private void showCounts() {
         // How many each screen sent, on its pill. A screen that sent nothing this session has no pill, unless it
         // is the one picked.
-        Map<String, Long> counts = new java.util.HashMap<>();
-        for (Command command : entries) {
-            counts.merge(command.origin(), 1L, Long::sum);
-        }
+        Map<String, Long> counts = sentBy;
         all.setText("ALL  " + entries.size());
         origins.forEach((each, pill) -> {
             long count = counts.getOrDefault(each.name(), 0L);
@@ -286,7 +336,7 @@ public final class LogsView extends BorderPane {
         grouped.setVisible(groupedView);
         list.setVisible(!groupedView);
 
-        long failed = entries.stream().filter(command -> !command.success()).count();
+        long failed = failedCount;
         countLabel.setText((groupedView ? grouped.getItems().size() + " DISTINCT  ·  " : "")
                 + shown.size() + " SHOWN  ·  " + entries.size() + " COMMANDS  ·  " + failed + " FAILED");
     }
@@ -326,9 +376,9 @@ public final class LogsView extends BorderPane {
                     setText(null);
                     return;
                 }
-                String name = path.getFileName().toString().replaceFirst("\\.json$", "");
-                String when = name.length() >= 19 ? name.substring(0, 10) + "  " + name.substring(11, 19).replace('-', ':') : name;
-                String target = name.length() > 20 ? name.substring(20) : "";
+                SessionHistory.Listed session = listed.get(path);
+                String when = session == null ? "?" : WHEN.format(session.startedAt());
+                String target = session == null ? "" : session.target();
                 Label time = label(when, "mono");
                 Label who = label(target, "mono-muted");
                 VBox box = new VBox(2, time, who);
@@ -445,8 +495,7 @@ public final class LogsView extends BorderPane {
         }
         SessionHistory.Session session = new SessionHistory.Session(openPath, openTarget, openStarted,
                 List.copyOf(entries));
-        String base = openPath == null ? "kubo-session"
-                : openPath.getFileName().toString().replaceFirst("\\.json$", "");
+        String base = openPath == null ? "kubo-session" : "kubo-session-" + FILE_TIME.format(openStarted);
         com.kubo.ui.SaveCard card = com.kubo.ui.SaveCard.ask(
                 getScene() == null ? null : getScene().getWindow(),
                 "THIS SESSION", base + "-export.json",
@@ -479,12 +528,17 @@ public final class LogsView extends BorderPane {
         feedbackFades.playFromStart();
     }
 
+    /** The folder of sealed files: there to see that they are there, and that they say nothing. */
     private void reveal() {
+        if (vault == null) {
+            say("NO SEALED LOGS FOR THIS SERVER");
+            return;
+        }
         try {
-            Files.createDirectories(directory);
-            com.kubo.platform.Host.openFolder(directory);
+            Files.createDirectories(vault.directory());
+            com.kubo.platform.Host.openFolder(vault.directory());
         } catch (IOException e) {
-            detailLabel.setText("CANNOT OPEN " + directory + ": " + e.getMessage());
+            detailLabel.setText("CANNOT OPEN " + vault.directory() + ": " + e.getMessage());
         }
     }
 

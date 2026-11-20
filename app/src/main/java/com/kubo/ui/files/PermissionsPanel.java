@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.files.PermissionMode;
 import com.kubo.model.files.PermissionMode.Right;
 import com.kubo.model.files.PermissionMode.Who;
@@ -45,7 +47,7 @@ final class PermissionsPanel extends VBox {
     private final Label summary = label("", "card-note");
     private final TextField octalField = new TextField();
     private final Button apply = new Button();
-    private final Button back = new Button("BACK");
+    private final Button back = new Button(t("back"));
     private final Label status = label("", "card-problem");
 
     private Consumer<PermissionMode> onApply = mode -> {
@@ -65,8 +67,8 @@ final class PermissionsPanel extends VBox {
 
         Label name = label(target.path().equals("/") ? "/" : target.name(), "card-title");
         name.setWrapText(true);
-        Label owners = label("OWNER " + target.owner() + "  ·  GROUP " + target.group(), "mono-muted");
-        VBox title = new VBox(3, label("PERMISSIONS", "series"), name, owners);
+        Label owners = label(t("owner {0}  ·  group {1}", target.owner(), target.group()), "mono-muted");
+        VBox title = new VBox(3, owners);
 
         Label type = label(typeLetter(target), "perm-letters");
         type.getStyleClass().add("perm-type");
@@ -93,7 +95,7 @@ final class PermissionsPanel extends VBox {
                 PermissionMode.parseOctal(text).ifPresent(parsed -> setMode(parsed, false));
             }
         });
-        HBox typed = new HBox(12, label("OR TYPE THE DIGITS", "metric-label"), octalField);
+        HBox typed = new HBox(12, label(t("or type the digits"), "metric-label"), octalField);
         typed.setAlignment(Pos.CENTER_LEFT);
 
         summary.setWrapText(true);
@@ -196,7 +198,7 @@ final class PermissionsPanel extends VBox {
             octalField.setText(next.octal());
         }
         summary.setText(summarize(next));
-        apply.setText(next.equals(original) ? "NO CHANGE" : "APPLY " + next.octal());
+        apply.setText(next.equals(original) ? t("no change") : t("apply {0}", next.octal()));
         apply.setDisable(next.equals(original));
         updating = false;
     }
@@ -208,7 +210,10 @@ final class PermissionsPanel extends VBox {
         Right[] rights = Right.values();
         for (int column = 0; column < rights.length; column++) {
             Right right = rights[column];
-            Label head = label(right.name() + "  " + right.letter() + " " + right.value(), "metric-label");
+            Label head = label(t(right.name()) + (com.kubo.i18n.Words.french() ? "\n" : "  ")
+                    + right.letter() + " " + right.value(), "metric-label");
+            head.setMinWidth(Region.USE_PREF_SIZE);
+            head.setMinHeight(Region.USE_PREF_SIZE);
             grid.add(head, column + 1, 0);
         }
         grid.add(label("=", "metric-label"), 4, 0);
@@ -218,9 +223,9 @@ final class PermissionsPanel extends VBox {
             String owner = switch (who) {
                 case OWNER -> target.owner();
                 case GROUP -> target.group();
-                case OTHERS -> "everyone else";
+                case OTHERS -> t("everyone else");
             };
-            Label name = label(who.name(), "metric-label");
+            Label name = label(t(who.name()), "metric-label");
             Label detail = label(owner, "mono-muted");
             VBox caption = new VBox(0, name, detail);
             caption.setMinWidth(92);
@@ -257,14 +262,14 @@ final class PermissionsPanel extends VBox {
         grid.setHgap(10);
         grid.setVgap(5);
         String[][] rows = {
-                {"r", "READ · 4", folder ? "see the names inside" : "open and read the content"},
-                {"w", "WRITE · 2", folder ? "create, rename and delete what is inside" : "change the content"},
-                {"x", "EXECUTE · 1", folder ? "enter it and reach what is inside" : "run it as a program or script"},
-                {"-", "NONE · 0", "this right is not given"},
-                {"7 5 0", "DIGITS", "each digit is the sum of its rights: 7 = 4+2+1 = rwx, 6 = rw-, 5 = r-x, 4 = r--, 0 = ---"},
-                {"u g o", "ORDER", "first the owner, then the group, then everyone else: 750 = rwx r-x ---"},
-                {"d - l", "FIRST LETTER", "the type, not a right: d folder, - file, l link"},
-                {"s t", "SPECIAL", "setuid, setgid and sticky (as on /tmp) take the place of x; they are kept as they are"},
+                {"r", t("read · 4"), folder ? t("see the names inside") : t("open and read the content")},
+                {"w", t("write · 2"), folder ? t("create, rename and delete what is inside") : t("change the content")},
+                {"x", t("execute · 1"), folder ? t("enter it and reach what is inside") : t("run it as a program or script")},
+                {"-", t("none · 0"), t("this right is not given")},
+                {"7 5 0", t("digits"), t("each digit is the sum of its rights: 7 = 4+2+1 = rwx, 6 = rw-, 5 = r-x, 4 = r--, 0 = ---")},
+                {"u g o", t("order"), t("first the owner, then the group, then everyone else: 750 = rwx r-x ---")},
+                {"d - l", t("first letter"), t("the type, not a right: d folder, - file, l link")},
+                {"s t", t("special"), t("setuid, setgid and sticky (as on /tmp) take the place of x; they are kept as they are")},
         };
         for (int i = 0; i < rows.length; i++) {
             Label key = label(rows[i][0], "lexicon-key");
@@ -279,7 +284,7 @@ final class PermissionsPanel extends VBox {
             grid.add(word, 1, i);
             grid.add(text, 2, i);
         }
-        return new VBox(8, label("LEXICON", "series"), grid);
+        return new VBox(8, label(t("lexicon"), "series"), grid);
     }
 
     private String summarize(PermissionMode next) {
@@ -288,32 +293,32 @@ final class PermissionsPanel extends VBox {
         for (Who who : Who.values()) {
             List<String> rights = new ArrayList<>();
             if (next.has(who, Right.READ)) {
-                rights.add(folder ? "list" : "read");
+                rights.add(folder ? t("list") : t("read"));
             }
             if (next.has(who, Right.WRITE)) {
-                rights.add(folder ? "change inside" : "write");
+                rights.add(folder ? t("change inside") : t("write"));
             }
             if (next.has(who, Right.EXECUTE)) {
-                rights.add(folder ? "enter" : "run");
+                rights.add(folder ? t("enter") : t("run"));
             }
-            String name = who == Who.OTHERS ? "everyone else" : who.name().toLowerCase(Locale.ROOT);
-            parts.add(name + ": " + (rights.isEmpty() ? "nothing" : String.join(", ", rights)));
+            String name = who == Who.OTHERS ? t("everyone else") : t(who.name().toLowerCase(Locale.ROOT));
+            parts.add(name + ": " + (rights.isEmpty() ? t("nothing") : String.join(", ", rights)));
         }
-        return String.join("  ·  ", parts).toUpperCase(Locale.ROOT);
+        return String.join("  ·  ", parts);
     }
 
     private String specialNote(PermissionMode mode) {
         List<String> bits = new ArrayList<>();
         if (mode.hasSpecial(PermissionMode.SETUID)) {
-            bits.add("SETUID: RUNS AS ITS OWNER");
+            bits.add(t("setuid: runs as its owner"));
         }
         if (mode.hasSpecial(PermissionMode.SETGID)) {
-            bits.add(target.isDirectory() ? "SETGID: NEW ENTRIES INSIDE TAKE THIS GROUP" : "SETGID: RUNS AS ITS GROUP");
+            bits.add(target.isDirectory() ? t("setgid: new entries inside take this group") : t("setgid: runs as its group"));
         }
         if (mode.hasSpecial(PermissionMode.STICKY)) {
-            bits.add("STICKY: ONLY OWNERS DELETE THEIR OWN ENTRIES");
+            bits.add(t("sticky: only owners delete their own entries"));
         }
-        return bits.isEmpty() ? "" : String.join("  ·  ", bits) + "  ·  KEPT AS IS";
+        return bits.isEmpty() ? "" : String.join("  ·  ", bits) + "  ·  " + t("kept as is");
     }
 
     private static String typeLetter(RemoteEntry entry) {

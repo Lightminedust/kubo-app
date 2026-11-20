@@ -89,6 +89,11 @@ public final class AppsWindow {
             Platform.runLater(() -> {
                 scope = new AppsScope(service, connection.target().username());
                 scope.setRootSession(session);
+                AppsScope opened = scope;
+                // An app's folder opens in the github screen, which offers to restart it once a pull is in.
+                scope.setOnCode((path, app) -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, session,
+                        path, new com.kubo.ui.github.GitHubScope.FollowUp(path, "restart " + app.name(),
+                                () -> opened.restart(app.key()))));
                 scope.setOnFirstRead(() -> journal.finish("read", null));
                 if (wanted != null) {
                     scope.prefer(wanted);

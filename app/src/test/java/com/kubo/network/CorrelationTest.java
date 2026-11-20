@@ -31,7 +31,7 @@ class CorrelationTest {
     }
 
     private static Firewall active(String rules) {
-        return NetworkCommands.parseFirewall("Status: active\n" + rules);
+        return FirewallCommands.parseUfw("Status: active\n" + rules);
     }
 
     @Test
@@ -115,7 +115,7 @@ class CorrelationTest {
 
     @Test
     void anExposedDatabaseIsAnAlertAndAnIsolatedOneIsNot() {
-        Firewall off = NetworkCommands.parseFirewall("Status: inactive");
+        Firewall off = FirewallCommands.parseUfw("Status: inactive");
 
         Endpoint exposed = NetworkService.correlate(
                 List.of(socket("0.0.0.0", 27017, "mongod", 700)), List.of(), List.of(), List.of(), off).get(0);

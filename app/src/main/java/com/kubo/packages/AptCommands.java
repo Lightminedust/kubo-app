@@ -1,5 +1,7 @@
 package com.kubo.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.packages.AptStatus;
 import com.kubo.model.packages.PackageEntry;
 
@@ -90,10 +92,10 @@ public final class AptCommands {
     public static String switchSource(String file, int line, boolean enable) {
         String path = file == null ? "" : file.strip();
         if (!path.matches("/etc/apt/sources\\.list|/etc/apt/sources\\.list\\.d/[A-Za-z0-9._-]{1,120}")) {
-            throw new IllegalArgumentException("That is not one of apt's own source files: " + file);
+            throw new IllegalArgumentException(t("That is not one of apt's own source files: {0}", file));
         }
         if (line < 1 || line > 100000) {
-            throw new IllegalArgumentException("That is not a line number: " + line);
+            throw new IllegalArgumentException(t("That is not a line number: {0}", line));
         }
         String script = enable
                 // Take off one leading # and the spaces around it, and only in front of a deb line.
@@ -160,7 +162,7 @@ public final class AptCommands {
     public static String addSource(String name) {
         String file = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
         if (!file.matches("[a-z0-9][a-z0-9_-]{0,40}")) {
-            throw new IllegalArgumentException("A name for the file uses lower-case letters, digits, - and _");
+            throw new IllegalArgumentException(t("A name for the file uses lower-case letters, digits, - and _"));
         }
         String path = "/etc/apt/sources.list.d/" + file + ".list";
         return "if [ -e " + com.kubo.files.ShellQuote.quote(path) + " ]; then "
@@ -178,19 +180,19 @@ public final class AptCommands {
     public static String sourceLine(String uri, String suite, String components, String signedBy) {
         String address = uri == null ? "" : uri.strip();
         if (!address.matches("https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]{3,300}")) {
-            throw new IllegalArgumentException("An address starts with http:// or https:// and has no spaces");
+            throw new IllegalArgumentException(t("An address starts with http:// or https:// and has no spaces"));
         }
         String where = suite == null ? "" : suite.strip();
         if (!where.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,60}")) {
-            throw new IllegalArgumentException("A suite is a name such as bookworm or stable");
+            throw new IllegalArgumentException(t("A suite is a name such as bookworm or stable"));
         }
         String parts = components == null ? "" : components.strip();
         if (!parts.matches("[A-Za-z0-9][A-Za-z0-9 ._-]{0,120}")) {
-            throw new IllegalArgumentException("Components are names such as main contrib non-free");
+            throw new IllegalArgumentException(t("Components are names such as main contrib non-free"));
         }
         String key = signedBy == null ? "" : signedBy.strip();
         if (!key.isEmpty() && !key.matches("/[A-Za-z0-9._/-]{3,200}")) {
-            throw new IllegalArgumentException("A keyring is a path such as /usr/share/keyrings/docker.gpg");
+            throw new IllegalArgumentException(t("A keyring is a path such as /usr/share/keyrings/docker.gpg"));
         }
         return "deb " + (key.isEmpty() ? "" : "[signed-by=" + key + "] ")
                 + address + " " + where + " " + parts + System.lineSeparator();
@@ -238,7 +240,7 @@ public final class AptCommands {
     static String require(String name) {
         String value = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
         if (!NAME.matcher(value).matches()) {
-            throw new IllegalArgumentException("A package name uses lower-case letters, digits and + - .");
+            throw new IllegalArgumentException(t("A package name uses lower-case letters, digits and + - ."));
         }
         return value;
     }

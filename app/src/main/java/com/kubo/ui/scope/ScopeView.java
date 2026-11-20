@@ -39,6 +39,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * A quiet terminal-style overview: measured resources and one compact session journal.
  */
@@ -58,15 +60,25 @@ public final class ScopeView extends StackPane {
     private final ResourceGauge diskGauge = new ResourceGauge("disk", "#ffb347");
     private final com.kubo.ui.Tile cpuTile = new com.kubo.ui.Tile("cpu", cpuGauge).accent("tile-cyan");
     private final com.kubo.ui.Tile memoryTile = new com.kubo.ui.Tile("ram", memoryGauge).accent("tile-violet");
-    private final com.kubo.ui.Tile diskTile = new com.kubo.ui.Tile("disk", diskGauge).accent("tile-amber");
-    private final com.kubo.ui.Tile historyTile = new com.kubo.ui.Tile("history", scopeHistory).accent("tile-green");
+    private final com.kubo.ui.Tile diskTile = new com.kubo.ui.Tile(t("disk"), diskGauge).accent("tile-amber");
+    private final com.kubo.ui.Tile historyTile = new com.kubo.ui.Tile(t("history"), scopeHistory).accent("tile-green");
     private final VBox logBox = new VBox(10);
+    /** How many commands the journal shows; the LOGS window has the rest. */
+    private static final int JOURNAL_ROWS = 40;
+    private static final java.util.regex.Pattern SECTION_MARK = java.util.regex.Pattern.compile("echo @@\\w+; ");
+    private static final java.util.regex.Pattern SPACES = java.util.regex.Pattern.compile("\\s+");
+    /** The commands the journal's rows show, newest first, in the order of {@link #logBox}'s children. */
+    private final java.util.ArrayDeque<CommandEntry> shownEntries = new java.util.ArrayDeque<>();
+    /** Set while a journal update is waiting for the FX thread: a burst of commands is drawn once. */
+    private final java.util.concurrent.atomic.AtomicBoolean logQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    /** The account the badges were drawn for, so they are only built again when it changes. */
+    private UserIdentity badgesFor;
     private final Label logOk = label("0 OK", "journal-ok");
     private final Label logFailed = label("0 FAILED", "journal-error");
     private final Label logNotRun = label("0 NOT RUN", "journal-warning");
     private final Label transferValue = label("—", "metric-value");
-    private final Label sampleTime = label("waiting for data", "home-muted");
-    private final Label connectionState = label("connecting", "home-muted");
+    private final Label sampleTime = label(t("waiting for data"), "home-muted");
+    private final Label connectionState = label(t("connecting"), "home-muted");
     private final Button terminalButton = new Button("terminal");
     private com.kubo.ui.Tile shellTile;
     private Node machineArea;
@@ -77,7 +89,7 @@ public final class ScopeView extends StackPane {
 
     private final Circle stateDot = new Circle(3.5, IDLE);
     private final Label targetLabel = label("", "series");
-    private final Label latencyLabel = label("latency —", "header-note");
+    private final Label latencyLabel = label(t("latency —"), "header-note");
     // A polling step failing while monitoring goes on: shown until a step succeeds again.
     private final Label problemLabel = label("", "monitor-problem");
     private final Button filesButton = new Button("FILES");
@@ -88,10 +100,16 @@ public final class ScopeView extends StackPane {
     private final Button dockerButton = new Button("DOCKER");
     private com.kubo.ui.docker.DockerWindow dockerWindow;
     private final Button redisButton = new Button("REDIS");
+    private final Button githubButton = new Button("github");
+    private final Button databasesButton = new Button(t("databases"));
+    private final Button kubernetesButton = new Button("kubernetes");
+    private final Button machinesButton = new Button(t("machines"));
     private com.kubo.ui.redis.RedisWindow redisWindow;
     private final Button networkButton = new Button("NETWORK");
     private final Button servicesButton = new Button("SERVICES");
-    private final Button appsButton = new Button("apps");
+    private final Button appsButton = new Button(t("apps"));
+    private final Button tasksButton = new Button(t("tasks"));
+    private final Button usersButton = new Button(t("users"));
     private com.kubo.ui.network.NetworkWindow networkWindow;
     private com.kubo.ui.services.ServicesWindow servicesWindow;
     /** One root state for the whole session, so the sudo password is asked for once, not per window. */
@@ -104,6 +122,14 @@ public final class ScopeView extends StackPane {
     private LocalShellWindow localShellWindow;
     private final Button serverTab = new Button("SERVER");
     private final Button packagesTab = new Button("PACKAGES");
+    private final Button healthTab = new Button(t("health"));
+    private com.kubo.ui.health.HealthView healthView;
+    private final javafx.beans.value.ChangeListener<Boolean> healthRoot = (observable, before, now) -> {
+        if (healthView != null) {
+            healthView.setRootOn(now, this.connection == null ? "" : this.connection.target().username());
+            healthView.check();
+        }
+    };
     private BorderPane layout;
     private BorderPane serverBody;
     /** The server body with the first reading's journal over it, which is what the window shows. */
@@ -134,10 +160,15 @@ public final class ScopeView extends StackPane {
 
     private SshConnection connection;
     private ServerMonitor monitor;
-    private SessionLog sessionLog;
+    /** Every command of the session, written to its sealed log once the server's vault is open. */
+    private final com.kubo.logs.SessionRecorder recorder = new com.kubo.logs.SessionRecorder();
+    /** The key that seals this server's history on this computer, held only while connected. */
+    private volatile com.kubo.vault.Vault vault;
+    /** Why there is no vault yet, or none at all; empty once it is open. */
+    private volatile String vaultState = t("the server's key is still being read: open this window again in a moment");
     private Runnable onClosed = () -> {
     };
-    private boolean closed;
+    private volatile boolean closed;
 
     public ScopeView() {
         getStyleClass().add("scope-view");
@@ -156,7 +187,7 @@ public final class ScopeView extends StackPane {
             resources.add(tiles[i], i, 0);
         }
         resources.setMinHeight(Region.USE_PREF_SIZE);
-        historyTile.setTag("last 3 min");
+        historyTile.setTag(t("last 3 min"));
         historyTile.setMinHeight(0);
         com.kubo.ui.Tile machine = new com.kubo.ui.Tile("machine", buildMachine());
         machine.setMinHeight(Region.USE_PREF_SIZE);
@@ -197,27 +228,29 @@ public final class ScopeView extends StackPane {
     public void attach(SshConnection connection, Runnable onClosed) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.onClosed = Objects.requireNonNull(onClosed, "onClosed");
+        com.kubo.ui.Palette.offer(this::paletteEntries);
+        com.kubo.ui.SoftwareCard.setScreens(this::openScreen);
         detectRootAccess(connection);
         console = new com.kubo.ui.ServerConsole(connection, commands, null, "SERVER",
                 CommandService.Origin.MONITOR, java.util.Set.of(CommandService.Origin.PACKAGES));
         targetLabel.setText(connection.target().toString());
         stateDot.setFill(AMBER);
         // Until the first answer, the journal of what is being asked rather than a screen of dashes.
-        bootJournal.start("reading", connection.target().username() + "@" + connection.target().host(),
-                "who the machine is, its disks, what it is doing");
+        bootJournal.start(t("reading"), connection.target().username() + "@" + connection.target().host(),
+                t("who the machine is, its disks, what it is doing"));
         stopBootJournal = bootJournal.follow(commands, CommandService.Origin.MONITOR);
-        stopLogListener = commands.addListener((entry, origin) -> Platform.runLater(() -> {
-            if (!closed) updateLog(commands.getHistory());
-        }));
-        try {
-            sessionLog = SessionLog.start(connection.target().toString());
-            commands.addLoggedListener(sessionLog::append);
-            // Where the log file is lives in the LOGS window, which is the screen for it.
-        } catch (IOException e) {
-            logTrouble.setText("NOT RECORDING: " + e.getMessage());
-            logTrouble.setVisible(true);
-            logTrouble.setManaged(true);
-        }
+        stopLogListener = commands.addListener((entry, origin) -> {
+            if (logQueued.compareAndSet(false, true)) {
+                Platform.runLater(() -> {
+                    logQueued.set(false);
+                    if (!closed) updateLog(commands.getHistory());
+                });
+            }
+        });
+        // Every command from the first one; they reach the log once the vault is open. Where the log is lives in the
+        // LOGS window, which is the screen for it.
+        commands.addLoggedListener(recorder::append);
+        openVault(connection);
         monitor = new ServerMonitor(connection, commands,
                 server -> Platform.runLater(() -> apply(server, commands.getHistory())),
                 message -> Platform.runLater(() -> showLost(message)));
@@ -225,7 +258,7 @@ public final class ScopeView extends StackPane {
         // it takes the single connection from whichever screen the operator opened on top of it.
         monitor.setAwake(() -> com.kubo.command.Attention.holds(ATTENTION));
         monitor.setOnProblem(message -> Platform.runLater(() -> {
-            problemLabel.setText(message.isEmpty() ? "" : "DEGRADED  ·  " + message);
+            problemLabel.setText(message.isEmpty() ? "" : t("DEGRADED  ·  {0}", message));
             problemLabel.setVisible(!message.isEmpty());
             problemLabel.setManaged(!message.isEmpty());
         }));
@@ -241,9 +274,85 @@ public final class ScopeView extends StackPane {
         }
     }
 
+    /**
+     * Reads the server's machine id and opens the vault that seals this session's log, in the background: one round
+     * trip, while the first readings go out. Logs this server had in clear are then sealed in turn.
+     *
+     * <p>A server without a machine id gets no log at all on this computer, rather than one in clear.
+     */
+    private void openVault(SshConnection reached) {
+        String target = reached.target().toString();
+        Thread opening = new Thread(() -> {
+            java.util.Optional<com.kubo.vault.Vault.Opened> opened =
+                    com.kubo.vault.Vault.open(reached, commands, reached.target().username());
+            if (opened.isEmpty()) {
+                recorder.refuse();
+                notRecording(t("this server has no machine id to seal its history with, so kubo keeps none of it "
+                        + "on this computer"));
+                return;
+            }
+            com.kubo.vault.Vault open = opened.get().vault();
+            com.kubo.vault.Vault older = opened.get().older();
+            if (closed) {
+                open.close();
+                if (older != null) {
+                    older.close();
+                }
+                return;
+            }
+            try {
+                recorder.open(SessionLog.start(open, target));
+            } catch (IOException | RuntimeException e) {
+                recorder.refuse();
+                open.close();
+                if (older != null) {
+                    older.close();
+                }
+                notRecording(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                return;
+            }
+            vault = open;
+            vaultState = "";
+            if (closed) {
+                // Left while the key was being read: wipe it now rather than hold it for nobody.
+                vault = null;
+                open.close();
+                if (older != null) {
+                    older.close();
+                }
+                return;
+            }
+            com.kubo.logs.LegacyLogs.moveInto(open, target, SessionLog.LEGACY_DIRECTORY);
+            if (older != null) {
+                // Sealed before the key that signs in was part of the formula: moved in, then that key is wiped.
+                com.kubo.logs.LegacyLogs.moveVault(older, open);
+                older.close();
+            }
+        }, "kubo-vault");
+        opening.setDaemon(true);
+        opening.start();
+    }
+
+    private void notRecording(String why) {
+        vaultState = t("not recorded: {0}", why);
+        Platform.runLater(() -> {
+            if (closed) {
+                return;
+            }
+            logTrouble.setText(t("NOT RECORDING: {0}", why));
+            logTrouble.setVisible(true);
+            logTrouble.setManaged(true);
+        });
+    }
+
     /** Stops monitoring and closes the connection in the background. Safe to call more than once. */
     public void shutdown() {
         closed = true;
+        com.kubo.privilege.RootSession.elevatedProperty().removeListener(healthRoot);
+        if (healthView != null) {
+            healthView.shutdown();
+            healthView = null;
+        }
         stopLogListener.run();
         if (filesWindow != null) {
             filesWindow.close();
@@ -261,11 +370,16 @@ public final class ScopeView extends StackPane {
             redisWindow.close();
             redisWindow = null;
         }
+        com.kubo.ui.github.GitHubWindow.closeShared();
+        com.kubo.ui.ScreenWindow.closeAll();
+        com.kubo.ui.SoftwareCard.setScreens(null);
         if (servicesWindow != null) {
             servicesWindow.close();
             servicesWindow = null;
         }
         com.kubo.ui.apps.AppsWindow.closeShared();
+        com.kubo.ui.tasks.TasksWindow.closeShared();
+        com.kubo.ui.users.UsersWindow.closeShared();
         if (networkWindow != null) {
             networkWindow.close();
             networkWindow = null;
@@ -290,8 +404,12 @@ public final class ScopeView extends StackPane {
         if (monitor != null) {
             monitor.close();
         }
-        if (sessionLog != null) {
-            sessionLog.close();
+        recorder.close();
+        com.kubo.vault.Vault open = vault;
+        vault = null;
+        if (open != null) {
+            // The key is wiped: nothing sealed for this server opens again until it is reached again.
+            open.close();
         }
         if (connection != null) {
             SshConnection closing = connection;
@@ -349,14 +467,16 @@ public final class ScopeView extends StackPane {
         }
         if (bootJournal.active()) {
             stopBootJournal.run();
-            bootJournal.finish("read", null);
+            bootJournal.finish(t("read"), null);
         }
         ServerIdentity identity = server.identity();
         titleLabel.setText(identity.user().username() + "@" + identity.hostname());
         osValue.setText(identity.osRelease());
         kernelValue.setText(identity.kernelVersion());
         cpuFact.setText(identity.cores() + " × " + identity.cpuModel());
-        cpuFact.setTooltip(new Tooltip(identity.cpuModel()));
+        if (cpuFact.getTooltip() == null || !cpuFact.getTooltip().getText().equals(identity.cpuModel())) {
+            cpuFact.setTooltip(new Tooltip(identity.cpuModel()));
+        }
         memoryFact.setText(Format.bytes(identity.totalMemoryBytes()));
         updateBadges(identity.user());
         if (server.metrics().isPresent()) {
@@ -365,24 +485,24 @@ public final class ScopeView extends StackPane {
             updateFigures(metrics, identity.cores());
             ServerMetrics.MemoryMetrics memory = metrics.memory();
             cpuGauge.update(metrics.cpuPercent());
-            cpuGauge.facts("steal", Format.percent(metrics.stealPercent()).replace(" ", ""),
-                    "load/core", String.format(Locale.ROOT, "%.2f",
+            cpuGauge.facts(t("steal"), Format.percent(metrics.stealPercent()).replace(" ", ""),
+                    t("load/core"), String.format(Locale.ROOT, "%.2f",
                             metrics.loadAverage().oneMin() / Math.max(1, identity.cores())),
                     "procs", String.valueOf(metrics.processCount()));
-            cpuTile.setTag(identity.cores() + (identity.cores() == 1 ? " core" : " cores"));
+            cpuTile.setTag(identity.cores() == 1 ? t("1 core") : t("{0} cores", identity.cores()));
             memoryGauge.update(memory.usagePercentage());
-            memoryGauge.facts("used", Format.bytes(memory.usedBytes()),
-                    "free", Format.bytes(memory.availableBytes()),
-                    "swap", memory.totalSwapBytes() == 0 ? "none" : Format.bytes(memory.usedSwapBytes()));
+            memoryGauge.facts(t("used"), Format.bytes(memory.usedBytes()),
+                    t("free"), Format.bytes(memory.availableBytes()),
+                    "swap", memory.totalSwapBytes() == 0 ? t("none") : Format.bytes(memory.usedSwapBytes()));
             memoryTile.setTag(Format.bytes(memory.totalBytes()));
             transferValue.setText("↓ " + Format.rate(metrics.network().rxBytesPerSec())
                     + "   ↑ " + Format.rate(metrics.network().txBytesPerSec()));
-            sampleTime.setText("updated " + CLOCK.format(metrics.timestamp()));
-            connectionState.setText("connected");
+            sampleTime.setText(t("updated {0}", CLOCK.format(metrics.timestamp())));
+            connectionState.setText(t("connected"));
         } else {
             cpuGauge.update(Double.NaN);
             memoryGauge.update(Double.NaN);
-            connectionState.setText("reading");
+            connectionState.setText(t("reading"));
         }
         updateDisks(server.disks());
         updateLog(log);
@@ -390,6 +510,11 @@ public final class ScopeView extends StackPane {
     }
 
     private void updateBadges(UserIdentity user) {
+        // Every two seconds the same account: the badges are built once, and again only if it changes.
+        if (user.equals(badgesFor)) {
+            return;
+        }
+        badgesFor = user;
         badges.getChildren().setAll(badge(user.username(), "badge"));
         if (user.isRoot()) {
             badges.getChildren().add(badge("root", "badge-alert"));
@@ -418,7 +543,7 @@ public final class ScopeView extends StackPane {
     private void updateDisks(List<DiskPartition> disks) {
         if (disks.isEmpty()) {
             diskGauge.update(Double.NaN);
-            diskGauge.facts("disk", "none found");
+            diskGauge.facts(t("disk"), t("none found"));
             diskTile.setTag("");
             return;
         }
@@ -430,61 +555,112 @@ public final class ScopeView extends StackPane {
         for (DiskPartition disk : fullest.subList(0, Math.min(3, fullest.size()))) {
             // The share fits beside the dial; the sizes do not, so they are on the line's tooltip.
             rows.add(new String[]{disk.mountPoint(), String.format(Locale.ROOT, "%.0f%%", disk.usedPercentage()),
-                    disk.mountPoint() + "  " + Format.bytes(disk.usedBytes()) + " of "
-                            + Format.bytes(disk.totalBytes()) + ", " + Format.bytes(disk.availableBytes())
-                            + " free"});
+                    t("{0}  {1} of {2}, {3} free", disk.mountPoint(), Format.bytes(disk.usedBytes()),
+                            Format.bytes(disk.totalBytes()), Format.bytes(disk.availableBytes()))});
         }
         diskGauge.rows(rows.toArray(String[][]::new));
-        diskTile.setTag(disks.size() + (disks.size() == 1 ? " filesystem" : " filesystems"));
+        diskTile.setTag(disks.size() == 1 ? t("1 filesystem") : t("{0} filesystems", disks.size()));
     }
 
+    /**
+     * Brings the journal up to date with the history.
+     *
+     * <p>Only the commands that arrived since the last call get a row: the rows already on screen stay. Building
+     * the forty rows again cost about 34 ms of the one thread every Kubo window draws on, and this runs for every
+     * command any screen sends, so a reading of twenty commands in another window froze them all for most of a
+     * second.
+     */
     private void updateLog(List<CommandEntry> log) {
-        logOk.setText(log.stream().filter(CommandEntry::success).count() + " ok");
-        logFailed.setText(log.stream().filter(entry -> entry.ran() && !entry.success()).count() + " failed");
-        logNotRun.setText(log.stream().filter(entry -> !entry.ran()).count() + " skipped");
-        logBox.getChildren().clear();
-        if (log.isEmpty()) logBox.getChildren().add(label("waiting for commands…", "home-muted"));
-        // Bound the visible journal; the LOGS window keeps the complete session.
-        for (int i = log.size() - 1; i >= Math.max(0, log.size() - 40); i--) {
-            CommandEntry entry = log.get(i);
-            // The way systemd reports a boot: the verdict in brackets at the start of the line, green,
-            // red or amber, and everything else after it. Anybody who has watched a Linux machine start
-            // reads this column without being told what it is.
-            String result = entry.success() ? "[  OK  ]" : entry.ran() ? "[FAILED]" : "[ SKIP ]";
-            Label state = label(result, entry.success() ? "journal-ok" : entry.ran() ? "journal-error" : "journal-warning");
-            state.setMinWidth(Region.USE_PREF_SIZE);
-            Label time = label(CLOCK.format(entry.executedAt()), "home-muted");
-            time.setMinWidth(Region.USE_PREF_SIZE);
-            Label took = label(entry.duration().toMillis() + "ms", "home-muted");
-            took.setMinWidth(Region.USE_PREF_SIZE);
-            String commandText = entry.command().replaceAll("echo @@\\w+; ", "")
-                    .replaceAll("\\s+", " ").strip();
-            Label command = label(commandText, "journal-command");
-            command.setMinWidth(0);
-            command.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(command, Priority.ALWAYS);
-            HBox meta = new HBox(10, state, time, command, took);
-            meta.setAlignment(Pos.CENTER_LEFT);
-            VBox row = new VBox(2, meta);
-            row.setMinHeight(Region.USE_PREF_SIZE);
-            if (!entry.success() && !entry.error().isBlank()) {
-                Label error = label(entry.error().replaceAll("\\s+", " ").strip(), "journal-detail");
-                error.setMinWidth(0);
-                error.setMaxWidth(Double.MAX_VALUE);
-                row.getChildren().add(error);
+        int ok = 0;
+        int failed = 0;
+        for (CommandEntry entry : log) {
+            if (entry.success()) {
+                ok++;
+            } else if (entry.ran()) {
+                failed++;
             }
-            row.getStyleClass().add("journal-row");
-            Tooltip.install(row, new Tooltip(entry.command() + "\nexit " + entry.exitCode()
-                    + (entry.error().isBlank() ? "" : "\n" + entry.error().strip())));
-            logBox.getChildren().add(row);
+        }
+        logOk.setText(t("{0} ok", ok));
+        logFailed.setText(t("{0} failed", failed));
+        int skipped = log.size() - ok - failed;
+        logNotRun.setText(skipped == 1 ? t("1 skipped") : t("{0} skipped", skipped));
+
+        // Where the newest row on screen sits in the history. Entries are compared as the very same objects: the
+        // history hands back the ones it holds.
+        CommandEntry newestShown = shownEntries.peekFirst();
+        int from = -1;
+        if (newestShown != null) {
+            for (int i = log.size() - 1; i >= 0; i--) {
+                if (log.get(i) == newestShown) {
+                    from = i + 1;
+                    break;
+                }
+            }
+        }
+        if (from < 0) {
+            // Nothing shown yet, or everything shown has left the history: start again.
+            shownEntries.clear();
+            logBox.getChildren().clear();
+            if (log.isEmpty()) {
+                logBox.getChildren().add(label(t("waiting for commands…"), "home-muted"));
+            }
+            from = 0;
+        }
+        // Bound the visible journal; the LOGS window keeps the complete session.
+        for (int i = Math.max(from, log.size() - JOURNAL_ROWS); i < log.size(); i++) {
+            CommandEntry entry = log.get(i);
+            if (shownEntries.isEmpty()) {
+                logBox.getChildren().clear();
+            }
+            shownEntries.addFirst(entry);
+            logBox.getChildren().add(0, journalRow(entry));
+        }
+        while (shownEntries.size() > JOURNAL_ROWS) {
+            shownEntries.removeLast();
+            logBox.getChildren().removeLast();
         }
         for (int i = log.size() - 1; i >= 0; i--) {
             CommandEntry entry = log.get(i);
             if (entry.ran() && entry.command().equals(MetricsParser.COMMAND)) {
-                latencyLabel.setText("latency " + entry.duration().toMillis() + " ms");
+                latencyLabel.setText(t("latency {0} ms", entry.duration().toMillis()));
                 break;
             }
         }
+    }
+
+    /**
+     * One line of the journal. The way systemd reports a boot: the verdict in brackets at the start of the line,
+     * green, red or amber, and everything else after it. Anybody who has watched a Linux machine start reads this
+     * column without being told what it is.
+     */
+    private static VBox journalRow(CommandEntry entry) {
+        String result = entry.success() ? "[  OK  ]" : entry.ran() ? "[FAILED]" : "[ SKIP ]";
+        Label state = label(result, entry.success() ? "journal-ok" : entry.ran() ? "journal-error" : "journal-warning");
+        state.setMinWidth(Region.USE_PREF_SIZE);
+        Label time = label(CLOCK.format(entry.executedAt()), "home-muted");
+        time.setMinWidth(Region.USE_PREF_SIZE);
+        Label took = label(entry.duration().toMillis() + "ms", "home-muted");
+        took.setMinWidth(Region.USE_PREF_SIZE);
+        String commandText = SPACES.matcher(SECTION_MARK.matcher(entry.command()).replaceAll(""))
+                .replaceAll(" ").strip();
+        Label command = label(commandText, "journal-command");
+        command.setMinWidth(0);
+        command.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(command, Priority.ALWAYS);
+        HBox meta = new HBox(10, state, time, command, took);
+        meta.setAlignment(Pos.CENTER_LEFT);
+        VBox row = new VBox(2, meta);
+        row.setMinHeight(Region.USE_PREF_SIZE);
+        if (!entry.success() && !entry.error().isBlank()) {
+            Label error = label(SPACES.matcher(entry.error()).replaceAll(" ").strip(), "journal-detail");
+            error.setMinWidth(0);
+            error.setMaxWidth(Double.MAX_VALUE);
+            row.getChildren().add(error);
+        }
+        row.getStyleClass().add("journal-row");
+        com.kubo.ui.Tips.later(row, entry.command() + "\nexit " + entry.exitCode()
+                + (entry.error().isBlank() ? "" : "\n" + entry.error().strip()));
+        return row;
     }
 
     private void showLost(String message) {
@@ -493,17 +669,17 @@ public final class ScopeView extends StackPane {
         }
         if (bootJournal.active()) {
             stopBootJournal.run();
-            bootJournal.finish("read", "the connection was lost");
+            bootJournal.finish(t("read"), t("the connection was lost"));
         }
-        connectionState.setText("disconnected");
+        connectionState.setText(t("disconnected"));
         // The block that was green goes red: the one place on the screen that says the link is gone.
         connectionState.getStyleClass().remove("status-mode-live");
         connectionState.getStyleClass().add("status-mode-error");
-        sampleTime.setText("last reading · connection lost");
+        sampleTime.setText(t("last reading · connection lost"));
         stateDot.setFill(ALERT);
         lostMessage.setText(message);
         lostCard.setVisible(true);
-        disconnectButton.setText("BACK");
+        disconnectButton.setText(t("BACK"));
         filesButton.setDisable(true);
         updateLog(commands.getHistory());
     }
@@ -537,9 +713,48 @@ public final class ScopeView extends StackPane {
     /**
      * Shows either the server itself or what is installed on it, keeping the header and the shell in place.
      */
+    /**
+     * The health of the server, gathered from every screen: the first thing shown once connected. Made once root
+     * is known, so its checks read as far as this session can.
+     */
+    private void showHealth() {
+        if (connection == null || closed) {
+            return;
+        }
+        serverTab.getStyleClass().remove("scope-tab-active");
+        packagesTab.getStyleClass().remove("scope-tab-active");
+        healthTab.getStyleClass().remove("scope-tab-active");
+        healthTab.getStyleClass().add("scope-tab-active");
+        if (healthView == null) {
+            healthView = new com.kubo.ui.health.HealthView(new com.kubo.health.HealthService(connection, commands,
+                    rootSession == null ? null : rootSession.privilege()), this::openFor);
+            healthView.setRootOn(com.kubo.privilege.RootSession.elevatedProperty().get(),
+                    connection.target().username());
+            com.kubo.privilege.RootSession.elevatedProperty().addListener(healthRoot);
+            healthView.check();
+        }
+        layout.setCenter(healthView);
+    }
+
+    /** Opens the screen a health line is about, on the thing it is about. */
+    private void openFor(String area, String focus) {
+        String picked = focus == null || focus.isEmpty() ? null : focus;
+        switch (area) {
+            case "disk" -> showPackages(false);
+            case "packages" -> showPackages(true);
+            case "services" -> openServices();
+            case "network" -> openNetwork();
+            case "apps" -> com.kubo.ui.apps.AppsWindow.open(connection, commands, rootSession, picked);
+            case "tasks" -> com.kubo.ui.tasks.TasksWindow.open(connection, commands, rootSession, picked);
+            case "users" -> com.kubo.ui.users.UsersWindow.open(connection, commands, rootSession, picked, false);
+            default -> { }
+        }
+    }
+
     private void showPackages(boolean packages) {
         serverTab.getStyleClass().remove("scope-tab-active");
         packagesTab.getStyleClass().remove("scope-tab-active");
+        healthTab.getStyleClass().remove("scope-tab-active");
         (packages ? packagesTab : serverTab).getStyleClass().add("scope-tab-active");
         if (!packages) {
             layout.setCenter(serverStack);
@@ -565,6 +780,29 @@ public final class ScopeView extends StackPane {
     /**
      * Works out how this account can become root, once, so every screen shares the same root state.
      */
+    /**
+     * Whether the server runs Kubernetes or virtual machines: their screens are only offered where they exist,
+     * so the row of destinations stays short on the servers that have neither.
+     */
+    private void detectPlatforms(SshConnection connection) {
+        String command = "command -v kubectl k3s microk8s >/dev/null 2>&1 && echo kubernetes; "
+                + "{ command -v pvesh || command -v virsh; } >/dev/null 2>&1 && echo machines; true";
+        CommandEntry entry;
+        try {
+            entry = connection.exec(command);
+        } catch (RuntimeException e) {
+            return;
+        }
+        commands.add(entry, CommandService.Origin.MONITOR);
+        String found = entry.output();
+        Platform.runLater(() -> {
+            kubernetesButton.setVisible(found.contains("kubernetes"));
+            kubernetesButton.setManaged(found.contains("kubernetes"));
+            machinesButton.setVisible(found.contains("machines"));
+            machinesButton.setManaged(found.contains("machines"));
+        });
+    }
+
     private void detectRootAccess(SshConnection connection) {
         Thread thread = new Thread(() -> {
             try {
@@ -574,7 +812,12 @@ public final class ScopeView extends StackPane {
             } catch (RuntimeException e) {
                 rootSession = new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.NONE);
             }
-            Platform.runLater(this::installRootButton);
+            detectPlatforms(connection);
+            Platform.runLater(() -> {
+                installRootButton();
+                // Root known: the health of the server is what the session opens on.
+                showHealth();
+            });
         }, "kubo-root-detect");
         thread.setDaemon(true);
         thread.start();
@@ -660,8 +903,81 @@ public final class ScopeView extends StackPane {
     }
 
     /**
-     * Opens the Redis screen, finding Redis on the host or in a container.
+     * Opens the scheduled tasks: every crontab, the system cron files and the systemd timers, and whether each
+     * ran when it should.
      */
+    private void openTasks() {
+        if (connection == null || closed) {
+            return;
+        }
+        com.kubo.ui.tasks.TasksWindow.open(connection, commands, rootSession, null);
+    }
+
+    /**
+     * Opens the accounts: who can sign in, with which keys, who has sudo, what the SSH server accepts, and who
+     * signed in or tried.
+     */
+    private void openUsers() {
+        if (connection == null || closed) {
+            return;
+        }
+        com.kubo.ui.users.UsersWindow.open(connection, commands, rootSession, null, false);
+    }
+
+    /**
+     * Opens the server repository and its GitHub activity.
+     */
+    private void openGitHub() {
+        if (connection == null || closed) {
+            return;
+        }
+        com.kubo.ui.github.GitHubWindow.open(connection, commands, rootSession);
+    }
+
+    private void openDatabases() {
+        if (connection != null && !closed) {
+            com.kubo.ui.databases.DatabasesWindow.open(connection, commands, rootSession);
+        }
+    }
+
+    private void openKubernetes() {
+        if (connection != null && !closed) {
+            com.kubo.ui.kubernetes.KubeWindow.open(connection, commands, rootSession);
+        }
+    }
+
+    private void openMachines() {
+        if (connection != null && !closed) {
+            com.kubo.ui.machines.MachinesWindow.open(connection, commands, rootSession);
+        }
+    }
+
+    /** Opens the screen a piece of software feeds, from the download page of any window. */
+    private void openScreen(com.kubo.model.tools.Software.Screen screen) {
+        if (connection == null || closed) {
+            return;
+        }
+        switch (screen) {
+            case GITHUB -> openGitHub();
+            case DOCKER -> openDocker();
+            case REDIS -> openRedis();
+            case NETWORK -> openNetwork();
+            case APPS -> openApps();
+            case DATABASES -> openDatabases();
+            case NONE -> { }
+        }
+    }
+
+    /** The download page: software this server can have, one click each. */
+    private void openSoftware() {
+        if (connection == null || closed) {
+            return;
+        }
+        com.kubo.ui.SoftwareCard.open(connection, commands, rootSession, this::showRootOverlay,
+                this::hideRootOverlay);
+    }
+
+    /** Opens Redis on the host or in a container. */
     private void openRedis() {
         if (connection == null || closed) {
             return;
@@ -687,9 +1003,55 @@ public final class ScopeView extends StackPane {
      */
     private void openLogs() {
         if (logsWindow == null || !logsWindow.isShowing()) {
-            logsWindow = new LogsWindow(sessionLog == null ? null : sessionLog.path(), commands);
+            logsWindow = new LogsWindow(vault, vaultState, recorder.path(), commands);
         }
         logsWindow.show();
+    }
+
+    /** Every screen and the actions worth a shortcut, for Ctrl+K. */
+    private java.util.List<com.kubo.ui.Palette.Entry> paletteEntries() {
+        if (connection == null || closed) {
+            return java.util.List.of();
+        }
+        java.util.List<com.kubo.ui.Palette.Entry> all = new java.util.ArrayList<>();
+        all.add(screen(t("health"), t("what is broken, what to look at, what is fine"), this::showHealth));
+        all.add(screen(t("files"), t("browse, edit, upload, download"), this::openFiles));
+        all.add(screen(t("services"), t("systemd: start, stop, at boot, journal"), this::openServices));
+        all.add(screen(t("apps"), t("pm2 and supervisor"), this::openApps));
+        all.add(screen(t("tasks"), t("cron and timers, what ran and what did not"), this::openTasks));
+        all.add(screen(t("users"), t("accounts, keys, sudo, the ssh door"), this::openUsers));
+        all.add(screen(t("network"), t("ports, firewall, nginx, connections"), this::openNetwork));
+        all.add(screen("docker", t("containers, images, logs"), this::openDocker));
+        all.add(screen("redis", t("keys and memory"), this::openRedis));
+        all.add(screen("github", t("the repositories on the server, pull, branches, your github"), this::openGitHub));
+        all.add(action(t("clone from github"), t("a repository copied onto the server"), () ->
+                com.kubo.ui.github.GitHubWindow.cloneInto(connection, commands, rootSession, null)));
+        all.add(action(t("add software"), t("git, docker, redis, nginx and more, one click each"), this::openSoftware));
+        all.add(screen(t("databases"), t("postgres and mysql: sizes, connections, slow queries"), this::openDatabases));
+        all.add(screen("kubernetes", t("workloads, pods, nodes, through kubectl"), this::openKubernetes));
+        all.add(screen(t("machines"), t("virtual machines under proxmox or kvm"), this::openMachines));
+        all.add(screen(t("packages"), t("installed, upgradable, security"), () -> showPackages(true)));
+        all.add(screen(t("server"), t("the machine: cpu, memory, disks"), () -> showPackages(false)));
+        all.add(screen("terminal", t("a shell on the server"), this::toggleTerminal));
+        all.add(screen(t("local shell"), t("a shell on this computer"), this::openLocalShell));
+        all.add(screen("logs", t("every command kubo sent"), this::openLogs));
+        all.add(action(t("new task"), t("a cron line, written for you"), () ->
+                com.kubo.ui.tasks.TasksWindow.openNewTask(connection, commands, rootSession)));
+        all.add(action(t("new account"), t("an account on the server"), () ->
+                com.kubo.ui.users.UsersWindow.openNewAccount(connection, commands, rootSession)));
+        all.add(action(t("add a key"), t("to the account kubo signs in as"), () ->
+                com.kubo.ui.users.UsersWindow.open(connection, commands, rootSession, connection.target().username(),
+                        true)));
+        all.add(action(t("disconnect"), t("back to the connection screen"), this::leave));
+        return all;
+    }
+
+    private static com.kubo.ui.Palette.Entry screen(String name, String hint, Runnable run) {
+        return new com.kubo.ui.Palette.Entry(name, hint, t("screen"), run);
+    }
+
+    private static com.kubo.ui.Palette.Entry action(String name, String hint, Runnable run) {
+        return new com.kubo.ui.Palette.Entry(name, hint, t("action"), run);
     }
 
     private void leave() {
@@ -716,12 +1078,28 @@ public final class ScopeView extends StackPane {
         dockerButton.setOnAction(event -> openDocker());
         redisButton.getStyleClass().add("ghost-button");
         redisButton.setOnAction(event -> openRedis());
+        githubButton.getStyleClass().add("ghost-button");
+        githubButton.setOnAction(event -> openGitHub());
+        databasesButton.getStyleClass().add("ghost-button");
+        databasesButton.setOnAction(event -> openDatabases());
+        kubernetesButton.getStyleClass().add("ghost-button");
+        kubernetesButton.setOnAction(event -> openKubernetes());
+        kubernetesButton.setVisible(false);
+        kubernetesButton.setManaged(false);
+        machinesButton.getStyleClass().add("ghost-button");
+        machinesButton.setOnAction(event -> openMachines());
+        machinesButton.setVisible(false);
+        machinesButton.setManaged(false);
         networkButton.getStyleClass().add("ghost-button");
         networkButton.setOnAction(event -> openNetwork());
         servicesButton.getStyleClass().add("ghost-button");
         servicesButton.setOnAction(event -> openServices());
         appsButton.getStyleClass().add("ghost-button");
         appsButton.setOnAction(event -> openApps());
+        tasksButton.getStyleClass().add("ghost-button");
+        tasksButton.setOnAction(event -> openTasks());
+        usersButton.getStyleClass().add("ghost-button");
+        usersButton.setOnAction(event -> openUsers());
         serverTab.getStyleClass().addAll("scope-tab", "scope-tab-active");
         serverTab.setFocusTraversable(false);
         serverTab.setOnAction(event -> showPackages(false));
@@ -734,34 +1112,45 @@ public final class ScopeView extends StackPane {
         problemLabel.setVisible(false);
         problemLabel.setManaged(false);
         problemLabel.setMaxWidth(420);
-        HBox tabs = new HBox(2, serverTab, packagesTab);
+        healthTab.getStyleClass().add("scope-tab");
+        healthTab.setFocusTraversable(false);
+        healthTab.setOnAction(event -> showHealth());
+        HBox tabs = new HBox(2, healthTab, serverTab, packagesTab);
         tabs.getStyleClass().add("scope-switch");
         tabs.setAlignment(Pos.CENTER_LEFT);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
 
         // The bar tmux keeps: the session in a block, then where you are.
         targetLabel.getStyleClass().setAll("label", "term-window");
-        HBox header = new HBox(14, wordmark, targetLabel, spacer, rootSlot,
+        Button software = new Button();
+        software.setGraphic(com.kubo.ui.Glyph.of(com.kubo.ui.Glyph.Kind.DOWNLOAD, 15, Color.web("#35e8ff")));
+        software.getStyleClass().add("kicon-button");
+        software.setFocusTraversable(false);
+        Tooltip.install(software, new Tooltip(t("add software to this server")));
+        software.setOnAction(event -> openSoftware());
+        HBox header = new HBox(14, wordmark, targetLabel, spacer, software, rootSlot,
                 disconnectButton);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("term-bar");
         terminalButton.getStyleClass().add("ghost-button");
         terminalButton.setOnAction(event -> toggleTerminal());
         // Lower case and nothing else. The current one is the lit block.
-        serverTab.setText("server");
-        packagesTab.setText("packages");
-        filesButton.setText("files");
+        serverTab.setText(t("server"));
+        packagesTab.setText(t("packages"));
+        filesButton.setText(t("files"));
         servicesButton.setText("services");
-        networkButton.setText("network");
+        networkButton.setText(t("network"));
         dockerButton.setText("docker");
         redisButton.setText("redis");
         logsButton.setText("logs");
-        disconnectButton.setText("disconnect");
-        localShellButton.setText("local shell");
+        disconnectButton.setText(t("disconnect"));
+        localShellButton.setText(t("local shell"));
         terminalButton.setText("shell");
         Region navGap = new Region();
         HBox.setHgrow(navGap, Priority.ALWAYS);
-        HBox destinations = new HBox(20, tabs, filesButton, servicesButton, appsButton, networkButton, dockerButton, redisButton,
+        HBox destinations = new HBox(20, tabs, filesButton, servicesButton, appsButton, tasksButton, usersButton,
+                networkButton,
+                dockerButton, redisButton, databasesButton, githubButton, kubernetesButton, machinesButton,
                 navGap, terminalButton, localShellButton, logsButton);
         destinations.setAlignment(Pos.CENTER_LEFT);
         destinations.getStyleClass().add("home-nav");
@@ -779,7 +1168,7 @@ public final class ScopeView extends StackPane {
         GridPane facts = new GridPane();
         facts.setHgap(18);
         facts.setVgap(4);
-        String[] names = {"os", "kernel", "cpu", "memory", "uptime", "processes", "load", "net"};
+        String[] names = {"os", t("kernel"), "cpu", t("memory"), t("uptime"), t("processes"), t("load"), t("net")};
         Label[] values = {osValue, kernelValue, cpuFact, memoryFact, uptimeValue, processesValue, loadValue,
                 transferValue};
         int half = (names.length + 1) / 2;
@@ -826,7 +1215,7 @@ public final class ScopeView extends StackPane {
         ScrollPane history = scroll(logBox);
         history.setMinSize(0, 0);
         VBox.setVgrow(history, Priority.ALWAYS);
-        Button all = new Button("open the full log →");
+        Button all = new Button(t("open the full log →"));
         all.getStyleClass().add("ghost-button");
         all.setOnAction(event -> openLogs());
         all.setMinHeight(Region.USE_PREF_SIZE);
@@ -837,7 +1226,7 @@ public final class ScopeView extends StackPane {
         box.setMinWidth(310);
         box.setMaxWidth(380);
         box.prefWidthProperty().bind(widthProperty().multiply(0.29));
-        logBox.getChildren().add(label("waiting for commands…", "home-muted"));
+        logBox.getChildren().add(label(t("waiting for commands…"), "home-muted"));
         return box;
     }
 
@@ -848,7 +1237,7 @@ public final class ScopeView extends StackPane {
         sampleTime.getStyleClass().setAll("label", "status-message");
         latencyLabel.getStyleClass().setAll("label", "status-fact");
         HBox status = new HBox(14, connectionState, sampleTime, spacer, latencyLabel,
-                label("poll " + ServerMonitor.METRICS_INTERVAL.toSeconds() + "s", "status-fact"));
+                label(t("poll {0}s", ServerMonitor.METRICS_INTERVAL.toSeconds()), "status-fact"));
         status.setAlignment(Pos.CENTER_LEFT);
         status.getStyleClass().add("status-line");
         return status;
@@ -857,7 +1246,7 @@ public final class ScopeView extends StackPane {
     private void toggleTerminal() {
         if (console == null) return;
         terminalVisible = !terminalVisible;
-        terminalButton.setText(terminalVisible ? "close shell" : "shell");
+        terminalButton.setText(terminalVisible ? t("close shell") : "shell");
         serverBody.setRight(terminalVisible ? null : journal);
         if (terminalVisible) {
             console.setCollapsed(false);
@@ -900,13 +1289,13 @@ public final class ScopeView extends StackPane {
     }
 
     private VBox buildLostCard() {
-        Button back = new Button("BACK TO CONNECTION");
+        Button back = new Button(t("BACK TO CONNECTION"));
         back.getStyleClass().add("primary-button");
         back.setOnAction(event -> leave());
         lostMessage.setWrapText(true);
         lostMessage.setMaxWidth(320);
 
-        VBox card = new VBox(14, label("CONNECTION LOST", "series"), label("THE SERVER STOPPED ANSWERING", "host-key-host"),
+        VBox card = new VBox(14, label(t("CONNECTION LOST"), "series"), label(t("THE SERVER STOPPED ANSWERING"), "host-key-host"),
                 lostMessage, back);
         VBox.setMargin(back, new Insets(8, 0, 0, 0));
         card.getStyleClass().add("overlay-card");
@@ -947,19 +1336,19 @@ public final class ScopeView extends StackPane {
             return null;
         }
         if (command.equals(com.kubo.monitor.parse.IdentityParser.COMMAND)) {
-            return "who the machine is";
+            return t("who the machine is");
         }
         if (command.equals(com.kubo.monitor.parse.DisksParser.COMMAND)) {
-            return "disks";
+            return t("disks");
         }
         if (command.equals(com.kubo.monitor.parse.MetricsParser.COMMAND)) {
-            return "processor, memory and network";
+            return t("processor, memory and network");
         }
         if (command.equals(com.kubo.monitor.parse.PortsParser.COMMAND)) {
-            return "listening ports";
+            return t("listening ports");
         }
         if (command.contains("sudo")) {
-            return "how this account becomes root";
+            return t("how this account becomes root");
         }
         return null;
     }

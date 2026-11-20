@@ -1,0 +1,13 @@
+.github-output {
+    -fx-font-family: "Consolas";
+    -fx-font-size: 12px;
+    -fx-text-fill: #c8c9d9;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-highlight-fill: #284b43;
+    -fx-highlight-text-fill: #ffffff;
+}
+.github-output .content {
+    -fx-background-color: #050508;
+    -fx-background-radius: 0;
+}

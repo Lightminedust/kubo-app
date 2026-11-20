@@ -1,5 +1,7 @@
 package com.kubo.model.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,15 +68,22 @@ public record SigningKey(String keyring, String identity, String fingerprint, Lo
     /** What to say about it, or empty when there is nothing worth saying. */
     public String note(LocalDate day) {
         if (expiredOn(day)) {
-            return "Expired on " + expires + ". Apt refuses anything signed with it, so whichever repository "
-                    + "uses this keyring has stopped updating.";
+            return t("Expired on {0}. Apt refuses anything signed with it, so whichever repository "
+                    + "uses this keyring has stopped updating.", expiryDate());
         }
         if (expiringSoon(day)) {
             long days = Duration.between(day.atStartOfDay(), expires.atStartOfDay()).toDays();
-            return "Expires in " + days + (days == 1 ? " day" : " days") + ", on " + expires
-                    + ". Updates from whichever repository uses it will start failing that day.";
+            return days == 1
+                    ? t("Expires in 1 day, on {0}. Updates from whichever repository uses it will start failing that day.", expiryDate())
+                    : t("Expires in {0} days, on {1}. Updates from whichever repository uses it will start failing that day.", days, expiryDate());
         }
         return "";
+    }
+
+    private String expiryDate() {
+        return com.kubo.i18n.Words.french()
+                ? expires.format(java.time.format.DateTimeFormatter.ofPattern("d MMM uuuu", Locale.FRANCE))
+                : expires.toString();
     }
 
     /** The last eight characters, which is how a key is named in conversation. */

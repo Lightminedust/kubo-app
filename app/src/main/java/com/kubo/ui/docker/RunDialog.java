@@ -1,9 +1,10 @@
 package com.kubo.ui.docker;
 
 import com.kubo.docker.DockerCommands;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import com.kubo.ui.LiveTimer;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
@@ -13,8 +14,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextAlignment;
@@ -24,72 +23,50 @@ import java.util.Optional;
 import java.util.function.BiConsumer;
 
 /**
- * A small form to start a new container: the image, an optional name and one optional published port. Kubo runs
- * {@code docker run -d}; Docker pulls the image first if it is not on the server.
+ * A small card to start a new container: the image, an optional name and one optional published port. Kubo runs
+ * {@code docker run -d}; Docker pulls the image first when the server does not have it, and the card shows the
+ * layers coming in while it does, since a pull can take a while.
  */
-final class RunDialog extends VBox {
+final class RunDialog extends KuboCard {
 
-    private final TextField image = new TextField();
-    private final TextField name = new TextField();
-    private final TextField hostPort = new TextField();
-    private final TextField containerPort = new TextField();
-    private final Label status = new Label();
-    private final Button run = new Button("RUN");
-    private final Canvas pulling = new Canvas(400, 46);
+    private final Field image = Field.text("image", "redis:alpine", "");
+    private final Field name = Field.text("name", "optional", "");
+    private final Field hostPort = Field.text("on the server", "8080", "");
+    private final Field containerPort = Field.text("in the container", "80", "");
+    private final Canvas pulling = new Canvas(460, 46);
     private final LiveTimer animation;
+    private final Button run;
     private double clock;
 
     /**
      * @param onRun    receives the image, the name and the port mappings; the second argument reports the outcome
-     * @param onCancel closes the dialog
+     * @param onCancel closes the card
      */
     RunDialog(BiConsumer<RunRequest, java.util.function.Consumer<String>> onRun, Runnable onCancel) {
-        getStyleClass().addAll("float-card", "run-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(12);
-        setPadding(new Insets(24, 28, 24, 26));
-
-        Label title = label("RUN A NEW CONTAINER", "card-title");
-        Label note = label("KUBO RUNS docker run -d. IF THE IMAGE IS NOT ON THE SERVER, DOCKER PULLS IT FIRST — "
-                + "THAT CAN TAKE A WHILE.", "card-note");
-        note.setWrapText(true);
-        note.setMaxWidth(400);
-        note.setMinHeight(Region.USE_PREF_SIZE);
-
-        image.getStyleClass().add("card-field");
-        image.setPromptText("image, e.g. redis:alpine");
-        name.getStyleClass().add("card-field");
-        name.setPromptText("name (optional)");
-        hostPort.getStyleClass().add("card-field");
-        hostPort.setPromptText("host");
-        hostPort.setPrefColumnCount(5);
-        containerPort.getStyleClass().add("card-field");
-        containerPort.setPromptText("container");
-        containerPort.setPrefColumnCount(5);
-        Label arrow = label("→", "mono-muted");
-        HBox ports = new HBox(8, label("PORT", "field-label"), hostPort, arrow, containerPort);
-        ports.setAlignment(Pos.CENTER_LEFT);
-
-        status.getStyleClass().add("card-problem");
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-
-        run.getStyleClass().addAll("primary-button", "compact-button");
-        Button cancel = new Button("CANCEL");
-        cancel.getStyleClass().add("ghost-button");
-        cancel.setOnAction(event -> onCancel.run());
-        run.setOnAction(event -> submit(onRun));
-        image.setOnAction(event -> submit(onRun));
-        HBox buttons = new HBox(18, run, cancel);
-        buttons.setAlignment(Pos.CENTER_LEFT);
-
+        super(Glyph.Kind.BOX, CYAN, "run a container", "docker run -d: docker pulls the image first if it is "
+                + "not here", onCancel);
+        setPrefWidth(540);
+        HBox names = new HBox(10, image, name);
+        HBox.setHgrow(image, Priority.ALWAYS);
+        name.setPrefWidth(170);
+        section("what to run", "an image as docker names it: name, or name:tag. a name for the container is "
+                + "optional; docker makes one up otherwise.", names);
+        Label arrow = line("→");
+        HBox ports = new HBox(10, hostPort, arrow, containerPort);
+        ports.setAlignment(Pos.BOTTOM_LEFT);
+        HBox.setHgrow(hostPort, Priority.ALWAYS);
+        HBox.setHgrow(containerPort, Priority.ALWAYS);
+        section("a port", "optional. the port on the server is reachable from wherever the firewall lets it; the "
+                + "container answers on its own port inside.", ports);
         pulling.setVisible(false);
         pulling.setManaged(false);
-        getChildren().addAll(label("DOCKER", "series"), title, note,
-                new VBox(4, label("IMAGE", "field-label"), image),
-                new VBox(4, label("NAME", "field-label"), name), ports, pulling, status, buttons);
-        image.textProperty().addListener((observable, previous, value) -> status.setText(""));
-        Platform.runLater(image::requestFocus);
+        add(pulling);
+        run = primary("run it", () -> submit(onRun));
+        if (image.input() instanceof TextField field) {
+            field.setOnAction(event -> submit(onRun));
+        }
+        image.input().textProperty().addListener((observable, previous, value) -> image.say("", true));
+        Platform.runLater(() -> image.input().requestFocus());
 
         animation = new LiveTimer(this, LiveTimer.AMBIENT, time -> {
             clock = time;
@@ -116,7 +93,7 @@ final class RunDialog extends VBox {
         gc.setStroke(cyan);
         gc.setLineWidth(1.2);
         gc.setGlobalAlpha(0.8);
-        gc.strokeRect(boxX, cy - 16, boxW, 32);
+        gc.strokeRoundRect(boxX, cy - 16, boxW, 32, 6, 6);
         int layers = 6;
         double lit = (clock * 1.5) % (layers + 2);
         for (int i = 0; i < layers; i++) {
@@ -138,62 +115,56 @@ final class RunDialog extends VBox {
 
         gc.setGlobalAlpha(1);
         gc.setFill(Color.web("#8d8d9b"));
-        gc.setFont(Font.font("Segoe UI", 9));
+        gc.setFont(Font.font("Consolas", 10));
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
-        gc.fillText("PULLING LAYERS…", 4, cy - 20 + 4);
+        gc.fillText("pulling the layers…", 4, cy - 16);
     }
 
     record RunRequest(String image, String name, List<String> ports) {
     }
 
     private void submit(BiConsumer<RunRequest, java.util.function.Consumer<String>> onRun) {
-        Optional<String> imageProblem = DockerCommands.imageProblem(image.getText());
+        Optional<String> imageProblem = DockerCommands.imageProblem(image.text());
         if (imageProblem.isPresent()) {
-            setProblem(imageProblem.get());
+            image.say(lower(imageProblem.get()), false);
             return;
         }
         List<String> ports = List.of();
-        if (!hostPort.getText().isBlank() || !containerPort.getText().isBlank()) {
-            Optional<String> mapping = DockerCommands.portMapping(hostPort.getText(), containerPort.getText());
+        if (!hostPort.text().isBlank() || !containerPort.text().isBlank()) {
+            Optional<String> mapping = DockerCommands.portMapping(hostPort.text(), containerPort.text());
             if (mapping.isEmpty()) {
-                setProblem("The port must be two numbers between 1 and 65535.");
+                containerPort.say("two numbers from 1 to 65535", false);
                 return;
             }
             ports = List.of(mapping.get());
         }
         setBusy(true);
-        onRun.accept(new RunRequest(image.getText().strip(), name.getText().strip(), ports), error -> {
+        onRun.accept(new RunRequest(image.text().strip(), name.text().strip(), ports), error -> {
             setBusy(false);
             if (error != null) {
-                setProblem(error);
+                say(Tone.PROBLEM, error);
             }
         });
     }
 
-    private void setProblem(String text) {
-        status.getStyleClass().setAll("label", "card-problem");
-        status.setText(text);
-    }
-
     private void setBusy(boolean busy) {
         run.setDisable(busy);
-        image.setDisable(busy);
-        name.setDisable(busy);
-        run.setText(busy ? "STARTING…" : "RUN");
+        image.input().setDisable(busy);
+        name.input().setDisable(busy);
         pulling.setVisible(busy);
         pulling.setManaged(busy);
         if (busy) {
             animation.start();
-            status.getStyleClass().setAll("label", "card-note");
-            status.setText("PULLING AND STARTING — THIS MAY TAKE A WHILE…");
+            say(Tone.WORKING, "pulling and starting: this can take a while");
         } else {
             animation.stop();
+            say(Tone.NOTE, "");
         }
     }
 
     /**
-     * Stops the animation; call when the dialog closes.
+     * Stops the animation; call when the card closes.
      */
     void stopAnimation() {
         animation.stop();
@@ -203,20 +174,22 @@ final class RunDialog extends VBox {
      * Shows the busy state on a fixed frame; for previews.
      */
     void previewBusy(double time, String imageText) {
-        image.setText(imageText);
+        image.input().setText(imageText);
         run.setDisable(true);
-        run.setText("STARTING…");
-        status.getStyleClass().setAll("label", "card-note");
-        status.setText("PULLING AND STARTING — THIS MAY TAKE A WHILE…");
+        say(Tone.WORKING, "pulling and starting: this can take a while");
         pulling.setVisible(true);
         pulling.setManaged(true);
         clock = time;
         drawPulling();
     }
 
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    private static String lower(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        if (text.length() > 1 && Character.isUpperCase(text.charAt(1))) {
+            return text;
+        }
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

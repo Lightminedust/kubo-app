@@ -1,0 +1,115 @@
+package com.kubo.command;
+
+import com.kubo.connection.ssh.SshConnection;
+import com.kubo.privilege.Privilege;
+import com.kubo.privilege.RootSession;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Objects;
+
+/**
+ * Sends commands for one screen: as the signed in account or as root, every one of them in the journal.
+ *
+ * <p>The journal records the command as the screen wrote it, never the sudo wrapping around it, and never what is
+ * sent on standard input: a script of SQL goes there, and so would anything that should not sit in a log.
+ * Methods block: call them off the UI thread.
+ */
+public final class RemoteRunner {
+
+    /** How a command reaches the server, so tests can stand in for it. */
+    public interface Wire {
+        CommandEntry run(String command, byte[] input, Duration timeout);
+    }
+
+    private final Wire wire;
+    private final CommandService commands;
+    private final RootSession root;
+    private final CommandService.Origin origin;
+
+    public RemoteRunner(SshConnection connection, CommandService commands, RootSession root,
+                        CommandService.Origin origin) {
+        this(connection::exec, commands, root, origin);
+    }
+
+    public RemoteRunner(Wire wire, CommandService commands, RootSession root, CommandService.Origin origin) {
+        this.wire = Objects.requireNonNull(wire, "wire");
+        this.commands = Objects.requireNonNull(commands, "commands");
+        this.root = root;
+        this.origin = Objects.requireNonNull(origin, "origin");
+    }
+
+    /** True when root is on, so a root command can run now without asking anything. */
+    public boolean elevated() {
+        return root != null && root.isElevated();
+    }
+
+    /** True when this account can become root at all. */
+    public boolean rootPossible() {
+        return root != null && root.isPossible();
+    }
+
+    /** Runs a command as the signed in account. */
+    public CommandEntry run(String command, Duration timeout) {
+        return send(command, null, false, timeout);
+    }
+
+    /**
+     * Runs a command as root.
+     *
+     * @throws IllegalStateException when root is not on
+     */
+    public CommandEntry asRoot(String command, Duration timeout) {
+        return send(command, null, true, timeout);
+    }
+
+    /**
+     * Runs a command that reads a script on its standard input, as root or not.
+     *
+     * @param script sent on standard input and never written to the journal
+     */
+    public CommandEntry reading(String command, String script, boolean asRoot, Duration timeout) {
+        return send(command, script, asRoot, timeout);
+    }
+
+    /** Checks a root command for the root button. */
+    public CommandEntry verify(Privilege.Command command) {
+        return wire.run(command.command(), command.input(), Duration.ofSeconds(20));
+    }
+
+    private CommandEntry send(String command, String script, boolean asRoot, Duration timeout) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IllegalStateException("cancelled");
+        }
+        byte[] data = script == null ? null : script.getBytes(StandardCharsets.UTF_8);
+        String sent = AdminPath.with(command);
+        byte[] input = data;
+        if (asRoot) {
+            if (!elevated()) {
+                throw new IllegalStateException("this needs root: turn root on first");
+            }
+            Privilege privilege = root.privilege();
+            Privilege.Command wrapped = data == null ? privilege.asRoot(sent) : privilege.asRootReadingInput(sent);
+            sent = wrapped.command();
+            input = join(wrapped.input(), data);
+        }
+        CommandEntry raw = wire.run(sent, input, timeout);
+        CommandEntry entry = new CommandEntry(raw.executedAt(), command, asRoot, raw.exitCode(), raw.output(),
+                raw.error(), raw.duration());
+        commands.add(entry, origin);
+        return entry;
+    }
+
+    private static byte[] join(byte[] first, byte[] second) {
+        if (first == null) {
+            return second;
+        }
+        if (second == null) {
+            return first;
+        }
+        byte[] both = new byte[first.length + second.length];
+        System.arraycopy(first, 0, both, 0, first.length);
+        System.arraycopy(second, 0, both, first.length, second.length);
+        return both;
+    }
+}

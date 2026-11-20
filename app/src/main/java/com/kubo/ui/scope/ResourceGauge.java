@@ -3,7 +3,6 @@ package com.kubo.ui.scope;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
 import javafx.scene.control.Label;
-import javafx.scene.control.Tooltip;
 import javafx.scene.effect.BlurType;
 import javafx.scene.effect.DropShadow;
 import javafx.scene.layout.ColumnConstraints;
@@ -109,9 +108,9 @@ final class ResourceGauge extends HBox {
             Label fact = new Label(rows[i][1]);
             fact.getStyleClass().add("gauge-fact");
             fact.setMinWidth(Region.USE_PREF_SIZE);
-            Tooltip tip = new Tooltip(rows[i][2]);
-            key.setTooltip(tip);
-            fact.setTooltip(tip);
+            // Built again every two seconds: the tooltips are only made when somebody hovers.
+            com.kubo.ui.Tips.later(key, rows[i][2]);
+            com.kubo.ui.Tips.later(fact, rows[i][2]);
             facts.add(key, 0, i);
             facts.add(fact, 1, i);
         }

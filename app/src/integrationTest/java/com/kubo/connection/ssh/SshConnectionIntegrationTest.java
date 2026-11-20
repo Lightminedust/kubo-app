@@ -54,6 +54,45 @@ class SshConnectionIntegrationTest {
         server.close();
     }
 
+    @Test
+    void aServerThatAllowsFewSessionsAtOnceStillRunsEveryCommandSentTogether() throws Exception {
+        // sshd's MaxSessions: ten by default, fewer on a hardened server. Every screen of Kubo shares the
+        // connection, so commands sent together must wait for a place instead of failing with "open failed".
+        server.limitChannels(2);
+        try (SshConnection connection = connectWithPassword()) {
+            java.util.concurrent.ExecutorService screens = java.util.concurrent.Executors.newFixedThreadPool(12);
+            try {
+                List<java.util.concurrent.Future<com.kubo.command.CommandEntry>> sent = new ArrayList<>();
+                for (int i = 0; i < 12; i++) {
+                    sent.add(screens.submit(() -> connection.exec("sleep 200", null, java.time.Duration.ofSeconds(30))));
+                }
+                for (java.util.concurrent.Future<com.kubo.command.CommandEntry> one : sent) {
+                    com.kubo.command.CommandEntry entry = one.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                    assertEquals(0, entry.exitCode(), entry.error());
+                    assertEquals("slept", entry.output().strip());
+                }
+            } finally {
+                screens.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void aServerBehindAJumpHostIsReachedThroughItWithEachHostKeyCheckedOnItsOwn() throws Exception {
+        try (TestServer behind = new TestServer(temp.resolve("host-behind.ser"), 0, clientKey.getPublic())) {
+            SshTarget target = new SshTarget(TestServer.USER, "localhost", behind.port());
+            try (SshConnection connection = SshConnection.open(target,
+                    new SshCredentials.Password(TestServer.PASSWORD.toCharArray()), hostKey -> prompted.add(hostKey),
+                    knownHosts, step -> { }, server.target())) {
+                assertEquals("through", connection.exec("echo through").output().strip());
+            }
+            assertEquals(2, prompted.size(), "the jump's key, then the one behind it");
+            assertEquals("[127.0.0.1]:" + server.port(), prompted.get(0).host());
+            assertEquals("[localhost]:" + behind.port(), prompted.get(1).host(),
+                    "checked against the name it was asked for, not the jump's");
+        }
+    }
+
     private SshConnection connectWithPassword() throws SshConnectionException {
         return SshConnection.open(server.target(), new SshCredentials.Password(TestServer.PASSWORD.toCharArray()),
                 hostKey -> prompted.add(hostKey), knownHosts);
@@ -98,6 +137,14 @@ class SshConnectionIntegrationTest {
 
         assertEquals(Reason.HOST_KEY_CHANGED, failure.reason());
         assertTrue(prompted.isEmpty());
+
+        // For a server reinstalled: its old key forgotten, the next connection asks about the new one like a server
+        // never seen, and remembers it once trusted.
+        assertEquals(1, SshConnection.forgetHostKey(knownHosts, failure.host()), failure.host());
+        connectWithPassword().close();
+        assertEquals(1, prompted.size(), "the new key is shown to be checked");
+        connectWithPassword().close();
+        assertEquals(1, prompted.size());
     }
 
     @Test
@@ -112,6 +159,39 @@ class SshConnectionIntegrationTest {
     }
 
     @Test
+    void aTunnelCarriesAPortOfTheServerToThisComputerAndCloses() throws Exception {
+        try (java.net.ServerSocket echo = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            Thread answer = new Thread(() -> {
+                try (java.net.Socket client = echo.accept()) {
+                    client.getOutputStream().write(client.getInputStream().readNBytes(5));
+                    client.getOutputStream().flush();
+                } catch (IOException ignored) {
+                    // The test fails on its own assertions if this never answers.
+                }
+            });
+            answer.setDaemon(true);
+            answer.start();
+            try (SshConnection connection = connectWithPassword()) {
+                assertTrue(connection.keyFingerprint().isEmpty(), "a password session has no key to protect");
+                Tunnel tunnel = connection.openTunnel("127.0.0.1", echo.getLocalPort(), 0);
+                assertTrue(tunnel.localPort() > 0);
+                assertEquals(List.of(tunnel), connection.tunnels());
+                try (java.net.Socket here = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(),
+                        tunnel.localPort())) {
+                    here.getOutputStream().write("hello".getBytes(StandardCharsets.US_ASCII));
+                    here.getOutputStream().flush();
+                    assertEquals("hello", new String(here.getInputStream().readNBytes(5), StandardCharsets.US_ASCII));
+                }
+                connection.closeTunnel(tunnel);
+                assertTrue(connection.tunnels().isEmpty());
+                assertFalse(tunnel.open());
+                assertThrows(IOException.class, () -> new java.net.Socket(java.net.InetAddress.getLoopbackAddress(),
+                        tunnel.localPort()).close());
+            }
+        }
+    }
+
+    @Test
     void privateKeyAuthenticates() throws Exception {
         Path keyFile = temp.resolve("id_rsa.pem");
         String pem = "-----BEGIN PRIVATE KEY-----\n"
@@ -122,6 +202,8 @@ class SshConnectionIntegrationTest {
         try (SshConnection connection = SshConnection.open(server.target(),
                 new SshCredentials.KeyFile(keyFile, new char[0]), hostKey -> true, knownHosts)) {
             assertTrue(connection.isConnected());
+            assertEquals(SshConnection.fingerprint(clientKey.getPublic()), connection.keyFingerprint().orElseThrow(),
+                    "the key used is remembered, so it is never the one taken away");
         }
     }
 
@@ -352,6 +434,90 @@ class SshConnectionIntegrationTest {
             assertEquals(CommandEntry.NOT_RUN, cancelled.exitCode());
             assertEquals("Cancelled", cancelled.error());
             assertTrue(reported.get() < data.length);
+        }
+    }
+
+    @Test
+    void theVaultKeyIsWorkedOutFromTheServerAndNothingItPrintedIsKept() throws Exception {
+        String saved = TestServer.machineId;
+        try (SshConnection connection = connectWithPassword()) {
+            com.kubo.command.CommandService commands = new com.kubo.command.CommandService();
+            List<String> heard = new ArrayList<>();
+            commands.addListener((entry, origin) -> heard.add(entry.output()));
+
+            com.kubo.vault.Vault.Opened opened =
+                    com.kubo.vault.Vault.open(connection, commands, "xana").orElseThrow();
+
+            assertTrue(connection.keySecret().isEmpty(), "a password brings no key into it");
+            assertEquals(machineOnly().id(), opened.vault().id(), "the same server and account, the same vault");
+            assertEquals(null, opened.older(), "after a password the vault is the machine id's own");
+            // The command is in the history like any other; what it printed is in neither the history nor what
+            // the screens are told.
+            CommandEntry logged = commands.getHistory().getFirst();
+            assertEquals(com.kubo.vault.Vault.MACHINE_ID, logged.command());
+            assertEquals("", logged.output());
+            assertEquals(List.of(""), heard);
+
+            TestServer.machineId = "";
+            assertTrue(com.kubo.vault.Vault.open(connection, commands, "xana").isEmpty(),
+                    "a system with no machine id opens no vault");
+        } finally {
+            TestServer.machineId = saved;
+        }
+    }
+
+    @Test
+    void theKeyThatSignedInIsPartOfTheVaultKeyAndIsWipedWithTheConnection() throws Exception {
+        Path keyFile = temp.resolve("id_rsa.pem");
+        Files.writeString(keyFile, "-----BEGIN PRIVATE KEY-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(
+                        clientKey.getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----\n");
+        SshConnection connection = SshConnection.open(server.target(),
+                new SshCredentials.KeyFile(keyFile, new char[0]), hostKey -> true, knownHosts);
+        try {
+            byte[] secret = connection.keySecret().orElseThrow();
+            // Read from the file by sshj and Bouncy Castle, or made by the JDK: the same key gives the same secret.
+            assertArrayEquals(KeySecret.of(clientKey.getPrivate()), secret);
+
+            com.kubo.vault.Vault.Opened opened = com.kubo.vault.Vault.open(connection,
+                    new com.kubo.command.CommandService(), "xana").orElseThrow();
+
+            assertEquals(machineOnly().id(), opened.older().id(), "the vault sealed before, to move its sessions from");
+            assertTrue(!opened.vault().id().equals(opened.older().id()), "with the key, another vault");
+            assertEquals(opened.vault().id(), com.kubo.vault.Vault.derive(
+                    "8f1c3a5e9b2d4f60a7c8e1d2b3f4a5c6".getBytes(StandardCharsets.US_ASCII), "xana", secret,
+                    com.kubo.vault.Vault.ROOT).orElseThrow().id());
+        } finally {
+            connection.close();
+        }
+        assertTrue(connection.keySecret().isEmpty(), "wiped when the connection closes");
+    }
+
+    private static com.kubo.vault.Vault machineOnly() {
+        return com.kubo.vault.Vault.derive("8f1c3a5e9b2d4f60a7c8e1d2b3f4a5c6".getBytes(StandardCharsets.US_ASCII),
+                "xana", com.kubo.vault.Vault.ROOT).orElseThrow();
+    }
+
+    @Test
+    @Timeout(30)
+    void aCommandAfterTheServerWentAwayComesBackNotRunInsteadOfThrowing() throws Exception {
+        try (SshConnection connection = connectWithPassword()) {
+            assertTrue(connection.exec("echo here").success());
+
+            server.close();
+            long until = System.currentTimeMillis() + 10_000;
+            while (connection.isConnected() && System.currentTimeMillis() < until) {
+                Thread.sleep(50);
+            }
+            assertFalse(connection.isConnected(), "the client never noticed the server leaving");
+
+            // sshj throws IllegalStateException("Not connected") here; exec promises never to throw, and the
+            // monitor relies on that answer to say the connection is lost once rather than fail every ten seconds.
+            CommandEntry after = connection.exec("echo gone");
+            assertFalse(after.ran());
+            assertEquals(CommandEntry.NOT_RUN, after.exitCode());
+            assertTrue(after.error().contains("closed"), after.error());
         }
     }
 

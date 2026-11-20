@@ -1,5 +1,7 @@
 package com.kubo.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.FileText;
@@ -41,22 +43,22 @@ public final class FileCommands {
      */
     public static Optional<String> nameProblem(String name) {
         if (name == null || name.isEmpty()) {
-            return Optional.of("Type a name");
+            return Optional.of(t("Type a name"));
         }
         if (!name.equals(name.strip())) {
-            return Optional.of("No space at the start or the end");
+            return Optional.of(t("No space at the start or the end"));
         }
         if (name.equals(".") || name.equals("..")) {
-            return Optional.of("\".\" and \"..\" are reserved");
+            return Optional.of(t("\".\" and \"..\" are reserved"));
         }
         if (name.indexOf('/') >= 0) {
-            return Optional.of("A name cannot contain /");
+            return Optional.of(t("A name cannot contain /"));
         }
         if (name.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
-            return Optional.of("No line break or control character");
+            return Optional.of(t("No line break or control character"));
         }
         if (name.getBytes(StandardCharsets.UTF_8).length > 255) {
-            return Optional.of("Too long: 255 bytes at most");
+            return Optional.of(t("Too long: 255 bytes at most"));
         }
         return Optional.empty();
     }
@@ -66,10 +68,10 @@ public final class FileCommands {
      */
     public static Optional<String> destinationProblem(String source, String folder, boolean move) {
         if (folder.equals(source) || folder.startsWith(source.endsWith("/") ? source : source + "/")) {
-            return Optional.of("A folder cannot go inside itself");
+            return Optional.of(t("A folder cannot go inside itself"));
         }
         if (move && RemoteEntry.parentOf(source).map(folder::equals).orElse(false)) {
-            return Optional.of("It is already in this folder");
+            return Optional.of(t("It is already in this folder"));
         }
         return Optional.empty();
     }
@@ -118,7 +120,7 @@ public final class FileCommands {
         int newline = output.indexOf('\n');
         String[] header = newline < 0 ? new String[0] : output.substring(0, newline).split(" ");
         if (header.length != 2 || !VERSION_FORMAT.matcher(header[0]).matches()) {
-            return FileText.failed(path, "Unexpected answer from the server");
+            return FileText.failed(path, t("Unexpected answer from the server"));
         }
         String version = header[0];
         String content = output.substring(newline + 1);
@@ -127,6 +129,7 @@ public final class FileCommands {
 
         String reason = "";
         if (text.indexOf('\0') >= 0) {
+            // This reason also identifies binary content to the editor; translate it only for display.
             reason = "Binary file";
             text = "";
         } else if (text.indexOf('�') >= 0) {
@@ -236,7 +239,7 @@ public final class FileCommands {
     public static String problem(CommandEntry entry) {
         String error = entry.error().strip();
         if (error.isEmpty()) {
-            return entry.ran() ? "Failed with exit code " + entry.exitCode() : "Could not run";
+            return entry.ran() ? t("Failed with exit code {0}", entry.exitCode()) : t("Could not run");
         }
         List<String> lines = error.lines().limit(3).toList();
         return String.join("\n", lines);

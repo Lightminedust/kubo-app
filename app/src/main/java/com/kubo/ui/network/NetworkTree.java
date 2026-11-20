@@ -59,6 +59,8 @@ final class NetworkTree extends Pane {
     private enum Band {
         EXPOSED("exposed"),
         OPEN("open"),
+        UNREAD("needs root"),
+        TRUSTED("trusted"),
         SHIELDED("shielded"),
         PRIVATE("private"),
         LOCAL("local");
@@ -79,6 +81,8 @@ final class NetworkTree extends Pane {
     static final Color AMBER = Color.web("#ffb347");
     static final Color CYAN = Color.web("#35e8ff");
     static final Color VIOLET = Color.web("#9a6bff");
+    /** The ports the firewall lets in for named addresses only. */
+    static final Color SAPPHIRE = Color.web("#5b8cff");
     static final Color GREEN = Color.web("#35e0a1");
     private static final Color MAGENTA = Color.web("#ff3fd8");
     private static final Color PINK = Color.web("#ffc2f4");
@@ -718,7 +722,10 @@ final class NetworkTree extends Pane {
         gc.fillText("internet", cx, cy + r * 1.18 + 14 * textScale);
         gc.setFont(smallFont);
         gc.setFill(MUTED);
-        gc.fillText(reachable + (reachable == 1 ? " way in" : " ways in"), cx, cy + r * 1.18 + 30 * textScale);
+        long unread = shown.stream().filter(branch -> branch.band == Band.UNREAD)
+                .mapToLong(branch -> branch.ports.size()).sum();
+        gc.fillText(reachable + (reachable == 1 ? " way in" : " ways in") + (unread == 0 ? "" : " · " + unread
+                + " unknown"), cx, cy + r * 1.18 + 30 * textScale);
         gc.setGlobalAlpha(1);
     }
 
@@ -922,6 +929,29 @@ final class NetworkTree extends Pane {
         if (branch.band == Band.EXPOSED || branch.band == Band.OPEN) {
             curve(gc, from, cy, bx - node, by, colour, 0.8 * dim, reach, 1.6);
             flow(gc, from, cy, bx - node, by, colour, 0.9 * dim, 2, order, reach);
+        } else if (branch.band == Band.TRUSTED) {
+            // Through the shield, for the named addresses only: a finer line, fewer travellers, and a small ring on
+            // it for each address let in.
+            curve(gc, from, cy, bx - node, by, colour, 0.6 * dim, reach, 1.2);
+            flow(gc, from, cy, bx - node, by, colour, 0.8 * dim, 1, order, reach);
+            int gates = Math.min(4, trustedCount(branch));
+            for (int g = 0; g < gates && reach > 0.9; g++) {
+                double k = 0.62 + g * 0.09;
+                double gx = from + (bx - node - from) * k;
+                double gy = cy + (by - cy) * (k * k * (3 - 2 * k));
+                gc.setGlobalAlpha(dim);
+                gc.setFill(DARK);
+                gc.fillOval(gx - 3.5 * zoom, gy - 3.5 * zoom, 7 * zoom, 7 * zoom);
+                gc.setStroke(colour);
+                gc.setLineWidth(Math.max(1, 1.3 * zoom));
+                gc.strokeOval(gx - 3.5 * zoom, gy - 3.5 * zoom, 7 * zoom, 7 * zoom);
+                gc.setGlobalAlpha(1);
+            }
+        } else if (branch.band == Band.UNREAD && reach > 0.01) {
+            // Through a firewall that was not read: a dashed line all the way, with nothing travelling on it.
+            gc.setLineDashes(3 * zoom + 2, 5 * zoom + 2);
+            curve(gc, from, cy, bx - node, by, colour, 0.5 * dim, reach, 1.1);
+            gc.setLineDashes((double[]) null);
         } else if (branch.band == Band.SHIELDED && reach > 0.01) {
             // Turned back at the shield: crossed out where it leaves, and only a dashed line after.
             double cross = from + 18 * zoom;
@@ -1005,6 +1035,7 @@ final class NetworkTree extends Pane {
             gc.setFill(MUTED);
             gc.fillText(branch.ports.size() + (branch.ports.size() == 1 ? " port" : " ports")
                     + (branch.open ? "" : " · folded"), bx - node - 10 * textScale, by + 8 * textScale);
+
             gc.setGlobalAlpha(1);
         }
         if (branch.openness < 0.05) {
@@ -1013,6 +1044,17 @@ final class NetworkTree extends Pane {
         for (int i = 0; i < branch.ports.size(); i++) {
             drawPort(gc, branch, order, i);
         }
+    }
+
+    /** How many addresses a trusted branch lets in, each once. */
+    private int trustedCount(Branch branch) {
+        java.util.Set<String> sources = new java.util.HashSet<>();
+        for (Endpoint endpoint : branch.ports) {
+            for (com.kubo.model.network.FirewallRule rule : map.firewall().trusted(endpoint.port())) {
+                sources.add(rule.source());
+            }
+        }
+        return sources.size();
     }
 
     /** One port: its number in a socket, the process behind it, and how it is run. */
@@ -1195,6 +1237,8 @@ final class NetworkTree extends Pane {
         return switch (band) {
             case EXPOSED -> ALERT;
             case OPEN -> AMBER;
+            case UNREAD -> MUTED;
+            case TRUSTED -> SAPPHIRE;
             case SHIELDED -> CYAN;
             case PRIVATE -> VIOLET;
             case LOCAL -> GREEN;
@@ -1214,7 +1258,9 @@ final class NetworkTree extends Pane {
             return Risk.isSensitive(endpoint.port()) ? Band.EXPOSED : Band.OPEN;
         }
         return switch (endpoint.reach()) {
+            case TRUSTED -> Band.TRUSTED;
             case SHIELDED -> Band.SHIELDED;
+            case UNKNOWN -> Band.UNREAD;
             case PRIVATE -> Band.PRIVATE;
             case ISOLATED, OPEN -> Band.LOCAL;
         };

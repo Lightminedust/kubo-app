@@ -24,28 +24,27 @@ final class NetworksView extends VBox {
     private final VBox rows = new VBox(10);
 
     NetworksView() {
-        getStyleClass().add("scope-view");
-        setPadding(new Insets(24, 40, 24, 40));
+        setPadding(new Insets(4, 4, 4, 4));
         setSpacing(14);
 
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        getChildren().addAll(label("NETWORKS", "series"), scroll);
+        getChildren().addAll(scroll);
     }
 
     /**
      * Clears the list and shows that it is being read again.
      */
     void showLoading() {
-        rows.getChildren().setAll(label("READING NETWORKS…", "metric-label"));
+        rows.getChildren().setAll(label("reading the networks…", "home-muted"));
     }
 
     void setNetworks(List<DockerNetwork> networks) {
         rows.getChildren().clear();
         if (networks.isEmpty()) {
-            rows.getChildren().add(label("NO NETWORKS.", "metric-label"));
+            rows.getChildren().add(label("no network", "home-muted"));
             return;
         }
         for (DockerNetwork network : networks) {
@@ -56,11 +55,11 @@ final class NetworksView extends VBox {
     private VBox card(DockerNetwork network) {
         Circle dot = new Circle(4, network.isBuiltIn() ? Color.web("#6e6e7d") : Color.web("#8a4dff"));
         Label name = label(network.name(), "mono");
-        Label driver = label(network.driver().toUpperCase(Locale.ROOT), "badge");
+        Label driver = com.kubo.ui.KuboCard.pill(network.driver().toLowerCase(Locale.ROOT), Color.web("#8a8ca0"));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Label count = label(network.containers().size() + (network.containers().size() == 1
-                ? " CONTAINER" : " CONTAINERS"), "metric-label");
+                ? " container" : " containers"), "home-muted");
         HBox head = new HBox(10, dot, name, driver, spacer, count);
         head.setAlignment(Pos.CENTER_LEFT);
 
@@ -68,11 +67,12 @@ final class NetworksView extends VBox {
         if (!network.containers().isEmpty()) {
             FlowPane chips = new FlowPane(8, 6);
             for (String container : network.containers()) {
-                chips.getChildren().add(label(container, "net-chip"));
+                chips.getChildren().add(com.kubo.ui.KuboCard.pill(container, Color.web("#b58cff")));
             }
             card.getChildren().add(chips);
         }
-        card.getStyleClass().add("network-card");
+        card.getStyleClass().add("kblock");
+        card.setStyle("-fx-border-color: #262633 #1e1e28 #1e1e28 " + (network.isBuiltIn() ? "#6e6e7d" : "#8a4dff") + ";");
         card.setPadding(new Insets(12, 16, 12, 14));
         return card;
     }

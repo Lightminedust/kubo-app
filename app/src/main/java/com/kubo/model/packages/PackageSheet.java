@@ -1,5 +1,7 @@
 package com.kubo.model.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -181,11 +183,13 @@ public record PackageSheet(
             return "";
         }
         if (value >= 1024L * 1024 * 1024) {
-            return Math.round(value / (1024.0 * 1024 * 1024) * 10) / 10.0 + " GB";
+            double rounded = Math.round(value / (1024.0 * 1024 * 1024) * 10) / 10.0;
+            return com.kubo.i18n.Words.french() ? String.format(Locale.FRANCE, "%.1f Go", rounded) : rounded + " GB";
         }
         if (value >= 1024 * 1024) {
-            return Math.round(value / (1024.0 * 1024) * 10) / 10.0 + " MB";
+            double rounded = Math.round(value / (1024.0 * 1024) * 10) / 10.0;
+            return com.kubo.i18n.Words.french() ? String.format(Locale.FRANCE, "%.1f Mo", rounded) : rounded + " MB";
         }
-        return Math.max(1, Math.round(value / 1024.0)) + " kB";
+        return Math.max(1, Math.round(value / 1024.0)) + (com.kubo.i18n.Words.french() ? " Ko" : " kB");
     }
 }

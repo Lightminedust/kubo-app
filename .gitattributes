@@ -11,3 +11,11 @@
 # Binary files should be left untouched
 *.jar           binary
 
+
+# What goes inside the jar keeps LF on every system, so the jar built on Windows is the same file as the one
+# built on Linux and either can be compared with a release.
+app/src/main/resources/**/*.css         text eol=lf
+app/src/main/resources/**/*.properties  text eol=lf
+app/src/main/resources/**/*.ps1         text eol=lf
+app/src/main/resources/*.properties     text eol=lf
+app/src/main/resources/**/*.json        text eol=lf

@@ -30,14 +30,13 @@ final class ImagesView extends VBox {
     ImagesView(Consumer<DockerImage> onRemove, Runnable onPruneDangling) {
         this.onRemove = onRemove;
         this.onPruneDangling = onPruneDangling;
-        getStyleClass().add("scope-view");
-        setPadding(new Insets(24, 40, 24, 40));
+        setPadding(new Insets(4, 4, 4, 4));
         setSpacing(14);
 
-        Label title = label("IMAGES", "series");
+        Label title = label("", "series");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button prune = new Button("SWEEP DANGLING");
+        Button prune = new Button("sweep the dangling ones");
         prune.getStyleClass().add("ghost-button");
         prune.setOnAction(event -> onPruneDangling.run());
         HBox header = new HBox(16, title, summary, spacer, prune);
@@ -54,7 +53,7 @@ final class ImagesView extends VBox {
      * Clears the list and shows that it is being read again.
      */
     void showLoading() {
-        rows.getChildren().setAll(label("READING IMAGES…", "metric-label"));
+        rows.getChildren().setAll(label("reading the images…", "home-muted"));
         summary.setText("");
     }
 
@@ -62,10 +61,10 @@ final class ImagesView extends VBox {
         rows.getChildren().clear();
         long total = images.stream().mapToLong(DockerImage::sizeBytes).sum();
         long dangling = images.stream().filter(DockerImage::dangling).count();
-        summary.setText(images.size() + " IMAGES  ·  " + Format.bytes(total)
-                + (dangling > 0 ? "  ·  " + dangling + " DANGLING" : ""));
+        summary.setText(images.size() + " images  ·  " + Format.bytes(total)
+                + (dangling > 0 ? "  ·  " + dangling + " dangling" : ""));
         if (images.isEmpty()) {
-            rows.getChildren().add(label("NO IMAGES ON THIS SERVER.", "metric-label"));
+            rows.getChildren().add(label("no image on this server", "home-muted"));
             return;
         }
         for (DockerImage image : images) {
@@ -81,12 +80,14 @@ final class ImagesView extends VBox {
         reference.setMaxWidth(Double.MAX_VALUE);
         Label id = label(image.shortId(), "mono-muted");
         id.setMinWidth(90);
-        Label created = label(image.createdSince(), "metric-label");
+        Label created = label(image.createdSince(), "home-muted");
         created.setMinWidth(120);
         Label size = label(Format.bytes(image.sizeBytes()), "metric-value");
         size.setMinWidth(80);
-        Button remove = new Button("✕");
-        remove.getStyleClass().add("upload-close");
+        Button remove = new Button();
+        remove.setGraphic(com.kubo.ui.Glyph.of(com.kubo.ui.Glyph.Kind.TRASH, 13, Color.web("#ff2d55")));
+        remove.getStyleClass().add("kicon-button");
+        remove.setTooltip(new javafx.scene.control.Tooltip("remove this image"));
         remove.setFocusTraversable(false);
         remove.setOnAction(event -> onRemove.accept(image));
 

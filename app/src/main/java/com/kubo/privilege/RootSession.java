@@ -107,8 +107,8 @@ public final class RootSession {
     public String unavailableReason() {
         return switch (access()) {
             case ROOT, SUDO_NOPASSWD, SUDO_PASSWORD -> "";
-            case NONE -> "This account cannot become root on this server: it is not root and it is not in the "
-                    + "sudo, wheel or admin group.";
+            case NONE -> "This account cannot become root on this server: it is not root, and sudo is not "
+                    + "installed.";
         };
     }
 }

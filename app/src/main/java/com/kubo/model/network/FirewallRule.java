@@ -56,6 +56,34 @@ public record FirewallRule(int index, String to, Action action, String from, boo
         return ports.isEmpty() || ports.contains(port);
     }
 
+    /** The address or network the rule is about, without its comment or the (v6) UFW adds. */
+    public String source() {
+        String text = from;
+        int hash = text.indexOf('#');
+        if (hash >= 0) {
+            text = text.substring(0, hash);
+        }
+        return text.replace("(v6)", "").strip();
+    }
+
+    /** What the rule's comment says, or empty: Kubo writes "kubo until SECONDS" on the rules it opens for a time. */
+    public String comment() {
+        int hash = from.indexOf('#');
+        return hash < 0 ? "" : from.substring(hash + 1).strip();
+    }
+
+    /** When a rule Kubo opened for a time closes, or null for a rule that stays. */
+    public java.time.Instant expiresAt() {
+        java.util.regex.Matcher until = java.util.regex.Pattern.compile("kubo until (\\d{9,11})").matcher(comment());
+        return until.find() ? java.time.Instant.ofEpochSecond(Long.parseLong(until.group(1))) : null;
+    }
+
+    /** True when the rule lets this port in for one address or network, not for anywhere. */
+    public boolean trusts(int port) {
+        return action.letsThrough() && ports.contains(port) && !source().isEmpty()
+                && !source().toLowerCase(Locale.ROOT).startsWith("anywhere");
+    }
+
     /**
      * True when the rule opens this port to anywhere, which is what makes a port reachable from the internet.
      */

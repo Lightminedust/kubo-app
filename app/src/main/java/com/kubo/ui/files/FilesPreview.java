@@ -63,6 +63,11 @@ public final class FilesPreview {
                 com.kubo.ui.logs.LogsPreview.render(output);
                 renderEditor(output, "editor", false);
                 renderEditor(output, "editor-readonly", true);
+                renderView(output, "editor-view-json", "/srv/shop/package.json", PACKAGE_JSON);
+                renderView(output, "editor-view-yaml", "/srv/k8s/shop-api.yaml", MANIFEST);
+                renderView(output, "editor-view-invalid", "/home/xana/docker/compose.yml", composeFile());
+                renderView(output, "editor-view-csv", "/srv/shop/exports/orders.csv", ORDERS_CSV);
+                renderView(output, "editor-view-env", "/srv/shop/.env", SHOP_ENV);
             } catch (IOException e) {
                 e.printStackTrace();
             } finally {
@@ -429,6 +434,7 @@ public final class FilesPreview {
         editor.layout();
         String text = composeFile();
         editor.show(new FileText(path, text, "1726400000.123456789:7412:393221", false, readOnly ? "No write permission" : "", ""));
+        editor.setViewing(false);
         if (!readOnly) {
             editor.type(text.replace("image: postgres:16", "image: postgres:17\n    shm_size: 256mb"));
         }
@@ -441,6 +447,115 @@ public final class FilesPreview {
         editor.shutdown();
         System.out.println("Wrote " + file.toAbsolutePath());
     }
+
+    /** The editor opened on a file it shows for what it holds. */
+    private static void renderView(Path output, String name, String path, String text) throws IOException {
+        FileEditor editor = new FileEditor(null, path);
+        Scene scene = new Scene(editor, 1180, 820, Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        editor.show(new FileText(path, text, "1726400000.123456789:7412:393221", false, "", ""));
+        editor.applyCss();
+        editor.layout();
+        WritableImage image = scene.snapshot(null);
+        Path file = output.resolve(name + ".png");
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        editor.shutdown();
+        System.out.println("Wrote " + file.toAbsolutePath());
+    }
+
+    private static final String PACKAGE_JSON = """
+            {
+              "name": "shop-api",
+              "version": "1.42.0",
+              "private": true,
+              "main": "src/server.js",
+              "scripts": {
+                "start": "node src/server.js",
+                "test": "vitest run",
+                "migrate": "knex migrate:latest"
+              },
+              "engines": { "node": ">=20" },
+              "dependencies": {
+                "express": "^4.21.1",
+                "knex": "^3.1.0",
+                "pg": "^8.13.0",
+                "ioredis": "^5.4.1"
+              },
+              "devDependencies": { "vitest": "^2.1.4" },
+              "deploy": {
+                "replicas": 3,
+                "healthcheck": "/health",
+                "regions": ["fra1", "ams3"],
+                "canary": false,
+                "notes": null
+              }
+            }
+            """;
+
+    private static final String MANIFEST = """
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: shop-api
+              namespace: shop
+              labels: { app: shop-api, tier: backend }
+            spec:
+              replicas: 3
+              selector:
+                matchLabels: { app: shop-api }
+              template:
+                metadata:
+                  labels: { app: shop-api }
+                spec:
+                  containers:
+                    - name: api
+                      image: ghcr.io/acme/shop-api:1.42
+                      ports:
+                        - containerPort: 3000
+                      env:
+                        - name: NODE_ENV
+                          value: production
+                      resources:
+                        limits: { cpu: 500m, memory: 512Mi }
+            ---
+            apiVersion: v1
+            kind: Service
+            metadata:
+              name: shop-api
+              namespace: shop
+            spec:
+              selector: { app: shop-api }
+              ports:
+                - port: 80
+                  targetPort: 3000
+            """;
+
+    private static final String ORDERS_CSV = """
+            id,customer,email,total,currency,paid,created_at
+            77120,Nadia Uwase,nadia@example.com,129.90,EUR,true,2026-11-18 09:12
+            77119,Tom Keller,tom@example.com,24.50,EUR,true,2026-11-18 08:57
+            77118,"Smith, Anna",anna@example.com,310.00,EUR,false,2026-11-18 08:41
+            77117,Jean Habimana,jean@example.com,58.20,EUR,true,2026-11-18 08:02
+            77116,Lea Martin,,12.00,EUR,true,2026-11-17 23:44
+            77115,Omar Diallo,omar@example.com,1499.00,EUR,true,2026-11-17 21:30
+            77114,Sara Moreau,sara@example.com,76.40,EUR,false,2026-11-17 20:18
+            """;
+
+    private static final String SHOP_ENV = """
+            # shop-api, production
+            NODE_ENV=production
+            PORT=3000
+
+            # database
+            DATABASE_URL=postgres://shop:s3cr3t@127.0.0.1:5432/shop
+            DATABASE_POOL=10
+
+            # payments
+            STRIPE_SECRET_KEY=sk_live_51NxExample
+            STRIPE_WEBHOOK_SECRET=whsec_Example
+            CURRENCY="EUR"
+            CANARY=false
+            """;
 
     private static String composeFile() {
         StringBuilder text = new StringBuilder("""

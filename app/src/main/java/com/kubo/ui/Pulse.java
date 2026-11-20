@@ -8,11 +8,8 @@ import javafx.scene.layout.HBox;
 import javafx.util.Duration;
 
 /**
- * The short form of the {@link Journal}, for the places a whole journal would be too much: one line, the
- * braille spinner a terminal turns and what it is waiting for.
- *
- * <p>It belongs beside the thing being waited on, under a field or at the head of a card, so it takes one line
- * and only while it runs. Hidden, it takes no room and its clock is stopped.
+ * One-line loading indicator: a braille spinner and a label. Use it where a full {@link Journal} is too big.
+ * Not managed while stopped; the animation stops when the node is stopped or removed from the scene.
  */
 public final class Pulse extends HBox {
 
@@ -26,13 +23,6 @@ public final class Pulse extends HBox {
     private int frame;
 
     public Pulse() {
-        this(0);
-    }
-
-    /**
-     * @param ignored kept for the places that asked for a line of a given thickness; it is one line of text now
-     */
-    public Pulse(double ignored) {
         super(8);
         getStyleClass().add("pulse");
         spinner.getStyleClass().add("reading-spinner");
@@ -44,8 +34,24 @@ public final class Pulse extends HBox {
             spinner.setText(FRAMES[frame]);
         }));
         spin.setCycleCount(Timeline.INDEFINITE);
+        // Off screen the spinner stops, so a tile redrawn while it waits leaves no clock behind.
+        sceneProperty().addListener((observable, before, scene) -> {
+            if (scene == null) {
+                spin.stop();
+            } else if (running) {
+                spin.play();
+            }
+        });
         setVisible(false);
         setManaged(false);
+    }
+
+    /** A pulse already running, for a tile that waits on its own answer. */
+    public static Pulse waiting(String what) {
+        Pulse pulse = new Pulse();
+        pulse.setText(what);
+        pulse.setRunning(true);
+        return pulse;
     }
 
     /** What it says it is waiting for. */

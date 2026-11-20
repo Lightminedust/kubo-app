@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.ui.files.Transfer.State;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
@@ -74,7 +76,7 @@ final class TransferRow extends VBox {
     void update(double clock) {
         nameLabel.setText(transfer.name);
         sizeLabel.setText(transfer.sizeText());
-        close.setText(transfer.running() ? "CANCEL" : "✕");
+        close.setText(transfer.running() ? t("cancel") : "✕");
         statusLabel.setText(transfer.statusText());
         statusLabel.getStyleClass().setAll("label", switch (transfer.state) {
             case DONE -> "upload-status-done";

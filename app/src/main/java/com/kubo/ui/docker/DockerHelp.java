@@ -1,86 +1,66 @@
 package com.kubo.ui.docker;
 
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 
 /**
- * A card that explains the Docker screen: what each mark means and what each action does, as a small table.
+ * What the Docker screen's marks mean and what each action sends.
  */
-final class DockerHelp extends VBox {
+final class DockerHelp extends KuboCard {
 
     DockerHelp(Runnable onClose) {
-        getStyleClass().addAll("float-card", "help-card");
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setSpacing(14);
-        setPadding(new Insets(24, 30, 24, 28));
+        super(Glyph.Kind.EYE, CYAN, "reading the containers", "each dot is a container, each frame a stack",
+                onClose);
+        setPrefWidth(620);
 
-        Label title = label("READING THE DOCKER SCREEN", "card-title");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("✕");
-        close.getStyleClass().add("ghost-button");
-        close.setFocusTraversable(false);
-        close.setOnAction(event -> onClose.run());
-        HBox header = new HBox(12, title, spacer, close);
-        header.setAlignment(Pos.CENTER_LEFT);
+        section("the dots", null, table(
+                dot(Color.web("#35e0a1")), "running", "up; the particles flow to the daemon",
+                dot(Color.web("#ffb347")), "restarting", "docker is bringing it back",
+                dot(Color.web("#35e8ff")), "paused", "frozen, still in memory",
+                ring(Color.web("#ff5a6e")), "stopped", "exited or dead: a hollow dot",
+                dot(Color.web("#ff2d55")), "open to all", "a port the internet can reach",
+                dot(Color.web("#8a4dff")), "inside only", "a port on a private network"));
 
-        GridPane marks = table("MARK", "MEANS",
-                dot(Color.web("#35e0a1")), "RUNNING — the container is up; a filled dot, particles flow to the daemon",
-                dot(Color.web("#ffb347")), "RESTARTING — Docker is bringing it back up",
-                dot(Color.web("#35e8ff")), "PAUSED — frozen, still in memory",
-                ring(Color.web("#ff5a6e")), "STOPPED / EXITED / DEAD — a hollow dot with a cross",
-                dot(Color.web("#ff2d55")), "A PUBLIC published port — reachable from the internet",
-                dot(Color.web("#8a4dff")), "An INTERNAL port — reachable on a private network only");
+        section("what the buttons send", "every docker command kubo sends is in the log, word for word.", table(
+                null, "start", "docker start",
+                null, "stop", "docker stop",
+                null, "restart", "docker restart",
+                null, "delete", "docker rm -f, asked twice",
+                null, "logs", "docker logs, the last 200 lines",
+                null, "shell", "docker exec, one command at a time"));
 
-        GridPane actions = table("ACTION", "DOES",
-                text("▶ START"), "Starts a stopped container (docker start)",
-                text("⏹ STOP"), "Stops a running container (docker stop)",
-                text("⟳ RESTART"), "Stops then starts it (docker restart)",
-                text("🗑 DELETE"), "Removes the container for good (docker rm -f) — asks twice",
-                text("LOGS"), "The last 200 log lines (docker logs)",
-                text("SHELL"), "Runs one command inside the container (docker exec)");
-
-        Label gauges = label("EACH RUNNING CONTAINER SHOWS CPU (SHARE OF ONE CORE) AND MEMORY GAUGES. THE DAEMON NODE "
-                + "ON THE LEFT SHOWS THE ENGINE VERSION AND HOW MANY CONTAINERS ARE UP.", "card-note");
-        gauges.setWrapText(true);
-        gauges.setMaxWidth(560);
-        Label root = label("ACTIONS MAY NEED ROOT. WHEN THEY DO, KUBO ASKS FOR YOUR SUDO PASSWORD ONCE AND KEEPS IT IN "
-                + "MEMORY FOR THE SESSION, NEVER ON DISK. EVERY DOCKER COMMAND IS LISTED IN THE LOGS.", "card-note");
-        root.setWrapText(true);
-        root.setMaxWidth(560);
-
-        getChildren().addAll(header, label("STATES & PORTS", "series"), marks, label("ACTIONS", "series"), actions,
-                gauges, root);
+        add(locked("some need root", "when docker answers to root only, kubo asks for the sudo password once and "
+                + "keeps it in memory for the session, never on disk."));
     }
 
-    private static GridPane table(String head1, String head2, Object... rows) {
+    private static GridPane table(Object... rows) {
         GridPane grid = new GridPane();
-        grid.setHgap(16);
+        grid.setHgap(12);
         grid.setVgap(7);
-        grid.add(label(head1, "metric-label"), 0, 0);
-        grid.add(label(head2, "metric-label"), 1, 0);
-        for (int i = 0; i < rows.length; i += 2) {
-            int row = i / 2 + 1;
-            Object mark = rows[i];
-            if (mark instanceof javafx.scene.Node node) {
-                HBox box = new HBox(node);
-                box.setAlignment(Pos.CENTER_LEFT);
-                box.setMinWidth(70);
+        for (int i = 0; i < rows.length; i += 3) {
+            int row = i / 3;
+            if (rows[i] instanceof Node mark) {
+                HBox box = new HBox(mark);
+                box.setAlignment(Pos.CENTER);
+                box.setMinWidth(18);
                 grid.add(box, 0, row);
             }
-            Label text = label((String) rows[i + 1], "card-note");
-            text.setWrapText(true);
-            text.setMaxWidth(470);
-            grid.add(text, 1, row);
+            Label name = new Label((String) rows[i + 1]);
+            name.getStyleClass().add("ktile-title");
+            name.setMinWidth(110);
+            grid.add(name, 1, row);
+            Label what = line((String) rows[i + 2]);
+            if (rows[i] == null) {
+                what.getStyleClass().setAll("label", "kfact-value");
+            }
+            grid.add(what, 2, row);
         }
         return grid;
     }
@@ -94,15 +74,5 @@ final class DockerHelp extends VBox {
         circle.setFill(Color.TRANSPARENT);
         circle.setStroke(color);
         return circle;
-    }
-
-    private static Label text(String value) {
-        return label(value, "mono");
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
     }
 }

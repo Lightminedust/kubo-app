@@ -2,6 +2,8 @@ package com.kubo.connection;
 
 import java.io.IOException;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * The answer on a system where Kubo has no way to encrypt a secret for one account only.
  *
@@ -21,8 +23,8 @@ public final class NoSecrets implements SessionStore.Protection {
 
     @Override
     public String explanation() {
-        return "This system has no per-account encryption Kubo can use, so passwords are never written to disk. "
-                + "Key files are still remembered by their path.";
+        return t("This system has no per-account encryption Kubo can use, so passwords are never written to disk. "
+                + "Key files are still remembered by their path.");
     }
 
     @Override

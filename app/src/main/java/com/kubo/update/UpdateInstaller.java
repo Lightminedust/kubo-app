@@ -43,7 +43,7 @@ public final class UpdateInstaller {
             throw new IOException("A graphical package installer (pkexec) is required. The downloaded package is in " + directory);
         Path target = build.kind().portable() ? portableRoot(build) : build.launcher().getParent();
         Path staging = null;
-        Path stagedApp = directory; // unused for native installers
+        Path stagedApp = directory; // replaced below for a portable build
         Path backup = directory;
         try {
             if (build.kind().portable()) {

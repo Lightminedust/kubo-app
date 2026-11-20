@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.files.FileBrowser;
 import com.kubo.files.FileCommands;
@@ -75,19 +77,26 @@ public final class FileEditor extends StackPane {
     });
 
     private final TextArea area = new TextArea();
+    /** What the file can also be shown as, when its name says: a tree, columns, or names and values. */
+    private final java.util.Optional<com.kubo.ui.StructuredView.Format> format;
+    private final StackPane viewHolder = new StackPane();
+    private final javafx.scene.control.ToggleGroup modeGroup = new javafx.scene.control.ToggleGroup();
+    private final javafx.scene.control.ToggleButton viewMode = new javafx.scene.control.ToggleButton(t("view"));
+    private final javafx.scene.control.ToggleButton textMode = new javafx.scene.control.ToggleButton(t("text"));
+    private HBox textBody;
     private final Canvas gutter = new Canvas();
     private final Canvas minimap = new Canvas();
     private final Canvas sparks = new Canvas(220, 150);
     private final Label sizeBadge = badge("—");
-    private final Label endingBadge = badge("LF");
-    private final Label encodingBadge = badge("UTF-8");
+    private final Label endingBadge = badge("lf");
+    private final Label encodingBadge = badge("utf-8");
     private final Label readOnlyBadge = badge("");
-    private final Label statusLabel = label("READING…", "editor-status");
-    private final Label positionLabel = label("LN 1, COL 1", "editor-status");
+    private final Label statusLabel = label(t("reading…"), "editor-status");
+    private final Label positionLabel = label(t("ln 1, col 1"), "editor-status");
     private final Label linesLabel = label("", "editor-status");
     private final TextField findField = new TextField();
-    private final Button saveButton = new Button("SAVE");
-    private final Button reloadButton = new Button("RELOAD");
+    private final Button saveButton = new Button(t("save"));
+    private final Button reloadButton = new Button(t("reload"));
     private final HBox conflictBar;
     private final VBox messageCard = new VBox(8);
     private final VBox loadingCard;
@@ -125,6 +134,7 @@ public final class FileEditor extends StackPane {
         this.browser = browser;
         this.path = path;
         this.name = RemoteEntry.folder(path).name();
+        this.format = com.kubo.ui.StructuredView.formatOf(name);
         this.lineHeight = measureLineHeight();
         getStyleClass().add("editor-view");
 
@@ -135,7 +145,11 @@ public final class FileEditor extends StackPane {
 
         Pane gutterPane = canvasPane(gutter, 62, this::drawGutter);
         Pane minimapPane = canvasPane(minimap, 104, this::drawMinimap);
-        HBox body = new HBox(gutterPane, area, minimapPane);
+        textBody = new HBox(gutterPane, area, minimapPane);
+        viewHolder.setPadding(new Insets(4, 40, 8, 36));
+        viewHolder.setVisible(false);
+        viewHolder.setManaged(false);
+        StackPane body = new StackPane(textBody, viewHolder);
 
         conflictBar = buildConflictBar();
         VBox top = new VBox(buildHeader(), buildInfoRow(), conflictBar);
@@ -143,7 +157,7 @@ public final class FileEditor extends StackPane {
         HBox bar = new HBox(22, positionLabel, linesLabel);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        bar.getChildren().addAll(spacer, label("CTRL+S SAVE  ·  CTRL+F FIND  ·  F3 NEXT  ·  TAB INSERTS A TAB",
+        bar.getChildren().addAll(spacer, label(t("ctrl+s save  ·  ctrl+f find  ·  f3 next  ·  tab inserts a tab"),
                 "editor-status"));
         bar.getStyleClass().add("editor-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -152,7 +166,7 @@ public final class FileEditor extends StackPane {
         layout.setTop(top);
         layout.setBottom(bar);
 
-        loadingCard = new VBox(4, sparks, label("READING " + path, "mono-muted"));
+        loadingCard = new VBox(4, sparks, label(t("reading {0}", path), "mono-muted"));
         loadingCard.setAlignment(Pos.CENTER);
         loadingCard.setMouseTransparent(true);
         messageCard.getStyleClass().add("chooser-card");
@@ -247,16 +261,16 @@ public final class FileEditor extends StackPane {
             onClose.run();
             return;
         }
-        Button save = primary("SAVE AND CLOSE", () -> {
+        Button save = primary(t("save and close"), () -> {
             hideDialog();
             closeAfterSave = true;
             save(false);
         });
-        Button discard = danger("DISCARD", () -> {
+        Button discard = danger(t("discard"), () -> {
             hideDialog();
             onClose.run();
         });
-        showDialog("UNSAVED CHANGES", name + " HAS CHANGES THAT ARE NOT ON THE SERVER YET.", save, discard);
+        showDialog(t("unsaved changes"), t("{0} has changes that are not on the server yet.", name), save, discard);
     }
 
     public void shutdown() {
@@ -277,8 +291,8 @@ public final class FileEditor extends StackPane {
             area.clear();
             savedText = "";
             area.setDisable(true);
-            showMessage("CANNOT OPEN THIS FILE", text.error());
-            setStatus(text.error().lines().findFirst().orElse("").toUpperCase(Locale.ROOT), "editor-status-error");
+            showMessage(t("cannot open this file"), text.error());
+            setStatus(text.error().lines().findFirst().orElse(""), "editor-status-error");
             refreshState();
             return;
         }
@@ -291,18 +305,43 @@ public final class FileEditor extends StackPane {
         area.setScrollTop(0);
         area.setEditable(!text.readOnly());
         if (binary) {
-            showMessage("BINARY FILE", "KUBO ONLY EDITS TEXT. THIS FILE IS SHOWN IN THE TREE BUT NOT OPENED HERE.");
+            showMessage(t("binary file"), t("kubo only edits text. this file is shown in the tree but not opened here."));
         } else {
             messageCard.setVisible(false);
         }
-        endingBadge.setText(text.crlf() ? "CRLF" : "LF");
-        readOnlyBadge.setText(text.readOnly() ? "READ ONLY  ·  " + text.readOnlyReason().toUpperCase(Locale.ROOT) : "");
+        endingBadge.setText(text.crlf() ? "crlf" : "lf");
+        readOnlyBadge.setText(text.readOnly() ? t("read only  ·  {0}", t(text.readOnlyReason())) : "");
         readOnlyBadge.setVisible(text.readOnly());
         readOnlyBadge.setManaged(text.readOnly());
         analyzeChanges();
-        setStatus("OPENED " + CLOCK.format(Instant.now()), "editor-status");
+        setStatus(t("opened {0}", CLOCK.format(Instant.now())), "editor-status");
         refreshState();
-        Platform.runLater(area::requestFocus);
+        // A file Kubo can show for what it holds opens that way: the text is one click away to edit it.
+        if (format.isPresent() && !binary) {
+            setViewing(true);
+        } else {
+            Platform.runLater(area::requestFocus);
+        }
+    }
+
+    /** Shows the file for what it holds, or as text to edit; the view is built from the text as it is now. */
+    void setViewing(boolean viewing) {
+        if (format.isEmpty()) {
+            return;
+        }
+        (viewing ? viewMode : textMode).setSelected(true);
+        if (viewing) {
+            viewHolder.getChildren().setAll(new com.kubo.ui.StructuredView(format.get(), area.getText()));
+        } else {
+            viewHolder.getChildren().clear();
+            Platform.runLater(area::requestFocus);
+        }
+        viewHolder.setVisible(viewing);
+        viewHolder.setManaged(viewing);
+        textBody.setVisible(!viewing);
+        textBody.setManaged(!viewing);
+        findField.setVisible(!viewing);
+        findField.setManaged(!viewing);
     }
 
     /**
@@ -324,7 +363,7 @@ public final class FileEditor extends StackPane {
         }
         String text = area.getText();
         saving = true;
-        setStatus("SAVING…", "editor-status");
+        setStatus(t("saving…"), "editor-status");
         refreshState();
         startAnimation();
         worker.execute(() -> {
@@ -341,7 +380,7 @@ public final class FileEditor extends StackPane {
             version = FileCommands.parseVersion(result).orElse(version);
             conflictBar.setVisible(false);
             conflictBar.setManaged(false);
-            setStatus("SAVED " + CLOCK.format(Instant.now()), "editor-status-ok");
+            setStatus(t("saved {0}", CLOCK.format(Instant.now())), "editor-status-ok");
             savedFlash = clock;
             startAnimation();
             analyzeChanges();
@@ -353,22 +392,22 @@ public final class FileEditor extends StackPane {
             closeAfterSave = false;
             conflictBar.setVisible(true);
             conflictBar.setManaged(true);
-            setStatus("NOT SAVED: CHANGED ON THE SERVER", "editor-status-error");
+            setStatus(t("not saved: changed on the server"), "editor-status-error");
         } else {
             closeAfterSave = false;
-            setStatus("NOT SAVED: " + FileCommands.problem(result).lines().findFirst().orElse("")
-                    .toUpperCase(Locale.ROOT), "editor-status-error");
+            setStatus(t("not saved: {0}", FileCommands.problem(result).lines().findFirst().orElse(""))
+                    , "editor-status-error");
         }
         refreshState();
     }
 
     private void reload() {
         if (isDirty()) {
-            Button reload = danger("RELOAD", () -> {
+            Button reload = danger(t("reload"), () -> {
                 hideDialog();
                 load();
             });
-            showDialog("RELOAD FROM THE SERVER?", "YOUR CHANGES TO " + name + " WILL BE LOST.", reload);
+            showDialog(t("reload from the server?"), t("your changes to {0} will be lost.", name), reload);
         } else {
             load();
         }
@@ -384,9 +423,9 @@ public final class FileEditor extends StackPane {
         boolean showsDirty = statusLabel.getStyleClass().contains("editor-status-dirty");
         boolean showsError = statusLabel.getStyleClass().contains("editor-status-error");
         if (dirty && !saving && !showsDirty && !showsError) {
-            setStatus("● MODIFIED  ·  CTRL+S TO SAVE", "editor-status-dirty");
+            setStatus(t("● modified  ·  ctrl+s to save"), "editor-status-dirty");
         } else if (!dirty && showsDirty) {
-            setStatus("NO UNSAVED CHANGE", "editor-status");
+            setStatus(t("no unsaved change"), "editor-status");
         }
         onTitle.accept((dirty ? "● " : "") + name);
     }
@@ -400,7 +439,7 @@ public final class FileEditor extends StackPane {
         loading = value;
         loadingCard.setVisible(value);
         if (value) {
-            setStatus("READING…", "editor-status");
+            setStatus(t("reading…"), "editor-status");
             messageCard.setVisible(false);
             startAnimation();
         }
@@ -422,7 +461,7 @@ public final class FileEditor extends StackPane {
         Label note = label(text, "card-note");
         note.setWrapText(true);
         note.setMaxWidth(360);
-        Button cancel = new Button("CANCEL");
+        Button cancel = new Button(t("cancel"));
         cancel.getStyleClass().add("ghost-button");
         cancel.setOnAction(event -> {
             closeAfterSave = false;
@@ -514,7 +553,7 @@ public final class FileEditor extends StackPane {
             }
         }
         lineStarts = starts;
-        linesLabel.setText(count + (count == 1 ? " LINE" : " LINES"));
+        linesLabel.setText(count == 1 ? t("1 line") : t("{0} lines", count));
         updatePosition();
     }
 
@@ -569,7 +608,7 @@ public final class FileEditor extends StackPane {
     private void updatePosition() {
         int caret = Math.min(area.getCaretPosition(), area.getLength());
         int line = lineOf(caret);
-        positionLabel.setText("LN " + (line + 1) + ", COL " + (caret - lineStarts[line] + 1));
+        positionLabel.setText(t("ln {0}, col {1}", line + 1, caret - lineStarts[line] + 1));
     }
 
     // Drawing
@@ -708,7 +747,7 @@ public final class FileEditor extends StackPane {
         gc.setFont(SMALL_FONT);
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setTextBaseline(VPos.CENTER);
-        gc.fillText("READING", cx, cy + 58);
+        gc.fillText(t("reading"), cx, cy + 58);
         gc.setGlobalAlpha(1);
     }
 
@@ -736,7 +775,7 @@ public final class FileEditor extends StackPane {
         HBox brand = new HBox(wordmark);
         brand.setAlignment(Pos.BOTTOM_LEFT);
 
-        Label kicker = label("EDIT.SCOPE", "series");
+        Label kicker = label(t("edit.scope"), "series");
         Label title = label(name, "files-title");
         Label pathLabel = label(path, "mono-muted");
         VBox names = new VBox(1, title, pathLabel);
@@ -744,7 +783,7 @@ public final class FileEditor extends StackPane {
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         findField.getStyleClass().add("find-field");
-        findField.setPromptText("find  (ctrl+f)");
+        findField.setPromptText(t("find  (ctrl+f)"));
         findField.setOnAction(event -> find(false));
         findField.textProperty().addListener((observable, previous, text) -> findField.getStyleClass().remove("find-missing"));
 
@@ -754,6 +793,21 @@ public final class FileEditor extends StackPane {
         saveButton.setOnAction(event -> save(false));
 
         HBox header = new HBox(20, brand, kicker, names, spacer, findField, reloadButton, saveButton);
+        if (format.isPresent()) {
+            for (javafx.scene.control.ToggleButton mode : new javafx.scene.control.ToggleButton[]{viewMode, textMode}) {
+                mode.getStyleClass().add("kfilter");
+                mode.setFocusTraversable(false);
+                mode.setToggleGroup(modeGroup);
+            }
+            textMode.setSelected(true);
+            viewMode.setOnAction(event -> setViewing(true));
+            textMode.setOnAction(event -> setViewing(false));
+            javafx.scene.control.Tooltip.install(viewMode, new javafx.scene.control.Tooltip(
+                    t("the file shown as {0}: what it holds, folded and coloured", format.get().word())));
+            HBox modes = new HBox(4, viewMode, textMode);
+            modes.setAlignment(Pos.CENTER_LEFT);
+            header.getChildren().add(header.getChildren().indexOf(findField), modes);
+        }
         header.setAlignment(Pos.CENTER_LEFT);
         header.setPadding(new Insets(20, 40, 8, 36));
         return header;
@@ -772,12 +826,12 @@ public final class FileEditor extends StackPane {
     }
 
     private HBox buildConflictBar() {
-        Label text = label("THE FILE CHANGED ON THE SERVER SINCE YOU OPENED IT. SAVING NOW WOULD ERASE THOSE CHANGES.",
+        Label text = label(t("the file changed on the server since you opened it. saving now would erase those changes."),
                 "card-problem");
         text.setWrapText(true);
         HBox.setHgrow(text, Priority.ALWAYS);
-        Button overwrite = danger("OVERWRITE WITH MINE", () -> save(true));
-        Button reload = new Button("RELOAD THEIRS");
+        Button overwrite = danger(t("overwrite with mine"), () -> save(true));
+        Button reload = new Button(t("reload theirs"));
         reload.getStyleClass().add("ghost-button");
         reload.setOnAction(event -> reload());
         HBox bar = new HBox(18, text, reload, overwrite);

@@ -1,5 +1,7 @@
 package com.kubo.model.packages;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.List;
 import java.util.Locale;
 
@@ -23,7 +25,7 @@ public enum ServiceRisk {
      * not the one being restarted. What does not survive is a configuration it refuses to start with, and that
      * only shows at the next connection.
      */
-    CUTS_THE_WAY_IN("MAY CLOSE THE WAY IN",
+    CUTS_THE_WAY_IN("may close the way in",
             "Kubo is connected through this. The session open now will very likely survive, but if the "
                     + "service will not come back up, nothing new can connect and the way in is your "
                     + "provider's console."),
@@ -31,7 +33,7 @@ public enum ServiceRisk {
     /**
      * Restarting this shakes things that everything else is standing on.
      */
-    SHAKES_THE_MACHINE("THE MACHINE LEANS ON THIS",
+    SHAKES_THE_MACHINE("the machine leans on this",
             "Much of the system talks through this. Restarting it while things are running can leave other "
                     + "services in a state only a reboot clears."),
 
@@ -58,12 +60,12 @@ public enum ServiceRisk {
 
     /** A short word for the row, empty for an ordinary service. */
     public String badge() {
-        return badge;
+        return t(badge);
     }
 
     /** What to put in front of somebody before they press it, empty when there is nothing to say. */
     public String warning() {
-        return warning;
+        return t(warning);
     }
 
     /** True when this one should be asked about rather than done. */

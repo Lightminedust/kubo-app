@@ -31,6 +31,8 @@ public final class DockerService {
     private final CommandService commands;
     private final Privilege privilege;
     private boolean needsRoot;
+    /** The daemon refused this account at detection: root reaches it once root is turned on, even later. */
+    private boolean deniedAsUser;
 
     public DockerService(SshConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
@@ -44,6 +46,7 @@ public final class DockerService {
      */
     public DockerStatus detect() {
         DockerStatus asUser = DockerCommands.parseStatus(run(DockerCommands.STATUS).output(), false);
+        deniedAsUser = asUser.availability() == DockerStatus.Availability.NO_PERMISSION;
         if (asUser.availability() != DockerStatus.Availability.NO_PERMISSION || !privilege.available()
                 || privilege.needsPassword()) {
             needsRoot = false;
@@ -55,7 +58,24 @@ public final class DockerService {
     }
 
     public boolean needsRoot() {
-        return needsRoot;
+        return needsRoot || rootNowReaches();
+    }
+
+    /**
+     * True when the daemon refused this account and nothing reaches it yet: root is not on. Whatever lists
+     * containers then says so, rather than showing a server with none.
+     */
+    public boolean hiddenWithoutRoot() {
+        return deniedAsUser && !needsRoot();
+    }
+
+    /**
+     * True when the daemon refused this account and root has been turned on since. Detection runs once, when a
+     * window opens; root is often turned on after that, and the containers must appear then, not at the next
+     * window.
+     */
+    private boolean rootNowReaches() {
+        return deniedAsUser && privilege.available() && !privilege.needsPassword();
     }
 
     /**
@@ -158,7 +178,7 @@ public final class DockerService {
     /** A command somebody typed to run inside a container: logged as typed. */
     public CommandEntry exec(String id, String command) {
         String line = DockerCommands.exec(id, command);
-        return needsRoot ? runAsRoot(line, ACTION_TIMEOUT, true) : run(line, ACTION_TIMEOUT, true);
+        return needsRoot() ? runAsRoot(line, ACTION_TIMEOUT, true) : run(line, ACTION_TIMEOUT, true);
     }
 
     /**
@@ -199,7 +219,7 @@ public final class DockerService {
     }
 
     private CommandEntry docker(String command, Duration timeout) {
-        return needsRoot ? runAsRoot(command, timeout) : run(command, timeout);
+        return needsRoot() ? runAsRoot(command, timeout) : run(command, timeout);
     }
 
     private CommandEntry run(String command) {
