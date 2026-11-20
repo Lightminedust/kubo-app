@@ -185,8 +185,12 @@ class SshConnectionIntegrationTest {
                 connection.closeTunnel(tunnel);
                 assertTrue(connection.tunnels().isEmpty());
                 assertFalse(tunnel.open());
-                assertThrows(IOException.class, () -> new java.net.Socket(java.net.InetAddress.getLoopbackAddress(),
-                        tunnel.localPort()).close());
+                // The port is given back: it can be taken again here. Connecting to it to see a refusal is not
+                // reliable on Linux, where a freed loopback port can be reused or even connect to itself.
+                try (java.net.ServerSocket again = new java.net.ServerSocket(tunnel.localPort(), 1,
+                        java.net.InetAddress.getLoopbackAddress())) {
+                    assertEquals(tunnel.localPort(), again.getLocalPort());
+                }
             }
         }
     }
