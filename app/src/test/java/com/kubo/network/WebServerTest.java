@@ -76,7 +76,6 @@ class WebServerTest {
 
         assertTrue(one.contains("Caddy"), one);
         assertTrue(one.contains("not Nginx"), one);
-        assertTrue(one.contains("Nothing here is broken"), one);
 
         String two = WebServer.noteFor(WebServer.parse("HAVE caddy\nHAVE haproxy"));
         assertTrue(two.contains("Caddy and HAProxy"), two);

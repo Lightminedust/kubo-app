@@ -1,5 +1,7 @@
 package com.kubo.ui.redis;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.redis.RedisKey;
 import com.kubo.model.redis.RedisType;
 import com.kubo.model.redis.RedisValue;
@@ -22,8 +24,8 @@ final class RedisKeyDialog extends KuboCard {
     }
 
     private final Choice<RedisType> type;
-    private final Field name = Field.text("its name", "user:1002:session", "");
-    private final Field ttl = Field.text("expires after, in seconds", "never", "");
+    private final Field name = Field.text("name", "user:1002:session", "");
+    private final Field ttl = Field.text("ttl (s)", "never", "");
     private final TextArea editor = new TextArea();
     private final Field editorField = new Field(null, editor);
     private final boolean replaceMode;
@@ -36,18 +38,17 @@ final class RedisKeyDialog extends KuboCard {
 
     RedisKeyDialog(Request preset, boolean replaceMode,
                    BiConsumer<Request, java.util.function.Consumer<String>> onCreate, Runnable onCancel) {
-        super(Glyph.Kind.KEY, RED, replaceMode ? "change the value" : preset == null ? "new key" : "import json",
-                replaceMode ? "the whole value is written again" : preset == null ? "a value of any kind redis keeps"
-                        : "read what is in the file before it is written", onCancel);
+        super(Glyph.Kind.KEY, RED, replaceMode ? t("change the value") : preset == null ? t("new key") : t("import json"),
+                "", onCancel);
         this.replaceMode = replaceMode;
         setPrefWidth(620);
 
         type = new Choice<>(List.of(
-                new Option<>(RedisType.STRING, Glyph.Kind.FILE, "string", "text or json", Kinds.STRING),
-                new Option<>(RedisType.HASH, Glyph.Kind.BOX, "hash", "named fields", Kinds.HASH),
-                new Option<>(RedisType.LIST, Glyph.Kind.LOG, "list", "in order", Kinds.LIST),
-                new Option<>(RedisType.SET, Glyph.Kind.PACKAGE, "set", "unique members", Kinds.SET),
-                new Option<>(RedisType.ZSET, Glyph.Kind.PULSE, "sorted set", "members by score", Kinds.ZSET)),
+                new Option<>(RedisType.STRING, Glyph.Kind.FILE, "string", t("text or json"), Kinds.STRING),
+                new Option<>(RedisType.HASH, Glyph.Kind.BOX, "hash", t("named fields"), Kinds.HASH),
+                new Option<>(RedisType.LIST, Glyph.Kind.LOG, "list", t("in order"), Kinds.LIST),
+                new Option<>(RedisType.SET, Glyph.Kind.PACKAGE, "set", t("each one once"), Kinds.SET),
+                new Option<>(RedisType.ZSET, Glyph.Kind.PULSE, "sorted set", t("ordered by a score"), Kinds.ZSET)),
                 preset == null ? RedisType.STRING : preset.type(), this::updateHint);
 
         editor.setPrefSize(540, 200);
@@ -63,16 +64,16 @@ final class RedisKeyDialog extends KuboCard {
         HBox names = new HBox(10, name, ttl);
         HBox.setHgrow(name, Priority.ALWAYS);
         ttl.setPrefWidth(190);
-        section("the key", "a ttl of nothing keeps it until somebody deletes it.", names);
-        section("its kind", null, type);
-        section("its value", null, editorField);
+        section(t("the key"), names);
+        section(t("its kind"), type);
+        section(t("its value"), editorField);
         if (replaceMode) {
             name.input().setDisable(true);
             ttl.input().setDisable(true);
             type.setDisable(true);
         }
         updateHint(type.chosen());
-        submit = primary(replaceMode ? "save the value" : "create the key", () -> submit(onCreate));
+        submit = primary(replaceMode ? t("save the value") : t("create the key"), () -> submit(onCreate));
         Platform.runLater(() -> (replaceMode ? editor : name.input()).requestFocus());
     }
 
@@ -89,12 +90,12 @@ final class RedisKeyDialog extends KuboCard {
         try {
             String key = name.text().strip();
             if (key.isEmpty()) {
-                name.say("a name first", false);
+                name.say(t("a name first"), false);
                 return;
             }
             long seconds = ttl.text().isBlank() ? RedisKey.PERSISTENT : Long.parseLong(ttl.text().strip());
             if (seconds == 0 || seconds < RedisKey.PERSISTENT) {
-                ttl.say("more than 0, or nothing to keep it", false);
+                ttl.say("> 0", false);
                 return;
             }
             RedisValue value = parse(type.chosen(), editor.getText());
@@ -106,7 +107,7 @@ final class RedisKeyDialog extends KuboCard {
                 }
             });
         } catch (NumberFormatException e) {
-            ttl.say("a number of seconds", false);
+            ttl.say(t("a number of seconds"), false);
         } catch (IllegalArgumentException e) {
             editorField.say(e.getMessage(), false);
         }
@@ -125,12 +126,12 @@ final class RedisKeyDialog extends KuboCard {
                 int split = raw.indexOf('=');
                 if (split <= 0) {
                     throw new IllegalArgumentException(type == RedisType.HASH
-                            ? "one field = value pair per line" : "one score = member pair per line");
+                            ? t("field = value") : t("score = member"));
                 }
                 String first = raw.substring(0, split).strip();
                 String second = raw.substring(split + 1).strip();
                 if (first.isEmpty() || second.isEmpty()) {
-                    throw new IllegalArgumentException("both sides of = are needed");
+                    throw new IllegalArgumentException("x = y");
                 }
                 entries.add(type == RedisType.HASH ? new RedisValue.Entry(first, second)
                         : new RedisValue.Entry(second, first));
@@ -139,14 +140,14 @@ final class RedisKeyDialog extends KuboCard {
             }
         }
         if (entries.isEmpty()) {
-            throw new IllegalArgumentException("at least one line");
+            throw new IllegalArgumentException(t("at least one line"));
         }
         if (type == RedisType.ZSET) {
             for (RedisValue.Entry entry : entries) {
                 try {
                     Double.parseDouble(entry.second());
                 } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("every score is a number");
+                    throw new IllegalArgumentException(t("the score is a number"));
                 }
             }
         }
@@ -155,11 +156,11 @@ final class RedisKeyDialog extends KuboCard {
 
     private void updateHint(RedisType selected) {
         editor.setPromptText(switch (selected) {
-            case STRING -> "text or json, kept exactly as it is";
-            case HASH -> "field = value, one a line";
-            case LIST -> "one item a line, in order";
-            case SET -> "one member a line";
-            case ZSET -> "score = member, one a line";
+            case STRING -> t("text or json");
+            case HASH -> t("field = value");
+            case LIST -> t("one per line");
+            case SET -> t("one per line");
+            case ZSET -> t("score = member");
             default -> "";
         });
         editorField.say("", true);
@@ -183,7 +184,7 @@ final class RedisKeyDialog extends KuboCard {
         type.setDisable(busy || replaceMode);
         editor.setDisable(busy);
         if (busy) {
-            say(Tone.WORKING, "writing to redis");
+            say(Tone.WORKING, t("writing to redis"));
         } else {
             say(Tone.NOTE, "");
         }

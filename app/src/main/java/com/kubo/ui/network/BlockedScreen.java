@@ -116,7 +116,7 @@ final class BlockedScreen extends VBox {
             resort();
         });
         search.getStyleClass().add("kfind");
-        search.setPromptText("an address, a range or a jail");
+        search.setPromptText("filter");
         search.setPrefColumnCount(20);
         search.textProperty().addListener((observable, before, text) -> applyFilter());
 
@@ -134,9 +134,6 @@ final class BlockedScreen extends VBox {
                 drawDetail(chosen));
         VBox.setVgrow(table, Priority.ALWAYS);
 
-        activeStat.setTip("held out at this moment: click to show only them");
-        returningStat.setTip("banned before, and back again: somebody who has decided to get in");
-        allStat.setTip("everything fail2ban and the firewall remember");
         HBox stats = new HBox(10, activeStat, returningStat, allStat);
         Region sortGap = new Region();
         HBox.setHgrow(sortGap, Priority.ALWAYS);
@@ -185,7 +182,7 @@ final class BlockedScreen extends VBox {
      * firewall rules. An empty table for four seconds looks just like a server with nothing to show.
      */
     void reading(boolean yes) {
-        reading.setText("asking what this server shut out");
+        reading.setText("reading");
         reading.setRunning(yes);
     }
 
@@ -279,7 +276,6 @@ final class BlockedScreen extends VBox {
         detail.getChildren().clear();
         if (blocked == null) {
             detailTile.setTag("");
-            detail.getChildren().add(muted("pick an address to see who owns it and let it go"));
             return;
         }
         Color colour = colour(blocked);
@@ -306,7 +302,7 @@ final class BlockedScreen extends VBox {
                 : WHEN.format(blocked.bannedAt()), null));
         detail.getChildren().add(fact("lets go", letsGo(blocked), null));
         WhoisSummary owner = owners.get(blocked.address());
-        detail.getChildren().add(fact("owner", owner == null ? "not asked, or no whois on the server"
+        detail.getChildren().add(fact("owner", owner == null ? "—"
                 : owner.line(), null));
         detail.getChildren().add(fact("range", blocked.neighbourhood(), null));
 
@@ -319,8 +315,7 @@ final class BlockedScreen extends VBox {
         if (!blocked.active()) {
             actions.getChildren().add(muted("already let go"));
         } else if (blocked.source() != BlockedAddress.Source.FAIL2BAN) {
-            actions.getChildren().add(KuboCard.locked("a firewall rule", "this one is a rule, not a ban: the "
-                    + "firewall card removes rules"));
+            actions.getChildren().add(KuboCard.locked("a firewall rule", null));
         } else {
             Button release = bar(releasing.contains(blocked.address()) ? "letting go…" : "let it go",
                     event -> release(blocked));

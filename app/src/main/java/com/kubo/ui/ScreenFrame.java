@@ -58,7 +58,7 @@ public class ScreenFrame extends StackPane {
         software.setGraphic(Glyph.of(Glyph.Kind.DOWNLOAD, 15, KuboCard.CYAN));
         software.getStyleClass().add("kicon-button");
         software.setFocusTraversable(false);
-        Tooltip.install(software, new Tooltip("add software to this server"));
+        Tooltip.install(software, new Tooltip("software"));
         software.setVisible(false);
         software.setManaged(false);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
@@ -109,8 +109,15 @@ public class ScreenFrame extends StackPane {
         software.setManaged(open != null);
     }
 
+    /** A small button that asks for root the way the one in the bar does, for a state that needs it. */
+    public Button askRoot() {
+        return KuboCard.small("root", () -> rootSlot.getChildren().stream()
+                .filter(RootButton.class::isInstance).map(RootButton.class::cast).findFirst()
+                .ifPresent(RootButton::fire));
+    }
+
     /** Puts the root button in the bar. */
-    public void setRootSession(RootSession session, BiConsumer<Privilege.Command, Consumer<Boolean>> verify,
+    public void setRootSession(RootSession session, BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verify,
                                Runnable onChange) {
         if (session == null) {
             return;
@@ -135,17 +142,16 @@ public class ScreenFrame extends StackPane {
      * Lays the journal over the screen until its first reading is in: call before the first read starts.
      *
      * @param who    user@host
-     * @param reason what is being read, in a line
      * @param words  what each of the screen's commands asks, in a few words, or null for one not worth a line
      */
     public void openJournal(com.kubo.command.CommandService commands, com.kubo.command.CommandService.Origin origin,
-                            String who, String reason, java.util.function.Function<String, String> words) {
+                            String who, java.util.function.Function<String, String> words) {
         if (journal == null) {
             journal = new Journal(words);
             // Over the page, under any card.
             getChildren().add(1, journal);
         }
-        journal.opening(commands, who, reason, origin);
+        journal.opening(commands, who, origin);
     }
 
     /** The first reading failed: the journal's last line says why. */
@@ -156,13 +162,13 @@ public class ScreenFrame extends StackPane {
     }
 
     /** Only for the previews: the journal part way through the first reading. */
-    public void journalForPreview(String who, String reason, java.util.function.Function<String, String> words,
+    public void journalForPreview(String who, java.util.function.Function<String, String> words,
                                   java.util.List<com.kubo.command.CommandEntry> answered) {
         if (journal == null) {
             journal = new Journal(words);
             getChildren().add(1, journal);
         }
-        journal.showForPreview("reading", who, reason, answered);
+        journal.showForPreview("reading", who, answered);
     }
 
     // The row of actions

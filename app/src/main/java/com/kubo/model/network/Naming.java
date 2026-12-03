@@ -1,6 +1,7 @@
 package com.kubo.model.network;
 
 import com.kubo.model.docker.DockerNetwork;
+import com.kubo.model.docker.PortMapping;
 import com.kubo.model.server.ListeningPort;
 
 import java.util.ArrayList;
@@ -43,18 +44,68 @@ public final class Naming {
     private record Bridge(String link, String label, long network, long mask, boolean ipv6) {
     }
 
+    /** The Docker network a bridge carries, as Docker names it, and the containers on it. */
+    private record Carried(String name, List<String> containers) {
+    }
+
     private final List<String> ownAddresses;
     private final List<Bridge> bridges;
     private final String mainLink;
+    private final Map<String, Carried> carried;
+    private final Map<String, List<PortMapping>> ports;
 
-    private Naming(List<String> ownAddresses, List<Bridge> bridges, String mainLink) {
+    private Naming(List<String> ownAddresses, List<Bridge> bridges, String mainLink, Map<String, Carried> carried,
+                   Map<String, List<PortMapping>> ports) {
         this.ownAddresses = ownAddresses;
         this.bridges = bridges;
         this.mainLink = mainLink;
+        this.carried = carried;
+        this.ports = ports;
     }
 
     public static Naming none() {
-        return new Naming(List.of(), List.of(), "");
+        return new Naming(List.of(), List.of(), "", Map.of(), Map.of());
+    }
+
+    /**
+     * The same, keeping on each network only the containers that are running.
+     *
+     * <p>Docker lists a stopped container on its networks too, but a stopped container has no cable plugged into
+     * the bridge. Drawing it there would draw a cable that is not.
+     *
+     * @param running the names of the running containers, or null when they were not read
+     */
+    public static Naming of(Identity identity, List<DockerNetwork> networks, java.util.Set<String> running) {
+        return of(identity, networks, running, Map.of());
+    }
+
+    /**
+     * The same, with the ports each running container has: published on the server's addresses, or only exposed
+     * on its Docker network. Docker's own list, so a port is placed where Docker put it.
+     *
+     * @param ports the ports of each running container, by name
+     */
+    public static Naming of(Identity identity, List<DockerNetwork> networks, java.util.Set<String> running,
+                            Map<String, List<PortMapping>> ports) {
+        Naming named = of(identity, networks);
+        Map<String, List<PortMapping>> held = ports == null ? Map.of() : Map.copyOf(ports);
+        if (running == null) {
+            return new Naming(named.ownAddresses, named.bridges, named.mainLink, named.carried, held);
+        }
+        Map<String, Carried> kept = new LinkedHashMap<>();
+        named.carried.forEach((link, network) -> kept.put(link, new Carried(network.name(),
+                network.containers().stream().filter(running::contains).toList())));
+        return new Naming(named.ownAddresses, named.bridges, named.mainLink, Map.copyOf(kept), held);
+    }
+
+    /** The ports Docker says this container has, published or not; empty when Docker was not read. */
+    public List<PortMapping> portsOf(String container) {
+        return ports.getOrDefault(container, List.of());
+    }
+
+    /** Every container whose ports were read, by name. */
+    public java.util.Set<String> withPorts() {
+        return ports.keySet();
     }
 
     /**
@@ -69,7 +120,12 @@ public final class Naming {
     public static Naming of(Identity identity, List<DockerNetwork> networks) {
         List<String> own = new ArrayList<>();
         List<Bridge> bridges = new ArrayList<>();
+        Map<String, Carried> carried = new LinkedHashMap<>();
         for (Link link : identity.links()) {
+            if (isBridge(link.name())) {
+                networkOf(link.name(), networks).ifPresent(network ->
+                        carried.put(link.name(), new Carried(network.name(), network.containers())));
+            }
             for (Link.Address address : link.addresses()) {
                 own.add(address.address());
                 if (!isBridge(link.name()) || address.ipv6()) {
@@ -84,11 +140,39 @@ public final class Naming {
             }
         }
         String main = identity.defaultRoute().map(Route::device).orElse("");
-        return new Naming(List.copyOf(own), List.copyOf(bridges), main);
+        return new Naming(List.copyOf(own), List.copyOf(bridges), main, Map.copyOf(carried), Map.of());
     }
 
-    private static boolean isBridge(String link) {
+    /** True for a bridge Docker made: docker0, or br- followed by a network's id. */
+    public static boolean isBridge(String link) {
         return link.equals("docker0") || link.startsWith("br-");
+    }
+
+    /**
+     * The Docker network a bridge carries. docker0 carries the one Docker calls "bridge", which has no id in the
+     * interface's name.
+     */
+    private static java.util.Optional<DockerNetwork> networkOf(String link, List<DockerNetwork> networks) {
+        if (networks == null) {
+            return java.util.Optional.empty();
+        }
+        if (link.equals("docker0")) {
+            return networks.stream().filter(network -> network.name().equals("bridge")).findFirst();
+        }
+        String id = link.substring("br-".length());
+        return networks.stream().filter(network -> !id.isEmpty() && network.id().startsWith(id)).findFirst();
+    }
+
+    /** The name Docker knows the network on this bridge by, or empty when Docker was not read. */
+    public String networkName(String link) {
+        Carried network = carried.get(link);
+        return network == null ? "" : network.name();
+    }
+
+    /** The containers Docker says are on the network this bridge carries; empty when Docker was not read. */
+    public List<String> containersOn(String link) {
+        Carried network = carried.get(link);
+        return network == null ? List.of() : network.containers();
     }
 
     private static String bridgeLabel(String link, List<DockerNetwork> networks) {

@@ -132,7 +132,7 @@ public final class SessionStore {
         try {
             bytes = seal.read(file);
         } catch (com.kubo.vault.LocalSeal.Unavailable unavailable) {
-            problem = "windows did not give back the key that seals this list. it is left exactly as it is: start kubo again to try again";
+            problem = "windows did not unseal this list: restart kubo";
             throw unavailable;
         } catch (IOException | RuntimeException unreadable) {
             setAside();

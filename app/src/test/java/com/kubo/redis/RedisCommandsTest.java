@@ -215,4 +215,34 @@ class RedisCommandsTest {
         assertEquals("HASH", key.label());
         assertEquals("-n 0 HGETALL 'k'", RedisCommands.value(0, key, 100));
     }
+
+    @Test
+    void infoSaysHowFullItIsAndWhatTheDiskHolds() {
+        String output = String.join("\n", "# Memory", "used_memory:214958080", "used_memory_peak:242221056",
+                "maxmemory:268435456", "total_system_memory:4089446400", "maxmemory_policy:allkeys-lru",
+                "# Stats", "keyspace_hits:900", "keyspace_misses:100", "evicted_keys:12",
+                "# Persistence", "rdb_last_save_time:1764000000", "rdb_changes_since_last_save:1284",
+                "rdb_last_bgsave_status:err", "aof_enabled:1", "# Replication", "role:master", "connected_slaves:2");
+
+        RedisInfo.Health health = RedisCommands.parseInfo(output).health();
+
+        assertTrue(health.known());
+        assertEquals(268435456L, health.capacity(), "the ceiling, not the server's memory");
+        assertEquals("allkeys-lru", health.policy());
+        assertEquals(0.9, health.found(), 1e-9);
+        assertEquals(12, health.evicted());
+        assertEquals(1284, health.unsaved());
+        assertTrue(health.saveFailed());
+        assertTrue(health.aof());
+        assertEquals(2, health.replicas());
+    }
+
+    @Test
+    void withoutACeilingTheServersMemoryIsTheMeasure() {
+        RedisInfo.Health health = RedisCommands.parseInfo("used_memory:1000\nmaxmemory:0\ntotal_system_memory:8000")
+                .health();
+        assertEquals(8000, health.capacity());
+        assertEquals(-1, health.found(), "no read yet");
+        assertEquals(RedisInfo.Health.UNKNOWN, RedisCommands.parseInfo("").health());
+    }
 }

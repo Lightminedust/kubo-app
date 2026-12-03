@@ -77,11 +77,11 @@ final class NewSiteCard extends KuboCard {
     private final VBox targetFields = new VBox(10);
     private final VBox securityFields = new VBox(10);
     private final VBox extrasBox = new VBox();
-    private final Label presetNote = line("");
 
     private final TextArea preview = new TextArea();
     private final Label fileName = line("");
     private final Label readsBack = new Label();
+    private final SiteFlow flow = new SiteFlow();
 
     private Target target = Target.PORT;
     private Security security = Security.PLAIN;
@@ -99,8 +99,7 @@ final class NewSiteCard extends KuboCard {
      */
     NewSiteCard(Hands hands, List<Upstream> pools, List<Endpoint> listening, Runnable onCreated,
                 Runnable onClose) {
-        super(Glyph.Kind.GLOBE, GREEN, "new site", "nginx answers a domain, and kubo writes the file for it",
-                onClose);
+        super(Glyph.Kind.GLOBE, GREEN, "new site", "", onClose);
         this.hands = hands;
         this.pools = pools == null ? List.of() : List.copyOf(pools);
         this.listening = listening == null ? List.of() : List.copyOf(listening);
@@ -146,19 +145,14 @@ final class NewSiteCard extends KuboCard {
         if (!this.pools.isEmpty()) {
             upstream.input().setPromptText(this.pools.get(0).name());
         }
-        presetNote.setVisible(false);
-        presetNote.setManaged(false);
 
         VBox form = new VBox(16,
-                part("kind", "a starting point: it answers the questions below the way that kind of site needs. "
-                        + "change any of them afterwards.", new VBox(8, presets, presetNote)),
-                part("domain", "one or more names, separated by spaces. each has to point at this server for nginx "
-                        + "to be asked for it.", domains),
-                part("answered by", null, new VBox(10, targets, targetFields)),
-                part("https", "plain http on port 80 is the shape certbot expects to add https to later; kubo does "
-                        + "not run certbot.", new VBox(10, securities, securityFields)),
-                part("limit", "how often one address may ask, with 20 allowed to bunch up.", rates),
-                part("extras", null, extrasBox));
+                part("kind", presets),
+                part("domain", domains),
+                part("answered by", new VBox(10, targets, targetFields)),
+                part("https", new VBox(10, securities, securityFields)),
+                part("limit", rates),
+                part("extras", extrasBox));
         form.setPrefWidth(500);
         form.setMinWidth(460);
 
@@ -170,8 +164,7 @@ final class NewSiteCard extends KuboCard {
         VBox.setVgrow(preview, Priority.ALWAYS);
         Label title = new Label("the file");
         title.getStyleClass().add("ksection-title");
-        HBox head = new HBox(10, title, info("the text that will be written, word for word. kubo reads it back "
-                + "after writing, and nginx is asked before the site goes live."), fileName);
+        HBox head = new HBox(10, title, fileName);
         head.setAlignment(Pos.CENTER_LEFT);
         readsBack.getStyleClass().add("kpill");
         VBox file = new VBox(9, head, preview, readsBack);
@@ -181,20 +174,20 @@ final class NewSiteCard extends KuboCard {
 
         HBox body = new HBox(26, form, file);
         body.setAlignment(Pos.TOP_LEFT);
+        // Pinned: the drawing of what the answers do stays in sight while the form scrolls under it.
+        flow.pools(this.pools);
+        pin(flow);
         add(body);
         primary("create and switch on", this::ask);
         redraw();
     }
 
     /** A titled part of the form, the way a card's sections are titled. */
-    private static VBox part(String name, String more, Node content) {
+    private static VBox part(String name, Node content) {
         Label title = new Label(name);
         title.getStyleClass().add("ksection-title");
         HBox head = new HBox(8, title);
         head.setAlignment(Pos.CENTER_LEFT);
-        if (more != null) {
-            head.getChildren().add(info(more));
-        }
         return new VBox(9, head, content);
     }
 
@@ -213,19 +206,12 @@ final class NewSiteCard extends KuboCard {
         if (!applied.socket().isEmpty()) {
             socket.input().setText(applied.socket());
         }
-        presetNote.setText(lower(choice.why()));
-        presetNote.setVisible(true);
-        presetNote.setManaged(true);
         redraw();
     }
 
     // Drawing
 
     private void redraw() {
-        if (presets.chosen() == null) {
-            presetNote.setVisible(false);
-            presetNote.setManaged(false);
-        }
         // Only when what they show changed: re-adding a field takes the caret out of it mid-word.
         if (drawnTarget != target) {
             drawnTarget = target;
@@ -238,6 +224,7 @@ final class NewSiteCard extends KuboCard {
         }
 
         SiteDraft draft = draft();
+        flow.show(draft);
         preview.setText(draft.toConfig());
         fileName.setText(draft.serverNames().isEmpty() ? "" : "/etc/nginx/sites-available/" + draft.fileName());
         List<String> wrong = draft.problems();
@@ -254,7 +241,7 @@ final class NewSiteCard extends KuboCard {
         // Not "nginx -t": nothing is written yet, so nginx has nothing to test. This says what was checked: Kubo
         // read its own file back and found what it put in. Nginx is still asked before the site is switched on.
         boolean round = draft.readsBack();
-        readsBack.setText(round ? "read back: the file says what was asked" : "nginx is asked before it goes live");
+        readsBack.setText(round ? "read back" : "nginx -t");
         Color colour = round ? GREEN : GREY;
         readsBack.setStyle("-fx-text-fill: " + hex(colour) + "; -fx-border-color: " + rgba(colour, 0.5)
                 + "; -fx-background-color: " + rgba(colour, 0.08) + ";");
@@ -272,7 +259,7 @@ final class NewSiteCard extends KuboCard {
             case UPSTREAM -> {
                 targetFields.getChildren().add(upstream);
                 if (pools.isEmpty()) {
-                    targetFields.getChildren().add(line("this server names no pool, and kubo does not write one"));
+                    targetFields.getChildren().add(line("no upstream pool"));
                 } else {
                     FlowPane names = new FlowPane(6, 6);
                     for (Upstream pool : pools) {
@@ -413,7 +400,7 @@ final class NewSiteCard extends KuboCard {
             securityFields.getChildren().addAll(
                     pathField(certificate, com.kubo.model.files.PathKind.CERTIFICATE),
                     pathField(certificateKey, com.kubo.model.files.PathKind.PRIVATE_KEY),
-                    line("port 443 with these files, port 80 sending everyone to it"));
+                    line("443, and 80 redirecting to it"));
         }
     }
 
@@ -449,8 +436,7 @@ final class NewSiteCard extends KuboCard {
         hands.exists(draft.fileName(), exists -> {
             if (Boolean.TRUE.equals(exists)) {
                 busy = false;
-                say(Tone.PROBLEM, draft.fileName() + " is already in sites-available and kubo will not write over "
-                        + "it: change the domain, or remove that file first");
+                say(Tone.PROBLEM, draft.fileName() + " already exists");
                 primaryButton().setDisable(false);
                 return;
             }
@@ -459,16 +445,15 @@ final class NewSiteCard extends KuboCard {
     }
 
     private void write(SiteDraft draft) {
-        say(Tone.WORKING, "writing, testing, switching on");
+        say(Tone.WORKING, "writing");
         hands.create(draft, trouble -> {
             busy = false;
             if (trouble == null) {
-                say(Tone.DONE, draft.fileName() + " is written, switched on, and nginx reloaded");
+                say(Tone.DONE, draft.fileName() + " live");
                 onCreated.run();
                 return;
             }
-            say(Tone.PROBLEM, "nginx refused it, so nothing serves it: " + lower(trouble) + ". the file stays in "
-                    + "sites-available, switched off, to read what it says");
+            say(Tone.PROBLEM, "nginx refused it: " + lower(trouble));
             offerToRemove(draft.fileName());
             primaryButton().setDisable(false);
         });
@@ -507,6 +492,34 @@ final class NewSiteCard extends KuboCard {
             root.input().setText(value);
         }
         redraw();
+        flow.freeze(1.4);
+    }
+
+    /** Only for the previews: HTTPS and a rate limit chosen. */
+    void securityForPreview(com.kubo.model.network.SiteDraft.Security secure,
+                            com.kubo.model.network.SiteDraft.RateLimit limit) {
+        securities.pick(secure, true);
+        rates.pick(limit, true);
+        redraw();
+        flow.freeze(1.4);
+    }
+
+    /** Only for the previews: a pool picked by name, with or without websockets. */
+    void poolForPreview(String name, boolean websocket) {
+        targets.pick(Target.UPSTREAM, true);
+        upstream.input().setText(name);
+        wantsWebsocket = websocket;
+        drawnTarget = null;
+        redraw();
+        flow.freeze(1.4);
+    }
+
+    /** Only for the previews: a certificate chosen, and its key beside it. */
+    void certificateForPreview(String path) {
+        certificate.input().setText(path);
+        certificateKey.input().setText(com.kubo.model.files.PathKind.keyBeside(path));
+        redraw();
+        flow.freeze(1.4);
     }
 
     private static String lower(String text) {

@@ -35,7 +35,7 @@ class ProbeReadingTest {
                 "3 packets transmitted, 2 received, 33% packet loss\nrtt min/avg/max/mdev = 1/2/3/1 ms").verdict());
         ProbeReading.Ping none = ProbeReading.Ping.parse("3 packets transmitted, 0 received, 100% packet loss");
         assertEquals(Verdict.BAD, none.verdict());
-        assertEquals("Nothing answered: 3 sent, none came back.", none.sentence());
+        assertEquals("0 of 3 answered.", none.sentence());
     }
 
     @Test
@@ -51,7 +51,7 @@ class ProbeReadingTest {
     private static final String TRACE = """
             Start: 2026-09-23T10:00:00+0000
             HOST: server                      Loss%   Snt   Last   Avg  Best  Wrst StDev
-              1.|-- 173.212.254.1              0.0%     3    0.4   0.5   0.3   0.7   0.1
+              1.|-- 203.0.113.1              0.0%     3    0.4   0.5   0.3   0.7   0.1
               2.|-- ???                       100.0     3    0.0   0.0   0.0   0.0   0.0
               3.|-- 80.81.192.1               33.3%     3    9.8  10.2   9.8  10.6   0.4
               4.|-- 1.1.1.1                    0.0%     3   11.0  11.1  10.9  11.3   0.2
@@ -63,7 +63,7 @@ class ProbeReadingTest {
         List<ProbeReading.Hop> hops = ProbeReading.hops(TRACE);
 
         assertEquals(4, hops.size());
-        assertEquals("173.212.254.1", hops.get(0).host());
+        assertEquals("203.0.113.1", hops.get(0).host());
         assertTrue(hops.get(1).silent());
         assertEquals(33.3, hops.get(2).loss(), 0.01);
         assertEquals(11.1, hops.get(3).averageMs(), 0.01);
@@ -78,14 +78,14 @@ class ProbeReadingTest {
         assertEquals(Verdict.UNKNOWN, ProbeReading.judge(hops, 1), "silent, but the hops after it answer");
         assertEquals(Verdict.UNKNOWN, ProbeReading.judge(hops, 2), "loses some, but the end loses nothing");
         assertEquals(Verdict.GOOD, ProbeReading.judge(hops, 3));
-        assertTrue(ProbeReading.note(hops, 1).contains("traffic goes through"));
+        assertTrue(ProbeReading.note(hops, 1).contains("traffic passes"));
     }
 
     @Test
     @DisplayName("the route stops at the first hop after which nothing answers")
     void findsWhereTheRouteStops() {
         List<ProbeReading.Hop> hops = ProbeReading.hops("""
-                  1.|-- 173.212.254.1              0.0%     3    0.4   0.5   0.3   0.7   0.1
+                  1.|-- 203.0.113.1              0.0%     3    0.4   0.5   0.3   0.7   0.1
                   2.|-- 80.81.192.1                0.0%     3    9.8  10.2   9.8  10.6   0.4
                   3.|-- ???                       100.0     3    0.0   0.0   0.0   0.0   0.0
                   4.|-- ???                       100.0     3    0.0   0.0   0.0   0.0   0.0
@@ -93,14 +93,14 @@ class ProbeReadingTest {
 
         assertEquals(Verdict.GOOD, ProbeReading.judge(hops, 1));
         assertEquals(Verdict.BAD, ProbeReading.judge(hops, 2));
-        assertEquals("Nothing answers from here on: this is where the route stops.", ProbeReading.note(hops, 2));
+        assertEquals("The route stops here.", ProbeReading.note(hops, 2));
     }
 
     @Test
     @DisplayName("loss that lasts to the end is real loss")
     void readsRealLoss() {
         List<ProbeReading.Hop> hops = ProbeReading.hops("""
-                  1.|-- 173.212.254.1              0.0%     3    0.4   0.5   0.3   0.7   0.1
+                  1.|-- 203.0.113.1              0.0%     3    0.4   0.5   0.3   0.7   0.1
                   2.|-- 1.1.1.1                   33.3%     3   11.0  11.1  10.9  11.3   0.2
                 """);
 
@@ -132,5 +132,34 @@ class ProbeReadingTest {
                 command);
         assertThrows(IllegalArgumentException.class, () -> ProbeCommands.checkPort("a;b", 443));
         assertThrows(IllegalArgumentException.class, () -> ProbeCommands.checkPort("gemmi-e.com", 70000));
+    }
+
+    @Test
+    @DisplayName("a resolver's answer: the address, how long, and a name that does not exist is still an answer")
+    void readsALookup() {
+        ProbeReading.Lookup found = ProbeReading.Lookup.parse("""
+                ;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 4112
+                ;; ANSWER SECTION:
+                www.example.com.	300	IN	CNAME	example.com.
+                example.com.		3600	IN	A	93.184.215.14
+
+                ;; Query time: 4 msec
+                """);
+        assertEquals(Verdict.GOOD, found.verdict());
+        assertEquals(List.of("example.com", "93.184.215.14"), found.answers());
+        assertEquals("93.184.215.14  +1", found.words());
+        assertEquals("4.0 ms", found.time());
+
+        ProbeReading.Lookup missing = ProbeReading.Lookup.parse("""
+                ;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 7
+                ;; Query time: 12 msec
+                """);
+        assertEquals(Verdict.SLOW, missing.verdict());
+        assertEquals("no such name", missing.words());
+
+        ProbeReading.Lookup silent = ProbeReading.Lookup.parse(
+                ";; connection timed out; no servers could be reached");
+        assertEquals(Verdict.BAD, silent.verdict());
+        assertEquals("no answer", silent.words());
     }
 }

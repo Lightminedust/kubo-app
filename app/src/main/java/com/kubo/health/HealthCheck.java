@@ -54,7 +54,7 @@ public final class HealthCheck {
             String left = t("{0} left of {1}", bytes(disk.availableBytes()), bytes(disk.totalBytes()));
             if (used >= 95) {
                 found.add(Finding.fix("disk", t("{0} is {1}% full", disk.mountPoint(), used),
-                        t("{0}: a full disk stops databases and logs", left), disk.mountPoint()));
+                        left, disk.mountPoint()));
             } else if (used >= 85) {
                 found.add(Finding.look("disk", t("{0} is {1}% full", disk.mountPoint(), used), left,
                         disk.mountPoint()));
@@ -94,9 +94,9 @@ public final class HealthCheck {
                     failed.get(0)));
         }
         if (!lost.isEmpty()) {
-            found.add(Finding.look("services", lost.size() == 1 ? t("1 service won't come back after a reboot")
-                    : t("{0} services won't come back after a reboot", lost.size()),
-                    t("{0}: running now, not started at boot", names(lost)), lost.get(0)));
+            found.add(Finding.look("services", lost.size() == 1 ? t("1 service not started at boot")
+                    : t("{0} services not started at boot", lost.size()),
+                    names(lost), lost.get(0)));
         }
         if (found.isEmpty()) {
             found.add(Finding.fine("services", t("every service as it should be"), t("{0} running", running)));
@@ -155,7 +155,7 @@ public final class HealthCheck {
         }
         certificates(map, now, found);
         if (found.isEmpty()) {
-            found.add(blind ? Finding.fine("network", t("only ssh and the web listen on every address"),
+            found.add(blind ? Finding.fine("network", t("only ssh and the web on every address"),
                     unread(firewall))
                     : Finding.fine("network", t("nothing exposed that should not be"),
                     t("{0} open to the internet, all expected", map.openToTheWorld())));
@@ -226,9 +226,9 @@ public final class HealthCheck {
     /** Why the firewall said nothing, in the words of a line's detail. */
     private static String unread(Firewall firewall) {
         return switch (firewall.state()) {
-            case UNCHECKED -> t("the look for a firewall did not come back");
-            case UNRECOGNISED -> t("{0} runs with rules kubo cannot read without root", name(firewall));
-            default -> t("{0} is there, but only root can read whether it lets the internet in", name(firewall));
+            case UNCHECKED -> t("firewall not checked");
+            case UNRECOGNISED -> t("{0}: rules need root", name(firewall));
+            default -> t("{0}: rules need root", name(firewall));
         };
     }
 
@@ -264,11 +264,11 @@ public final class HealthCheck {
         if (inventory.security() > 0) {
             found.add(Finding.fix("packages", inventory.security() == 1 ? t("1 security update waiting")
                     : t("{0} security updates waiting", inventory.security()),
-                    t("a known hole stays open until they are installed"), ""));
+                    t("not installed yet"), ""));
         }
         if (inventory.status().rebootRequired()) {
             found.add(Finding.look("packages", t("a reboot is waiting"),
-                    t("an update needs it to take effect: the kernel, or a library everything uses"), ""));
+                    t("for the kernel or a core library"), ""));
         }
         if (found.isEmpty()) {
             found.add(Finding.fine("packages", t("no security update waiting"), inventory.upgradable() == 0
@@ -293,8 +293,7 @@ public final class HealthCheck {
             return found;
         }
         if (logClosed) {
-            found.add(Finding.unseen("tasks", t("whether the tasks ran"), t("cron's log is closed to this account: "
-                    + "only root can read it"), ""));
+            found.add(Finding.unseen("tasks", t("whether the tasks ran"), t("cron log needs root"), ""));
         }
         long fine = 0;
         for (Task task : tasks) {
@@ -329,19 +328,18 @@ public final class HealthCheck {
         for (Account account : report.accounts()) {
             if (account.canSignIn() && account.password() == Account.Password.EMPTY) {
                 found.add(Finding.fix("users", t("{0} has no password at all", account.name()), passwords
-                        ? t("and the ssh server accepts passwords: anybody gets in as it") : t("sudo and the console "
-                        + "ask nothing of it"), account.name()));
+                        ? t("ssh accepts passwords: anybody gets in") : "", account.name()));
             }
         }
         if (passwords) {
             List<String> without = report.withoutKeys().stream().map(Account::name).toList();
             found.add(Finding.look("users", t("the ssh server accepts passwords"), without.isEmpty()
-                    ? t("every account has a key: keys only would close the guessing") : without.size() == 1
+                    ? t("every account has a key") : without.size() == 1
                     ? t("{0} signs in with a password only", names(without))
                     : t("{0} sign in with a password only", names(without)), ""));
             if (report.sshd().rootLogin().equalsIgnoreCase("yes")) {
-                found.add(Finding.look("users", t("root can sign in with a password"), t("the name every attacker "
-                        + "tries first"), "root"));
+                found.add(Finding.look("users", t("root can sign in with a password"), t("the first name tried"),
+                        "root"));
             }
         }
         // Without root /etc/shadow is closed: an empty password cannot be ruled out, so it is not said to be.
@@ -351,20 +349,134 @@ public final class HealthCheck {
         String signIn = canSignIn == 1 ? t("1 account can sign in") : t("{0} accounts can sign in", canSignIn);
         if (found.isEmpty()) {
             if (report.sshd().readable()) {
-                found.add(Finding.fine("users", t("keys only: a password alone gets nobody in"), signIn));
+                found.add(Finding.fine("users", t("keys only"), signIn));
             } else if (!passwordsHidden) {
                 found.add(Finding.fine("users", t("no account without a password"), signIn));
             }
         }
         if (passwordsHidden) {
             found.add(Finding.unseen("users", t("whether an account has an empty password"),
-                    t("only root can read /etc/shadow  ·  {0}", signIn), ""));
+                    t("/etc/shadow needs root  ·  {0}", signIn), ""));
         }
         if (!report.sshd().readable()) {
             found.add(Finding.unseen("users", t("whether ssh accepts passwords"),
-                    t("only root can read the ssh server's settings here"), ""));
+                    t("sshd settings need root"), ""));
         }
         return found;
+    }
+
+    // What each check measured, to be drawn
+
+    public static Gauge diskGauge(List<DiskPartition> partitions) {
+        List<Gauge.Bar> bars = new ArrayList<>();
+        for (DiskPartition disk : partitions) {
+            double share = disk.totalBytes() <= 0 ? 0 : (double) disk.usedBytes() / disk.totalBytes();
+            bars.add(new Gauge.Bar(disk.mountPoint(), share, share >= 0.95 ? Gauge.Tone.BAD : share >= 0.85
+                    ? Gauge.Tone.WARN : Gauge.Tone.GOOD));
+        }
+        return Gauge.bars(bars);
+    }
+
+    /** A dot for each service that runs or should: what idles is not counted. */
+    public static Gauge serviceGauge(ServicesReport report) {
+        List<Gauge.Mark> marks = new ArrayList<>();
+        long running = 0;
+        for (ServiceUnit unit : report.units()) {
+            switch (unit.standing()) {
+                case FAILED -> marks.add(new Gauge.Mark(unit.shortName(), Gauge.Tone.BAD));
+                case WILL_NOT_RETURN, NOT_RUNNING -> marks.add(new Gauge.Mark(unit.shortName(), Gauge.Tone.WARN));
+                case RUNNING -> {
+                    marks.add(new Gauge.Mark(unit.shortName(), Gauge.Tone.GOOD));
+                    running++;
+                }
+                default -> { }
+            }
+        }
+        marks.sort((a, b) -> a.tone().compareTo(b.tone()) != 0 ? b.tone().ordinal() - a.tone().ordinal()
+                : a.label().compareTo(b.label()));
+        return Gauge.dots(marks, t("{0} running", running));
+    }
+
+    public static Gauge appGauge(AppsReport report) {
+        List<Gauge.Mark> marks = new ArrayList<>();
+        for (App app : report.apps()) {
+            Gauge.Tone tone = app.state() == App.State.FAILED ? Gauge.Tone.BAD : app.state() == App.State.UP
+                    ? app.saved() ? Gauge.Tone.GOOD : Gauge.Tone.WARN : Gauge.Tone.WARN;
+            marks.add(new Gauge.Mark(app.name(), tone));
+        }
+        return Gauge.dots(marks, report.apps().isEmpty() ? "" : report.apps().size() == 1 ? t("1 app")
+                : t("{0} apps", report.apps().size()));
+    }
+
+    public static Gauge taskGauge(List<Task> tasks, boolean logClosed) {
+        List<Gauge.Mark> marks = new ArrayList<>();
+        for (Task task : tasks) {
+            Gauge.Tone tone = switch (task.state()) {
+                case FAILED -> Gauge.Tone.BAD;
+                case MISSED -> Gauge.Tone.WARN;
+                case OK, RUNNING -> Gauge.Tone.GOOD;
+                default -> logClosed ? Gauge.Tone.UNKNOWN : null;
+            };
+            if (tone != null) {
+                marks.add(new Gauge.Mark(task.title(), tone));
+            }
+        }
+        return Gauge.dots(marks, marks.size() == 1 ? t("1 task") : t("{0} tasks", marks.size()));
+    }
+
+    /** A dot for each account that can sign in: a key alone, a password too, no password at all, or not known. */
+    public static Gauge userGauge(UsersReport report) {
+        boolean passwords = report.sshd().readable() && report.sshd().passwordsAccepted();
+        List<Gauge.Mark> marks = new ArrayList<>();
+        for (Account account : report.accounts()) {
+            if (!account.canSignIn()) {
+                continue;
+            }
+            Gauge.Tone tone = account.password() == Account.Password.EMPTY ? Gauge.Tone.BAD
+                    : account.password() == Account.Password.UNKNOWN || !report.sshd().readable() ? Gauge.Tone.UNKNOWN
+                    : passwords && account.password() == Account.Password.SET ? Gauge.Tone.WARN : Gauge.Tone.GOOD;
+            marks.add(new Gauge.Mark(account.name(), tone));
+        }
+        return Gauge.named(marks, "");
+    }
+
+    /** Each port listening on every address: expected, open, or not known for want of the firewall's rules. */
+    public static Gauge networkGauge(NetworkMap map) {
+        List<Gauge.Mark> marks = new ArrayList<>();
+        List<Integer> seen = new ArrayList<>();
+        for (Endpoint endpoint : map.endpoints()) {
+            int port = endpoint.port();
+            boolean unknown = endpoint.reach() == Endpoint.Reach.UNKNOWN;
+            if ((!unknown && !endpoint.isOpenToTheWorld()) || seen.contains(port)) {
+                continue;
+            }
+            seen.add(port);
+            marks.add(new Gauge.Mark(":" + port, EXPECTED.contains(port) ? Gauge.Tone.GOOD : unknown
+                    ? Gauge.Tone.UNKNOWN : Risk.alarming(endpoint) ? Gauge.Tone.BAD : Gauge.Tone.WARN));
+        }
+        marks.sort((a, b) -> Integer.compare(Integer.parseInt(a.label().substring(1)),
+                Integer.parseInt(b.label().substring(1))));
+        return Gauge.named(marks, marks.isEmpty() ? t("nothing on every address") : "");
+    }
+
+    /** A square for each update waiting: the security ones red, then the rest. */
+    public static Gauge packageGauge(PackageInventory inventory) {
+        if (!inventory.status().usable()) {
+            return Gauge.NONE;
+        }
+        List<Gauge.Mark> marks = new ArrayList<>();
+        for (int i = 0; i < inventory.security(); i++) {
+            marks.add(new Gauge.Mark(t("security"), Gauge.Tone.BAD));
+        }
+        for (int i = 0; i < inventory.upgradable() - inventory.security(); i++) {
+            marks.add(new Gauge.Mark(t("when convenient"), Gauge.Tone.GOOD));
+        }
+        String words = inventory.upgradable() == 0 ? t("everything up to date")
+                : inventory.upgradable() == 1 ? t("1 update") : t("{0} updates", inventory.upgradable());
+        if (inventory.status().rebootRequired()) {
+            words += "  ·  " + t("a reboot is waiting");
+        }
+        return Gauge.dots(marks, words);
     }
 
     // Words

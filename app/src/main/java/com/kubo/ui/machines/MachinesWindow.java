@@ -9,6 +9,7 @@ import com.kubo.ui.RootButton;
 import com.kubo.ui.ScreenWindow;
 
 /** The virtual machines screen in its own window, one per session. */
+
 public final class MachinesWindow {
 
     private MachinesWindow() {
@@ -25,14 +26,14 @@ public final class MachinesWindow {
                 thread.start();
             }, runner::verify), scope::rootChanged);
             scope.openJournal(commands, CommandService.Origin.MACHINES, connection.target().username() + "@"
-                    + connection.target().host(), "proxmox or libvirt, and the machines they run",
-                    MachinesWindow::words);
+                    + connection.target().host(), MachinesWindow::words);
             scope.start();
             return scope;
         }, MachinesScope::shutdown);
     }
 
     /** What one of the machines commands asks, in a few words, or null for one not worth a line. */
+
     static String words(String command) {
         if (command == null) {
             return null;
@@ -41,10 +42,10 @@ public final class MachinesWindow {
             return "proxmox or libvirt";
         }
         if (command.equals(com.kubo.machines.VmCommands.PROXMOX)) {
-            return "the proxmox cluster and its machines";
+            return "proxmox";
         }
         if (command.contains("echo '@@stats'")) {
-            return "the host and libvirt's machines";
+            return "libvirt";
         }
         return null;
     }

@@ -1,5 +1,7 @@
 package com.kubo.ui.docker;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.docker.ContainerState;
 import com.kubo.model.docker.ContainerStats;
 import com.kubo.model.docker.DockerContainer;
@@ -51,14 +53,13 @@ final class DockerCluster extends Pane {
     private static final Color AMBER = Color.web("#ffb347");
     private static final Color PAUSED = Color.web("#35e8ff");
     private static final Color STOPPED = Color.web("#ff5a6e");
-    private static final Color IDLE = Color.web("#8a8fb0");
     private static final Color PUBLIC = Color.web("#ff2d55");
     private static final Color INTERNAL = Color.web("#8a4dff");
     private static final Color STACK = Color.web("#5b6fd6");
 
     private static final double ROW = 80;
     private static final double HEADER = 34;
-    private static final double TOP = 120;
+    private static final double TOP = 14;
     private static final double NODE_X = 0.58;
     private static final double FRICTION = 4.5;
     private static final Font NAME_FONT = Font.font("Consolas", FontWeight.BOLD, 13);
@@ -245,8 +246,9 @@ final class DockerCluster extends Pane {
         return TOP + height + 40;
     }
 
+    /** Far enough right for the fan, with room left for the words and the gauges in a narrow window. */
     private double nodeX(double width) {
-        return width * NODE_X;
+        return Math.min(width * NODE_X, Math.max(width * 0.36, width - 470));
     }
 
     private double centerX(double width) {
@@ -320,8 +322,8 @@ final class DockerCluster extends Pane {
             return;
         }
         if (row.isHeader()) {
-            // The restart glyph sits at the right end of the header.
-            if (event.getX() > getWidth() - 60) {
+            // The restart words sit at the right end of the header.
+            if (event.getX() > getWidth() - 30 - com.kubo.ui.Flow.width(restartWords(), TINY)) {
                 onRestartStack.accept(row.stack());
             }
             return;
@@ -397,7 +399,7 @@ final class DockerCluster extends Pane {
             gc.setFont(NAME_FONT);
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setTextBaseline(VPos.CENTER);
-            gc.fillText(loading ? "reading the containers…" : "no container on this server", width / 2, cy + 90);
+            gc.fillText(loading ? t("reading") : t("no container"), width / 2, cy + 90);
             return;
         }
 
@@ -421,11 +423,6 @@ final class DockerCluster extends Pane {
                 drawContainer(gc, row, nx, width);
             }
         }
-        // Fade at the top edge under the header area.
-        gc.setFill(new javafx.scene.paint.LinearGradient(0, TOP - 30, 0, TOP + 10, false, CycleMethod.NO_CYCLE,
-                new Stop(0, BACKGROUND), new Stop(1, Color.TRANSPARENT)));
-        gc.fillRect(nx - 50, TOP - 30, width, 40);
-
         drawScan(gc, width, height);
     }
 
@@ -479,12 +476,12 @@ final class DockerCluster extends Pane {
         gc.fillText("docker", cx, cy - 2);
         gc.setFill(MUTED);
         gc.setFont(TINY);
-        gc.fillText(version.isEmpty() ? "daemon" : "v" + version, cx, cy + 11);
+        gc.fillText(version.isEmpty() ? t("engine") : "v" + version, cx, cy + 11);
 
         long running = containers.stream().filter(c -> c.state().isRunning()).count();
         gc.setFill(TEXT);
         gc.setFont(SMALL);
-        gc.fillText(running + " / " + containers.size() + " up", cx, cy + 44);
+        gc.fillText(t("{0} of {1} up", running, containers.size()), cx, cy + 44);
     }
 
     private void drawStackBand(GraphicsContext gc, int headerIndex, double width, double height) {
@@ -517,22 +514,27 @@ final class DockerCluster extends Pane {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
         gc.setFill(STACK);
-        gc.fillText("◆ stack", left, y);
+        gc.fillText("◆ " + t("stack"), left, y);
+        double after = left + com.kubo.ui.Flow.width("◆ " + t("stack"), STACK_FONT) + 10;
         gc.setFill(TEXT);
-        gc.fillText(row.stack(), left + 64, y);
+        gc.fillText(row.stack(), after, y);
         // Restart glyph at the right.
         boolean hover = row.stack().equals(hoveredStack);
         gc.setFill(hover ? STACK : MUTED);
         gc.setFont(TINY);
         gc.setTextAlign(TextAlignment.RIGHT);
-        gc.fillText("⟳ restart the stack", width - 24, y);
+        gc.fillText(restartWords(), width - 24, y);
+    }
+
+    private static String restartWords() {
+        return "⟳ " + t("restart the stack");
     }
 
     private void drawFiber(GraphicsContext gc, double cx, double cy, double nx, double ny, DockerContainer container) {
         if (ny < TOP - 40 || ny > canvas.getHeight() + 40) {
             return;
         }
-        Color color = stateColor(container.state());
+        Color color = DockerWords.colour(container);
         boolean running = container.state().isRunning();
         boolean selected = container.id().equals(selectedId) || container.id().equals(hoveredId);
         double dx = nx - cx;
@@ -563,7 +565,7 @@ final class DockerCluster extends Pane {
             return;
         }
         DockerContainer container = row.container();
-        Color color = stateColor(container.state());
+        Color color = DockerWords.colour(container);
         boolean running = container.state().isRunning();
         boolean selected = container.id().equals(selectedId);
         boolean hover = container.id().equals(hoveredId);
@@ -617,42 +619,44 @@ final class DockerCluster extends Pane {
         }
 
         double textX = x + radius + 14;
+        ContainerStats stats = container.stats();
+        boolean measured = stats != null && running;
+        double gaugeX = width - 206;
+        double room = (measured ? gaugeX : width - 20) - textX - 14;
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
         gc.setFont(NAME_FONT);
         gc.setFill(selected || hover ? TEXT : Color.web("#c9c9d4"));
-        gc.fillText(clip(container.name(), 26), textX, y - 16);
+        gc.fillText(cut(container.name(), NAME_FONT, room), textX, y - 16);
 
         gc.setFont(SMALL);
         gc.setFill(MUTED);
-        gc.fillText(clip(container.image(), 30), textX, y);
+        gc.fillText(cut(container.image(), SMALL, room), textX, y);
 
         gc.setFont(TINY);
         gc.setFill(color);
-        String state = container.state().name().toLowerCase(Locale.ROOT) + (container.health().isKnown() ? "  ·  "
-                + container.health().name().toLowerCase(Locale.ROOT) : "");
+        String state = DockerWords.word(container);
         gc.fillText(state, textX, y + 15);
 
-        double badgeX = textX + 96;
+        double badgeX = textX + com.kubo.ui.Flow.width(state, TINY) + 14;
         for (PortMapping port : container.publishedPorts()) {
             Color pc = port.exposure() == Exposure.PUBLIC ? PUBLIC : INTERNAL;
             String text = String.valueOf(port.hostPort());
-            gc.setFill(pc);
-            gc.setGlobalAlpha(0.9);
-            gc.fillOval(badgeX, y + 10, 5, 5);
-            gc.setGlobalAlpha(1);
-            gc.fillText(text, badgeX + 9, y + 15);
-            badgeX += 9 + text.length() * 6 + 12;
-            if (badgeX > width - 200) {
+            double wide = 9 + com.kubo.ui.Flow.width(text, TINY);
+            if (badgeX + wide > textX + room) {
                 break;
             }
+            gc.setFill(pc);
+            gc.setGlobalAlpha(0.9);
+            gc.fillOval(badgeX, y + 12.5, 5, 5);
+            gc.setGlobalAlpha(1);
+            gc.fillText(text, badgeX + 9, y + 15);
+            badgeX += wide + 12;
         }
 
-        ContainerStats stats = container.stats();
-        if (stats != null && running) {
-            double gaugeX = width - 190;
+        if (measured) {
             drawGauge(gc, gaugeX, y, "cpu", stats.cpuPercent(), 100, formatPercent(stats.cpuPercent()), RUNNING);
-            drawGauge(gc, gaugeX + 96, y, "memory", stats.memPercent(), 100,
+            drawGauge(gc, gaugeX + 98, y, t("memory"), stats.memPercent(), 100,
                     com.kubo.ui.scope.Format.bytes(stats.memUsedBytes()), PAUSED);
         }
 
@@ -669,27 +673,16 @@ final class DockerCluster extends Pane {
         gc.setFont(TINY);
         gc.setFill(MUTED);
         gc.setTextAlign(TextAlignment.LEFT);
-        gc.setTextBaseline(VPos.BOTTOM);
-        gc.fillText(label, x, y - 6);
-        gc.setFill(TEXT);
-        gc.setFont(SMALL);
-        gc.setTextAlign(TextAlignment.RIGHT);
-        gc.fillText(reading, x + width, y - 6);
+        gc.setTextBaseline(VPos.CENTER);
+        gc.fillText(label, x, y - 12);
         gc.setFill(FAINT);
-        gc.fillRect(x, y, width, 3);
+        gc.fillRect(x, y - 1.5, width, 3);
         double fraction = Math.min(1, value / max);
         gc.setFill(fraction > 0.85 ? PUBLIC : color);
-        gc.fillRect(x, y, width * fraction, 3);
-    }
-
-    private static Color stateColor(ContainerState state) {
-        return switch (state) {
-            case RUNNING -> RUNNING;
-            case RESTARTING, REMOVING -> AMBER;
-            case PAUSED -> PAUSED;
-            case CREATED -> IDLE;
-            case EXITED, DEAD, OTHER -> STOPPED;
-        };
+        gc.fillRect(x, y - 1.5, width * fraction, 3);
+        gc.setFont(SMALL);
+        gc.setFill(TEXT);
+        gc.fillText(reading, x, y + 12);
     }
 
     private static Color healthColor(Health health) {
@@ -702,12 +695,19 @@ final class DockerCluster extends Pane {
     }
 
     private static String formatPercent(double value) {
-        return String.format(Locale.ROOT, value >= 10 ? "%.0f%%" : "%.1f%%", value);
+        String said = String.format(Locale.ROOT, value >= 10 ? "%.0f" : "%.1f", value);
+        return com.kubo.i18n.Words.french() ? said.replace('.', ',') + " %" : said + "%";
     }
 
-    private static String clip(String text, int max) {
+    private static String cut(String text, Font font, double room) {
         String clean = text.replace('\n', ' ');
-        return clean.length() > max ? clean.substring(0, max - 1) + "…" : clean;
+        if (com.kubo.ui.Flow.width(clean, font) <= room) {
+            return clean;
+        }
+        while (clean.length() > 1 && com.kubo.ui.Flow.width(clean + "…", font) > room) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        return clean + "…";
     }
 
     private static double[] bezier(double x1, double y1, double x2, double y2, double dx, double t) {

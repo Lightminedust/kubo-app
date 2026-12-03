@@ -44,7 +44,6 @@ public final class Journal extends StackPane {
     private final Function<String, String> words;
     private final Label mark = new Label();
     private final Label where = new Label();
-    private final Label about = new Label();
     private final VBox lines = new VBox(3);
     private final Label spinner = new Label(FRAMES[0]);
     private final Label waiting = new Label();
@@ -55,7 +54,7 @@ public final class Journal extends StackPane {
     private int frame;
     private PauseTransition hold;
     private FadeTransition out;
-    private String waitingText = "waiting for the server";
+    private String waitingText = com.kubo.i18n.Words.t("waiting for the server");
     private boolean opening;
     private String openingTrouble;
     private Runnable unfollow = () -> { };
@@ -68,9 +67,6 @@ public final class Journal extends StackPane {
         getStyleClass().add("reading-overlay");
         mark.getStyleClass().add("reading-mark");
         where.getStyleClass().add("bash-host");
-        about.getStyleClass().add("home-muted");
-        about.setWrapText(true);
-        about.setMaxWidth(460);
         spinner.getStyleClass().add("reading-spinner");
         waiting.getStyleClass().add("home-muted");
         waitingRow.setAlignment(Pos.CENTER_LEFT);
@@ -81,7 +77,7 @@ public final class Journal extends StackPane {
         rule.getStyleClass().add("fetch-rule");
         rule.setMinHeight(1);
         rule.setMaxHeight(1);
-        VBox block = new VBox(10, head, about, rule, lines, waitingRow);
+        VBox block = new VBox(10, head, rule, lines, waitingRow);
         block.getStyleClass().add("reading-block");
         block.setMinWidth(420);
         block.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -106,9 +102,8 @@ public final class Journal extends StackPane {
      *
      * @param action what is happening, one word: reading, connecting, installing
      * @param who    who it is happening to, as user@host
-     * @param reason one line on why, or empty
      */
-    public void start(String action, String who, String reason) {
+    public void start(String action, String who) {
         if (hold != null) {
             hold.stop();
         }
@@ -117,9 +112,6 @@ public final class Journal extends StackPane {
         }
         mark.setText(action);
         where.setText(who == null ? "" : who);
-        about.setText(reason == null ? "" : reason);
-        about.setVisible(reason != null && !reason.isBlank());
-        about.setManaged(reason != null && !reason.isBlank());
         if (!active) {
             lines.getChildren().clear();
             startedAt = System.nanoTime();
@@ -138,7 +130,7 @@ public final class Journal extends StackPane {
 
     /** What the spinner line says it is waiting for. */
     public void waitingFor(String text) {
-        waitingText = text == null || text.isBlank() ? "waiting for the server" : text;
+        waitingText = text == null || text.isBlank() ? com.kubo.i18n.Words.t("waiting for the server") : text;
         waiting.setText(waitingText);
     }
 
@@ -192,9 +184,9 @@ public final class Journal extends StackPane {
      * Shows a screen's first reading, from the moment it opens: what is asked, each answer as it lands, until
      * {@link #idle} says the screen has nothing left in flight.
      */
-    public void opening(CommandService commands, String who, String reason, CommandService.Origin first,
+    public void opening(CommandService commands, String who, CommandService.Origin first,
                         CommandService.Origin... more) {
-        start("reading", who, reason);
+        start("reading", who);
         opening = true;
         openingTrouble = null;
         unfollow.run();
@@ -307,8 +299,8 @@ public final class Journal extends StackPane {
     }
 
     /** Only for the previews: a wait part way through, with its lines already in. */
-    public void showForPreview(String action, String who, String reason, java.util.List<CommandEntry> answered) {
-        start(action, who, reason);
+    public void showForPreview(String action, String who, java.util.List<CommandEntry> answered) {
+        start(action, who);
         answered.forEach(this::answered);
         settleForPreview();
     }

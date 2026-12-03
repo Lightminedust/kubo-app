@@ -131,9 +131,8 @@ final class ActionCard extends KuboCard {
     void showFolderMenu() {
         RemoteEntry subject = folder;
         begin(subject, WIDTH);
-        setSubtitle(t("the space of this folder"));
-        String create = !view.elevated() && !subject.readable() ? t("no permission to enter this folder")
-                : gated() && !account.canCreateIn(subject) ? t("no write permission in this folder") : null;
+        String create = !view.elevated() && !subject.readable() ? t("no access")
+                : gated() && !account.canCreateIn(subject) ? t("not writable") : null;
         VBox items = new VBox(1,
                 item(Glyph.Kind.FILE, t("new file"), "", create, false, () -> showCreate(false)),
                 item(Glyph.Kind.FOLDER, t("new folder"), "", create, false, () -> showCreate(true)),
@@ -183,7 +182,7 @@ final class ActionCard extends KuboCard {
     void showRename() {
         form(Glyph.Kind.TERMINAL, BranchStyle.color(entry), t("rename"), entry.path(), WIDTH + 60);
         Field field = Field.text(t("its new name"), t("new name"), entry.name());
-        section(t("name"), null, field);
+        section(t("name"), field);
         Button back = secondary(t("back"), this::showEntryMenu);
         Button apply = primary(t("rename"), () -> { });
         Runnable check = () -> {
@@ -213,7 +212,7 @@ final class ActionCard extends KuboCard {
         form(Glyph.Kind.TRASH, RED, t("delete for good"), subject.path(), WIDTH + 60);
         boolean confirmByName = subject.isDirectory() && subject.childCount() != 0;
         Label scope = line(deletionScope(subject));
-        Label warning = line(t("a server has no trash: this cannot be undone"));
+        Label warning = line(t("cannot be undone"));
         warning.setStyle("-fx-text-fill: #ff8095;");
         VBox box = new VBox(6, scope, warning);
         box.getStyleClass().add("kdanger");
@@ -240,8 +239,7 @@ final class ActionCard extends KuboCard {
         form(directory ? Glyph.Kind.FOLDER : Glyph.Kind.FILE, directory ? Color.web("#9d4dff") : GREEN,
                 directory ? t("new folder") : t("new file"), t("in {0}", folder.path()), WIDTH + 60);
         Field field = Field.text(null, directory ? t("folder name") : t("file-name.txt"), "");
-        section(t("its name"), directory ? t("an empty folder, with the server's usual mode.")
-                : t("an empty file, opened in the editor right after."), field);
+        section(t("its name"), field);
         Button back = secondary(t("back"), this::showFolderMenu);
         Button create = primary(t("create it"), () -> { });
         Runnable check = () -> {
@@ -274,9 +272,7 @@ final class ActionCard extends KuboCard {
     void showDownload(RemoteEntry subject) {
         form(Glyph.Kind.DOWNLOAD, CYAN, t("download"), subject.path(), WIDTH + 90);
         Path[] target = {view.downloadFolder()};
-        add(line(subject.isDirectory()
-                ? t("the folder and all inside it, sent as one stream and rebuilt here. links are left out.")
-                : t("this file, {0}.", Format.bytes(subject.sizeBytes()))));
+        add(line(subject.isDirectory() ? t("links left out") : Format.bytes(subject.sizeBytes())));
         Label where = mono(target[0].toString());
         where.setWrapText(true);
         where.setMinHeight(Region.USE_PREF_SIZE);
@@ -295,7 +291,7 @@ final class ActionCard extends KuboCard {
         HBox row = new HBox(10, Glyph.of(Glyph.Kind.LAPTOP, 15, CYAN), where, choose);
         row.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(where, Priority.ALWAYS);
-        section(t("to this computer"), t("or open this pc, and drag entries of the tree onto it."), row);
+        section(t("to this computer"), row);
         secondary(t("back"), entry != null ? this::showEntryMenu : this::showFolderMenu);
         Button download = primary(t("download"), () -> {
             if (!Files.isDirectory(target[0]) || !Files.isWritable(target[0])) {
@@ -312,7 +308,7 @@ final class ActionCard extends KuboCard {
         form(Glyph.Kind.LOCK, VIOLET, t("permissions"), subject.path(), WIDE);
         PermissionMode mode = PermissionMode.parseSymbolic(subject.permissions()).orElseThrow();
         String lock = !gated() || account.canChangeMode(subject) ? null
-                : t("only {0} (the owner) or root can change this mode. you can still read it here.", subject.owner());
+                : t("only {0} or root", subject.owner());
         PermissionsPanel panel = new PermissionsPanel(subject, mode, lock);
         panel.setOnBack(entry != null ? this::showEntryMenu : this::showFolderMenu);
         panel.setOnApply(next -> {
@@ -354,7 +350,7 @@ final class ActionCard extends KuboCard {
 
     private String removalProblem(RemoteEntry subject) {
         if (folder == null) {
-            return t("the server root cannot be changed");
+            return "/";
         }
         if (gated() && !account.canRemove(subject, folder)) {
             return t("needs write permission on {0}", displayName(folder));
@@ -364,7 +360,7 @@ final class ActionCard extends KuboCard {
 
     private String downloadProblem(RemoteEntry subject) {
         if (subject.path().equals("/")) {
-            return t("the whole server cannot be downloaded");
+            return "/";
         }
         if (subject.type() == RemoteEntry.Type.OTHER) {
             return t("not a regular file");
@@ -385,7 +381,7 @@ final class ActionCard extends KuboCard {
 
     private String copyProblem(RemoteEntry subject) {
         if (folder == null) {
-            return t("the server root cannot be copied");
+            return "/";
         }
         if (gated() && !account.canRead(subject)) {
             return t("no read permission");
@@ -401,14 +397,14 @@ final class ActionCard extends KuboCard {
             return t("no read permission");
         }
         if (subject.type() == RemoteEntry.Type.FILE && subject.sizeBytes() > FileCommands.MAX_EDIT_BYTES) {
-            return t("too large to edit here ({0} at most)", Format.bytes(FileCommands.MAX_EDIT_BYTES));
+            return t("over {0}", Format.bytes(FileCommands.MAX_EDIT_BYTES));
         }
         return null;
     }
 
     private static String modeProblem(RemoteEntry subject) {
         if (subject.type() == RemoteEntry.Type.LINK) {
-            return t("a link uses the mode of its target");
+            return t("link");
         }
         return PermissionMode.parseSymbolic(subject.permissions()).isEmpty() ? t("its mode is not read yet") : null;
     }
@@ -416,10 +412,10 @@ final class ActionCard extends KuboCard {
     private static String deletionScope(RemoteEntry subject) {
         return switch (subject.type()) {
             case DIRECTORY -> subject.childCount() > 0
-                    ? t("this folder and all inside it: {0} entries at its first level, and all their content.", subject.childCount())
-                    : subject.childCount() == 0 ? t("this empty folder.") : t("this folder and all inside it.");
-            case LINK -> t("this link only: what it points to ({0}) stays.", subject.linkTarget());
-            default -> t("this file, {0}.", Format.bytes(subject.sizeBytes()));
+                    ? t("{0} entries and all inside", subject.childCount())
+                    : subject.childCount() == 0 ? t("empty folder") : t("and all inside");
+            case LINK -> t("the link only, {0} stays", subject.linkTarget());
+            default -> Format.bytes(subject.sizeBytes());
         };
     }
 
@@ -431,13 +427,13 @@ final class ActionCard extends KuboCard {
             return "";
         }
         if (elevated) {
-            return t("root is on: everything is allowed");
+            return "root";
         }
         if (account.isRoot()) {
-            return t("you are root: everything is allowed");
+            return "root";
         }
         if (PermissionMode.parseSymbolic(subject.permissions()).isEmpty()) {
-            return t("your rights: not known yet");
+            return t("unknown");
         }
         boolean folder = subject.isDirectory();
         List<String> rights = new ArrayList<>();
@@ -451,7 +447,7 @@ final class ActionCard extends KuboCard {
             rights.add(folder ? t("enter") : t("run"));
         }
         String as = t(" as {0}", t(account.classOf(subject).name().toLowerCase(java.util.Locale.ROOT)));
-        return rights.isEmpty() ? t("you have no right here") + as : t("you can {0}", String.join(" · ", rights)) + as;
+        return (rights.isEmpty() ? t("none") : String.join(" · ", rights)) + as;
     }
 
     // Building blocks

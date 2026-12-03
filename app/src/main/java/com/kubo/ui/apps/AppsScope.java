@@ -1,16 +1,26 @@
 package com.kubo.ui.apps;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.apps.AppCommands;
 import com.kubo.apps.AppService;
 import com.kubo.command.CommandEntry;
+import com.kubo.i18n.Words;
 import com.kubo.model.apps.App;
 import com.kubo.model.apps.AppProcess;
 import com.kubo.model.apps.AppsReport;
 import com.kubo.model.apps.Manager;
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.PathKind;
+import com.kubo.model.services.JournalEntry;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
+import com.kubo.ui.ActionPreview;
+import com.kubo.ui.ConfirmCard;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.LogCard;
+import com.kubo.ui.LogList;
+import com.kubo.ui.Parts;
 import com.kubo.ui.PathPicker;
 import com.kubo.ui.Pulse;
 import com.kubo.ui.Tile;
@@ -92,29 +102,36 @@ public final class AppsScope extends StackPane {
     private final Label who = new Label();
     private final HBox rootSlot = new HBox();
     private final Label tally = new Label();
-    private final Label statusMode = new Label("apps");
+    private final Label statusMode = new Label(t("apps"));
     private final Label statusMessage = new Label("");
     private final Label bootLabel = new Label("");
     private final Label readLabel = new Label("");
-    private final Button saveButton = action("save the list", event -> saveList());
-    private final Button newButton = action("new app", event -> showNewApp());
-    private final Button bootButton = action("at boot", event -> toggleBoot());
+    private final Button saveButton = action(t("save the list"), event -> saveList());
+    private final Button newButton = action(t("new app"), event -> showNewApp());
+    private final Button bootButton = action(t("at boot"), event -> toggleBoot());
 
-    private final VBox facts = new VBox(7);
+    private final VBox facts = new VBox(6);
+    private final AppWaves life = new AppWaves();
     private final FlowPane actions = new FlowPane(16, 8);
-    private final Region actionsRule = new Region();
     private final Pulse working = new Pulse();
     private final Label status = new Label();
     private Tile appTile;
+    private Tile logTile;
 
-    private final VBox logLines = new VBox(1);
-    private ScrollPane logScroll;
+    private final LogList logList = new LogList(count -> say(true, count == 1 ? t("1 line copied")
+            : t("{0} lines copied", count)));
+    private final Label logEmpty = muted("");
     private final Pulse logPulse = new Pulse();
-    private final Label logSource = new Label();
-    private final Button outTab = action("output", event -> showLog(false));
-    private final Button errTab = action("errors", event -> showLog(true));
-    private final Button followButton = action("follow", event -> toggleFollow());
-    private final Button flushButton = action("empty", event -> confirmFlush());
+    private final Button outTab = action(t("output"), event -> showLog(false));
+    private final Button errTab = action(t("errors"), event -> showLog(true));
+    private final Button followButton = action(t("follow"), event -> toggleFollow());
+    private final Button flushButton = action(Words.context("log", "empty"), event -> confirmFlush());
+    private final Button largeButton = action(t("enlarge"), event -> enlarge());
+    private LogCard large;
+    /** What the log said last, false while it has not answered for this application. */
+    private List<JournalEntry> logEntries = List.of();
+    private boolean logRead;
+    private int wantedLines = LOG_LINES;
     private boolean errors;
     private boolean following;
     private boolean logReading;
@@ -123,9 +140,10 @@ public final class AppsScope extends StackPane {
     private RootSession rootSession;
     private boolean reading;
     private boolean everRead;
+    /** Only for the previews: drawn as for an account that may change things. */
+    private boolean forcedForPreview;
     private boolean closed;
     private java.util.function.BiConsumer<String, App> onCode;
-    private int wantedWorkers = -1;
     private String preferred;
     private Runnable onFirstRead = () -> { };
     private StackPane overlay;
@@ -161,13 +179,15 @@ public final class AppsScope extends StackPane {
         });
 
         board.setOnSelect(app -> {
-            wantedWorkers = -1;
             drawChosen();
-            readLog();
+            newLog();
         });
-        board.setOnOpen(app -> showLog(false));
+        board.setOnOpen(app -> {
+            showLog(false);
+            enlarge();
+        });
         board.setOnMenu(this::showMenu);
-        board.setEmpty("reading", "");
+        board.setEmpty(t("reading"), "");
 
         BorderPane layout = new BorderPane(buildBody());
         layout.setTop(buildHeader());
@@ -248,10 +268,10 @@ public final class AppsScope extends StackPane {
 
     private VBox buildHeader() {
         Label wordmark = com.kubo.ui.RootButton.wordmark();
-        Label window = new Label("apps");
+        Label window = new Label(t("apps"));
         window.getStyleClass().add("term-window");
         who.getStyleClass().add("term-window-quiet");
-        who.setText(account.isEmpty() ? "" : "pm2 of " + account);
+        who.setText(account.isEmpty() ? "" : t("pm2 of {0}", account));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
@@ -259,7 +279,7 @@ public final class AppsScope extends StackPane {
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("term-bar");
 
-        Button reread = action("re-read", event -> refresh());
+        Button reread = action(t("re-read"), event -> refresh());
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         tally.getStyleClass().add("home-muted");
@@ -273,8 +293,10 @@ public final class AppsScope extends StackPane {
     private HBox buildBody() {
         ScrollPane boardScroll = scroll(board);
         boardScroll.setFitToHeight(true);
-        Tile boardTile = new Tile("apps", boardScroll).accent("tile-cyan");
-        boardTile.setMinWidth(560);
+        boardScroll.setMinHeight(0);
+        Tile boardTile = new Tile(t("apps"), boardScroll).accent("tile-cyan");
+        boardTile.setMinWidth(480);
+        boardTile.setMinHeight(0);
         HBox.setHgrow(boardTile, Priority.ALWAYS);
 
         status.setWrapText(true);
@@ -282,37 +304,61 @@ public final class AppsScope extends StackPane {
         hide(status);
         hide(working);
         actions.setAlignment(Pos.CENTER_LEFT);
-        actionsRule.getStyleClass().add("fetch-rule");
-        actionsRule.setMinHeight(1);
-        actionsRule.setMaxHeight(1);
-        VBox column = new VBox(14, facts, actionsRule, actions, working, status);
+        actions.setPadding(new Insets(6, 0, 0, 0));
+        VBox column = new VBox(8, facts, life, actions, working, status);
         column.setMinWidth(0);
-        // Its own height and no scroll: the actions at the bottom of it must never be the part cut off.
-        appTile = new Tile("app", column).accent("tile-violet");
-        appTile.setMinHeight(Region.USE_PREF_SIZE);
+        // Short windows scroll the application rather than push its log off the screen.
+        ScrollPane columnScroll = new ScrollPane(column) {
+            @Override
+            protected double computePrefHeight(double width) {
+                double inner = getViewportBounds().getWidth();
+                return Math.ceil(column.prefHeight(inner > 0 ? inner : -1)) + 4;
+            }
+        };
+        columnScroll.setFitToWidth(true);
+        columnScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        columnScroll.getStyleClass().add("track-scroll");
+        columnScroll.setMinHeight(0);
+        appTile = new Tile(t("app"), columnScroll).accent("tile-violet");
+        column.heightProperty().addListener((observable, before, now) -> columnScroll.requestLayout());
 
-        logSource.getStyleClass().add("home-muted");
-        logSource.setMinWidth(0);
-        logSource.setTextOverrun(javafx.scene.control.OverrunStyle.LEADING_ELLIPSIS);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox tabs = new HBox(16, outTab, errTab, followButton, gap, flushButton);
+        HBox tabs = new HBox(16, outTab, errTab, gap, flushButton, followButton, largeButton);
         tabs.setAlignment(Pos.CENTER_LEFT);
-        logScroll = scroll(logLines);
-        VBox.setVgrow(logScroll, Priority.ALWAYS);
+        StackPane lines = new StackPane(logList, logEmpty);
+        StackPane.setAlignment(logEmpty, Pos.TOP_LEFT);
+        lines.setMinHeight(0);
+        VBox.setVgrow(lines, Priority.ALWAYS);
+        hide(logEmpty);
         logPulse.setRunning(false);
         hide(logPulse);
-        VBox logBox = new VBox(8, tabs, logSource, logPulse, logScroll);
-        Tile logTile = new Tile("logs", logBox).accent("tile-green");
-        logTile.setMinHeight(170);
+        VBox logBox = new VBox(8, tabs, logPulse, lines);
+        logBox.setMinHeight(0);
+        logTile = new Tile(t("logs"), logBox).accent("tile-green");
+        logTile.setMinHeight(0);
+        logTile.setPrefHeight(120);
         VBox.setVgrow(logTile, Priority.ALWAYS);
 
-        VBox right = new VBox(18, appTile, logTile);
-        right.setMinWidth(340);
-        right.setPrefWidth(420);
-        right.setMaxWidth(460);
+        // The application takes what it needs, its log everything else, and never less than half a dozen lines.
+        VBox right = new VBox(18, appTile, logTile) {
+            @Override
+            protected void layoutChildren() {
+                double room = getHeight() - getSpacing();
+                double wanted = Math.min(Math.max(120, room - Math.max(150, room * 0.32)), appTile.prefHeight(getWidth()));
+                appTile.setMinHeight(wanted);
+                appTile.setMaxHeight(wanted);
+                super.layoutChildren();
+            }
+        };
+        right.setMinHeight(0);
+        right.setMinWidth(420);
+        right.setPrefWidth(540);
+        right.setMaxWidth(600);
 
         HBox body = new HBox(18, boardTile, right);
+        body.widthProperty().addListener((observable, before, now) ->
+                right.setPrefWidth(Math.max(420, Math.min(560, now.doubleValue() * 0.385))));
         body.getStyleClass().add("tiles");
         return body;
     }
@@ -363,13 +409,12 @@ public final class AppsScope extends StackPane {
     void apply(AppsReport read) {
         boolean first = !everRead;
         report = read;
+        life.reading(read);
         board.show(read);
         if (!read.pm2() && !read.supervisor()) {
-            board.setEmpty("no process manager on this server",
-                    "pm2 keeps node apps running: npm install -g pm2");
+            board.setEmpty(t("no pm2 or supervisor"), "npm install -g pm2");
         } else if (read.apps().isEmpty()) {
-            board.setEmpty(read.pm2() ? "pm2 runs nothing yet" : "supervisor runs nothing yet",
-                    read.pm2() ? "new app starts one" : "");
+            board.setEmpty(t("nothing running"), "");
         }
         takePreferred();
         drawHeader();
@@ -378,7 +423,7 @@ public final class AppsScope extends StackPane {
         if (first) {
             everRead = true;
             onFirstRead.run();
-            readLog();
+            newLog();
             if (service != null) {
                 // How busy a core is takes two readings: the second one soon, rather than five seconds on.
                 PauseTransition soon = new PauseTransition(Duration.seconds(1.2));
@@ -396,9 +441,8 @@ public final class AppsScope extends StackPane {
             if (app.key().equals(preferred) || app.name().equals(preferred)) {
                 preferred = null;
                 board.choose(app.key());
-                wantedWorkers = -1;
                 drawChosen();
-                readLog();
+                newLog();
                 return;
             }
         }
@@ -412,16 +456,17 @@ public final class AppsScope extends StackPane {
         warn(saveButton, report.unsaved() > 0);
         bootButton.setVisible(report.pm2());
         bootButton.setManaged(report.pm2());
-        bootButton.setText(report.startsAtBoot() ? "starts at boot" : "start at boot");
+        bootButton.setText(report.startsAtBoot() ? t("pm2 at boot") : t("pm2 not at boot"));
         warn(bootButton, !report.startsAtBoot());
 
         List<String> parts = new ArrayList<>();
         int apps = report.apps().size();
-        parts.add(apps + (apps == 1 ? " app" : " apps"));
-        parts.add(report.processes() + (report.processes() == 1 ? " process" : " processes"));
+        parts.add(apps == 1 ? t("1 app") : t("{0} apps", apps));
+        long processes = report.processes();
+        parts.add(processes == 1 ? t("1 process") : t("{0} processes", processes));
         long failed = report.count(App.State.FAILED) + report.count(App.State.PARTLY);
         if (failed > 0) {
-            parts.add(failed + " in trouble");
+            parts.add(t("{0} in trouble", failed));
         }
         tally.setText(String.join("  ·  ", parts));
     }
@@ -432,37 +477,37 @@ public final class AppsScope extends StackPane {
         long exposed = report.apps().stream().filter(App::exposed).count();
         long unsaved = report.unsaved();
         String mode;
+        String style = "status-mode-busy";
         String message;
         if (!report.notes().isEmpty() && report.apps().isEmpty()) {
-            mode = "note";
-            message = report.notes().get(0);
+            mode = t("note");
+            message = t(report.notes().get(0));
         } else if (failed + partly > 0) {
-            mode = "down";
-            message = (failed + partly) + (failed + partly == 1 ? " app is" : " apps are") + " not all up";
+            mode = Words.context("app", "crashed");
+            style = "status-mode-error";
+            message = failed + partly == 1 ? t("1 app is not all up") : t("{0} apps are not all up", failed + partly);
         } else if (exposed > 0) {
-            mode = "exposed";
-            message = exposed + (exposed == 1 ? " app listens" : " apps listen")
-                    + " on every address: anyone reaches it without nginx";
+            mode = t("port");
+            style = "status-mode-error";
+            message = exposed == 1 ? t("1 app on every address") : t("{0} apps on every address", exposed);
         } else if (unsaved > 0) {
-            mode = "unsaved";
-            message = unsaved + (unsaved == 1 ? " app" : " apps") + " would not come back after a reboot";
+            mode = t("not saved");
+            message = unsaved == 1 ? t("1 not saved") : t("{0} not saved", unsaved);
         } else if (report.pm2() && !report.startsAtBoot() && !report.apps().isEmpty()) {
-            mode = "boot";
-            message = "pm2 does not start at boot: after a reboot nothing here comes back";
+            mode = t("at boot");
+            message = t("pm2 not at boot");
         } else {
-            mode = "apps";
-            message = report.apps().isEmpty() ? "nothing running" : "everything up";
+            mode = t("apps");
+            style = "status-mode-ok";
+            message = report.apps().isEmpty() ? t("nothing running") : t("everything up");
         }
         statusMode.setText(mode);
-        statusMode.getStyleClass().setAll("label", "status-mode",
-                mode.equals("apps") ? "status-mode-ok" : mode.equals("note") || mode.equals("unsaved")
-                        || mode.equals("boot") ? "status-mode-busy" : "status-mode-error");
+        statusMode.getStyleClass().setAll("label", "status-mode", style);
         statusMessage.setText(message);
-        bootLabel.setText(!report.pm2() ? "" : report.startsAtBoot() ? "pm2 starts at boot"
-                : "pm2 does not start at boot");
+        bootLabel.setText(!report.pm2() ? "" : report.startsAtBoot() ? t("pm2 at boot") : t("pm2 not at boot"));
         bootLabel.getStyleClass().setAll("label", report.startsAtBoot() || !report.pm2()
                 ? "status-fact" : "status-fact-warn");
-        readLabel.setText("read " + LocalTime.now().format(CLOCK));
+        readLabel.setText(t("read at {0}", LocalTime.now().format(CLOCK)));
     }
 
     // The chosen application
@@ -482,196 +527,148 @@ public final class AppsScope extends StackPane {
         actions.getChildren().clear();
         App app = chosen();
         boolean none = app == null;
-        actionsRule.setVisible(!none);
-        actionsRule.setManaged(!none);
-        actions.setVisible(!none);
-        actions.setManaged(!none);
+        Parts.show(actions, !none);
+        Parts.show(life, !none);
         flushButton.setDisable(none || app.manager() != Manager.PM2);
+        followButton.setDisable(none);
+        largeButton.setDisable(none);
         if (none) {
             appTile.setTag("");
-            facts.getChildren().add(muted("pick an app on the board"));
             return;
         }
-        appTile.setTag(app.manager().word());
-        AppProcess first = app.first();
-
-        Region swatch = new Region();
-        swatch.setMinSize(9, 9);
-        swatch.setMaxSize(9, 9);
-        swatch.setStyle("-fx-background-color: " + hex(board.colourOf(app)) + ";");
-        Label name = new Label(app.name());
-        name.getStyleClass().add("fetch-host");
-        name.setMinWidth(0);
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        Label state = new Label("● " + AppsBoard.stateWords(app));
-        state.setMinWidth(Region.USE_PREF_SIZE);
-        state.getStyleClass().add(switch (app.state()) {
-            case UP -> "journal-ok";
-            case FAILED -> "port-alert";
-            case PARTLY -> "fetch-note";
-            default -> "port-what";
-        });
-        HBox head = new HBox(10, swatch, name, gap, state);
-        head.setAlignment(Pos.CENTER_LEFT);
-        head.setPadding(new Insets(0, 0, 4, 0));
+        appTile.setTag(app.manager().word() + (app.first() == null || app.first().version().isEmpty() ? ""
+                : "  ·  " + t("version {0}", app.first().version())));
+        HBox head = Parts.head(AppsBoard.stateColour(app.state()), app.name(), AppsBoard.stateWords(app));
+        head.setPadding(Insets.EMPTY);
         facts.getChildren().add(head);
-
+        List<String> under = new ArrayList<>();
+        java.time.Duration up = AppsBoard.upSince(app, java.time.Instant.now());
+        if (up != null) {
+            under.add(t("up for {0}", AppsBoard.duration(up)));
+        }
+        AppProcess first = app.first();
+        if (first != null && first.pid() > 0 && app.processes().size() == 1) {
+            under.add("pid " + first.pid());
+        }
+        under.add(0, AppsBoard.how(app));
+        Label line = muted(String.join("  ·  ", under));
+        line.setWrapText(false);
+        line.setMinWidth(0);
+        HBox second = new HBox(14, line);
+        second.setAlignment(Pos.CENTER_LEFT);
         if (first != null && !first.script().isEmpty()) {
-            facts.getChildren().add(fact("runs", first.script(), "fetch-value"));
-        }
-        if (first != null && !first.cwd().isEmpty()) {
-            // Where its code is, and the way to the repository it was pulled from.
-            Button code = onCode == null ? null : action("its code", event -> onCode.accept(first.cwd(), app));
-            if (!first.script().startsWith(first.cwd() + "/")) {
-                facts.getChildren().add(fact("in", first.cwd(), "port-quiet", code));
-            } else if (code != null) {
-                facts.getChildren().add(fact("code", first.cwd(), "port-quiet", code));
+            Region gap = new Region();
+            HBox.setHgrow(gap, Priority.ALWAYS);
+            Label script = muted(first.script());
+            script.setWrapText(false);
+            script.setMinWidth(0);
+            script.setTextOverrun(javafx.scene.control.OverrunStyle.LEADING_ELLIPSIS);
+            line.setMinWidth(Region.USE_PREF_SIZE);
+            second.getChildren().addAll(gap, script);
+            if (onCode != null && !first.cwd().isEmpty()) {
+                Button code = action(t("its code"), event -> onCode.accept(first.cwd(), app));
+                code.getStyleClass().add("apps-inline");
+                second.getChildren().add(code);
             }
         }
-        if (app.ports().isEmpty()) {
-            facts.getChildren().add(fact("listens", app.online() == 0 ? "—" : "no port found", "port-quiet"));
-        } else {
-            for (App.Listening port : app.ports()) {
-                facts.getChildren().add(fact("listens", port.everywhere() ? port + "  ·  open to everyone"
-                        : port.toString(), port.everywhere() ? "port-alert" : "fetch-value"));
-            }
-            if (app.exposed()) {
-                facts.getChildren().add(fact("", "bind it to 127.0.0.1 and let nginx stand in front", "fetch-note"));
-            }
-        }
-        facts.getChildren().add(fact("uses", app.online() == 0 ? "nothing, it is not running"
-                : Math.round(app.cores() * 100) + "% of a core  ·  " + AppsBoard.bytes(app.memory()),
-                app.online() == 0 ? "port-quiet" : "fetch-value"));
+        facts.getChildren().add(second);
+        life.show(report, app, service == null && !forcedForPreview ? null : lifeHands(app));
         boolean named = app.manager() != Manager.PM2 || AppCommands.validName(app.name());
-        Button reset = null;
-        if (app.manager() == Manager.PM2 && app.restarts() > 0 && named) {
-            reset = action("back to 0", event -> act("pm2 reset " + app.name(), () -> service.reset(app.name()),
-                    app.name() + " counts its restarts from zero again"));
-        }
-        facts.getChildren().add(fact("restarts", String.valueOf(app.restarts()),
-                app.restarts() > 20 ? "port-alert" : app.restarts() > 3 ? "fetch-note" : "fetch-value", reset));
-        if (app.manager() == Manager.PM2) {
-            facts.getChildren().add(scale(app, named));
-            drawReboot(app);
-        }
-        if (first != null && !first.version().isEmpty()) {
-            facts.getChildren().add(fact("version", first.version(), "port-quiet"));
-        }
         drawActions(app, named);
     }
 
-    /**
-     * Whether it comes back after a reboot, which takes two things: being in PM2's saved list, and PM2 itself
-     * starting at boot. Each is said on its own line, with what changes it beside it.
-     */
-    private void drawReboot(App app) {
-        Button save = null;
-        if (!app.saved()) {
-            save = action("save it", event -> saveList());
-            save.getStyleClass().add("apps-warn");
-        }
-        facts.getChildren().add(fact("reboot", app.saved() ? "in the saved list" : "not in the saved list",
-                app.saved() ? "port-quiet" : "fetch-note", save));
-        boolean boot = report.startsAtBoot();
-        Button toggle = action(boot ? "turn off" : "turn on", event -> toggleBoot());
-        if (!boot) {
-            toggle.getStyleClass().add("apps-warn");
-        }
-        facts.getChildren().add(fact("", boot ? "pm2 starts at boot" : "pm2 does not start at boot",
-                boot ? "port-quiet" : "fetch-note", toggle));
+    private AppWaves.Hands lifeHands(App app) {
+        return new AppWaves.Hands() {
+            @Override
+            public void saveList() {
+                AppsScope.this.saveList();
+            }
+
+            @Override
+            public void boot() {
+                toggleBoot();
+            }
+
+            @Override
+            public void resetRestarts() {
+                act(t("back to 0"), () -> service.reset(app.name()), t("{0}: done", app.name()));
+            }
+
+            @Override
+            public void workers() {
+                showWorkers(app);
+            }
+        };
+    }
+
+    /** How many processes a cluster runs, chosen on a card that draws them on the cores. */
+    private void showWorkers(App app) {
+        showOverlay(new ScaleCard(report, app, (count, done) -> act(t("processes"),
+                () -> service.scale(app.name(), count), t("{0}: done", app.name()), trouble -> {
+                    done.accept(trouble);
+                    if (trouble == null) {
+                        hideOverlay();
+                    }
+                }), this::hideOverlay));
     }
 
     private void drawActions(App app, boolean named) {
         boolean running = app.online() > 0;
         if (app.manager() == Manager.PM2) {
-            actions.getChildren().add(action("restart", event -> pm2(app, AppCommands.Pm2Verb.RESTART)));
+            actions.getChildren().add(previewed(action(t("restart"), event -> pm2(app, AppCommands.Pm2Verb.RESTART)),
+                    app, ActionPreview.Verb.RESTART));
             if (app.cluster() && running) {
-                actions.getChildren().add(action("reload", event -> pm2(app, AppCommands.Pm2Verb.RELOAD)));
+                actions.getChildren().add(previewed(action(t("reload"), event -> pm2(app,
+                        AppCommands.Pm2Verb.RELOAD)), app, ActionPreview.Verb.ROLL));
             }
             actions.getChildren().add(running
-                    ? action("stop", event -> pm2(app, AppCommands.Pm2Verb.STOP))
-                    : action("start", event -> pm2(app, AppCommands.Pm2Verb.START)));
-            Button delete = action("delete", event -> confirmDelete(app));
+                    ? previewed(action(t("stop"), event -> pm2(app, AppCommands.Pm2Verb.STOP)), app,
+                            ActionPreview.Verb.STOP)
+                    : previewed(action(t("start"), event -> pm2(app, AppCommands.Pm2Verb.START)), app,
+                            ActionPreview.Verb.START));
+            Button delete = previewed(action(t("delete"), event -> confirmDelete(app)), app, ActionPreview.Verb.REMOVE);
             delete.getStyleClass().add("port-danger");
             actions.getChildren().add(delete);
         } else {
-            actions.getChildren().add(action("restart", event -> supervise(app, AppCommands.SupervisorVerb.RESTART)));
+            actions.getChildren().add(previewed(action(t("restart"), event -> supervise(app,
+                    AppCommands.SupervisorVerb.RESTART)), app, ActionPreview.Verb.RESTART));
             actions.getChildren().add(running
-                    ? action("stop", event -> supervise(app, AppCommands.SupervisorVerb.STOP))
-                    : action("start", event -> supervise(app, AppCommands.SupervisorVerb.START)));
+                    ? previewed(action(t("stop"), event -> supervise(app, AppCommands.SupervisorVerb.STOP)), app,
+                            ActionPreview.Verb.STOP)
+                    : previewed(action(t("start"), event -> supervise(app, AppCommands.SupervisorVerb.START)), app,
+                            ActionPreview.Verb.START));
         }
         if (!named) {
             actions.getChildren().forEach(node -> node.setDisable(true));
-            actions.getChildren().add(muted("its name has characters kubo does not send to a server"));
+            actions.getChildren().add(muted(t("unsafe name")));
         }
-    }
-
-    /**
-     * How many workers a cluster runs, with the machine's cores beside it. A fork is one process and says so:
-     * spreading it over cores means starting it again in cluster mode.
-     */
-    private HBox scale(App app, boolean named) {
-        if (!app.cluster()) {
-            return fact("workers", "one process. several need cluster mode", "port-quiet");
-        }
-        int now = app.processes().size();
-        int wanted = wantedWorkers > 0 ? wantedWorkers : now;
-        int most = Math.max(now, Math.max(1, report.cores()) * 2);
-        Button less = action("−", event -> {
-            wantedWorkers = Math.max(1, wanted - 1);
-            drawChosen();
-        });
-        Button more = action("+", event -> {
-            wantedWorkers = Math.min(most, wanted + 1);
-            drawChosen();
-        });
-        less.setDisable(wanted <= 1 || !named);
-        more.setDisable(wanted >= most || !named);
-        Label count = new Label(String.valueOf(wanted));
-        count.getStyleClass().add("fetch-host");
-        count.setMinWidth(22);
-        count.setAlignment(Pos.CENTER);
-        Label of = new Label(report.cores() > 0 ? "of " + report.cores() + " cores" : "");
-        of.getStyleClass().add(wanted > report.cores() && report.cores() > 0 ? "fetch-note" : "port-quiet");
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox row = new HBox(10, key("workers"), less, count, more, of, gap);
-        row.setAlignment(Pos.CENTER_LEFT);
-        if (wanted != now) {
-            Button apply = action("apply", event -> {
-                wantedWorkers = -1;
-                act("pm2 scale " + app.name() + " " + wanted, () -> service.scale(app.name(), wanted),
-                        app.name() + " runs " + wanted + (wanted == 1 ? " worker" : " workers"));
-            });
-            apply.getStyleClass().add("apps-lit");
-            row.getChildren().add(apply);
-        }
-        return row;
     }
 
     // Acting
 
     private void pm2(App app, AppCommands.Pm2Verb verb) {
-        String word = verb.name().toLowerCase(Locale.ROOT);
-        String done = switch (verb) {
-            case START -> app.name() + " started";
-            case STOP -> app.name() + " stopped";
-            case RESTART -> app.name() + " restarted";
-            case RELOAD -> app.name() + " reloaded, one worker at a time";
-            case DELETE -> app.name() + " is gone from pm2. its files are where they were";
+        String word = switch (verb) {
+            case START -> t("start");
+            case STOP -> t("stop");
+            case RESTART -> t("restart");
+            case RELOAD -> t("reload");
+            case DELETE -> t("delete");
         };
-        act("pm2 " + word + " " + app.name(), () -> service.pm2(verb, app.name()), done);
+        act(word + "  ·  " + app.name(), () -> service.pm2(verb, app.name()), t("{0}: done", app.name()));
     }
 
     private void supervise(App app, AppCommands.SupervisorVerb verb) {
-        String word = verb.name().toLowerCase(Locale.ROOT);
-        withRoot(() -> act("supervisorctl " + word + " " + app.name(), () -> service.supervisor(verb, app.name()),
-                app.name() + " " + (verb == AppCommands.SupervisorVerb.STOP ? "stopped" : word + "ed")));
+        String word = switch (verb) {
+            case START -> t("start");
+            case STOP -> t("stop");
+            case RESTART -> t("restart");
+        };
+        withRoot(() -> act(word + "  ·  " + app.name(), () -> service.supervisor(verb, app.name()),
+                t("{0}: done", app.name())));
     }
 
     private void saveList() {
-        act("pm2 save", service::save, "the list is saved: these apps come back after a reboot");
+        act(t("save the list"), service::save, t("applied"));
     }
 
     /** Turns PM2 at boot on, or asks before turning it off. */
@@ -680,25 +677,29 @@ public final class AppsScope extends StackPane {
             return;
         }
         if (!report.host().known()) {
-            say(false, "kubo could not read where pm2 is installed for this account");
+            say(false, t("pm2 not found"));
             return;
         }
         if (!report.startsAtBoot()) {
             boot(true);
             return;
         }
-        confirm("stop starting pm2 at boot?", "after a reboot nothing pm2 runs comes back until somebody "
-                + "starts it by hand. what runs now keeps running.", "turn it off", () -> boot(false));
+        confirm(Glyph.Kind.POWER, t("turn off {0} at boot?", "pm2"), "", t("turn off"), () -> boot(false), null);
     }
 
     private void boot(boolean on) {
         AppsReport.Host host = report.host();
-        withRoot(() -> act(on ? "pm2 startup systemd" : "pm2 unstartup systemd", () -> service.boot(host, on),
-                on ? "pm2 starts at boot, and the list it brings back is saved" : "pm2 no longer starts at boot"));
+        withRoot(() -> act(on ? t("turn on at boot") : t("turn off at boot"), () -> service.boot(host, on),
+                on ? t("pm2 at boot") : t("pm2 not at boot")));
     }
 
     /** Sends one command, says it is waiting, then says how it went and reads everything again. */
     private void act(String what, Supplier<CommandEntry> send, String done) {
+        act(what, send, done, null);
+    }
+
+    /** @param told called with null once done or with what went wrong, for a card waiting on it; may be null */
+    private void act(String what, Supplier<CommandEntry> send, String done, Consumer<String> told) {
         if (service == null || closed) {
             return;
         }
@@ -719,6 +720,9 @@ public final class AppsScope extends StackPane {
                 working.setRunning(false);
                 hide(working);
                 say(result == null, result == null ? done : result);
+                if (told != null) {
+                    told.accept(result);
+                }
                 refresh();
             });
         });
@@ -738,7 +742,7 @@ public final class AppsScope extends StackPane {
             return;
         }
         if (!service.rootPossible()) {
-            say(false, "this needs root, and this account cannot become root on this server");
+            say(false, t("needs root"));
             return;
         }
         if (service.needsPassword() && rootSession != null) {
@@ -752,23 +756,41 @@ public final class AppsScope extends StackPane {
         action.run();
     }
 
-    private BiConsumer<Privilege.Command, Consumer<Boolean>> verification() {
+    private BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verification() {
         return (command, done) -> {
             if (service == null || worker.isShutdown()) {
-                done.accept(false);
+                done.accept(null);
                 return;
             }
             worker.execute(() -> {
                 CommandEntry entry = service.verify(command);
-                Platform.runLater(() -> done.accept(entry.success()));
+                Platform.runLater(() -> done.accept(entry));
             });
         };
     }
 
     private void confirmDelete(App app) {
-        confirm("delete " + app.name() + "?", "its processes stop and pm2 forgets it. the files on the disk "
-                        + "stay, and it can be started again from them.", "delete " + app.name(),
-                () -> pm2(app, AppCommands.Pm2Verb.DELETE));
+        confirm(Glyph.Kind.TRASH, t("delete {0}?", app.name()), "", t("delete"),
+                () -> pm2(app, AppCommands.Pm2Verb.DELETE),
+                ActionPreview.picture(scene(app, ActionPreview.Verb.REMOVE)));
+    }
+
+    /** A button that plays what its action does to the app's processes while the pointer rests on it. */
+    static Button previewed(Button button, App app, ActionPreview.Verb verb) {
+        ActionPreview.on(button, () -> scene(app, verb));
+        return button;
+    }
+
+    /**
+     * What an action does to an app: every process restarted at once, or replaced one by one on a reload. A
+     * deleted app leaves PM2's list; its files stay.
+     */
+    static ActionPreview.Scene scene(App app, ActionPreview.Verb verb) {
+        return ActionPreview.Scene.of(verb, app.name(), Glyph.Kind.TERMINAL)
+                .units(Math.max(1, app.processes().size()))
+                .serving(!app.ports().isEmpty())
+                .running(app.online() > 0)
+                .keeping(verb == ActionPreview.Verb.REMOVE ? java.util.List.of(t("files")) : java.util.List.of());
     }
 
     private void confirmFlush() {
@@ -776,37 +798,24 @@ public final class AppsScope extends StackPane {
         if (app == null || app.manager() != Manager.PM2) {
             return;
         }
-        confirm("empty the logs of " + app.name() + "?", "its output and its errors are both emptied. "
-                + "what it wrote is gone for good.", "empty them", () -> {
-            act("pm2 flush " + app.name(), () -> service.flush(app.name()), "the logs of " + app.name()
-                    + " are empty");
-            logLines.getChildren().clear();
-        });
+        confirm(Glyph.Kind.LOG, t("empty the logs of {0}?", app.name()), "", Words.context("log", "empty"), () -> {
+            act(Words.context("log", "empty"), () -> service.flush(app.name()), t("{0}: done", app.name()));
+            logEntries = List.of();
+            logList.show(app.name(), List.of());
+            drawEmpty();
+        }, null);
     }
 
     /** A card asking before something that cannot be taken back. */
-    private void confirm(String question, String consequence, String go, Runnable action) {
-        Label title = new Label(question);
-        title.getStyleClass().add("fetch-host");
-        title.setWrapText(true);
-        Label words = new Label(consequence);
-        words.getStyleClass().add("fetch-value");
-        words.setWrapText(true);
-        Button cancel = action("cancel", event -> hideOverlay());
-        Button yes = new Button(go);
-        yes.getStyleClass().addAll("primary-button", "compact-button");
-        yes.setOnAction(event -> {
+    private void confirm(Glyph.Kind sign, String question, String consequence, String go, Runnable action,
+                         javafx.scene.Node picture) {
+        ConfirmCard card = new ConfirmCard(sign, question, consequence, null, go, true, done -> {
             hideOverlay();
             action.run();
-        });
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox buttons = new HBox(16, gap, cancel, yes);
-        buttons.setAlignment(Pos.CENTER_RIGHT);
-        VBox card = new VBox(16, title, words, buttons);
-        card.getStyleClass().addAll("float-card", "redis-help");
-        card.setPadding(new Insets(22, 26, 20, 26));
-        card.setMaxSize(440, Region.USE_PREF_SIZE);
+        }, this::hideOverlay);
+        if (picture != null) {
+            card.picture(picture);
+        }
         showOverlay(card);
     }
 
@@ -823,30 +832,32 @@ public final class AppsScope extends StackPane {
         boolean running = app.online() > 0;
         boolean isPm2 = app.manager() == Manager.PM2;
         if (isPm2) {
-            items.add(item("restart", () -> pm2(app, AppCommands.Pm2Verb.RESTART)));
+            items.add(item(t("restart"), () -> pm2(app, AppCommands.Pm2Verb.RESTART)));
             if (app.cluster() && running) {
-                items.add(item("reload, one worker at a time", () -> pm2(app, AppCommands.Pm2Verb.RELOAD)));
+                items.add(item(t("reload"), () -> pm2(app, AppCommands.Pm2Verb.RELOAD)));
             }
-            items.add(running ? item("stop", () -> pm2(app, AppCommands.Pm2Verb.STOP))
-                    : item("start", () -> pm2(app, AppCommands.Pm2Verb.START)));
+            items.add(running ? item(t("stop"), () -> pm2(app, AppCommands.Pm2Verb.STOP))
+                    : item(t("start"), () -> pm2(app, AppCommands.Pm2Verb.START)));
         } else {
-            items.add(item("restart", () -> supervise(app, AppCommands.SupervisorVerb.RESTART)));
-            items.add(running ? item("stop", () -> supervise(app, AppCommands.SupervisorVerb.STOP))
-                    : item("start", () -> supervise(app, AppCommands.SupervisorVerb.START)));
+            items.add(item(t("restart"), () -> supervise(app, AppCommands.SupervisorVerb.RESTART)));
+            items.add(running ? item(t("stop"), () -> supervise(app, AppCommands.SupervisorVerb.STOP))
+                    : item(t("start"), () -> supervise(app, AppCommands.SupervisorVerb.START)));
         }
         items.add(new SeparatorMenuItem());
-        items.add(item("its output", () -> showLog(false)));
-        items.add(item("its errors", () -> showLog(true)));
+        items.add(item(t("output"), () -> showLog(false)));
+        items.add(item(t("errors"), () -> showLog(true)));
         if (isPm2) {
-            items.add(item("empty its logs…", this::confirmFlush));
+            items.add(item(t("empty its logs"), this::confirmFlush));
             items.add(new SeparatorMenuItem());
-            items.add(item(app.saved() ? "save the list again" : "save it for the next reboot", this::saveList));
+            if (app.cluster()) {
+                items.add(item(t("processes"), () -> showWorkers(app)));
+            }
+            items.add(item(t("save the list"), this::saveList));
             if (app.restarts() > 0) {
-                items.add(item("count its restarts from zero", () -> act("pm2 reset " + app.name(),
-                        () -> service.reset(app.name()), app.name() + " counts its restarts from zero again")));
+                items.add(item(t("restarts back to 0"), () -> lifeHands(app).resetRestarts()));
             }
             items.add(new SeparatorMenuItem());
-            MenuItem delete = item("delete…", () -> confirmDelete(app));
+            MenuItem delete = item(t("delete {0}", app.name()), () -> confirmDelete(app));
             delete.getStyleClass().add("redis-menu-danger");
             items.add(delete);
         }
@@ -877,15 +888,14 @@ public final class AppsScope extends StackPane {
         showOverlay(new NewAppCard(report.cores(), report.host().home(), service == null ? null : this::pick,
                 this::hideOverlay, app -> {
             hideOverlay();
-            act("pm2 start " + app.name(), () -> service.start(app), app.name() + " started"
-                    + (app.save() ? " and saved for the next reboot" : ""));
+            act(t("start") + "  ·  " + app.name(), () -> service.start(app), t("{0}: done", app.name()));
         }));
     }
 
     /** Opens the server's folders over the form, to walk to a script or a folder rather than type it. */
     private void pick(PathKind kind, String start, Consumer<String> chosen) {
-        PathPicker picker = new PathPicker(kind == PathKind.FOLDER ? "the folder with package.json"
-                : "the script to run", kind, (path, done) -> {
+        PathPicker picker = new PathPicker(kind == PathKind.FOLDER ? t("folder")
+                : t("script"), kind, (path, done) -> {
             if (worker.isShutdown()) {
                 return;
             }
@@ -912,7 +922,7 @@ public final class AppsScope extends StackPane {
     private void showLog(boolean wantErrors) {
         errors = wantErrors;
         paintTabs();
-        readLog();
+        newLog();
     }
 
     private void toggleFollow() {
@@ -924,41 +934,89 @@ public final class AppsScope extends StackPane {
     }
 
     private void paintTabs() {
-        outTab.getStyleClass().remove("tab-on");
-        errTab.getStyleClass().remove("tab-on");
-        followButton.getStyleClass().remove("tab-on");
-        (errors ? errTab : outTab).getStyleClass().add("tab-on");
-        if (following) {
-            followButton.getStyleClass().add("tab-on");
+        Parts.lit(outTab, !errors);
+        Parts.lit(errTab, errors);
+        Parts.lit(followButton, following);
+        followButton.setText(following ? t("following") : t("follow"));
+    }
+
+    /** Another application, or the other of its logs: what was there goes before the next one answers. */
+    private void newLog() {
+        logEntries = List.of();
+        logRead = false;
+        wantedLines = LOG_LINES;
+        App app = chosen();
+        logList.show(app == null ? "" : app.name(), List.of());
+        drawEmpty();
+        readLog();
+    }
+
+    private void drawEmpty() {
+        logEmpty.setText(errors ? t("no error") : t("nothing written"));
+        Parts.show(logEmpty, logRead && logEntries.isEmpty());
+    }
+
+    /** The log over the whole screen. */
+    private void enlarge() {
+        App app = chosen();
+        if (app == null) {
+            return;
         }
-        followButton.setText(following ? "following" : "follow");
+        LogCard card = new LogCard(this, errors ? t("errors") : t("output"), app.name(), this::hideOverlay,
+                new LogCard.Hands() {
+                    @Override
+                    public void follow(boolean on) {
+                        if (following != on) {
+                            toggleFollow();
+                            showLarge();
+                        }
+                    }
+
+                    @Override
+                    public void readAsRoot() {
+                        readLog();
+                    }
+
+                    @Override
+                    public void lines(int count) {
+                        wantedLines = count;
+                        readLog();
+                    }
+                });
+        showOverlay(card);
+        large = card;
+        if (logRead) {
+            showLarge();
+        } else {
+            card.reading();
+        }
+    }
+
+    private void showLarge() {
+        App app = chosen();
+        if (large != null && app != null) {
+            large.show(app.name(), logEntries, false, false, following, wantedLines);
+        }
     }
 
     private void readLog() {
         App app = chosen();
         if (app == null || service == null || logReading || closed) {
-            if (app == null) {
-                logSource.setText("");
-                logLines.getChildren().setAll(muted("no app picked"));
-            }
             return;
         }
-        AppProcess first = app.first();
-        logSource.setText(app.manager() == Manager.SUPERVISOR ? "supervisorctl tail " + app.name()
-                : first == null ? "" : errors ? first.errLog() : first.outLog());
-        boolean quiet = !logLines.getChildren().isEmpty() && following;
-        if (!quiet) {
-            logPulse.setText(errors ? "reading its errors" : "reading its output");
+        if (!(logRead && following)) {
+            logPulse.setText(t("reading"));
             logPulse.setRunning(true);
             show(logPulse);
         }
         logReading = true;
         boolean wantErrors = errors;
         String key = app.key();
+        int count = wantedLines;
         worker.execute(() -> {
             String text;
             try {
-                text = service.log(app, wantErrors, LOG_LINES);
+                text = service.log(app, wantErrors, count);
             } catch (RuntimeException e) {
                 text = "!" + reason(e);
             }
@@ -969,7 +1027,11 @@ public final class AppsScope extends StackPane {
                 hide(logPulse);
                 App current = chosen();
                 if (current != null && key.equals(current.key()) && wantErrors == errors) {
-                    fillLog(read, wantErrors);
+                    fillLog(current, read);
+                    if (count != wantedLines) {
+                        // Asked for more lines while these were on their way.
+                        readLog();
+                    }
                 } else if (current != null) {
                     readLog();
                 }
@@ -982,46 +1044,35 @@ public final class AppsScope extends StackPane {
         errors = wantErrors;
         paintTabs();
         App app = chosen();
-        AppProcess first = app == null ? null : app.first();
-        logSource.setText(first == null ? "" : wantErrors ? first.errLog() : first.outLog());
-        fillLog(text, wantErrors);
+        if (app != null) {
+            fillLog(app, text);
+        }
     }
 
-    /** The newest line at the bottom, where a terminal puts it, and the view kept there. */
-    private void fillLog(String text, boolean wantErrors) {
-        boolean atBottom = logScroll.getVvalue() > 0.97 || logLines.getChildren().isEmpty();
-        logLines.getChildren().clear();
+    /** The newest line at the bottom, where a terminal puts it. */
+    private void fillLog(App app, String text) {
+        logRead = true;
         if (text.startsWith("!")) {
-            Label trouble = new Label(text.substring(1));
-            trouble.getStyleClass().add("journal-error");
-            trouble.setWrapText(true);
-            logLines.getChildren().add(trouble);
-            return;
+            logEntries = List.of();
+            say(false, text.substring(1));
+        } else {
+            logEntries = JournalEntry.lines(text);
         }
-        if (text.isBlank()) {
-            logLines.getChildren().add(muted(wantErrors ? "no error written" : "nothing written yet"));
-            return;
-        }
-        for (String line : text.split("\\R")) {
-            if (line.isBlank()) {
-                continue;
-            }
-            String lower = line.toLowerCase(Locale.ROOT);
-            Label row = new Label(line);
-            row.getStyleClass().add(lower.contains("error") || lower.contains("exception") || lower.contains("fatal")
-                    || lower.contains("unhandled") ? "journal-error"
-                    : lower.contains("warn") ? "journal-warning" : wantErrors ? "journal-detail" : "journal-command");
-            row.setMinWidth(0);
-            row.setWrapText(true);
-            row.setMinHeight(Region.USE_PREF_SIZE);
-            logLines.getChildren().add(row);
-        }
-        if (atBottom) {
-            Platform.runLater(() -> logScroll.setVvalue(1));
-        }
+        logList.show(app.name(), logEntries);
+        drawEmpty();
+        showLarge();
     }
 
     // Small pieces
+
+    /** A card from outside the screen, such as a look at an app's code, over it. */
+    public void showCard(Region card) {
+        showOverlay(card);
+    }
+
+    public void hideCard() {
+        hideOverlay();
+    }
 
     private void showOverlay(Region card) {
         hideOverlay();
@@ -1036,6 +1087,7 @@ public final class AppsScope extends StackPane {
     }
 
     private void hideOverlay() {
+        large = null;
         hideTopOverlay();
         if (overlay != null) {
             getChildren().remove(overlay);
@@ -1058,34 +1110,6 @@ public final class AppsScope extends StackPane {
             getChildren().remove(topOverlay);
             topOverlay = null;
         }
-    }
-
-    private static Label key(String text) {
-        Label name = new Label(text);
-        name.getStyleClass().add("fetch-key");
-        name.setMinWidth(62);
-        return name;
-    }
-
-    private static HBox fact(String key, String value, String style) {
-        return fact(key, value, style, null);
-    }
-
-    /** A line of the application: what it is about, what it says, and what changes it at the far end. */
-    private static HBox fact(String key, String value, String style, Node trailing) {
-        Label text = new Label(value);
-        text.getStyleClass().add(style);
-        text.setWrapText(true);
-        text.setMinWidth(0);
-        text.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(text, Priority.ALWAYS);
-        HBox row = new HBox(10, key(key), text);
-        row.setAlignment(Pos.TOP_LEFT);
-        if (trailing != null) {
-            trailing.getStyleClass().add("apps-inline");
-            row.getChildren().add(trailing);
-        }
-        return row;
     }
 
     static Button action(String text, javafx.event.EventHandler<javafx.event.ActionEvent> action) {
@@ -1140,7 +1164,7 @@ public final class AppsScope extends StackPane {
         said = said.strip();
         int end = said.indexOf('\n');
         String line = (end < 0 ? said : said.substring(0, end)).replaceAll("\\u001B\\[[;\\d]*m", "");
-        return line.isBlank() ? "the server refused, without saying why" : line;
+        return line.isBlank() ? t("failed") : line;
     }
 
     static String reason(RuntimeException e) {
@@ -1150,7 +1174,26 @@ public final class AppsScope extends StackPane {
     /** Only for the previews: one application picked, as if it had been clicked. */
     void chooseForPreview(String key) {
         board.choose(key);
+        forcedForPreview = true;
+        onCode = onCode == null ? (path, app) -> { } : onCode;
         drawChosen();
+    }
+
+    /** Only for the previews. */
+    AppWaves life() {
+        return life;
+    }
+
+    void workersForPreview() {
+        showWorkers(chosen());
+    }
+
+    void enlargeForPreview() {
+        enlarge();
+    }
+
+    void deleteForPreview() {
+        confirmDelete(chosen());
     }
 
     /** Only for the previews: the new app form, filled. */

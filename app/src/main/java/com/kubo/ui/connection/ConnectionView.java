@@ -70,7 +70,7 @@ public final class ConnectionView extends StackPane {
     private static final Color DOT_LIVE = Color.web("#35e0a1");
     private static final Color DOT_ALERT = Color.web("#ff2d55");
     private static String ready() {
-        return t("type an address, or pick a saved session");
+        return "";
     }
 
     private final ConnectionLink link = new ConnectionLink();
@@ -179,7 +179,7 @@ public final class ConnectionView extends StackPane {
                 pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("compact"), height.doubleValue() < 720));
 
         targetField.setPromptText(t("user@host:port"));
-        jumpField.setPromptText(t("a jump host, if this server is reached through one: user@bastion"));
+        jumpField.setPromptText(t("jump host: user@bastion"));
         passwordField.setPromptText(t("password"));
         keyFileField.setPromptText("C:\\Users\\you\\.ssh\\key.ppk");
         passphraseField.setPromptText(t("empty if none"));
@@ -194,7 +194,6 @@ public final class ConnectionView extends StackPane {
 
         browseButton.setOnAction(event -> browseKeyFile());
         mineButton.setOnAction(event -> pickMine());
-        mineButton.setTooltip(new javafx.scene.control.Tooltip(t("one of the keys on this computer that kubo knows")));
         HBox keyFileRow = new HBox(14, keyFileField, mineButton, browseButton);
         keyFileRow.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(keyFileField, Priority.ALWAYS);
@@ -286,7 +285,6 @@ public final class ConnectionView extends StackPane {
         right.prefWidthProperty().bind(tiles.widthProperty().multiply(0.5));
 
         statusLine.fact("ssh");
-        statusLine.fact(t("nothing is installed on the server"));
 
         BorderPane workspace = new BorderPane(tiles);
         workspace.setTop(buildHeader());
@@ -385,14 +383,13 @@ public final class ConnectionView extends StackPane {
     private VBox buildHeader() {
         Label session = com.kubo.ui.RootButton.wordmark();
         Label window = label(t("connect"), "term-window");
-        Label quiet = label(t("ssh, nothing installed on the server"), "term-window-quiet");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         portLabel.getStyleClass().setAll("label", "term-fact");
         HBox state = new HBox(8, stateDot, portLabel);
         state.setAlignment(Pos.CENTER_LEFT);
         state.getStyleClass().add("term-block");
-        HBox bar = new HBox(14, session, window, quiet, spacer, state);
+        HBox bar = new HBox(14, session, window, spacer, state);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("term-bar");
 
@@ -436,9 +433,7 @@ public final class ConnectionView extends StackPane {
 
     private VBox buildHostKeyCard() {
         Label kicker = label(t("unknown server"), "fetch-note");
-        Label explanation = label(t("kubo has never seen this server. compare this fingerprint with the one your "
-                + "host or PuTTY shows before trusting it. once trusted, it is checked at every connection, and a "
-                + "server that changes it is refused."), "home-muted");
+        Label explanation = label(t("compare it with your host's before trusting it."), "home-muted");
         explanation.setWrapText(true);
         explanation.setMinHeight(Region.USE_PREF_SIZE);
 
@@ -464,10 +459,7 @@ public final class ConnectionView extends StackPane {
      */
     private VBox buildChangedKeyCard() {
         Label kicker = label(t("the server's key changed"), "fetch-note");
-        Label explanation = label(t("this server answered with another key than the one you trusted, so kubo refused "
-                + "it. if you reinstalled it, forget the old key: the next connection shows the new one, to compare "
-                + "with what your host shows before trusting it. if you did not, someone may be between you and the "
-                + "server: do not forget anything."), "home-muted");
+        Label explanation = label(t("reinstalled? forget the old key. otherwise someone may be in between."), "home-muted");
         explanation.setWrapText(true);
         explanation.setMinHeight(Region.USE_PREF_SIZE);
 
@@ -503,18 +495,17 @@ public final class ConnectionView extends StackPane {
     private void forgetChangedKey(Button forget) {
         String name = changedKnownName;
         forget.setDisable(true);
-        showStatus(t("forgetting the old key of {0}", name), Tone.PENDING);
+        showStatus(t("forgetting {0}", name), Tone.PENDING);
         worker.execute(() -> {
             String said;
             boolean done;
             try {
                 int forgotten = com.kubo.connection.ssh.SshConnection.forgetHostKey(name);
                 done = forgotten > 0;
-                said = done ? t("the old key of {0} is forgotten: connect again, and check the new one before "
-                        + "trusting it", name) : t("no key was kept for {0}", name);
+                said = done ? t("old key of {0} forgotten", name) : t("no key kept for {0}", name);
             } catch (IOException e) {
                 done = false;
-                said = t("the old key could not be forgotten: {0}", lower(e.getMessage()));
+                said = t("not forgotten: {0}", lower(e.getMessage()));
             }
             boolean forgottenNow = done;
             String words = said;
@@ -545,7 +536,7 @@ public final class ConnectionView extends StackPane {
         try {
             target = SshTarget.parse(targetField.getText());
         } catch (IllegalArgumentException e) {
-            showStatus(t("that address does not read as user@host or user@host:port: {0}", lower(e.getMessage())),
+            showStatus(t("address: user@host or user@host:port", lower(e.getMessage())),
                     Tone.ERROR);
             return;
         }
@@ -555,7 +546,7 @@ public final class ConnectionView extends StackPane {
             try {
                 jump = SshTarget.parse(jumpText.contains("@") ? jumpText : target.username() + "@" + jumpText);
             } catch (IllegalArgumentException e) {
-                showStatus(t("the jump host does not read as user@host or user@host:port"), Tone.ERROR);
+                showStatus(t("jump host: user@host or user@host:port"), Tone.ERROR);
                 return;
             }
         }
@@ -577,13 +568,13 @@ public final class ConnectionView extends StackPane {
         Path keyPath = null;
         if (auth == Auth.KEY) {
             if (keyFile.isEmpty()) {
-                showStatus(t("choose the private key file"), Tone.ERROR);
+                showStatus(t("choose a key file"), Tone.ERROR);
                 return;
             }
             try {
                 keyPath = Path.of(keyFile);
             } catch (InvalidPathException e) {
-                showStatus(t("that key file path is not a path: {0}", keyFile), Tone.ERROR);
+                showStatus(t("not a path: {0}", keyFile), Tone.ERROR);
                 return;
             }
         } else if (typed.isEmpty() && stored == null && !lookLater) {
@@ -616,7 +607,7 @@ public final class ConnectionView extends StackPane {
             } catch (IOException e) {
                 wipe(toRemember);
                 Platform.runLater(() -> showStatusIfCurrent(thisAttempt,
-                        t("the saved secret could not be read, type it again ({0})", e.getMessage())));
+                        t("saved secret unreadable: {0}", e.getMessage())));
                 return;
             }
             SshCredentials credentials = auth == Auth.KEY
@@ -662,8 +653,7 @@ public final class ConnectionView extends StackPane {
                 refreshSessions();
                 showConnected(target, handshakeMs);
                 List<String> warnings = new ArrayList<>();
-                opened.hostKeyWarning().ifPresent(warning -> warnings.add(t(
-                        "{0}. you will be asked to confirm it again next time", lower(warning))));
+                opened.hostKeyWarning().ifPresent(warning -> warnings.add(lower(warning)));
                 if (problem != null) {
                     warnings.add(problem);
                 }
@@ -689,7 +679,7 @@ public final class ConnectionView extends StackPane {
         connectButton.setText(t("connect"));
         setSessionActionsDisabled(false);
         connectButton.setDisable(false);
-        link.failed(ConnectionLink.KEY, t("the saved secret could not be read"));
+        link.failed(ConnectionLink.KEY, t("saved secret unreadable"));
         stateDot.setFill(DOT_ALERT);
         showStatus(message, Tone.ERROR);
         updateSteps();
@@ -713,7 +703,7 @@ public final class ConnectionView extends StackPane {
     private void refreshSessions() {
         if (!store.ready()) {
             // Windows opens the key that seals the saved servers once, at start: a moment, never on this thread.
-            sessionList.getChildren().setAll(com.kubo.ui.Pulse.waiting(t("windows is opening your saved servers")));
+            sessionList.getChildren().setAll(com.kubo.ui.Pulse.waiting(t("opening saved servers")));
             if (!waitingForSeal) {
                 waitingForSeal = true;
                 store.whenReady(() -> Platform.runLater(() -> {
@@ -734,10 +724,7 @@ public final class ConnectionView extends StackPane {
         sessionList.getChildren().clear();
         if (sessions.isEmpty()) {
             Label none = label(!store.problem().isEmpty() ? store.problem()
-                    : configHosts().isEmpty()
-                    ? t("no saved session yet. connect once with save this session on, and it waits here.")
-                    : t("no saved session yet. connect once with save this session on, and it waits here. your "
-                    + "~/.ssh/config is read below."), "home-muted");
+                    : t("no saved session"), "home-muted");
             none.setWrapText(true);
             none.setPadding(new Insets(4, 0, 0, 0));
             sessionList.getChildren().add(none);
@@ -897,8 +884,6 @@ public final class ConnectionView extends StackPane {
         if (session.remembersSecret()) {
             Button forget = action(t("forget"));
             sessionActions.add(forget);
-            forget.setTooltip(new Tooltip(key ? t("Erases the remembered passphrase and keeps the session")
-                    : t("Erases the remembered password and keeps the session")));
             forget.setOnAction(event -> {
                 event.consume();
                 runStoreChange(() -> store.forgetSecret(session.id()));
@@ -929,7 +914,6 @@ public final class ConnectionView extends StackPane {
         });
         Button delete = action("×");
         delete.getStyleClass().add("port-danger");
-        delete.setTooltip(new Tooltip(t("Removes this session from the list")));
         sessionActions.add(delete);
         delete.setOnAction(event -> {
             event.consume();
@@ -1010,9 +994,9 @@ public final class ConnectionView extends StackPane {
     private void updatePrompts() {
         boolean remembered = selectedSession != null && selectedSession.remembersSecret();
         passwordField.setPromptText(remembered && selectedSession.auth() == Auth.PASSWORD
-                ? t("remembered · leave empty to use it") : t("password"));
+                ? t("remembered") : t("password"));
         passphraseField.setPromptText(remembered && selectedSession.auth() == Auth.KEY
-                ? t("remembered · leave empty to use it") : t("empty if none"));
+                ? t("remembered") : t("empty if none"));
     }
 
     private void updateRemember() {
@@ -1022,9 +1006,8 @@ public final class ConnectionView extends StackPane {
         if (!saveToggle.isSelected()) {
             rememberToggle.setSelected(false);
         }
-        boolean showNote = rememberToggle.isSelected() || !canRemember;
-        rememberNote.setText(canRemember ? store.protectionNote().toLowerCase(Locale.ROOT)
-                : t("remembering a secret needs windows protection, which this account does not have"));
+        boolean showNote = !canRemember;
+        rememberNote.setText(t("not available on this system"));
         rememberNote.setVisible(showNote);
         rememberNote.setManaged(showNote);
     }
@@ -1037,7 +1020,7 @@ public final class ConnectionView extends StackPane {
         try {
             change.run();
         } catch (IOException e) {
-            showStatus(t("the sessions file was not written: {0}", e.getMessage()), Tone.ERROR);
+            showStatus(t("not saved: {0}", e.getMessage()), Tone.ERROR);
         }
         refreshSessions();
     }
@@ -1100,7 +1083,7 @@ public final class ConnectionView extends StackPane {
         hostKeyCard.setVisible(true);
         link.reach(ConnectionLink.HOST_KEY);
         stateDot.setFill(DOT_ALERT);
-        showStatus(t("the server answered with a key kubo has never seen: check it, then trust or reject it"),
+        showStatus(t("unknown host key"),
                 Tone.PENDING);
         updateSteps();
     }
@@ -1154,16 +1137,7 @@ public final class ConnectionView extends StackPane {
             case REACHING_THE_SERVER -> t("reaching the server");
             case AUTHENTICATING -> t("signing in");
         });
-        showStatus(explain(step), Tone.PENDING);
-    }
-
-    private static String explain(SshConnection.Step step) {
-        return switch (step) {
-            case READING_THE_KEY -> t("unlocking your key file. nothing has been sent anywhere yet");
-            case REACHING_THE_SERVER -> t("waiting for the server to answer. a wrong address or a closed port spends "
-                    + "its whole timeout here");
-            case AUTHENTICATING -> t("the server answered. proving who you are");
-        };
+        showStatus("", Tone.PENDING);
     }
 
     /**
@@ -1186,7 +1160,7 @@ public final class ConnectionView extends StackPane {
         connectButton.setText(t("connect"));
         link.reset();
         stateDot.setFill(DOT_IDLE);
-        showStatus(t("attempt abandoned. if the server answers now, kubo closes it rather than use it"), Tone.PENDING);
+        showStatus(t("cancelled"), Tone.PENDING);
         updateSteps();
     }
 
@@ -1225,11 +1199,11 @@ public final class ConnectionView extends StackPane {
         stateDot.setFill(DOT_ALERT);
 
         String words = switch (failure.reason()) {
-            case KEY_UNREADABLE -> t("the key file could not be read");
-            case UNREACHABLE -> t("the server did not answer");
-            case HOST_KEY_REJECTED -> t("the server was not trusted");
-            case HOST_KEY_CHANGED -> t("the server's key changed since last time");
-            case AUTH_FAILED -> t("the server refused the sign in");
+            case KEY_UNREADABLE -> t("key unreadable");
+            case UNREACHABLE -> t("no answer");
+            case HOST_KEY_REJECTED -> t("host key rejected");
+            case HOST_KEY_CHANGED -> t("host key changed");
+            case AUTH_FAILED -> t("sign-in refused");
         };
         link.failed(switch (failure.reason()) {
             case KEY_UNREADABLE -> ConnectionLink.KEY;
@@ -1263,8 +1237,8 @@ public final class ConnectionView extends StackPane {
     /** Ctrl+K before a session: a new connection, the keys, and every saved session to connect to. */
     private java.util.List<com.kubo.ui.Palette.Entry> paletteEntries() {
         java.util.List<com.kubo.ui.Palette.Entry> all = new java.util.ArrayList<>();
-        all.add(new com.kubo.ui.Palette.Entry(t("new connection"), t("an empty form"), t("action"), this::clearForm));
-        all.add(new com.kubo.ui.Palette.Entry(t("my keys"), t("make, import, give to a session"), t("screen"), this::showKeys));
+        all.add(new com.kubo.ui.Palette.Entry(t("new connection"), "", t("action"), this::clearForm));
+        all.add(new com.kubo.ui.Palette.Entry(t("my keys"), "", t("screen"), this::showKeys));
         for (com.kubo.connection.SshConfig.Host host : configHosts()) {
             all.add(new com.kubo.ui.Palette.Entry(host.alias(), host.target() + "  ·  ~/.ssh/config", t("server"),
                     () -> fillFromConfig(host)));
@@ -1288,7 +1262,7 @@ public final class ConnectionView extends StackPane {
         }
         if (!store.ready()) {
             // Asked for in the moment Windows is still opening the key: the card opens as soon as it has.
-            showStatus(t("windows is opening your keys"), Tone.PENDING);
+            showStatus(t("opening keys"), Tone.PENDING);
             store.whenReady(() -> Platform.runLater(() -> {
                 showStatus(ready(), Tone.NEUTRAL);
                 showKeys();
@@ -1308,9 +1282,7 @@ public final class ConnectionView extends StackPane {
     /** For the previews: a server whose key changed, as the screen shows it after refusing it. */
     void changedKeyForPreview(String host) {
         showFailure(new SshConnectionException(SshConnectionException.Reason.HOST_KEY_CHANGED,
-                "The server's host key changed since the last connection. If the server was reinstalled, Kubo can "
-                        + "forget the old key and show you the new one to check; otherwise someone may be "
-                        + "intercepting the connection.", null, host));
+                "The server's host key changed.", null, host));
     }
 
     void fillForPreview(com.kubo.connection.SshConfig.Host host) {
@@ -1346,7 +1318,7 @@ public final class ConnectionView extends StackPane {
             items.add(item);
         }
         if (items.isEmpty()) {
-            javafx.scene.control.MenuItem none = new javafx.scene.control.MenuItem(t("no key yet: my keys makes one"));
+            javafx.scene.control.MenuItem none = new javafx.scene.control.MenuItem(t("no key yet"));
             none.setOnAction(event -> showKeys());
             items.add(none);
         }

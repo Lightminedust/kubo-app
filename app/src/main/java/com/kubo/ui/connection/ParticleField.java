@@ -302,7 +302,7 @@ public final class ParticleField extends Pane {
         String label = switch (state) {
             case IDLE -> "NOT CONNECTED";
             case CONNECTING -> "CONNECTING";
-            case AWAITING_HOST_KEY -> "WAITING FOR YOU TO TRUST THE HOST KEY";
+            case AWAITING_HOST_KEY -> "HOST KEY";
             case CONNECTED -> "SESSION OPEN";
             case FAILED -> "STOPPED HERE";
         };

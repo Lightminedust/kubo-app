@@ -68,14 +68,13 @@ public record SigningKey(String keyring, String identity, String fingerprint, Lo
     /** What to say about it, or empty when there is nothing worth saying. */
     public String note(LocalDate day) {
         if (expiredOn(day)) {
-            return t("Expired on {0}. Apt refuses anything signed with it, so whichever repository "
-                    + "uses this keyring has stopped updating.", expiryDate());
+            return t("Expired on {0}.", expiryDate());
         }
         if (expiringSoon(day)) {
             long days = Duration.between(day.atStartOfDay(), expires.atStartOfDay()).toDays();
             return days == 1
-                    ? t("Expires in 1 day, on {0}. Updates from whichever repository uses it will start failing that day.", expiryDate())
-                    : t("Expires in {0} days, on {1}. Updates from whichever repository uses it will start failing that day.", days, expiryDate());
+                    ? t("Expires in 1 day, on {0}.", expiryDate())
+                    : t("Expires in {0} days, on {1}.", days, expiryDate());
         }
         return "";
     }

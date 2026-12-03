@@ -119,14 +119,8 @@ public final class KubeScope extends ScreenFrame {
         system.getStyleClass().add("kfilter");
         system.setFocusTraversable(false);
         system.setOnAction(event -> drawLists());
-        addActions(search, system, separator(), action("re-read", () -> read(false)),
-                action("?", () -> showOverlay(help())));
+        addActions(search, system, separator(), action("re-read", () -> read(false)));
 
-        workloadsStat.setTip("deployments, statefulsets and daemonsets: click to show every pod");
-        runningStat.setTip("pods running with every container ready: click to show only them");
-        startingStat.setTip("pods on their way up, or not ready yet");
-        failingStat.setTip("pods crashing, refused their image, or out of memory");
-        restartsStat.setTip("how many times the containers of these pods were started again");
         stats = new HBox(10, workloadsStat, runningStat, startingStat, failingStat, restartsStat, nodesStat);
 
         workloadsTile = new Tile("workloads", Parts.column(workloadsBox, null)).accent("tile-cyan");
@@ -272,7 +266,7 @@ public final class KubeScope extends ScreenFrame {
             try {
                 text = service.logs(asked);
             } catch (RuntimeException failed) {
-                text = "kubo could not read them: " + failed.getMessage();
+                text = "failed: " + failed.getMessage();
             }
             String read = text;
             Platform.runLater(() -> {
@@ -323,15 +317,13 @@ public final class KubeScope extends ScreenFrame {
         Parts.show(tiles, !missing && !failed);
         Parts.show(stats, !missing && !failed);
         if (missing) {
-            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.BOX, KuboCard.CYAN, "no kubernetes here",
-                    "kubo looked for kubectl, k3s and microk8s on this server and found none."));
+            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.BOX, KuboCard.CYAN, "no kubernetes here", ""));
         } else if (failed) {
             boolean root = service != null && service.needsRoot();
             emptyBox.getChildren().add(Parts.empty(root ? Glyph.Kind.LOCK : Glyph.Kind.CROSS,
-                    root ? KuboCard.AMBER : KuboCard.RED, root ? "the cluster wants root"
-                            : "the cluster did not answer",
-                    root ? "this account cannot read the cluster's settings. with k3s only root can: turn root on "
-                            + "with the button at the top right." : Parts.lower(problem)));
+                    root ? KuboCard.AMBER : KuboCard.RED, root ? "the cluster needs root"
+                            : "the cluster did not answer", root ? "" : Parts.lower(problem),
+                    root ? new javafx.scene.Node[]{askRoot()} : new javafx.scene.Node[0]));
         }
         drawStats();
         drawLists();
@@ -522,8 +514,7 @@ public final class KubeScope extends ScreenFrame {
         }
         detailTile.setTitle("picked");
         detailTile.setTag("");
-        detail.getChildren().add(Parts.muted(cluster == null ? "" : "pick a workload or a pod"));
-    }
+            }
 
     private void drawWorkload(Kube.Workload one) {
         Color colour = colour(one);
@@ -541,8 +532,7 @@ public final class KubeScope extends ScreenFrame {
         List<Kube.Service> serving = cluster == null ? List.of() : cluster.services().stream()
                 .filter(service -> service.serves(one)).toList();
         if (serving.isEmpty()) {
-            detail.getChildren().add(Parts.fact("reached by", "no service: nothing sends it traffic",
-                    KuboCard.GREY));
+            detail.getChildren().add(Parts.fact("reached by", "no service", KuboCard.GREY));
         }
         for (Kube.Service service : serving) {
             detail.getChildren().add(Parts.fact("reached by", service.name() + "  ·  "
@@ -552,6 +542,7 @@ public final class KubeScope extends ScreenFrame {
         }
         detail.getChildren().add(Parts.rule());
         Button restart = action("restart", () -> confirmRestart(one));
+        com.kubo.ui.ActionPreview.on(restart, () -> restartScene(one, !serving.isEmpty()));
         HBox actions = new HBox(14, restart);
         actions.setAlignment(Pos.CENTER_LEFT);
         if (one.scalable()) {
@@ -578,6 +569,8 @@ public final class KubeScope extends ScreenFrame {
                             one.name() + " runs " + count + (count == 1 ? " copy" : " copies"));
                 });
                 apply.getStyleClass().add("apps-lit");
+                com.kubo.ui.ActionPreview.on(apply, () -> com.kubo.ui.ActionPreview.Scene.of(com.kubo.ui.ActionPreview.Verb.SCALE, one.name(),
+                        com.kubo.ui.Glyph.Kind.BOX).units(one.desired()).to(count).serving(!serving.isEmpty()));
                 actions.getChildren().add(apply);
             }
         }
@@ -593,7 +586,7 @@ public final class KubeScope extends ScreenFrame {
                 + (one.reason().isEmpty() || one.health() == Kube.Health.RUNNING ? ""
                 : "  ·  " + one.reason().toLowerCase(Locale.ROOT))));
         Kube.Workload owner = owner(one);
-        detail.getChildren().add(Parts.fact("belongs to", one.owner().isEmpty() ? "nothing: deleted, it is gone"
+        detail.getChildren().add(Parts.fact("belongs to", one.owner().isEmpty() ? "nothing"
                 : one.owner(), one.owner().isEmpty() ? KuboCard.AMBER : null, owner == null ? new Node[0]
                 : new Node[]{KuboCard.smallQuiet("open", () -> {
                     workload = owner;
@@ -613,6 +606,7 @@ public final class KubeScope extends ScreenFrame {
         detail.getChildren().add(Parts.rule());
         Button logsButton = action("its logs", () -> setBottom(Bottom.LOGS));
         Button delete = action("delete it", () -> confirmDelete(one));
+        com.kubo.ui.ActionPreview.on(delete, () -> podScene(one));
         delete.getStyleClass().add(one.owner().isEmpty() ? "port-danger" : "apps-warn");
         HBox actions = new HBox(14, logsButton, delete);
         actions.setAlignment(Pos.CENTER_LEFT);
@@ -629,26 +623,46 @@ public final class KubeScope extends ScreenFrame {
     }
 
     private void confirmRestart(Kube.Workload one) {
-        showOverlay(new ConfirmCard("restart " + one.name() + "?", "its pods are replaced one after the other, the "
-                + "way a new rollout replaces them: it keeps answering while they change.", null, "restart", false,
+        ConfirmCard card = new ConfirmCard("restart " + one.name() + "?", "rollout restart", null, "restart", false,
                 done -> {
                     hideOverlay();
                     act("restarting " + one.name(), () -> service.restart(one), one.name() + " is restarting");
                     done.accept(null);
-                }, this::hideOverlay));
+                }, this::hideOverlay);
+        boolean served = cluster != null && cluster.services().stream().anyMatch(service -> service.serves(one));
+        card.picture(com.kubo.ui.ActionPreview.picture(restartScene(one, served)));
+        showOverlay(card);
+    }
+
+    /**
+     * A rollout restart, as Kubernetes plays it: a deployment starts each new pod before it lets an old one go,
+     * so something answers throughout; a stateful set or a daemon set takes each pod down before its new one.
+     */
+    private static com.kubo.ui.ActionPreview.Scene restartScene(Kube.Workload one, boolean served) {
+        boolean rolling = one.kind().equalsIgnoreCase("deployment");
+        return com.kubo.ui.ActionPreview.Scene.of(rolling ? com.kubo.ui.ActionPreview.Verb.ROLL : com.kubo.ui.ActionPreview.Verb.RESTART_EACH,
+                one.name(), com.kubo.ui.Glyph.Kind.BOX).units(Math.max(1, one.desired()))
+                .running(one.ready() > 0).serving(served);
+    }
+
+    /** A pod with an owner is made again by it; one without is gone. */
+    private static com.kubo.ui.ActionPreview.Scene podScene(Kube.Pod one) {
+        return com.kubo.ui.ActionPreview.Scene.of(one.owner().isEmpty() ? com.kubo.ui.ActionPreview.Verb.REMOVE : com.kubo.ui.ActionPreview.Verb.RECREATE,
+                one.name(), com.kubo.ui.Glyph.Kind.BOX).running(one.ready() > 0);
     }
 
     private void confirmDelete(Kube.Pod one) {
         boolean orphan = one.owner().isEmpty();
-        showOverlay(new ConfirmCard("delete " + one.name() + "?", orphan ? "nothing manages this pod: once "
-                + "deleted it is gone for good." : "its " + one.owner().split("/")[0] + " makes a new one in its "
-                + "place. what it held only in memory is lost.", orphan ? one.name() : null, "delete it", orphan,
+        ConfirmCard card = new ConfirmCard("delete " + one.name() + "?", orphan ? "not managed: gone for good"
+                : "replaced by " + one.owner().split("/")[0], orphan ? one.name() : null, "delete it", orphan,
                 done -> {
                     hideOverlay();
                     act("deleting " + one.name(), () -> service.deletePod(one), one.name() + " is deleted");
                     pod = null;
                     done.accept(null);
-                }, this::hideOverlay));
+                }, this::hideOverlay);
+        card.picture(com.kubo.ui.ActionPreview.picture(podScene(one)));
+        showOverlay(card);
     }
 
     // The tile at the bottom right
@@ -689,8 +703,7 @@ public final class KubeScope extends ScreenFrame {
             bottomBox.getChildren().add(Parts.row(Glyph.of(Glyph.Kind.SERVER, 15, KuboCard.terminal(colour)), words, meters));
         }
         if (!cluster.metrics()) {
-            bottomBox.getChildren().add(Parts.muted("what each node uses shows once metrics-server runs in the "
-                    + "cluster"));
+            bottomBox.getChildren().add(Parts.muted("needs metrics-server"));
         }
     }
 
@@ -708,11 +721,10 @@ public final class KubeScope extends ScreenFrame {
         bottomTile.setTitle(pod == null ? "logs" : "logs  ·  " + pod.name());
         bottomTile.setTag("");
         if (pod == null) {
-            bottomBox.getChildren().add(Parts.muted("pick a pod to read its last lines"));
             return;
         }
         if (logsLoading || logs == null) {
-            bottomBox.getChildren().add(com.kubo.ui.Pulse.waiting("reading its last lines"));
+            bottomBox.getChildren().add(com.kubo.ui.Pulse.waiting("reading"));
             return;
         }
         String[] lines = logs.split("\\R");
@@ -731,7 +743,7 @@ public final class KubeScope extends ScreenFrame {
             bottomBox.getChildren().add(line);
         }
         if (logs.isBlank()) {
-            bottomBox.getChildren().add(Parts.muted("it has written nothing"));
+            bottomBox.getChildren().add(Parts.muted("empty"));
         }
     }
 
@@ -774,21 +786,6 @@ public final class KubeScope extends ScreenFrame {
     private static String shortImage(String image) {
         int slash = image.lastIndexOf('/');
         return slash < 0 ? image : image.substring(slash + 1);
-    }
-
-    private KuboCard help() {
-        KuboCard card = new KuboCard(Glyph.Kind.BOX, KuboCard.CYAN, "reading the cluster", "what kubo asks kubectl",
-                this::hideOverlay);
-        card.setPrefWidth(600);
-        card.section("the dots", null, KuboCard.line("one dot per copy a workload should run: green when that copy "
-                + "is ready, an amber ring when it is not yet. a workload with no ready copy is red."));
-        card.section("the pods", null, KuboCard.line("green runs with every container ready, amber is on its way, "
-                + "red crashes, cannot pull its image or ran out of memory. ↻ counts the restarts."));
-        card.section("what the buttons send", "every kubectl command kubo sends is in the log.", KuboCard.line(
-                "restart is kubectl rollout restart, copies is kubectl scale, delete is kubectl delete pod. kubo "
-                        + "never deletes a workload."));
-        card.primary("close", this::hideOverlay);
-        return card;
     }
 
     // Previews

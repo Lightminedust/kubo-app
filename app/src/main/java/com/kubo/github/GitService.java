@@ -172,7 +172,7 @@ public final class GitService {
         String[] lines = key.split("\\R");
         String last = lines[lines.length - 1].strip();
         if (!entry.success() || !last.startsWith("ssh-ed25519 ")) {
-            throw new IllegalStateException(entry.ran() ? "the key could not be made: " + firstLine(entry)
+            throw new IllegalStateException(entry.ran() ? "key not made: " + firstLine(entry)
                     : "the server did not answer");
         }
         return last;

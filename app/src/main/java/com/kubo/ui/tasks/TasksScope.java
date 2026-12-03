@@ -429,8 +429,7 @@ public final class TasksScope extends StackPane {
             timeline.show(read, tasks, board.span(), picked == null ? null : picked.key());
         }
         if (tasks.isEmpty()) {
-            board.setEmpty(read.notes().isEmpty() ? "nothing runs on a schedule here" : read.notes().get(0),
-                    "new task writes a line in your crontab");
+            board.setEmpty(read.notes().isEmpty() ? "nothing scheduled" : read.notes().get(0), "");
         }
         who.setText("cron and timers" + (read.login().isEmpty() ? "" : " of " + read.login()));
         drawHeader();
@@ -490,17 +489,16 @@ public final class TasksScope extends StackPane {
         String message;
         if (failed > 0) {
             mode = "failed";
-            message = failed + (failed == 1 ? " task" : " tasks") + " ended badly the last time";
+            message = failed + " failed";
         } else if (missed > 0) {
             mode = "missed";
-            message = missed + (missed == 1 ? " cron line" : " cron lines")
-                    + " should have run and the log does not show it";
+            message = missed + " missed";
         } else if (!report.notes().isEmpty()) {
             mode = "note";
             message = report.notes().get(0);
         } else {
             mode = "tasks";
-            message = tasks.isEmpty() ? "nothing scheduled" : "everything ran when it should";
+            message = tasks.isEmpty() ? "nothing scheduled" : "";
         }
         statusMode.setText(mode);
         statusMode.getStyleClass().setAll("label", "status-mode", mode.equals("tasks") ? "status-mode-ok"
@@ -542,7 +540,9 @@ public final class TasksScope extends StackPane {
         if (none) {
             taskTile.setTag("");
             chain.clear();
-            facts.getChildren().add(muted(everRead ? "pick a task on the schedule" : "reading"));
+            if (!everRead) {
+                facts.getChildren().add(muted("reading"));
+            }
             return;
         }
         taskTile.setTag(task.kind() == Task.Kind.TIMER ? "systemd timer" : "cron");
@@ -575,7 +575,7 @@ public final class TasksScope extends StackPane {
         facts.getChildren().add(moments(task));
         if (task.kind() == Task.Kind.CRON && report.logClosed() && service != null && service.rootPossible()
                 && !rootOn()) {
-            Button read = action("read cron's log as root", event -> withRoot(this::refresh));
+            Button read = action("read as root", event -> withRoot(this::refresh));
             read.getStyleClass().add("apps-warn");
             facts.getChildren().add(read);
         }
@@ -610,18 +610,18 @@ public final class TasksScope extends StackPane {
         String schedule = task.schedule().matches(".* \\d\\d?:\\d\\d:00") ? task.schedule()
                 .substring(0, task.schedule().length() - 3) : task.schedule();
         VBox when = moment("when", schedule.isEmpty() ? task.when() : schedule,
-                unreadable ? "task-moment-value-bad" : null, unreadable ? "cron cannot read this schedule"
+                unreadable ? "task-moment-value-bad" : null, unreadable ? "invalid"
                         : task.when());
         // Next.
         VBox next;
         if (task.state() == Task.State.OFF) {
             next = moment("next", "off", "task-moment-value-quiet", task.kind() == Task.Kind.TIMER
-                    ? "the timer is stopped" : "the line is kept");
+                    ? "stopped" : "kept");
         } else if (task.cron() != null && task.cron().parsedSchedule() != null
                 && task.cron().parsedSchedule().atReboot()) {
-            next = moment("next", "at boot", null, "the next time the server starts");
+            next = moment("next", "at boot", null, "");
         } else if (task.next() == null) {
-            next = moment("next", "—", "task-moment-value-quiet", "not planned");
+            next = moment("next", "—", "task-moment-value-quiet", "");
         } else {
             boolean soon = java.time.Duration.between(report.now(), task.next()).toMinutes() < 60;
             next = moment("next", TasksBoard.left(java.time.Duration.between(report.now(), task.next())),
@@ -632,7 +632,7 @@ public final class TasksScope extends StackPane {
         if (task.kind() == Task.Kind.TIMER) {
             TimerTask timer = task.timer();
             if (timer.last() == null) {
-                last = moment("last", "never", "task-moment-value-quiet", "not since the timer was set");
+                last = moment("last", "never", "task-moment-value-quiet", "");
             } else if (timer.failed()) {
                 last = moment("last", "failed", "task-moment-value-bad", stamp(timer.last()) + "  ·  "
                         + timer.result() + (timer.exitStatus() != 0 ? " " + timer.exitStatus() : ""));
@@ -640,17 +640,17 @@ public final class TasksScope extends StackPane {
                 last = moment("last", "ran", "task-moment-value-ok", stamp(timer.last()));
             }
         } else if (report.logClosed()) {
-            last = moment("last", "?", "task-moment-value-quiet", "cron's log is closed to this account");
+            last = moment("last", "?", "task-moment-value-quiet", "needs root");
         } else if (report.logFrom() == null) {
-            last = moment("last", "?", "task-moment-value-quiet", "no log of cron's runs");
+            last = moment("last", "?", "task-moment-value-quiet", "no log");
         } else if (!task.missed().isEmpty()) {
             last = moment("last", task.missed().size() + " missed", "task-moment-value-warn",
-                    task.last() == null ? "not seen since " + stamp(report.logFrom())
-                            : "last seen " + stamp(task.last()));
+                    task.last() == null ? "since " + stamp(report.logFrom())
+                            : stamp(task.last()));
         } else if (task.last() != null) {
             last = moment("last", "ran", "task-moment-value-ok", stamp(task.last()));
         } else {
-            last = moment("last", "—", "task-moment-value-quiet", "not due since the log began");
+            last = moment("last", "—", "task-moment-value-quiet", "");
         }
         HBox row = new HBox(8, when, next, last);
         for (Node card : row.getChildren()) {
@@ -758,8 +758,9 @@ public final class TasksScope extends StackPane {
 
     private void drawActions(Task task, boolean act) {
         if (!act) {
-            actions.getChildren().add(muted(service == null ? "nothing to change in a preview"
-                    : "this needs root, and this account cannot become root here"));
+            if (service != null) {
+                actions.getChildren().add(muted("needs root"));
+            }
             return;
         }
         boolean off = task.state() == Task.State.OFF;
@@ -781,8 +782,7 @@ public final class TasksScope extends StackPane {
             actions.getChildren().add(action("journal", event -> showOutput(false)));
         }
         if (task.cron() != null && task.cron().usesPercent()) {
-            actions.getChildren().add(muted("it uses %, which cron turns into a line break: run by hand it "
-                    + "would not do the same"));
+            actions.getChildren().add(muted("uses %: differs when run by hand"));
         }
     }
 
@@ -850,7 +850,7 @@ public final class TasksScope extends StackPane {
             Task picked = board.chosen();
             timeline.show(report, tasks, board.span(), picked == null ? null : picked.key());
             boardScroll.setContent(timeline);
-            boardTile.setTag("in the order they happen");
+            boardTile.setTag("");
             Platform.runLater(() -> {
                 double room = timeline.getHeight() - boardScroll.getViewportBounds().getHeight();
                 if (room > 0) {
@@ -872,9 +872,9 @@ public final class TasksScope extends StackPane {
             return;
         }
         if (showingOutput) {
-            linesSource.setText("what the last run by hand printed");
+            linesSource.setText("last run");
             if (lastOutput == null || !task.key().equals(lastOutputKey)) {
-                lines.getChildren().add(muted("run now shows here what it printed"));
+                lines.getChildren().add(muted("—"));
                 return;
             }
             fillText(lastOutput);
@@ -889,13 +889,13 @@ public final class TasksScope extends StackPane {
         all.addAll(task.missed());
         all.sort(null);
         if (all.isEmpty()) {
-            lines.getChildren().add(muted(report.logClosed() ? "the log is closed to this account"
-                    : report.logFrom() == null ? "no log of cron's runs on this server" : "no run in the log"));
+            lines.getChildren().add(muted(report.logClosed() ? "needs root"
+                    : report.logFrom() == null ? "no log" : "no run"));
             return;
         }
         for (Instant at : all) {
             boolean missed = task.missed().contains(at);
-            lines.getChildren().add(line(stamp(at) + "   " + (missed ? "should have run, not in the log" : "ran"),
+            lines.getChildren().add(line(stamp(at) + "   " + (missed ? "missed" : "ran"),
                     missed ? "journal-error" : "journal-command"));
         }
         Platform.runLater(() -> linesScroll.setVvalue(1));
@@ -904,7 +904,7 @@ public final class TasksScope extends StackPane {
     private void readJournal(TimerTask timer) {
         if (service == null || worker.isShutdown() || timer.unit().isEmpty()) {
             linesSource.setText(timer.unit());
-            lines.getChildren().add(muted(service == null ? "the journal is read from the server" : "no service"));
+            lines.getChildren().add(muted("no service"));
             return;
         }
         linesSource.setText("journalctl -u " + timer.unit());
@@ -960,7 +960,7 @@ public final class TasksScope extends StackPane {
                     ? "journal-error" : lower.contains("warn") ? "journal-warning" : "journal-command"));
         }
         if (closedLog) {
-            lines.getChildren().add(0, line("the journal of system services is closed to this account: turn on root",
+            lines.getChildren().add(0, line("needs root",
                     "fetch-note"));
         }
         Platform.runLater(() -> linesScroll.setVvalue(1));
@@ -970,8 +970,7 @@ public final class TasksScope extends StackPane {
 
     private void confirmRun(Task task) {
         String as = task.user().isEmpty() ? "root" : task.user();
-        showOverlay(new ConfirmCard("run " + task.title() + " now?", "it runs once, as " + as
-                + ", outside its schedule. what it prints shows under output.", null, "run it", false, done -> {
+        showOverlay(new ConfirmCard("run " + task.title() + " now?", "as " + as, null, "run it", false, done -> {
                     done.accept(null);
                     hideOverlay();
                     runNow(task);
@@ -982,8 +981,8 @@ public final class TasksScope extends StackPane {
         act("running " + task.title(), () -> task.kind() == Task.Kind.TIMER ? service.runTimer(task.timer())
                 : service.runCron(task.cron(), report.login()), needsRoot(task), entry -> {
             String printed = (entry.output() + (entry.error().isBlank() ? "" : "\n" + entry.error())).strip();
-            lastOutput = printed.isEmpty() ? (entry.success() ? "it printed nothing and ended well"
-                    : "it printed nothing, and ended with " + entry.exitCode()) : printed;
+            lastOutput = printed.isEmpty() ? (entry.success() ? "(no output)"
+                    : "(no output)  ·  exit " + entry.exitCode()) : printed;
             lastOutputKey = task.key();
             showOutput(true);
             return entry.success() ? task.title() + " ran" : task.title() + " ended with " + entry.exitCode();
@@ -993,21 +992,20 @@ public final class TasksScope extends StackPane {
     private void turn(Task task, boolean on) {
         if (task.kind() == Task.Kind.TIMER) {
             act((on ? "turning on " : "turning off ") + task.title(), () -> service.switchTimer(task.timer(), on),
-                    true, entry -> task.title() + (on ? " is on, now and after a reboot" : " is off, now and after a reboot"));
+                    true, entry -> task.title() + (on ? " on" : " off"));
             return;
         }
         CronJob job = task.cron();
         String text = TaskCommands.withLine(job.source().text(), job.line(),
                 on ? TaskCommands.Change.ON : TaskCommands.Change.OFF);
         act((on ? "turning on " : "turning off ") + task.title(), () -> service.write(job.source(), text,
-                report.login()), needsRoot(task), entry -> task.title() + (on ? " runs again" : " is off: the line is kept"));
+                report.login()), needsRoot(task), entry -> task.title() + (on ? " on" : " off"));
     }
 
     private void confirmDelete(Task task) {
         CronJob job = task.cron();
         String expected = task.title().replaceAll("\\s+", "-");
-        showOverlay(new ConfirmCard("delete " + task.title() + "?", "its line goes from "
-                + job.source().describe() + ". turn off keeps it instead, if it may be wanted again.", expected,
+        showOverlay(new ConfirmCard("delete " + task.title() + "?", job.source().describe(), expected,
                 "delete it", true, done -> {
                     String text = TaskCommands.withLine(job.source().text(), job.line(), TaskCommands.Change.DELETE);
                     act("deleting " + task.title(), () -> service.write(job.source(), text, report.login()),
@@ -1080,7 +1078,7 @@ public final class TasksScope extends StackPane {
                     return;
                 }
                 hideOverlay();
-                say(true, name + (editing == null ? " added to the crontab of " + made.user() : " changed"));
+                say(true, name + (editing == null ? " added" : " changed"));
                 refresh();
             });
         });
@@ -1159,7 +1157,7 @@ public final class TasksScope extends StackPane {
             return;
         }
         if (!service.rootPossible()) {
-            say(false, "this needs root, and this account cannot become root on this server");
+            say(false, "needs root");
             return;
         }
         if (service.needsPassword() && rootSession != null) {
@@ -1173,15 +1171,15 @@ public final class TasksScope extends StackPane {
         action.run();
     }
 
-    private BiConsumer<Privilege.Command, Consumer<Boolean>> verification() {
+    private BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verification() {
         return (command, done) -> {
             if (service == null || worker.isShutdown()) {
-                done.accept(false);
+                done.accept(null);
                 return;
             }
             worker.execute(() -> {
                 CommandEntry entry = service.verify(command);
-                Platform.runLater(() -> done.accept(entry.success()));
+                Platform.runLater(() -> done.accept(entry));
             });
         };
     }
@@ -1380,7 +1378,7 @@ public final class TasksScope extends StackPane {
 
     private static String problem(CommandEntry entry) {
         String text = entry.error().isBlank() ? entry.output() : entry.error();
-        return text == null || text.isBlank() ? "it failed without saying why"
+        return text == null || text.isBlank() ? "failed"
                 : text.strip().lines().findFirst().orElse("it failed");
     }
 
@@ -1427,6 +1425,14 @@ public final class TasksScope extends StackPane {
         NewTaskCard card = new NewTaskCard(null, users, report.now(), report.offset(), null, this::hideOverlay,
                 made -> { });
         card.fillForPreview(name, path);
+        showOverlay(card);
+    }
+
+    void scheduleForPreview(String expression) {
+        NewTaskCard card = new NewTaskCard(null, List.of(report.login(), "root"), report.now(), report.offset(), null,
+                this::hideOverlay, made -> { });
+        card.fillForPreview("weekday backups", "/opt/backup/run.sh");
+        card.scheduleForPreview(expression);
         showOverlay(card);
     }
 

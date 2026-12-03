@@ -28,8 +28,7 @@ public final class KubeWindow {
                 thread.start();
             }, runner::verify), scope[0]::rootChanged);
             scope[0].openJournal(commands, CommandService.Origin.KUBERNETES, connection.target().username() + "@"
-                    + connection.target().host(), "the cluster: its nodes, workloads, pods and services",
-                    KubeWindow::words);
+                    + connection.target().host(), KubeWindow::words);
             scope[0].start();
             return scope[0];
         }, KubeScope::shutdown);
@@ -41,10 +40,10 @@ public final class KubeWindow {
             return null;
         }
         if (command.equals(com.kubo.kubernetes.KubeCommands.DETECT)) {
-            return "kubectl, k3s or microk8s";
+            return "kubectl";
         }
         if (command.contains("echo '@@nodes'")) {
-            return "nodes, workloads, pods, services, what they use";
+            return "cluster";
         }
         if (command.contains(" logs ")) {
             return "a pod's logs";

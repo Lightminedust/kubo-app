@@ -117,8 +117,11 @@ public final class LinkCommands {
                 }
                 addresses.add(new Link.Address(local, prefix, info.path("family").asText("").equals("inet6")));
             }
+            // "master" names the bridge a link is plugged into: how a container's veth is known to belong to its
+            // Docker network without asking Docker.
             links.add(new Link(name, node.path("operstate").asText("UNKNOWN"),
-                    node.path("address").asText(""), node.path("mtu").asInt(Link.UNKNOWN_MTU), addresses));
+                    node.path("address").asText(""), node.path("mtu").asInt(Link.UNKNOWN_MTU), addresses,
+                    node.path("master").asText("")));
         }
         return links;
     }
@@ -150,22 +153,27 @@ public final class LinkCommands {
                 addresses.computeIfAbsent(name, key -> new ArrayList<>());
             } else if (parts.length >= 3 && parts[1].endsWith(":") && line.contains("mtu")) {
                 // "2: eth0: <BROADCAST,MULTICAST,UP> mtu 1500 ... state UP ... link/ether 00:11:22:33:44:55 ..."
+                // A veth is written "veth7896bfa@if4" here and "veth7896bfa" on its address lines.
                 String name = parts[1].replace(":", "");
+                int peer = name.indexOf('@');
+                if (peer > 0) {
+                    name = name.substring(0, peer);
+                }
                 details.put(name, new String[]{value(parts, "state"), value(parts, "link/ether"),
-                        value(parts, "mtu")});
+                        value(parts, "mtu"), value(parts, "master")});
                 addresses.computeIfAbsent(name, key -> new ArrayList<>());
             }
         }
         List<Link> links = new ArrayList<>();
         for (var entry : addresses.entrySet()) {
-            String[] detail = details.getOrDefault(entry.getKey(), new String[]{"", "", ""});
+            String[] detail = details.getOrDefault(entry.getKey(), new String[]{"", "", "", ""});
             int mtu = Link.UNKNOWN_MTU;
             try {
                 mtu = detail[2].isBlank() ? Link.UNKNOWN_MTU : Integer.parseInt(detail[2]);
             } catch (NumberFormatException ignored) {
                 // Left unknown rather than guessed.
             }
-            links.add(new Link(entry.getKey(), detail[0], detail[1], mtu, entry.getValue()));
+            links.add(new Link(entry.getKey(), detail[0], detail[1], mtu, entry.getValue(), detail[3]));
         }
         return links;
     }

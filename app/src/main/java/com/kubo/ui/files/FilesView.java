@@ -19,13 +19,11 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.shape.Circle;
 import javafx.util.Duration;
 
 import java.nio.file.Files;
@@ -151,6 +149,8 @@ public final class FilesView extends StackPane {
             details.show(entry, account, elevated());
             details.repository(!hasGitHub() || !entry.isDirectory() ? null : repositoryOf(entry)
                     .<Runnable>map(repository -> () -> openRepository(repository)).orElse(null));
+            details.compose(openCompose == null || !entry.isDirectory() || !composed(entry) ? null
+                    : () -> openCompose.accept(entry.path()));
         });
         canvas.setOnNavigate(directory -> {
             pathLabel.setText(directory.path());
@@ -221,6 +221,22 @@ public final class FilesView extends StackPane {
         this.openRepository = openRepository;
         this.cloneInside = cloneInside;
     }
+
+    /** How a folder Compose starts containers from is looked at, or null when the window has no Docker. */
+    public void setCompose(Consumer<String> openCompose) {
+        this.openCompose = openCompose;
+    }
+
+    /** True when the folder read holds a compose file. */
+    boolean composed(RemoteEntry folder) {
+        CachedListing cached = cache.get(folder.path());
+        return cached != null && cached.listing().entries().stream().anyMatch(entry -> COMPOSE_FILES.contains(
+                entry.name()));
+    }
+
+    private static final java.util.Set<String> COMPOSE_FILES = java.util.Set.of("compose.yaml", "compose.yml",
+            "docker-compose.yml", "docker-compose.yaml");
+    private Consumer<String> openCompose;
 
     /** True when git is connected to this window at all. */
     boolean hasGitHub() {
@@ -301,10 +317,10 @@ public final class FilesView extends StackPane {
                         canvas.setHome(account.home());
                     }
                 } else {
-                    details.status(t("home not found"), t("The server did not report a home folder for this user."));
+                    details.status(t("home not found"), "");
                 }
                 if (!missing.isEmpty()) {
-                    notice(t("this server lacks gnu tools ({0}): some actions will fail. kubo supports linux servers with gnu coreutils.", String.join(", ", missing)), true);
+                    notice(t("missing gnu tools: {0}", String.join(", ", missing)), true);
                 }
             });
         });
@@ -676,8 +692,7 @@ public final class FilesView extends StackPane {
         rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session,
                 (command, done) -> worker.execute(() -> {
                     com.kubo.command.CommandEntry entry = browser == null ? null : browser.verify(command);
-                    boolean ok = entry != null && entry.success();
-                    Platform.runLater(() -> done.accept(ok));
+                    Platform.runLater(() -> done.accept(entry));
                 }),
                 this::showRootCard, this::hideRootCard));
     }
@@ -688,6 +703,15 @@ public final class FilesView extends StackPane {
      */
     boolean elevated() {
         return browser != null && browser.elevated();
+    }
+
+    /** A card from outside the file manager, such as a look at a repository, over it. */
+    public void showCard(Region card) {
+        showRootCard(card);
+    }
+
+    public void hideCard() {
+        hideRootCard();
     }
 
     private void showRootCard(Region card) {

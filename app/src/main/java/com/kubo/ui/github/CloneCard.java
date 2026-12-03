@@ -1,5 +1,7 @@
 package com.kubo.ui.github;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.github.GitHubCommands;
 import com.kubo.github.GitHubService;
@@ -48,9 +50,9 @@ final class CloneCard extends KuboCard {
     private final Executor worker;
     private final Hands hands;
     private final String host;
-    private final Field repository = Field.text("repository", "owner/name or a github link", "");
-    private final Field folder = Field.text("folder on the server", "/srv/app", "");
-    private final Field branch = Field.text("branch", "the default one", "");
+    private final Field repository = Field.text(t("repository"), t("owner/name"), "");
+    private final Field folder = Field.text(t("folder on the server"), "/srv/app", "");
+    private final Field branch = Field.text(t("branch"), t("the default one"), "");
     private final Choice<Access> access;
     private final Label as = line("");
     private final VBox progress = new VBox(2);
@@ -70,7 +72,8 @@ final class CloneCard extends KuboCard {
      */
     CloneCard(GitService git, GitHubService hub, Executor worker, Hands hands, String host, String preset,
               Boolean privatePreset, String into, Runnable onClose) {
-        super(Glyph.Kind.DOWNLOAD, GREEN, "clone from github", "a copy of a repository on this server", onClose);
+        super(Glyph.Kind.DOWNLOAD, GREEN, t("clone from github"), "", onClose);
+        setMark("github");
         this.git = git;
         this.hub = hub;
         this.worker = worker;
@@ -94,7 +97,7 @@ final class CloneCard extends KuboCard {
         });
         folder.input().setOnKeyTyped(event -> folderTyped = true);
 
-        Button browse = small("browse", () -> hands.pickFolder(parentOf(folder.text()), chosen -> {
+        Button browse = small(t("browse"), () -> hands.pickFolder(parentOf(folder.text()), chosen -> {
             folderTyped = false;
             folder.input().setText((chosen.endsWith("/") ? chosen : chosen + "/") + nameOf(repository.text()));
             readDestination();
@@ -104,18 +107,17 @@ final class CloneCard extends KuboCard {
         HBox.setHgrow(folder, Priority.ALWAYS);
 
         access = new Choice<>(List.of(
-                new Option<>(Access.PUBLIC, Glyph.Kind.GLOBE, "public", "over https, nothing to set up", CYAN),
-                new Option<>(Access.KEY, Glyph.Kind.KEY, "private", "a deploy key, read only", VIOLET)),
+                new Option<>(Access.PUBLIC, Glyph.Kind.GLOBE, t("public"), "https", CYAN),
+                new Option<>(Access.KEY, Glyph.Kind.KEY, t("private"), t("deploy key"), VIOLET)),
                 Boolean.TRUE.equals(privatePreset) ? Access.KEY : Access.PUBLIC, chosen -> {
                     keyReady = false;
                     keyBox.getChildren().clear();
                 });
 
-        section("which repository", "the name as github shows it, owner/name. a link to it works too.", repository);
-        section("where", "git makes the folder. it has to be empty or not there yet.", new VBox(6, where, as));
-        section("branch", "empty takes the one github opens on.", branch);
-        section("how it signs in", "a private repository needs a key. kubo makes it on the server, and gh on this "
-                + "computer gives its public half to github as a read only deploy key.", access);
+        section(t("repository"), repository);
+        section(t("where"), new VBox(6, where, as));
+        section(t("branch"), branch);
+        section(t("access"), access);
         keyBox.setMinWidth(0);
         add(keyBox);
         progress.getStyleClass().add("kblock");
@@ -125,8 +127,8 @@ final class CloneCard extends KuboCard {
         progress.setManaged(false);
         add(progress);
 
-        secondary("cancel", onClose);
-        go = primary("clone it", this::go);
+        secondary(t("cancel"), onClose);
+        go = primary(t("clone"), this::go);
         folder.input().focusedProperty().addListener((observable, before, focused) -> {
             if (!focused) {
                 readDestination();
@@ -151,7 +153,7 @@ final class CloneCard extends KuboCard {
                     if (!working && repository.text().strip().equals(name)) {
                         access.pick(about.privateRepository() ? Access.KEY : Access.PUBLIC, false);
                         if (branch.text().isBlank() && !about.branch().isBlank()) {
-                            branch.input().setPromptText("the default one, " + about.branch());
+                            branch.input().setPromptText(about.branch());
                         }
                     }
                 });
@@ -185,27 +187,26 @@ final class CloneCard extends KuboCard {
             return;
         }
         if (destination.full()) {
-            as.setText("this folder already has files in it: pick a new one");
+            as.setText(t("the folder is not empty"));
             as.setStyle("-fx-text-fill: " + hex(RED) + ";");
             return;
         }
         as.setStyle("");
-        as.setText("it will belong to " + destination.as() + (destination.as().equals(git.me()) ? ""
-                : ", who owns " + parentOf(destination.folder())));
+        as.setText(t("belongs to {0}", destination.as()));
     }
 
     /** Only for the previews: the card part way through, or with the key shown to paste by hand. */
     void showForPreview(List<String> printed, String publicKey) {
-        as.setText("it will belong to www-data, who owns /var/www/");
+        as.setText(t("belongs to {0}", "www-data"));
         if (publicKey != null) {
             access.pick(Access.KEY, false);
-            showKeyByHand(repository.text().strip(), publicKey, "gh is not on this computer");
+            showKeyByHand(repository.text().strip(), publicKey, t("gh is not on this computer"));
         }
         if (printed != null) {
             working = true;
             show(progress, true);
             printed.forEach(this::print);
-            say(Tone.WORKING, "cloning " + repository.text().strip());
+            say(Tone.WORKING, t("cloning {0}", repository.text().strip()));
             go.setDisable(true);
         }
     }
@@ -216,35 +217,35 @@ final class CloneCard extends KuboCard {
         }
         String name = GitHubCommands.parseTyped(repository.text()).orElse("");
         if (name.isEmpty()) {
-            repository.say("owner/name, as github shows it", false);
+            repository.say(t("owner/name"), false);
             return;
         }
         repository.input().setText(name);
         String path = folder.text().strip();
         if (!path.startsWith("/") || path.equals("/") || path.chars().anyMatch(Character::isISOControl)) {
-            folder.say("a full path, such as /srv/app", false);
+            folder.say(t("a full path"), false);
             return;
         }
         String wanted = branch.text().strip();
         if (!wanted.isEmpty() && !com.kubo.github.GitCommands.validBranch(wanted)) {
-            branch.say("not a branch name git accepts", false);
+            branch.say(t("not a branch name"), false);
             return;
         }
         boolean key = access.chosen() == Access.KEY;
         working = true;
         lock(true);
-        say(Tone.WORKING, "looking at " + path);
+        say(Tone.WORKING, t("looking at {0}", path));
         worker.execute(() -> {
             try {
                 GitService.Destination destination = git.destination(path);
                 if (destination.full()) {
-                    fail("this folder already has files in it: pick a new one");
+                    fail(t("the folder is not empty"));
                     return;
                 }
                 if (key && !keyReady) {
-                    Platform.runLater(() -> say(Tone.WORKING, "making a key on the server for " + name));
+                    Platform.runLater(() -> say(Tone.WORKING, t("making a deploy key")));
                     String publicKey = git.deployKey(name, destination.as());
-                    Platform.runLater(() -> say(Tone.WORKING, "giving github its public half"));
+                    Platform.runLater(() -> say(Tone.WORKING, t("adding it on github")));
                     try {
                         hub.addDeployKey(name, "kubo " + host, publicKey);
                         keyReady = true;
@@ -269,47 +270,46 @@ final class CloneCard extends KuboCard {
             lines.clear();
             progress.getChildren().clear();
             show(progress, true);
-            say(Tone.WORKING, "cloning " + name);
+            say(Tone.WORKING, t("cloning {0}", name));
         });
         CommandEntry entry = git.cloneInto(name, path, wanted, key, owner,
                 printed -> Platform.runLater(() -> print(printed)));
         if (!entry.success()) {
             String why = GitService.firstLine(entry);
             fail(why.contains("Permission denied (publickey)") || why.contains("Repository not found")
-                    ? "github did not let the server in: " + why + (key ? "" : ". a private one needs a key")
+                    ? t("github refused: {0}", why)
                     : why);
             return;
         }
         Platform.runLater(() -> {
             working = false;
-            say(Tone.DONE, "cloned into " + path);
+            say(Tone.DONE, t("cloned into {0}", path));
             clearActions();
-            secondary("close", onClose);
-            primary("open it", () -> hands.cloned(path, owner));
+            secondary(t("close"), onClose);
+            primary(t("open"), () -> hands.cloned(path, owner));
         });
     }
 
     /** No gh here, or it refused: the key to paste on GitHub, and the way to carry on once it is there. */
     private void showKeyByHand(String name, String publicKey, String why) {
         keyBox.getChildren().clear();
-        Label said = line("gh could not add the key (" + (why == null ? "no answer" : why.toLowerCase(java.util.Locale.ROOT))
-                + "). paste it on github as a deploy key, then clone.");
+        Label said = line("gh: " + (why == null ? t("no answer") : why.toLowerCase(java.util.Locale.ROOT)));
         said.setStyle("-fx-text-fill: " + hex(AMBER) + ";");
         Label key = mono(publicKey);
         key.setWrapText(true);
-        Button copy = small("copy the key", () -> {
+        Button copy = small(t("copy"), () -> {
             javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
             content.putString(publicKey);
             javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
-            say(Tone.DONE, "the key is copied");
+            say(Tone.DONE, t("copied"));
         });
-        Button page = smallQuiet("open the deploy keys page", () ->
+        Button page = smallQuiet("deploy keys", () ->
                 hands.browse("https://github.com/" + name + "/settings/keys/new"));
         HBox buttons = new HBox(10, copy, page);
         buttons.setAlignment(Pos.CENTER_LEFT);
         keyBox.getChildren().add(block(VIOLET, said, key, buttons));
         keyReady = true;
-        go.setText("it is on github, clone");
+        go.setText("added, clone");
         say(Tone.NOTE, "");
     }
 
@@ -333,7 +333,7 @@ final class CloneCard extends KuboCard {
         Platform.runLater(() -> {
             working = false;
             lock(false);
-            say(Tone.PROBLEM, why == null ? "it did not work" : why);
+            say(Tone.PROBLEM, why == null ? t("failed") : why);
         });
     }
 

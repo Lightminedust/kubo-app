@@ -105,10 +105,17 @@ public final class Parts {
     public static VBox empty(Glyph.Kind icon, Color colour, String title, String why, Node... actions) {
         HBox buttons = new HBox(10, actions);
         buttons.setAlignment(Pos.CENTER_LEFT);
-        Label line = KuboCard.line(why);
-        line.setMinHeight(Region.USE_PREF_SIZE);
-        VBox block = actions.length == 0 ? KuboCard.block(colour, headline(icon, colour, title), line)
-                : KuboCard.block(colour, headline(icon, colour, title), line, buttons);
+        java.util.List<Node> parts = new java.util.ArrayList<>();
+        parts.add(headline(icon, colour, title));
+        if (why != null && !why.isBlank()) {
+            Label line = KuboCard.line(why);
+            line.setMinHeight(Region.USE_PREF_SIZE);
+            parts.add(line);
+        }
+        if (actions.length > 0) {
+            parts.add(buttons);
+        }
+        VBox block = KuboCard.block(colour, parts.toArray(Node[]::new));
         block.setMaxWidth(560);
         return block;
     }
@@ -168,7 +175,7 @@ public final class Parts {
             return "—";
         }
         long seconds = Math.max(0, java.time.Instant.now().getEpochSecond() - when.getEpochSecond());
-        return duration(seconds) + " ago";
+        return com.kubo.i18n.Words.t("{0} ago", duration(seconds));
     }
 
     public static Label muted(String text) {
@@ -202,6 +209,15 @@ public final class Parts {
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("track-scroll");
         return scroll;
+    }
+
+    /** The word in front among several, or a button that is on. */
+    public static void lit(javafx.scene.control.Button button, boolean on) {
+        if (!on) {
+            button.getStyleClass().remove("tab-on");
+        } else if (!button.getStyleClass().contains("tab-on")) {
+            button.getStyleClass().add("tab-on");
+        }
     }
 
     public static void show(Node node, boolean shown) {
@@ -242,7 +258,7 @@ public final class Parts {
         if (seconds < 86_400) {
             return seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
         }
-        return seconds / 86_400 + " d " + seconds % 86_400 / 3600 + " h";
+        return seconds / 86_400 + " " + com.kubo.i18n.Words.t("d") + " " + seconds % 86_400 / 3600 + " h";
     }
 
     /** Lower case for a sentence the server or a library wrote, leaving an acronym at its start alone. */

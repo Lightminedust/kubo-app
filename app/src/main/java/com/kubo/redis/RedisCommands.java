@@ -297,6 +297,7 @@ public final class RedisCommands {
         int clients = 0;
         long ops = 0;
         List<RedisInfo.Db> keyspace = new ArrayList<>();
+        java.util.Map<String, String> all = new java.util.HashMap<>();
         for (String raw : output.split("\\R")) {
             String line = raw.strip();
             int colon = line.indexOf(':');
@@ -305,6 +306,7 @@ public final class RedisCommands {
             }
             String key = line.substring(0, colon);
             String value = line.substring(colon + 1).strip();
+            all.put(key, value);
             switch (key) {
                 case "redis_version" -> version = value;
                 case "uptime_in_seconds" -> uptime = parseLong(value);
@@ -319,7 +321,17 @@ public final class RedisCommands {
                 }
             }
         }
-        return new RedisInfo(version, uptime, used, peak, clients, ops, keyspace);
+        RedisInfo.Health health = new RedisInfo.Health(number(all, "used_memory"), number(all, "used_memory_peak"),
+                number(all, "maxmemory"), number(all, "total_system_memory"), all.getOrDefault("maxmemory_policy", ""),
+                number(all, "keyspace_hits"), number(all, "keyspace_misses"), number(all, "evicted_keys"),
+                number(all, "rdb_last_save_time"), number(all, "rdb_changes_since_last_save"),
+                "err".equals(all.get("rdb_last_bgsave_status")), "1".equals(all.get("aof_enabled")),
+                all.getOrDefault("role", ""), (int) number(all, "connected_slaves"));
+        return new RedisInfo(version, uptime, used, peak, clients, ops, keyspace, health);
+    }
+
+    private static long number(java.util.Map<String, String> all, String key) {
+        return parseLong(all.getOrDefault(key, "0"));
     }
 
     public static ScanPage parseScan(String output) {

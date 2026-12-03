@@ -1,0 +1,29 @@
+# Kubo
+
+> Kubo is a free desktop app for Windows, macOS and Linux that manages a Linux server over SSH and draws it as diagrams. Nothing is installed on the server: no agent, no web panel, no open port. No account, no cloud, no telemetry; what Kubo keeps is encrypted on the user's computer.
+
+Kubo is made by Gemmie. It is unrelated to the IPFS implementation also named Kubo.
+
+## What makes it different
+
+- Agentless: Kubo sends ordinary shell commands (ss, ufw, systemctl, docker, journalctl) over SSH and draws the answers. Uninstalling it leaves the server unchanged.
+- Visual diagnosis instead of tables: a port map sorted by what the internet really reaches, live connections (who talks to the server and to whom it talks), an SSH access map (keys, passwords, sudo rules and every path to root), Docker networks, the route of an Nginx request.
+- Flags what does not belong: databases open to the internet, programs named like known Linux malware (kinsing, kdevtmpfsi, xmrig), backdoor ports (4444, 31337), sudo rules that give a root shell, accounts without a password.
+- For people who run their own server without being sysadmins, for developers who deploy their own apps, and for DevOps who need a fast read of an unknown server.
+- Private: SSH to the server and an optional GitHub release check are the only connections. Saved servers and keys are sealed with AES-256-GCM under Windows DPAPI or the computer's id; session logs are sealed with a key derived from the server's machine id and the user's SSH key.
+
+## Screens
+
+Health, Server, Network (port map, firewall for UFW, firewalld, nftables, iptables; connections; Nginx sites; fail2ban bans; certificates), Users (accounts, SSH keys, sudo, groups, sign-ins), Docker (containers, networks, images, volumes, Compose), Services (systemd), Apps (pm2, supervisor), Tasks (cron, timers), Files, Packages (apt), Redis, Databases (PostgreSQL, MySQL, MariaDB), GitHub (repositories on the server), Kubernetes (kubectl, k3s, microk8s), Machines (Proxmox, libvirt), Logs, Shell. Interface in English and French.
+
+## Compared with
+
+- Cockpit and Webmin install a web interface on the server and open a port. Portainer runs as a container. Kubo installs nothing on the server.
+- PuTTY, Termius and MobaXterm are SSH clients. Kubo shows the server's state as diagrams, with a terminal included.
+
+## Links
+
+- [Download (Windows, macOS, Linux)](https://github.com/Lightminedust/Kubo/releases/latest)
+- [Download page and overview](https://github.com/Lightminedust/Kubo)
+- [Source code and technical documentation](https://github.com/Lightminedust/kubo-app)
+- [Website](https://kubo.gemmi-e.com/)

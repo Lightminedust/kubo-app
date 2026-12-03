@@ -66,7 +66,7 @@ public final class AppService {
         CommandEntry entry = run(AppCommands.READ, READ);
         String output = entry.output();
         if (output.isBlank()) {
-            notes.add(entry.error().isBlank() ? "the server did not answer" : firstLine(entry.error()));
+            notes.add(entry.error().isBlank() ? "no answer" : firstLine(entry.error()));
         }
         int cores = AppCommands.cores(output);
         long[] memory = AppCommands.memory(output);
@@ -74,7 +74,7 @@ public final class AppService {
         boolean pm2 = !pm2Section.isBlank() && !pm2Section.strip().equals("ABSENT");
         List<AppProcess> processes = new ArrayList<>(pm2 ? AppCommands.parsePm2(pm2Section) : List.of());
         if (pm2 && processes.isEmpty() && !pm2Section.contains("[")) {
-            notes.add("pm2 is installed but did not list anything it runs");
+            notes.add("pm2 lists nothing");
         }
         Set<String> saved = AppCommands.savedNames(AppCommands.section(output, "dump"));
         String boot = AppCommands.section(output, "boot").strip();
@@ -87,8 +87,8 @@ public final class AppService {
             if (programs.isEmpty() && !status.success()) {
                 String said = status.error().isBlank() ? status.output() : status.error();
                 notes.add(said.toLowerCase(java.util.Locale.ROOT).contains("permission")
-                        ? "supervisor is installed, and reading it needs root"
-                        : "supervisor did not answer" + (said.isBlank() ? "" : ": " + firstLine(said)));
+                        ? "supervisor: needs root"
+                        : "supervisor: no answer");
             }
             processes.addAll(withStats(programs));
         }

@@ -5,6 +5,8 @@ jackson = "2.20.0"
 slf4j = "2.0.17"
 sshd = "2.15.0"
 commons-compress = "1.28.0"
+# Already shipped with sshj; named here because Kubo writes PuTTY keys with its Argon2id.
+bouncycastle = "1.80.2"
 
 [libraries]
 sshj = { module = "com.hierynomus:sshj", version.ref = "sshj" }
@@ -12,6 +14,7 @@ jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", ver
 jackson-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml", version.ref = "jackson" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
+bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 # Integration tests only: an SSH server started inside the test.
 sshd-core = { module = "org.apache.sshd:sshd-core", version.ref = "sshd" }
 

@@ -201,7 +201,7 @@ public final class LogsView extends BorderPane {
             sessions.getItems().setAll(found.stream().map(SessionHistory.Listed::path).toList());
         } catch (IOException | IllegalStateException e) {
             sessions.getItems().clear();
-            detailLabel.setText("CANNOT READ THE SEALED LOGS: " + e.getMessage());
+            detailLabel.setText("UNREADABLE: " + e.getMessage());
         }
         if (!sessions.getItems().isEmpty()) {
             Path first = current != null && sessions.getItems().contains(current) ? current : sessions.getItems().get(0);
@@ -225,8 +225,7 @@ public final class LogsView extends BorderPane {
             openTarget = session.target();
             openStarted = session.startedAt();
             titleLabel.setText(session.target());
-            detailLabel.setText("STARTED " + DAY.format(session.startedAt()) + (live ? "  ·  LIVE" : "")
-                    + "  ·  SEALED WITH THIS SERVER'S KEY");
+            detailLabel.setText("STARTED " + DAY.format(session.startedAt()) + (live ? "  ·  LIVE" : ""));
             entries.setAll(session.commands());
             if (live && commands != null) {
                 stopListening = commands.addLoggedListener(logged -> Platform.runLater(() -> {
@@ -427,7 +426,7 @@ public final class LogsView extends BorderPane {
         kinds.get(Kind.EVERY).setSelected(true);
         keepOneSelected(kindGroup);
         failures.selectedProperty().addListener((observable, previous, selected) -> applyFilter());
-        search.setPromptText("search commands and errors");
+        search.setPromptText("search");
         search.getStyleClass().add("find-field");
         search.textProperty().addListener((observable, previous, text) -> applyFilter());
 
@@ -443,23 +442,20 @@ public final class LogsView extends BorderPane {
         list.getStyleClass().add("logs-list");
         list.setCellFactory(view -> new CommandCell(view));
         ListSelect.install(list, count -> say("COPIED " + rows(count)),
-                new ListSelect.Copy<>("COPY WITH TIME AND SERVICE", LogsView::timelineText),
-                new ListSelect.Copy<>("COPY THE COMMANDS ONLY", LogsView::commandsOnly));
+                new ListSelect.Copy<>("COPY", LogsView::timelineText),
+                new ListSelect.Copy<>("COPY COMMANDS", LogsView::commandsOnly));
         grouped.getStyleClass().add("logs-list");
         grouped.setCellFactory(view -> new GroupCell(view));
         ListSelect.install(grouped, count -> say("COPIED " + rows(count)),
-                new ListSelect.Copy<>("COPY WITH COUNTS AND SERVICE", LogsView::groupText),
-                new ListSelect.Copy<>("COPY THE COMMANDS ONLY", LogsView::groupCommandsOnly));
+                new ListSelect.Copy<>("COPY", LogsView::groupText),
+                new ListSelect.Copy<>("COPY COMMANDS", LogsView::groupCommandsOnly));
         grouped.setVisible(false);
         StackPane lists = new StackPane(list, grouped);
         VBox.setVgrow(lists, Priority.ALWAYS);
 
-        Label note = label("OUTPUTS ARE NEVER STORED, ONLY THEIR SIZE  ·  FILE CONTENTS SENT BY SAVES AND UPLOADS ARE NOT "
-                + "PART OF THE COMMANDS  ·  CLICK, SHIFT-CLICK OR DRAG TO SELECT, CTRL+C COPIES", "metric-label");
-        note.setMinWidth(0);
         Region noteSpacer = new Region();
         HBox.setHgrow(noteSpacer, Priority.ALWAYS);
-        HBox foot = new HBox(12, note, noteSpacer, feedback);
+        HBox foot = new HBox(12, noteSpacer, feedback);
         foot.setAlignment(Pos.CENTER_LEFT);
         // The counts on the line of the screens they count, where there is room for them.
         countLabel.setMinWidth(Region.USE_PREF_SIZE);
@@ -531,7 +527,7 @@ public final class LogsView extends BorderPane {
     /** The folder of sealed files: there to see that they are there, and that they say nothing. */
     private void reveal() {
         if (vault == null) {
-            say("NO SEALED LOGS FOR THIS SERVER");
+            say("NO LOGS");
             return;
         }
         try {

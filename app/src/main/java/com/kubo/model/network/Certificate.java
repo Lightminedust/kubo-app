@@ -100,12 +100,10 @@ public record Certificate(String file, Instant notAfter, String subject, String 
     /** What is worth knowing beyond the date, in one sentence, or empty. */
     public String caveat() {
         if (trustedByCloudflareOnly()) {
-            return "A Cloudflare Origin certificate: only Cloudflare's proxy trusts it. The site works while the "
-                    + "domain goes through Cloudflare, and every browser refuses it the day the domain points "
-                    + "straight at this server.";
+            return "Cloudflare Origin: only Cloudflare's proxy trusts it.";
         }
         if (selfSigned()) {
-            return "Signed by itself: every browser warns every visitor before letting them in.";
+            return "Signed by itself: browsers warn.";
         }
         return "";
     }

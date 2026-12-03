@@ -30,9 +30,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Who is talking to this server right now, one block per service: its port, who holds it, and each address on
- * it with a bar for how many connections it has. An address off the internet can be looked up and banned from its
- * line; what whois says opens under it.
+ * Who is talking to this server right now. Drawn first, held in place while the card scrolls: who calls in, the
+ * programs inside, who they call out to (see {@link ConnectionsMap}); a click on anything there filters the list.
+ * Under it, one block per service: its port, who holds it, and each address on it with a bar for how many
+ * connections it has. An address off the internet can be looked up and banned from its line; what whois says opens
+ * under it.
  *
  * <p>A block off the internet is open from the start: that is the one somebody opened this card to act on.
  */
@@ -73,8 +75,9 @@ final class ConnectionsCard extends KuboCard {
     private final Set<String> opened = new HashSet<>();
     private final Set<String> closed = new HashSet<>();
     private final VBox list = new VBox(10);
-    private final Field filter = Field.text(null, "an address, a port, a program", "");
+    private final Field filter = Field.text(null, "filter", "");
     private final Choice<Only> only;
+    private final ConnectionsMap drawing = new ConnectionsMap();
 
     /**
      * @param canWhois      false when the server has no whois, in which case it is not offered at all
@@ -82,7 +85,7 @@ final class ConnectionsCard extends KuboCard {
      */
     ConnectionsCard(List<Conversation> conversations, Hands hands, boolean canBan, boolean canWhois,
                     Set<String> alreadyBanned, Runnable onClose) {
-        super(Glyph.Kind.ARROWS, CYAN, "who is talking to this server", "", onClose);
+        super(Glyph.Kind.ARROWS, CYAN, "connections", "", onClose);
         this.conversations = List.copyOf(conversations);
         this.hands = hands;
         this.canBan = canBan;
@@ -101,7 +104,9 @@ final class ConnectionsCard extends KuboCard {
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox controls = new HBox(12, only, gap, filter);
         controls.setAlignment(Pos.TOP_LEFT);
-        add(controls);
+        // Clicking the same thing again lets go of it.
+        drawing.setOnPick(value -> filter.input().setText(value.equals(filter.text().strip()) ? "" : value));
+        pin(new VBox(14, controls, drawing));
         add(list);
         draw();
     }
@@ -123,14 +128,14 @@ final class ConnectionsCard extends KuboCard {
                 kept.add(conversation);
             }
         }
+        drawing.show(kept, banned);
         List<Traffic> services = Traffic.group(kept);
         int sockets = services.stream().mapToInt(Traffic::sockets).sum();
         setSubtitle(services.isEmpty() ? "nothing to show" : sockets + (sockets == 1 ? " connection" : " connections")
                 + " on " + services.size() + (services.size() == 1 ? " service" : " services"));
         list.getChildren().clear();
         if (services.isEmpty()) {
-            Label none = new Label(conversations.isEmpty() ? "nothing is connected right now"
-                    : "nothing matches: clear the filter to see everything");
+            Label none = new Label(conversations.isEmpty() ? "no connection" : "no match");
             none.getStyleClass().add("home-muted");
             none.setPadding(new Insets(14, 0, 14, 2));
             list.getChildren().add(none);
@@ -155,7 +160,7 @@ final class ConnectionsCard extends KuboCard {
         Label way = new Label(service.inbound() ? "called in" : "calls out");
         way.getStyleClass().add("ktile-line");
         way.setStyle("-fx-text-fill: " + hex(colour) + ";");
-        Label who = new Label(service.named() ? "held by " + service.process() : "the program needs root to be named");
+        Label who = new Label(service.named() ? service.process() : "needs root");
         who.getStyleClass().add("ktile-line");
         VBox names = new VBox(2, new HBox(10, name, way), who);
         Region gap = new Region();

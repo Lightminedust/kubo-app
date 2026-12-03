@@ -92,12 +92,9 @@ public record PackagePlan(
         }
         String names = String.join(", ", breaking);
         if (breaking.stream().anyMatch(name -> name.startsWith("openssh") || name.equals("ssh"))) {
-            return t("This removes {0}. Kubo is connected over SSH, and that is the SSH server. The "
-                    + "session open now stays open; nothing will be able to connect afterwards, Kubo included, "
-                    + "and the way back in is your provider's console.", names);
+            return t("Removes {0}: the SSH server. The next connection will be refused.", names);
         }
-        return t("This removes {0}, which this machine needs to run or to boot. Apt will do it if you "
-                + "tell it to, and there is no undoing it from here.", names);
+        return t("Removes {0}: the system needs it to run or to boot.", names);
     }
 
     /** One line saying what it costs, in words rather than in apt's arithmetic. */

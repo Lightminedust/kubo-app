@@ -118,7 +118,7 @@ public final class UpdateController implements AutoCloseable {
             action.setOnAction(event -> openRelease());
         } else {
             detail.setText(detail.getText() + "\n" + String.format(java.util.Locale.ROOT, "Download: %.1f MB", asset.size() / 1048576.0)
-                    + " · Your saved servers and logs will be kept.");
+                    + "");
             action.setText("DOWNLOAD UPDATE");
             action.setOnAction(event -> download());
         }
@@ -168,7 +168,7 @@ public final class UpdateController implements AutoCloseable {
         if (prepared == null || handingOff) return;
         if (Window.getWindows().stream().anyMatch(window -> window instanceof Stage && window.isShowing()
                 && window != owner && window != dialog)) {
-            error.setText("Close the other Kubo windows before installing, so any edited files can be saved.");
+            error.setText("Close the other Kubo windows.");
             return;
         }
         handingOff = true;
@@ -196,7 +196,7 @@ public final class UpdateController implements AutoCloseable {
     private void message(String heading, String body) {
         show();
         title.setText(heading);
-        detail.setText(body == null ? "Please try again later." : body);
+        detail.setText(body == null ? "" : body);
         error.setText("");
         action.setDisable(false);
         visible(action, false);
@@ -221,7 +221,7 @@ public final class UpdateController implements AutoCloseable {
             automatic.getStyleClass().add("update-preference");
             automatic.setOnAction(event -> {
                 try { settings.automatic(automatic.isSelected()); }
-                catch (IOException failure) { error.setText("Could not save the update preference."); }
+                catch (IOException failure) { error.setText("Not saved."); }
             });
             HBox actions = new HBox(18, action, later); actions.setAlignment(Pos.CENTER_LEFT);
             VBox body = new VBox(16, label("KUBO / UPDATE", "series"), title, detail, progress, error, notes, actions, automatic);
@@ -246,7 +246,7 @@ public final class UpdateController implements AutoCloseable {
 
     private void openRelease() {
         try { Host.openLink(release.page().toString()); }
-        catch (IOException failure) { error.setText("Could not open the release page."); }
+        catch (IOException failure) { error.setText("Could not open the page."); }
     }
 
     private void dismiss() {

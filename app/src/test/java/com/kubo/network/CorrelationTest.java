@@ -65,6 +65,48 @@ class CorrelationTest {
     }
 
     @Test
+    void aPortDockerPublishesEverywhereIsOpenWhateverUfwSays() {
+        DockerContainer mongo = new DockerContainer("m1", "mongo", "mongo:7", ContainerState.RUNNING, Health.NONE,
+                "Up", "", "", List.of(PortMapping.published("0.0.0.0", 27017, 27017, "tcp")), null);
+        DockerContainer redis = new DockerContainer("r1", "redis", "redis:7", ContainerState.RUNNING, Health.NONE,
+                "Up", "", "", List.of(PortMapping.published("127.0.0.1", 6379, 6379, "tcp")), null);
+        Firewall denies = active("[ 1] 27017                      DENY IN     Anywhere");
+
+        List<Endpoint> endpoints = NetworkService.correlate(
+                List.of(socket("0.0.0.0", 27017, "docker-proxy", 900), socket("127.0.0.1", 6379, "docker-proxy", 901),
+                        socket("0.0.0.0", 5432, "postgres", 902)),
+                List.of(), List.of(mongo, redis), List.of(), denies);
+
+        Endpoint published = endpoints.stream().filter(e -> e.port() == 27017).findFirst().orElseThrow();
+        assertEquals(Endpoint.Reach.OPEN, published.reach());
+        assertTrue(published.pastTheFirewall());
+        assertEquals(Risk.Level.ALERT, Risk.of(published).orElseThrow().level());
+        assertTrue(Risk.of(published).orElseThrow().detail().contains("Docker"));
+        // Published on loopback only, it stays on the server; a plain daemon keeps the firewall in front of it.
+        assertEquals(Endpoint.Reach.ISOLATED, endpoints.stream().filter(e -> e.port() == 6379).findFirst()
+                .orElseThrow().reach());
+        assertEquals(Endpoint.Reach.SHIELDED, endpoints.stream().filter(e -> e.port() == 5432).findFirst()
+                .orElseThrow().reach());
+    }
+
+    @Test
+    void listeningIsCountedOnceForTheWholeScreen() {
+        Firewall firewall = active("[ 1] 22/tcp                     ALLOW IN    Anywhere");
+        List<Endpoint> endpoints = NetworkService.correlate(List.of(
+                socket("0.0.0.0", 22, "sshd", 812), socket("[::]", 22, "sshd", 812),
+                socket("127.0.0.53", 53, "systemd-resolve", 500),
+                new ListeningSocket(new ListeningPort(Protocol.UDP, "127.0.0.53", 53, "systemd-resolve"), 500),
+                socket("127.0.0.1", 3000, "node", 1), socket("172.17.0.1", 3000, "node", 1)),
+                List.of(), List.of(), List.of(), firewall);
+
+        List<Endpoint> listening = new com.kubo.model.network.NetworkMap(firewall, List.of(), endpoints, List.of(),
+                List.of(), List.of()).listening();
+
+        // ssh once for both families; 53 twice, TCP and UDP; 3000 twice, on loopback and on a Docker bridge.
+        assertEquals(5, listening.size());
+    }
+
+    @Test
     void anOrdinaryDaemonKeepsItsOwnName() {
         List<Endpoint> endpoints = NetworkService.correlate(
                 List.of(socket("0.0.0.0", 22, "sshd", 812)),
@@ -149,5 +191,24 @@ class CorrelationTest {
 
         assertEquals(Endpoint.Reach.SHIELDED, shielded.reach());
         assertTrue(Risk.of(shielded).isEmpty());
+    }
+
+    @Test
+    void aKnownMinerOrABackdoorPortIsAnAlertEvenWhenOnlyTheServerReachesIt() {
+        Firewall off = FirewallCommands.parseUfw("Status: inactive");
+
+        Endpoint miner = NetworkService.correlate(
+                List.of(socket("127.0.0.1", 9000, "kdevtmpfsi", 6662)), List.of(), List.of(), List.of(), off).get(0);
+        Endpoint shell = NetworkService.correlate(
+                List.of(socket("0.0.0.0", 4444, "nc", 71)), List.of(), List.of(), List.of(), off).get(0);
+        Endpoint app = NetworkService.correlate(
+                List.of(socket("0.0.0.0", 3000, "node", 72)), List.of(), List.of(), List.of(), off).get(0);
+
+        assertEquals(Risk.Level.ALERT, Risk.of(miner).orElseThrow().level());
+        assertTrue(Risk.alarming(miner));
+        assertTrue(Risk.of(shell).orElseThrow().detail().contains("4444"));
+        assertTrue(Risk.alarming(shell));
+        assertFalse(Risk.alarming(app));
+        assertEquals(Risk.Level.NOTE, Risk.of(app).orElseThrow().level());
     }
 }

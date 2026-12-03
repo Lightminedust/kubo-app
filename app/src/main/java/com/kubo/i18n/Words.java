@@ -112,7 +112,15 @@ public final class Words {
 
     /** For tests and previews: a language for this run only, nothing written. */
     public static void use(Language language) {
-        current = Objects.requireNonNull(language, "language");
+        // Pictures for the English pages are rendered with KUBO_PREVIEW_LANG=en, whatever a preview asks for.
+        String wanted = System.getenv("KUBO_PREVIEW_LANG");
+        current = "en".equalsIgnoreCase(wanted) ? Language.ENGLISH : "fr".equalsIgnoreCase(wanted) ? Language.FRENCH
+                : Objects.requireNonNull(language, "language");
+        if ("en".equalsIgnoreCase(wanted)) {
+            java.util.Locale.setDefault(java.util.Locale.US);
+        } else if ("fr".equalsIgnoreCase(wanted)) {
+            java.util.Locale.setDefault(java.util.Locale.FRANCE);
+        }
     }
 
     /** Puts the values in place of {0}, {1}…, left as they are when there is no value for them. */

@@ -1,5 +1,7 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -29,24 +31,24 @@ public final class PromptCard extends KuboCard {
         explain(note, danger);
         Field input = Field.text(null, prompt, "");
         add(input);
-        secondary("cancel", onCancel);
+        secondary(t("cancel"), onCancel);
         Button submit = primary(lower(action), () -> { });
         Runnable send = () -> {
             String value = input.text().strip();
             if (value.isEmpty()) {
-                input.say("a value first", false);
+                input.say(t("a value first"), false);
                 return;
             }
             submit.setDisable(true);
             input.input().setDisable(true);
-            say(Tone.WORKING, "sending it");
+            say(Tone.WORKING, t("sending"));
             onSubmit.accept(value, error -> {
                 submit.setDisable(false);
                 input.input().setDisable(false);
                 if (error != null) {
                     say(Tone.PROBLEM, lower(error));
                 } else {
-                    say(Tone.DONE, "done");
+                    say(Tone.DONE, t("done"));
                 }
             });
         };
@@ -77,17 +79,17 @@ public final class PromptCard extends KuboCard {
                 series, onCancel);
         card.setPrefWidth(500);
         card.explain(note, danger);
-        Button cancel = card.secondary("cancel", onCancel);
+        Button cancel = card.secondary(t("cancel"), onCancel);
         Button submit = card.primary(lower(action), () -> { });
         submit.setOnAction(event -> {
             submit.setDisable(true);
-            card.say(Tone.WORKING, "sending it");
+            card.say(Tone.WORKING, t("sending"));
             onConfirm.accept(error -> {
                 submit.setDisable(false);
                 if (error != null) {
                     card.say(Tone.PROBLEM, lower(error));
                 } else {
-                    card.say(Tone.DONE, "done");
+                    card.say(Tone.DONE, t("done"));
                 }
             });
         });
@@ -101,13 +103,13 @@ public final class PromptCard extends KuboCard {
     public static PromptCard output(String series, String title, String text, Runnable onClose) {
         PromptCard card = new PromptCard(Glyph.Kind.LOG, VIOLET, title, series, onClose);
         card.setPrefWidth(760);
-        TextArea output = new TextArea(text == null || text.isBlank() ? "nothing" : text);
+        TextArea output = new TextArea(text == null || text.isBlank() ? t("nothing") : text);
         output.getStyleClass().add("redis-diagnostic-output");
         output.setEditable(false);
         output.setWrapText(false);
         output.setPrefSize(700, 420);
         card.add(output);
-        card.primary("close", onClose);
+        card.primary(t("close"), onClose);
         return card;
     }
 

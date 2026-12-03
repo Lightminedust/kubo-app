@@ -17,13 +17,13 @@ class ProbeCommandsTest {
     @Test
     @DisplayName("an address or a host name is accepted, and quoted")
     void acceptsRealTargets() {
-        assertEquals("ping -c 3 -W 2 '173.212.254.1'", ProbeCommands.ping("173.212.254.1"));
+        assertEquals("ping -c 3 -W 2 '203.0.113.1'", ProbeCommands.ping("203.0.113.1"));
         assertEquals("whois '45.135.232.17'", ProbeCommands.whois("45.135.232.17"));
         assertEquals("mtr -r -n -c 3 'gemmi-e.com'", ProbeCommands.route("gemmi-e.com"));
         assertEquals("dig +time=2 +tries=1 @1.1.1.1 'gemmi-e.com'",
                 ProbeCommands.dig("gemmi-e.com", "1.1.1.1"));
         assertEquals("dig +time=2 +tries=1 'gemmi-e.com'", ProbeCommands.dig("gemmi-e.com", ""));
-        assertEquals("ping -c 3 -W 2 '2a02:c207::1'", ProbeCommands.ping("2a02:c207::1"));
+        assertEquals("ping -c 3 -W 2 '2001:db8::1'", ProbeCommands.ping("2001:db8::1"));
     }
 
     @Test

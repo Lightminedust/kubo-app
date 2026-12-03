@@ -64,7 +64,7 @@ public final class Palette {
         List<Entry> all = entries.get();
         VBox list = new VBox(0);
         TextField field = new TextField();
-        field.setPromptText("go to… a screen or an action, a few letters are enough");
+        field.setPromptText("go to…");
         field.getStyleClass().add("palette-field");
         int[] picked = {0};
         List<Entry> matches = new ArrayList<>();
@@ -122,7 +122,7 @@ public final class Palette {
                 }
             }
         });
-        Label keys = new Label("↑ ↓ to choose  ·  enter to go  ·  esc to close");
+        Label keys = new Label("↑ ↓  ·  enter  ·  esc");
         keys.getStyleClass().add("home-muted");
         VBox card = new VBox(10, field, list, keys);
         card.getStyleClass().addAll("float-card", "palette-card");

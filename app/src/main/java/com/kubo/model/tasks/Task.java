@@ -117,6 +117,10 @@ public record Task(Kind kind, String key, String title, String command, String u
                 state, job.source().group(), ran, missed, job.source().describe(), job, null);
     }
 
+    /** {@code test -e /somewhere || command}, {@code [ -x /somewhere ] && command}: what matters is the command. */
+    private static final java.util.regex.Pattern TESTED = java.util.regex.Pattern.compile(
+            "^(?:test\\s+-\\w\\s+\\S+|\\[\\s+-\\w\\s+\\S+\\s+])\\s*(?:\\|\\||&&)\\s*([^\\s].*)$");
+
     /**
      * A name for a command nobody named: the script it runs, or for a run-parts line the folder it runs.
      */
@@ -131,6 +135,10 @@ public record Task(Kind kind, String key, String title, String command, String u
                     return base(words[i]);
                 }
             }
+        }
+        java.util.regex.Matcher tested = TESTED.matcher(text);
+        if (tested.matches()) {
+            return nameOf(tested.group(1));
         }
         String[] words = text.split("\\s+");
         java.util.Set<String> interpreters = java.util.Set.of("php", "python", "python3", "node", "bash", "sh",

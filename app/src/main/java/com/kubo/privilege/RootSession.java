@@ -16,6 +16,7 @@ import java.util.Objects;
 public final class RootSession {
 
     private static final ReadOnlyBooleanWrapper ELEVATED = new ReadOnlyBooleanWrapper(false);
+    private static final ReadOnlyBooleanWrapper REFUSED = new ReadOnlyBooleanWrapper(false);
 
     private final Privilege privilege;
 
@@ -29,6 +30,24 @@ public final class RootSession {
      */
     public static ReadOnlyBooleanProperty elevatedProperty() {
         return ELEVATED.getReadOnlyProperty();
+    }
+
+    /** True once sudo has refused this account for the session, watched by every root button. */
+    public static ReadOnlyBooleanProperty refusedProperty() {
+        return REFUSED.getReadOnlyProperty();
+    }
+
+    static void noteRefused() {
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            REFUSED.set(true);
+            return;
+        }
+        try {
+            javafx.application.Platform.runLater(() -> REFUSED.set(true));
+        } catch (IllegalStateException noScreen) {
+            // No screen at all, as in the tests: nothing watches it.
+            REFUSED.set(true);
+        }
     }
 
     /**
@@ -96,8 +115,12 @@ public final class RootSession {
         privilege.wipe();
         if (javafx.application.Platform.isFxApplicationThread()) {
             ELEVATED.set(false);
+            REFUSED.set(false);
         } else {
-            javafx.application.Platform.runLater(() -> ELEVATED.set(false));
+            javafx.application.Platform.runLater(() -> {
+                ELEVATED.set(false);
+                REFUSED.set(false);
+            });
         }
     }
 
@@ -105,10 +128,12 @@ public final class RootSession {
      * Why root is not available, worded for the user; empty when it is.
      */
     public String unavailableReason() {
+        if (privilege.refused()) {
+            return com.kubo.i18n.Words.t("this account may not use sudo");
+        }
         return switch (access()) {
             case ROOT, SUDO_NOPASSWD, SUDO_PASSWORD -> "";
-            case NONE -> "This account cannot become root on this server: it is not root, and sudo is not "
-                    + "installed.";
+            case NONE -> com.kubo.i18n.Words.t("this account is not root and the server has no sudo");
         };
     }
 }

@@ -1,5 +1,7 @@
 package com.kubo.ui.tasks;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
@@ -8,15 +10,18 @@ import com.kubo.model.tasks.Task;
 import com.kubo.model.tasks.TasksReport;
 import com.kubo.privilege.RootSession;
 import com.kubo.tasks.TaskService;
+import com.kubo.ui.ActionPreview;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
+import com.kubo.ui.Parts;
 import com.kubo.ui.Pulse;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -30,13 +35,13 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
- * The tasks screen as a card any other screen can put over itself: every cron line and timer, one line each,
- * how it has been going and when it runs next, with "run now" on the one picked.
+ * The tasks screen as a card any other screen can put over itself: the day drawn, a lane per cron line and timer,
+ * and under it the one picked, with what it runs and "run now".
  *
  * <p>It is the short version on purpose. Writing a new task, changing when one runs, turning one off or reading
  * its journal are in the full screen, which the card opens on the task that is picked.
  */
-public final class TasksMini extends VBox {
+public final class TasksMini extends KuboCard {
 
     private static final System.Logger LOG = System.getLogger(TasksMini.class.getName());
 
@@ -52,10 +57,9 @@ public final class TasksMini extends VBox {
             refresh();
         }
     }));
-    private final VBox rows = new VBox(0);
-    private final Pulse working = new Pulse();
-    private final Label status = new Label();
-    private final Label facts = new Label();
+    private final TasksDay day = new TasksDay();
+    private final VBox detail = new VBox(10);
+    private final ChangeListener<Number> fit = (observable, before, now) -> fit();
     private final Consumer<String> onOpenFull;
 
     private TasksReport report = TasksReport.EMPTY;
@@ -64,6 +68,9 @@ public final class TasksMini extends VBox {
     private boolean reading;
     private boolean everRead;
     private boolean closed;
+    /** True while something is being run: the line at the bottom says so until it answers. */
+    private boolean busy;
+    private boolean answered;
 
     /**
      * The card for this server, reading through its own connection.
@@ -85,74 +92,58 @@ public final class TasksMini extends VBox {
      * @param onOpenFull opens the full screen on the task with this key, which may be null
      */
     TasksMini(TaskService service, String focus, Consumer<String> onOpenFull, Runnable onClose) {
+        super(Glyph.Kind.CLOCK, CYAN, t("tasks"), "", onClose);
         this.service = service;
         this.chosen = focus;
         this.onOpenFull = onOpenFull;
-        getStyleClass().addAll("float-card", "redis-help");
-        setSpacing(12);
-        setPadding(new Insets(20, 24, 16, 24));
-        setPrefWidth(620);
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-
-        Label title = new Label("tasks");
-        title.getStyleClass().add("fetch-host");
-        Label who = new Label("cron and timers");
-        who.getStyleClass().add("home-muted");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button full = TasksScope.action("full screen", event -> onOpenFull.accept(chosen()));
-        full.getStyleClass().add("apps-lit");
-        Button close = TasksScope.action("close", event -> onClose.run());
-        HBox top = new HBox(14, title, who, spacer, full, close);
-        top.setAlignment(Pos.BASELINE_LEFT);
-
-        Pulse first = new Pulse();
-        first.setText("reading the crontabs and the timers");
-        first.setRunning(service != null);
-        rows.getChildren().add(first);
-        ScrollPane body = new ScrollPane(rows);
-        body.setFitToWidth(true);
-        body.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        body.getStyleClass().add("track-scroll");
-        body.setMinHeight(120);
-        body.setPrefHeight(360);
-        body.setMaxHeight(440);
-
-        working.setRunning(false);
-        hide(working);
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        hide(status);
-        facts.getStyleClass().add("home-muted");
-        facts.setMinWidth(Region.USE_PREF_SIZE);
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox.setHgrow(status, Priority.ALWAYS);
-        HBox foot = new HBox(14, working, status, gap, facts);
-        foot.setAlignment(Pos.CENTER_LEFT);
-        Region rule = new Region();
-        rule.getStyleClass().add("fetch-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
-
-        setOnKeyPressed(event -> {
-            if (event.getCode() == javafx.scene.input.KeyCode.ESCAPE) {
-                onClose.run();
-                event.consume();
-            }
+        setMark("cron");
+        setPrefWidth(860);
+        day.setOnPick(key -> {
+            chosen = key;
+            draw();
         });
-        getChildren().addAll(top, body, rule, foot);
+        pin(day);
+        Parts.show(day, false);
+        Pulse first = new Pulse();
+        first.setText(t("reading"));
+        first.setRunning(service != null);
+        detail.getChildren().add(first);
+        add(detail);
+        primary(t("full screen"), () -> onOpenFull.accept(chosen()));
 
         poll.setCycleCount(Timeline.INDEFINITE);
         // It reads while it is on a screen, and stops the moment it is taken off.
         sceneProperty().addListener((observable, before, now) -> {
+            if (before != null) {
+                before.widthProperty().removeListener(fit);
+                before.heightProperty().removeListener(fit);
+            }
             if (now == null) {
                 shutdown();
-            } else if (service != null && !closed) {
+                return;
+            }
+            now.widthProperty().addListener(fit);
+            now.heightProperty().addListener(fit);
+            fit();
+            if (service != null && !closed) {
                 refresh();
                 poll.play();
             }
         });
+    }
+
+    /** As much of the day as the window shows, the picked task under it. */
+    private void fit() {
+        if (getScene() == null) {
+            return;
+        }
+        double wide = Math.max(480, Math.min(960, getScene().getWidth() - 72));
+        setPrefWidth(wide);
+        setMaxWidth(wide);
+        double tall = Math.max(120, Math.min(day.content(), getScene().getHeight() - 400));
+        day.setMinHeight(tall);
+        day.setPrefHeight(tall);
+        day.setMaxHeight(tall);
     }
 
     private void shutdown() {
@@ -189,7 +180,7 @@ public final class TasksMini extends VBox {
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "Reading the tasks failed", e);
                 read = new TasksReport(Instant.now(), java.time.ZoneOffset.UTC, "", List.of(), List.of(), List.of(),
-                        List.of(), null, false, List.of(), List.of(e.getMessage() == null ? "the reading failed"
+                        List.of(), null, false, List.of(), List.of(e.getMessage() == null ? t("the reading failed")
                         : e.getMessage()));
             }
             TasksReport answer = read;
@@ -211,112 +202,76 @@ public final class TasksMini extends VBox {
                 .toList();
         Task picked = task();
         chosen = picked != null ? picked.key() : tasks.isEmpty() ? null : tasks.get(0).key();
-        drawRows();
-        long failed = tasks.stream().filter(task -> task.state() == Task.State.FAILED).count();
-        long missed = tasks.stream().filter(task -> task.state() == Task.State.MISSED).count();
-        facts.setText(tasks.size() + (tasks.size() == 1 ? " task" : " tasks")
-                + (failed > 0 ? "  ·  " + failed + " failed" : "") + (missed > 0 ? "  ·  " + missed + " not seen running" : ""));
-        facts.getStyleClass().setAll("label", failed > 0 ? "port-alert" : missed > 0 ? "fetch-note" : "home-muted");
+        draw();
+        if (answered) {
+            // The answer stays until the next reading.
+            answered = false;
+        } else if (!busy) {
+            long failed = tasks.stream().filter(task -> task.state() == Task.State.FAILED).count();
+            long missed = tasks.stream().filter(task -> task.state() == Task.State.MISSED).count();
+            say(Tone.NOTE, (tasks.size() == 1 ? t("1 task") : t("{0} tasks", tasks.size()))
+                    + (failed > 0 ? "  ·  " + (failed == 1 ? t("1 failed") : t("{0} failed", failed)) : "")
+                    + (missed > 0 ? "  ·  " + (missed == 1 ? t("1 not seen running")
+                    : t("{0} not seen running", missed)) : ""));
+        }
     }
 
-    private void drawRows() {
-        rows.getChildren().clear();
+    /** Only for the previews. */
+    void freezeForPreview() {
+        day.freeze(2.4);
+    }
+
+    private void draw() {
+        detail.getChildren().clear();
+        Parts.show(day, !tasks.isEmpty());
         if (!everRead) {
             return;
         }
         if (tasks.isEmpty()) {
-            Label empty = new Label(!report.notes().isEmpty() ? report.notes().get(0)
-                    : "nothing runs on a schedule here. the full screen writes a new task");
-            empty.getStyleClass().add("home-muted");
-            empty.setWrapText(true);
-            empty.setPadding(new Insets(18, 0, 18, 0));
-            rows.getChildren().add(empty);
+            detail.getChildren().add(line(!report.notes().isEmpty() ? report.notes().get(0) : t("nothing scheduled")));
             return;
         }
-        for (Task task : tasks) {
-            rows.getChildren().add(row(task));
+        day.show(report, tasks, chosen);
+        fit();
+        Task task = task();
+        if (task == null) {
+            return;
         }
-    }
-
-    /** One task: how it has been going, its name, when it runs, when it ran, when it runs next. */
-    private VBox row(Task task) {
-        boolean picked = task.key().equals(chosen);
-        Region dot = new Region();
-        dot.setMinSize(8, 8);
-        dot.setMaxSize(8, 8);
-        dot.setStyle("-fx-background-color: " + hex(TasksBoard.colour(task.state())) + "; -fx-background-radius: 4;");
-        Label name = new Label(task.title());
-        name.getStyleClass().add(picked ? "apps-mini-name-on" : "apps-mini-name");
-        name.setMinWidth(160);
-        name.setPrefWidth(160);
-        Label when = new Label(task.when());
-        when.getStyleClass().add("home-muted");
-        when.setMinWidth(0);
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        Label state = new Label(stateWords(task));
-        state.setMinWidth(Region.USE_PREF_SIZE);
-        state.getStyleClass().add(switch (task.state()) {
-            case FAILED -> "port-alert";
-            case MISSED -> "fetch-note";
-            case OK, RUNNING -> "journal-ok";
-            default -> "port-what";
-        });
-        Label next = new Label(task.state() == Task.State.OFF ? "off" : task.next() == null ? ""
-                : "in " + TasksBoard.left(java.time.Duration.between(report.now(), task.next())));
-        next.getStyleClass().add("fetch-value");
-        next.setMinWidth(78);
-        next.setPrefWidth(78);
-        next.setAlignment(Pos.CENTER_RIGHT);
-        HBox line = new HBox(10, dot, name, when, gap, state, next);
-        line.setAlignment(Pos.CENTER_LEFT);
-
-        VBox box = new VBox(8, line);
-        box.getStyleClass().add(picked ? "apps-mini-row-on" : "apps-mini-row");
-        box.setPadding(new Insets(9, 10, 9, 10));
-        box.setOnMouseClicked(event -> {
-            chosen = task.key();
-            drawRows();
-        });
-        if (picked) {
-            box.setStyle("-fx-border-color: transparent transparent transparent "
-                    + hex(TasksBoard.colour(task.state())) + "; -fx-border-width: 0 0 0 2;");
-            if (!task.command().isEmpty()) {
-                Label runs = new Label(task.command());
-                runs.getStyleClass().add("port-quiet");
-                runs.setWrapText(true);
-                runs.setMinHeight(Region.USE_PREF_SIZE);
-                runs.setPadding(new Insets(0, 0, 0, 18));
-                box.getChildren().add(runs);
-            }
-            box.getChildren().add(actions(task));
+        detail.getChildren().add(Parts.head(TasksBoard.colour(task.state()), task.title(),
+                TaskWords.state(task.state())));
+        if (!task.command().isEmpty()) {
+            Label runs = new Label(task.command());
+            runs.getStyleClass().add("journal-command");
+            runs.setWrapText(true);
+            runs.setMinWidth(0);
+            runs.setMinHeight(Region.USE_PREF_SIZE);
+            runs.setMnemonicParsing(false);
+            detail.getChildren().add(runs);
         }
-        return box;
-    }
-
-    private String stateWords(Task task) {
-        return switch (task.state()) {
-            case MISSED -> task.missed().size() + " missed";
-            case OK -> task.last() == null ? "ran" : "ran " + TasksBoard.left(java.time.Duration.between(task.last(),
-                    report.now())) + " ago";
-            default -> TasksBoard.word(task.state());
-        };
+        detail.getChildren().add(actions(task));
     }
 
     private HBox actions(Task task) {
         HBox actions = new HBox(16);
         actions.setAlignment(Pos.CENTER_LEFT);
-        actions.setPadding(new Insets(0, 0, 0, 18));
-        if (task.state() != Task.State.OFF && (task.kind() == Task.Kind.TIMER || task.cron().parsedSchedule() != null)) {
-            actions.getChildren().add(TasksScope.action("run now", event -> runNow(task)));
+        boolean runs = task.state() != Task.State.OFF
+                && (task.kind() == Task.Kind.TIMER || task.cron().parsedSchedule() != null);
+        if (runs) {
+            Button now = TasksScope.action(t("run now"), event -> runNow(task));
+            now.getStyleClass().add("apps-lit");
+            now.setDisable(busy);
+            ActionPreview.on(now, () -> ActionPreview.Scene.of(ActionPreview.Verb.START, task.title(),
+                    Glyph.Kind.CLOCK).running(false));
+            actions.getChildren().add(now);
         }
-        String detail = task.state() == Task.State.FAILED ? "why it failed" : "more";
-        Button more = TasksScope.action(detail, event -> onOpenFull.accept(task.key()));
-        actions.getChildren().add(more);
+        actions.getChildren().add(TasksScope.action(task.state() == Task.State.FAILED ? t("why it failed")
+                : task.state() == Task.State.MISSED ? t("its runs") : t("detail"),
+                event -> onOpenFull.accept(task.key())));
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        Label as = new Label("as " + (task.user().isEmpty() ? "root" : task.user()));
+        Label as = new Label(t("as {0}", task.user().isEmpty() ? "root" : task.user()));
         as.getStyleClass().add("home-muted");
+        as.setMinWidth(Region.USE_PREF_SIZE);
         actions.getChildren().addAll(gap, as);
         return actions;
     }
@@ -334,14 +289,12 @@ public final class TasksMini extends VBox {
             return;
         }
         if (needsRoot(task) && !service.rootOn()) {
-            say(false, service.rootPossible() ? "this one runs as root: turn root on first"
-                    : "this one runs as root, and this account cannot become root here");
+            say(Tone.PROBLEM, t("needs root"));
             return;
         }
-        working.setText("running " + task.title());
-        working.setRunning(true);
-        show(working);
-        hide(status);
+        busy = true;
+        draw();
+        say(Tone.WORKING, t("running {0}", task.title()));
         worker.execute(() -> {
             String said;
             boolean good;
@@ -349,7 +302,7 @@ public final class TasksMini extends VBox {
                 CommandEntry entry = task.kind() == Task.Kind.TIMER ? service.runTimer(task.timer())
                         : service.runCron(task.cron(), report.login());
                 good = entry.success();
-                said = good ? task.title() + " ran" : task.title() + " ended with " + entry.exitCode();
+                said = good ? t("{0} ran", task.title()) : t("{0} ended on code {1}", task.title(), entry.exitCode());
             } catch (RuntimeException e) {
                 good = false;
                 said = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -357,32 +310,12 @@ public final class TasksMini extends VBox {
             boolean outcome = good;
             String words = said;
             Platform.runLater(() -> {
-                working.setRunning(false);
-                hide(working);
-                say(outcome, words);
+                busy = false;
+                draw();
+                say(outcome ? Tone.DONE : Tone.PROBLEM, words);
+                answered = true;
                 refresh();
             });
         });
-    }
-
-    private void say(boolean good, String text) {
-        status.getStyleClass().setAll("label", good ? "card-success" : "card-problem");
-        status.setText(text);
-        show(status);
-    }
-
-    private static void show(javafx.scene.Node node) {
-        node.setVisible(true);
-        node.setManaged(true);
-    }
-
-    private static void hide(javafx.scene.Node node) {
-        node.setVisible(false);
-        node.setManaged(false);
-    }
-
-    private static String hex(javafx.scene.paint.Color colour) {
-        return String.format("#%02x%02x%02x", (int) Math.round(colour.getRed() * 255),
-                (int) Math.round(colour.getGreen() * 255), (int) Math.round(colour.getBlue() * 255));
     }
 }

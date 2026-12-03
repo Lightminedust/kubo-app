@@ -1,5 +1,7 @@
 package com.kubo.apps;
 
+import static com.kubo.i18n.Words.t;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kubo.files.ShellQuote;
@@ -145,25 +147,25 @@ public final class AppCommands {
     /** Why a new application cannot be started as described, or null when it can. */
     public static String problem(NewApp app) {
         if (app == null) {
-            return "nothing to start";
+            return t("nothing to start");
         }
         if (!validPath(app.path())) {
-            return app.npm() ? "the folder must be a full path, like /srv/api" : "the script must be a full path, like /srv/api/server.js";
+            return app.npm() ? t("the folder's full path") : t("the script's full path");
         }
         if (!validName(app.name())) {
-            return "a name of letters, digits and . _ - @, up to 64";
+            return t("a name: letters, digits, _ . @ -");
         }
         if (app.port() != 0 && (app.port() < 1024 || app.port() > 65535)) {
-            return "a port between 1024 and 65535, or none";
+            return t("a port from 1024 to 65535");
         }
         if (app.instances() < 0 || app.instances() > 256) {
-            return "between 1 and 256 workers";
+            return t("1 to 256 processes");
         }
         if (app.instances() != 1 && (app.npm() || !isNode(app.path()))) {
-            return "several workers need cluster mode, which only runs a Node script";
+            return t("several processes: a node script");
         }
         if (app.maxMemory() != 0 && (app.maxMemory() < 32 || app.maxMemory() > 65536)) {
-            return "a memory limit between 32 and 65536 MB, or none";
+            return t("a limit from 32 to 65536 MB");
         }
         return null;
     }

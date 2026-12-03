@@ -99,7 +99,6 @@ public final class NetworkScope extends StackPane {
     /** True while a reading somebody asked for is out, and so is shown. */
     private boolean watched;
     /** Why the next shown reading happens, when there is something to say about it. */
-    private String readingNote = "";
     private Runnable stopWatching = () -> { };
 
     // The bar, the actions and the status line
@@ -155,6 +154,7 @@ public final class NetworkScope extends StackPane {
         getStyleClass().add("scope-view");
 
         ports.setOnSelect(this::showEndpoint);
+        machine.setOnPort(this::showEndpoint);
         ports.setOnMenu(request -> showMenu(request.endpoint(), request.screenX(), request.screenY()));
         ports.setOnSpaceMenu(request -> showSpaceMenu(request.screenX(), request.screenY()));
         if (connection != null) {
@@ -171,9 +171,10 @@ public final class NetworkScope extends StackPane {
         com.kubo.ui.Tile portsTile = new com.kubo.ui.Tile("map", new StackPane(ports, camera, readingOverlay))
                 .accent("tile-amber");
         com.kubo.ui.Tile portTile = new com.kubo.ui.Tile("port", buildInspector());
-        machineTile.setMinWidth(230);
-        machineTile.setPrefWidth(280);
-        machineTile.setMaxWidth(300);
+        // A little wider than a list needed: the machine is drawn, with an address and its tag on one line.
+        machineTile.setMinWidth(240);
+        machineTile.setPrefWidth(300);
+        machineTile.setMaxWidth(320);
         portsTile.setMinWidth(380);
         portsTile.setPrefWidth(500);
         HBox.setHgrow(portsTile, Priority.ALWAYS);
@@ -325,8 +326,7 @@ public final class NetworkScope extends StackPane {
         if (announce && !watched) {
             // Somebody is waiting on this one: it is shown, answer by answer, until the last lands.
             watched = true;
-            readingOverlay.start("reading", who(), readingNote);
-            readingNote = "";
+            readingOverlay.start("reading", who());
             showReading();
         }
         if (reading) {
@@ -347,7 +347,7 @@ public final class NetworkScope extends StackPane {
                     showReadFailure(e);
                     if (!readAgain && watched) {
                         watched = false;
-                        readingOverlay.finish("read", "the reading stopped part way");
+                        readingOverlay.finish("read", "stopped");
                     }
                     again();
                 });
@@ -380,19 +380,14 @@ public final class NetworkScope extends StackPane {
         if (network == null) {
             return;
         }
-        readingNote = elevated ? "root is on: reading what only root can see"
-                : "root is off: reading again as " + who();
         network.forget();
         // Whichever screen is in front is the one read again. The map used to be the only one, so turning
         // root on from the Nginx screen changed nothing on it until somebody went back to the map.
         if (nginx != null && screens.getChildren().contains(nginx)) {
-            String note = readingNote;
-            readingNote = "";
-            readNginx(note);
+            readNginx();
             return;
         }
         if (blockedScreen != null && screens.getChildren().contains(blockedScreen)) {
-            readingNote = "";
             readBlocked();
             return;
         }
@@ -428,7 +423,7 @@ public final class NetworkScope extends StackPane {
                 ? problem.getClass().getSimpleName() : problem.getMessage();
         statusMode.setText("failed");
         statusMode.getStyleClass().setAll("label", "status-mode", "status-mode-error");
-        statusMessage.setText("the reading stopped part way: " + reason);
+        statusMessage.setText("stopped: " + reason);
     }
 
     private void apply(NetworkMap read) {
@@ -452,19 +447,19 @@ public final class NetworkScope extends StackPane {
         statusMode.getStyleClass().setAll("label", "status-mode",
                 alerts > 0 ? "status-mode-error" : "status-mode-live");
         statusMessage.setText(alerts > 0
-                ? alerts + (alerts == 1 ? " port needs" : " ports need") + " attention, open to the internet"
-                : unknown > 0 ? unknown + (unknown == 1 ? " port listens" : " ports listen") + " on every address: "
-                + "whether the firewall lets the internet in needs root"
-                : open == 0 ? "nothing is open to the internet"
-                : open + (open == 1 ? " port is" : " ports are") + " open to the internet");
+                ? alerts + " exposed to the internet"
+                : unknown > 0 ? unknown + " unknown: firewall needs root"
+                : open == 0 ? "nothing open to the internet"
+                : open + " open to the internet");
         firewallFact.setText(read.firewall().title().toLowerCase(Locale.ROOT) + " "
                 + read.firewall().shortState().toLowerCase(Locale.ROOT));
         firewallFact.setStyle("-fx-text-fill: " + web(NetworkTree.colourOfFirewall(read.firewall())) + ";");
-        long listening = read.endpoints().stream().map(Endpoint::port).distinct().count();
+        // Counted as the map counts it: two numbers that disagree on the same screen are a question nobody needs.
+        long listening = read.listening().size();
         listeningFact.setText(listening + " listening");
         readFact.setText("read " + CLOCK.format(java.time.Instant.now()));
 
-        machine.show(read.identity(), read.rates(), read.naming());
+        machine.show(read.identity(), read.rates(), read.naming(), read.endpoints());
         machine.setNotes(read.notes());
 
         if (selected == null) {
@@ -487,8 +482,7 @@ public final class NetworkScope extends StackPane {
         actions.getChildren().clear();
         portBox.getChildren().clear();
         if (endpoint == null) {
-            Label hint = label("click a port to see who holds it and what stands in front of it", "home-muted");
-            hint.setWrapText(true);
+            Label hint = label("", "home-muted");
             portBox.getChildren().add(hint);
             for (com.kubo.connection.ssh.Tunnel tunnel : openTunnels()) {
                 portBox.getChildren().add(tunnelLine("open", tunnel));
@@ -506,9 +500,9 @@ public final class NetworkScope extends StackPane {
         title.setStyle("-fx-text-fill: " + web(colour) + ";");
         Label reach = label(switch (endpoint.reach()) {
             case OPEN -> "open to the internet";
-            case TRUSTED -> "trusted addresses only";
+            case TRUSTED -> "trusted only";
             case SHIELDED -> "behind the firewall";
-            case UNKNOWN -> "firewall not read: needs root";
+            case UNKNOWN -> "needs root";
             case PRIVATE -> "private network";
             case ISOLATED -> "this machine only";
         }, "fetch-value");
@@ -522,7 +516,7 @@ public final class NetworkScope extends StackPane {
 
         VBox facts = new VBox(6,
                 step("process", endpoint.owner().kind() == ServiceOwner.Kind.UNKNOWN
-                        ? "unknown, root can name it" : endpoint.owner().label()
+                        ? "needs root" : endpoint.owner().label()
                         + (endpoint.socket().hasPid() ? "  pid " + endpoint.socket().pid() : "")),
                 step("binds", endpoint.socket().bindAddress()),
                 step("firewall", firewallLine(endpoint)),
@@ -536,7 +530,7 @@ public final class NetworkScope extends StackPane {
         }
 
         Risk.of(endpoint).ifPresent(risk -> {
-            Label said = label(risk.title() + ". " + risk.detail(),
+            Label said = label(risk.title() + (risk.detail().isEmpty() ? "" : ". " + risk.detail()),
                     risk.level() == Risk.Level.ALERT ? "port-alert" : "home-muted");
             said.setWrapText(true);
             said.setMinHeight(Region.USE_PREF_SIZE);
@@ -576,7 +570,7 @@ public final class NetworkScope extends StackPane {
         return firewall.ruleFor(endpoint.port())
                 .map(rule -> rule.action().toString().toLowerCase(Locale.ROOT) + " from " + rule.source()
                         + "  (rule " + rule.index() + ")")
-                .orElse("no rule, the default denies it");
+                .orElse("default deny");
     }
 
     private void buildActions(Endpoint endpoint) {
@@ -585,9 +579,6 @@ public final class NetworkScope extends StackPane {
         if (connection != null && endpoint.socket().protocol() == Protocol.TCP && tunnelFor(endpoint) == null) {
             Button here = action("open on my computer", "ghost-button", event -> openTunnel(endpoint));
             here.getStyleClass().add("apps-lit");
-            here.setTooltip(new javafx.scene.control.Tooltip("Opens " + endpoint.port()
-                    + " on this computer, on localhost only, through the SSH connection. Nothing changes on the "
-                    + "server and nothing is exposed."));
             actions.getChildren().add(here);
         }
         // The door people sign in through: who can, with which keys.
@@ -651,10 +642,10 @@ public final class NetworkScope extends StackPane {
             commands.add(new com.kubo.command.CommandEntry(started, tunnel.command(), false, 0, "", "",
                     java.time.Duration.between(started, java.time.Instant.now())), CommandService.Origin.NETWORK);
             status.getStyleClass().setAll("label", "card-success");
-            status.setText(endpoint.port() + " answers on " + tunnel.local() + " until you close it or disconnect");
+            status.setText(endpoint.port() + " → " + tunnel.local());
         } catch (java.io.IOException | RuntimeException e) {
             status.getStyleClass().setAll("label", "card-problem");
-            status.setText("could not open it here: " + (e.getMessage() == null ? e.getClass().getSimpleName()
+            status.setText("failed: " + (e.getMessage() == null ? e.getClass().getSimpleName()
                     : e.getMessage()));
         }
         drawTunnels();
@@ -748,8 +739,7 @@ public final class NetworkScope extends StackPane {
     private void confirmOpen(Endpoint endpoint) {
         String expected = String.valueOf(endpoint.port());
         showOverlay(new PromptCard("FIREWALL", "OPEN PORT " + expected,
-                "This lets the whole internet reach " + endpoint.owner().label() + " on port " + expected
-                        + ". Type the port number to confirm.", expected, "OPEN PORT", true, (typed, done) -> {
+                "Type " + expected + " to confirm.", expected, "OPEN PORT", true, (typed, done) -> {
             if (!typed.strip().equals(expected)) {
                 done.accept("Type " + expected + " exactly to confirm.");
                 return;
@@ -765,9 +755,7 @@ public final class NetworkScope extends StackPane {
         String expected = String.valueOf(endpoint.port());
         boolean ssh = endpoint.port() == 22;
         showOverlay(new PromptCard("FIREWALL", "CLOSE PORT " + expected,
-                (ssh ? "PORT 22 IS YOUR SSH WAY IN. Closing it can lock you out of this server for good. "
-                        : "This stops the internet reaching port " + expected + ". ")
-                        + "Type the port number to confirm.", expected, "CLOSE PORT", true, (typed, done) -> {
+                (ssh ? "This can lock you out. " : "") + "Type " + expected + " to confirm.", expected, "CLOSE PORT", true, (typed, done) -> {
             if (!typed.strip().equals(expected)) {
                 done.accept("Type " + expected + " exactly to confirm.");
                 return;
@@ -782,10 +770,8 @@ public final class NetworkScope extends StackPane {
     private void confirmKill(Endpoint endpoint) {
         int pid = endpoint.socket().pid();
         String expected = String.valueOf(pid);
-        showOverlay(new PromptCard("DANGER ZONE", "KILL PID " + pid,
-                "This ends " + endpoint.owner().label() + " at once with kill -9. Anything it had not saved is "
-                        + "lost, and nothing will restart it unless a service manager does. Type the PID to confirm.",
-                expected, "KILL", true, (typed, done) -> {
+        showOverlay(new PromptCard("NETWORK", "KILL PID " + pid,
+                "Type " + pid + " to confirm.", expected, "KILL", true, (typed, done) -> {
             if (!typed.strip().equals(expected)) {
                 done.accept("Type " + expected + " exactly to confirm.");
                 return;
@@ -807,7 +793,7 @@ public final class NetworkScope extends StackPane {
                     String text = result.output().isBlank() ? result.error() : result.output();
                     if (result.success()) {
                         status.getStyleClass().setAll("label", "card-success");
-                        status.setText("configuration valid, nginx reloaded");
+                        status.setText("nginx reloaded");
                         reread();
                     } else {
                         status.getStyleClass().setAll("label", "card-problem");
@@ -921,7 +907,7 @@ public final class NetworkScope extends StackPane {
         List<MenuItem> items = new java.util.ArrayList<>(List.of(open, block));
         if (!writable) {
             MenuItem why = new MenuItem(map.firewall().isEnforcing()
-                    ? "only ufw rules are written from here" : "the firewall is not on");
+                    ? "ufw only" : "firewall off");
             why.setDisable(true);
             items.add(why);
         }
@@ -954,7 +940,6 @@ public final class NetworkScope extends StackPane {
             @Override
             public void apply(PortCard.Mode mode, int number, Protocol proto, List<String> sources,
                               java.time.Instant until, java.util.function.Consumer<String> done) {
-                boolean[] noTimer = {false};
                 send(trouble -> {
                     done.accept(trouble);
                     if (trouble == null) {
@@ -967,10 +952,7 @@ public final class NetworkScope extends StackPane {
                             case OPEN -> "opened " + which;
                             case TRUSTED -> "trusted " + which + who;
                             case BLOCK -> "blocked " + which + who;
-                        } + (until == null ? "" : noTimer[0]
-                                ? ", until " + until.atZone(java.time.ZoneId.systemDefault()).toLocalTime()
-                                .withNano(0) + ": systemd cannot time it here, kubo closes it at its next reading after"
-                                : ", closing by itself at " + until.atZone(java.time.ZoneId.systemDefault())
+                        } + (until == null ? "" : ", until " + until.atZone(java.time.ZoneId.systemDefault())
                                 .toLocalTime().withNano(0).withSecond(0)));
                     }
                 }, () -> {
@@ -979,7 +961,6 @@ public final class NetworkScope extends StackPane {
                         case TRUSTED -> network.open(sources, number, proto, until);
                         case BLOCK -> network.block(sources, number, proto);
                     };
-                    noTimer[0] = entry.output().contains("@@no-timer");
                     return entry;
                 });
             }
@@ -1039,10 +1020,10 @@ public final class NetworkScope extends StackPane {
      * Checks a sudo password against this server, for the root button and the prompts.
      */
     private java.util.function.BiConsumer<com.kubo.privilege.Privilege.Command,
-            java.util.function.Consumer<Boolean>> verification() {
+            java.util.function.Consumer<com.kubo.command.CommandEntry>> verification() {
         return (command, done) -> worker.execute(() -> {
             CommandEntry entry = network.verify(command);
-            Platform.runLater(() -> done.accept(entry.success()));
+            Platform.runLater(() -> done.accept(entry));
         });
     }
 
@@ -1133,7 +1114,7 @@ public final class NetworkScope extends StackPane {
                     // A fail2ban ban is lifted in its jail; a firewall rule is a rule and is removed where the
                     // firewall card removes rules, which is a different act and is not offered here.
                     if (one.source() != com.kubo.model.network.BlockedAddress.Source.FAIL2BAN) {
-                        done.accept("This one is a firewall rule, not a ban. Remove it from the firewall card.");
+                        done.accept("a firewall rule, not a ban");
                         return;
                     }
                     String jail = one.jail().contains(",") ? one.jail().split(",")[0].strip() : one.jail();
@@ -1174,7 +1155,7 @@ public final class NetworkScope extends StackPane {
         // The answers as they come back: the jails, the database, the firewall rules. A blank table for four
         // seconds looks exactly like a server with nothing to show.
         screen.reading(true);
-        screenJournal.start("reading", who(), "what this server has shut out");
+        screenJournal.start("reading", who());
         Runnable stopWatching = screenJournal.follow(commands, CommandService.Origin.NETWORK);
         runWithRoot(() -> worker.execute(() -> {
             java.util.List<String> notes = new java.util.ArrayList<>();
@@ -1274,7 +1255,7 @@ public final class NetworkScope extends StackPane {
      */
     private void banEverywhere(String address, java.util.function.Consumer<String> done) {
         if (map.jails().isEmpty() || network == null) {
-            done.accept("fail2ban has no jail to put it in.");
+            done.accept("no fail2ban jail");
             return;
         }
         String jail = map.jails().get(0).name();
@@ -1320,7 +1301,7 @@ public final class NetworkScope extends StackPane {
                     reread();
                 }
             });
-        }), () -> answered.accept("Root was not given, so nothing was sent."));
+        }), () -> answered.accept("cancelled"));
     }
 
     /**
@@ -1352,7 +1333,7 @@ public final class NetworkScope extends StackPane {
                 send(result -> changed(result, on ? "The firewall is on" : "The firewall is off"),
                         () -> network.switchFirewall(kind, on));
             }
-        }, sshPort, this::hideOverlay);
+        }, sshPort, map.endpoints(), this::hideOverlay);
         showOverlay(firewallCard);
     }
 
@@ -1619,25 +1600,18 @@ public final class NetworkScope extends StackPane {
      * Reads everything the Nginx screen shows, in one go on the worker: the site files, the configuration and
      * the certificates it points at.
      */
-    private void readNginx() {
-        readNginx("");
-    }
-
     /**
      * Reads everything the Nginx screen shows, in one go on the worker: the machine afresh, so the ports and
      * the programs behind them are today's; what Nginx reads; and every site file as it is written, so a site
      * that is switched off still shows what it would do.
-     *
-     * @param note why it is being read, for the journal, or empty
      */
-    private void readNginx(String note) {
+    private void readNginx() {
         if (network == null || nginx == null) {
             return;
         }
         NginxScreen screen = nginx;
         screen.reading(true);
-        screenJournal.start("reading", who(), note.isEmpty()
-                ? "the sites nginx serves, where they send traffic, their certificates" : note);
+        screenJournal.start("reading", who());
         Runnable stopWatching = screenJournal.follow(commands, CommandService.Origin.NETWORK);
         Runnable work = () -> {
             NetworkMap fresh;
@@ -1818,7 +1792,7 @@ public final class NetworkScope extends StackPane {
             try {
                 CommandEntry result = tools.probe(built);
                 String text = result.output().isBlank() ? result.error() : result.output();
-                answer = text.isBlank() ? "The command printed nothing." : text.strip();
+                answer = text.isBlank() ? "(no output)" : text.strip();
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "A probe failed", e);
                 answer = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -1852,8 +1826,7 @@ public final class NetworkScope extends StackPane {
                         installTool(tool, onLine, done);
                     }
                 }, canInstall,
-                "Installing writes to the system, so it needs root. Turn on ROOT in the header, then open this "
-                        + "again.", this::hideOverlay);
+                "needs root", this::hideOverlay);
         showOverlay(card);
         if (tools == null) {
             card.show(java.util.Set.of(), com.kubo.model.tools.PackageManager.NONE);
@@ -1926,8 +1899,7 @@ public final class NetworkScope extends StackPane {
                 network == null ? RootButton.noVerification() : verification(), this::showOverlay, this::hideOverlay);
         // Beside root, because installing needs root and the two questions are asked in the same breath.
         Button toolbox = bar("tools", event -> showTools());
-        Button help = bar("help", event -> showOverlay(new NetworkHelp(this::hideOverlay)));
-        HBox identity = new HBox(14, wordmark, window, host, spacer, toolbox, help, rootButton);
+        HBox identity = new HBox(14, wordmark, window, host, spacer, toolbox, rootButton);
         identity.setAlignment(Pos.CENTER_LEFT);
         identity.getStyleClass().add("term-bar");
 
@@ -2041,23 +2013,27 @@ public final class NetworkScope extends StackPane {
 
     // Previews reach in through these.
 
+    MachinePanel machineForPreview() {
+        return machine;
+    }
+
     NetworkTree ports() {
         return ports;
     }
 
     /** Only for the previews: a reading somebody asked for, part way through. */
-    void readingForPreview(String note, List<CommandEntry> answered) {
+    void readingForPreview(List<CommandEntry> answered) {
         watched = true;
         showReading();
-        readingOverlay.showForPreview("reading", who(), note, answered);
+        readingOverlay.showForPreview("reading", who(), answered);
         if (!answered.isEmpty()) {
             statusMessage.setText("$ " + answered.getLast().command());
         }
     }
 
     /** Only for the previews: the Nginx screen part way through its reading. */
-    void screenReadingForPreview(String reason, List<CommandEntry> answered) {
-        screenJournal.showForPreview("reading", who(), reason, answered);
+    void screenReadingForPreview(List<CommandEntry> answered) {
+        screenJournal.showForPreview("reading", who(), answered);
     }
 
     /** Only for the previews: the card that opens a port. */
@@ -2068,8 +2044,8 @@ public final class NetworkScope extends StackPane {
     /** Only for the previews: the card that trusts addresses with a port, for a time. */
     void trustedCardForPreview() {
         PortCard card = portCard(true, 5432, Protocol.TCP);
-        card.fillForPreview(List.of("102.22.143.244", "203.0.113.9"), 2, List.<String[]>of(
-                new String[]{"this computer", "102.22.143.244"}, new String[]{"shop.gemmi-e.com", "203.0.113.9"},
+        card.fillForPreview(List.of("198.51.100.7", "203.0.113.9"), 2, List.<String[]>of(
+                new String[]{"this computer", "198.51.100.7"}, new String[]{"shop.example.com", "203.0.113.9"},
                 new String[]{"backup-01", "198.51.100.40"}));
         showOverlay(card);
     }
@@ -2097,7 +2073,7 @@ public final class NetworkScope extends StackPane {
     static String words(String command) {
         String text = command == null ? "" : command;
         if (text.startsWith("echo '@@links'")) {
-            return "interfaces, routes and sockets";
+            return "interfaces";
         }
         if (text.contains("@@present")) {
             return "fail2ban";

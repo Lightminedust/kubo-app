@@ -1051,8 +1051,8 @@
 }
 
 .prompt-grip:hover {
-    -fx-background-color: linear-gradient(to bottom, #9d4dff, transparent);
-    -fx-opacity: 0.5;
+    -fx-background-color: #9d4dff;
+    -fx-opacity: 0.35;
 }
 
 /* This computer and uploads: cyan marks everything local */
@@ -1113,7 +1113,7 @@
 
 .local-button:hover,
 .local-button:pressed {
-    -fx-background-color: linear-gradient(to right, #35e8ff, #6ee0c8);
+    -fx-background-color: #35e8ff;
     -fx-text-fill: -kubo-background;
 }
 
@@ -2518,6 +2518,11 @@
 .resource-detail { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #a1a0b1; }
 .resource-caption { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #ffb347; }
 .journal-command { -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-text-fill: #d0ceda; }
+.journal-time { -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-text-fill: #5d5f72; }
+.journal-other { -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-text-fill: #9a9cae; }
+.journal-who { -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-text-fill: #b58cff; }
+.journal-times { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
+.journal-day { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
 .journal-row { -fx-padding: 0 8 10 0; -fx-border-color: transparent transparent #242331 transparent; -fx-border-width: 0 0 1 0; }
 .journal-ok { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #35e0a1; }
 .journal-error { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #ff647e; }
@@ -2529,8 +2534,7 @@
 .ghost-button:hover { -fx-text-fill: -kubo-accent; -fx-border-color: transparent transparent -kubo-accent transparent; }
 .window-control:hover { -fx-background-color: #27121e; -fx-text-fill: -kubo-accent; }
 
-/* A restrained static offset gives the shared wordmark a signal/glitch edge. */
-.wordmark { -fx-font-family: "Consolas"; -fx-font-size: 22px; -fx-effect: dropshadow(one-pass-box, #b62447, 0, 0, 1, 0); }
+.wordmark { -fx-font-family: "Consolas"; -fx-font-size: 22px; }
 .window-title-bar { -fx-border-color: transparent transparent #422235 transparent; }
 .window-mark { -fx-font-family: "Consolas"; -fx-text-fill: #f4f4f7; }
 
@@ -3228,8 +3232,10 @@
     -fx-border-color: transparent transparent #ff2d55 transparent;
 }
 
-.tile .ghost-button.tab-on {
+.tile .ghost-button.tab-on,
+.kcard .ghost-button.tab-on {
     -fx-text-fill: #f0f0f5;
+    -fx-border-color: transparent transparent #ff2d55 transparent;
 }
 
 /* The apps screen. */
@@ -3437,7 +3443,6 @@
     -fx-padding: 8 18 8 18;
     -fx-cursor: hand;
 }
-.kprimary:hover { -fx-effect: dropshadow(gaussian, -k-accent-line, 14, 0.2, 0, 0); }
 .kprimary:disabled { -fx-opacity: 0.35; }
 .kstatus-working { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #a9abbd; }
 .kstatus-done { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #35e0a1; }

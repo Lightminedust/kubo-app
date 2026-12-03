@@ -92,7 +92,7 @@ public final class UsersWindow {
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
         String who = connection.target().username() + "@" + connection.target().host();
-        journal.start("reading", who, "the accounts, their keys, the ssh settings and the sign ins");
+        journal.start("reading", who);
         stopJournal = journal.follow(commands, CommandService.Origin.USERS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -144,7 +144,7 @@ public final class UsersWindow {
             return null;
         }
         if (command.equals(UserCommands.READ)) {
-            return "the accounts, their keys, the ssh settings, the sign ins";
+            return "accounts and keys";
         }
         return null;
     }

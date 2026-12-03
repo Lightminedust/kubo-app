@@ -29,7 +29,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -105,8 +104,7 @@ public final class TopView extends VBox {
 
         following.getStyleClass().add("mode-toggle");
         following.setSelected(true);
-        following.setTooltip(new javafx.scene.control.Tooltip("Asks again three seconds after each answer"));
-        following.selectedProperty().addListener((observable, before, on) -> {
+                following.selectedProperty().addListener((observable, before, on) -> {
             if (on) {
                 read();
             } else {
@@ -189,7 +187,7 @@ public final class TopView extends VBox {
                 } else {
                     status.setVisible(true);
                     status.setManaged(true);
-                    status.setText("The server did not answer.");
+                    status.setText("No answer.");
                 }
                 if (following.isSelected()) {
                     clock.playFromStart();

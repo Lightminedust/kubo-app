@@ -143,7 +143,7 @@ public final class GitHubWindow {
             }
 
             @Override
-            public BiConsumer<Privilege.Command, Consumer<Boolean>> verify() {
+            public BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verify() {
                 return RootButton.verifyWith(checks, command -> connection.exec(command.command(), command.input(),
                         Duration.ofSeconds(20)));
             }

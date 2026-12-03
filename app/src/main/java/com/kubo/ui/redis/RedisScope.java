@@ -1,5 +1,7 @@
 package com.kubo.ui.redis;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.model.redis.RedisInfo;
@@ -73,7 +75,7 @@ public final class RedisScope extends StackPane {
             });
 
     private final RedisTrack track = new RedisTrack();
-    private final com.kubo.ui.Tile keyspaceTile = new com.kubo.ui.Tile("keyspace", track).accent("tile-cyan");
+    private final com.kubo.ui.Tile keyspaceTile = new com.kubo.ui.Tile(t("keys by kind"), track).accent("tile-cyan");
     private final com.kubo.ui.Tile keysTile;
     private final com.kubo.ui.Tile valueTile;
     private final RedisKeyList keyList = new RedisKeyList();
@@ -93,31 +95,33 @@ public final class RedisScope extends StackPane {
     private final Label instanceName = label("redis", "term-window");
     private final Label instanceCaption = label("", "term-window-quiet");
     private final Label loadedLabel = label("", "status-message");
-    private final Label memValue = label("memory —", "status-fact");
-    private final Label clientsValue = label("clients —", "status-fact");
-    private final Label opsValue = label("ops/s —", "status-fact");
+    private final Label memValue = label("", "status-fact");
+    private final Label clientsValue = label("", "status-fact");
+    private final Label opsValue = label("", "status-fact");
+    private final RedisPulse pulse = new RedisPulse();
+    private RedisInfo lastInfo;
     private final Label databasesValue = label("", "status-fact");
     private final ComboBox<String> dbSelector = new ComboBox<>();
     private final TextField patternField = new TextField();
 
     // The value
-    private final Label keyName = label("no key open", "inspector-key");
+    private final Label keyName = label(t("no key open"), "inspector-key");
     private final Label typeBadge = label("", "badge");
     private final Label ttlLabel = label("—", "fetch-value");
     private final TextArea valueArea = new TextArea();
     private final VBox collectionBox = new VBox(2);
     private final ScrollPane collectionScroll = new ScrollPane(collectionBox);
     private final TextField ttlField = new TextField();
-    private final Button saveButton = button("save", "primary-button");
+    private final Button saveButton = button(t("save"), "primary-button");
     /** Switches a collection between the read-only rows and the JSON you can change. */
-    private final Button editEntriesButton = button("edit entries", "ghost-button");
+    private final Button editEntriesButton = button(t("edit the entries"), "ghost-button");
     private boolean editingEntries;
-    private final Button setTtlButton = button("set ttl", "ghost-button");
-    private final Button persistButton = button("never expire", "ghost-button");
-    private final Button deleteButton = button("delete", "danger-button");
-    private final Button cloneButton = button("clone", "ghost-button");
-    private final Button renameButton = button("rename", "ghost-button");
-    private final Button exportButton = button("export json", "ghost-button");
+    private final Button setTtlButton = button(t("set the expiry"), "ghost-button");
+    private final Button persistButton = button(t("never expire"), "ghost-button");
+    private final Button deleteButton = button(t("delete"), "danger-button");
+    private final Button cloneButton = button(t("copy"), "ghost-button");
+    private final Button renameButton = button(t("rename"), "ghost-button");
+    private final Button exportButton = button(t("export as json"), "ghost-button");
     private final Label inspectorStatus = label("", "card-note");
 
     private int db;
@@ -191,8 +195,8 @@ public final class RedisScope extends StackPane {
         buildServiceChips();
         applyInstance();
 
-        keysTile = new com.kubo.ui.Tile("keys", keyList).accent("tile-violet");
-        valueTile = new com.kubo.ui.Tile("value", buildInspector());
+        keysTile = new com.kubo.ui.Tile(com.kubo.i18n.Words.context("redis", "keys"), keyList).accent("tile-violet");
+        valueTile = new com.kubo.ui.Tile(t("value"), buildInspector());
         keyspaceTile.setMinWidth(340);
         keyspaceTile.setPrefWidth(420);
         HBox.setHgrow(keyspaceTile, Priority.ALWAYS);
@@ -208,10 +212,17 @@ public final class RedisScope extends StackPane {
         // The console is one more frame under the others: what Kubo sends, and redis-cli to type into.
         console.hideTitle();
         com.kubo.ui.Tile consoleTile = new com.kubo.ui.Tile("console", console).accent("tile-green");
-        consoleTile.setMinHeight(150);
-        consoleTile.setPrefHeight(170);
-        consoleTile.setMaxHeight(170);
-        VBox body = new VBox(22, frames, consoleTile);
+        consoleTile.setMinWidth(320);
+        consoleTile.setPrefWidth(440);
+        consoleTile.setMaxWidth(560);
+        // Redis as a whole beside the console: its memory, its disk, and who reads it.
+        com.kubo.ui.Tile pulseTile = new com.kubo.ui.Tile(t("state"), pulse).accent("tile-cyan");
+        HBox.setHgrow(pulseTile, Priority.ALWAYS);
+        HBox bottom = new HBox(18, pulseTile, consoleTile);
+        bottom.setMinHeight(170);
+        bottom.setPrefHeight(178);
+        bottom.setMaxHeight(178);
+        VBox body = new VBox(18, frames, bottom);
         body.getStyleClass().add("tiles");
 
         BorderPane layout = new BorderPane(body);
@@ -230,7 +241,7 @@ public final class RedisScope extends StackPane {
         rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session,
                 (command, done) -> worker.execute(() -> {
                     CommandEntry entry = redis.verify(command);
-                    Platform.runLater(() -> done.accept(entry.success()));
+                    Platform.runLater(() -> done.accept(entry));
                 }),
                 this::showOverlay, this::hideOverlay));
     }
@@ -285,11 +296,14 @@ public final class RedisScope extends StackPane {
     }
 
     private void applyInfo(RedisInfo info) {
+        lastInfo = info;
+        pulse.show(info);
         String version = info.version().isEmpty() ? status.version() : info.version();
         instanceCaption.setText(caption(version));
-        memValue.setText("memory " + info.usedMemory() + "  peak " + info.peakMemory());
-        clientsValue.setText("clients " + info.connectedClients());
-        opsValue.setText(info.opsPerSec() + " ops/s");
+        memValue.setText(t("memory {0}", info.health().known() ? com.kubo.ui.scope.Format.bytes(info.health().usedBytes())
+                : info.usedMemory()));
+        clientsValue.setText(info.connectedClients() == 1 ? t("1 client") : t("{0} clients", info.connectedClients()));
+        opsValue.setText(t("{0} commands a second", info.opsPerSec()));
         long total = info.keyspace().stream().filter(entry -> entry.index() == db)
                 .mapToLong(RedisInfo.Db::keys).findFirst().orElse(0);
         long expiring = info.keyspace().stream().filter(entry -> entry.index() == db)
@@ -299,25 +313,25 @@ public final class RedisScope extends StackPane {
 
     private String caption(String version) {
         return "redis " + (version.isEmpty() ? "—" : version) + "  ·  "
-                + (status.location() == RedisStatus.Location.HOST ? "on the host" : "in a container");
+                + (status.location() == RedisStatus.Location.HOST ? t("on the server itself") : t("in a container"));
     }
 
     /**
      * How much there is: on the keyspace frame, and in the status line how much of it is on screen.
      */
     private void setTags(long total, long expiring, int databases) {
-        keyspaceTile.setTag(total + (total == 1 ? " key" : " keys") + " in db" + db
-                + (expiring > 0 ? "  ·  " + expiring + " expire" : ""));
+        keyspaceTile.setTag((total == 1 ? t("1 key") : t("{0} keys", total)) + "  ·  db" + db
+                + (expiring > 0 ? "  ·  " + t("{0} expire", expiring) : ""));
         this.total = total;
         showLoaded();
-        databasesValue.setText(databases + (databases == 1 ? " database in use" : " databases in use"));
+        databasesValue.setText(databases == 1 ? t("1 database in use") : t("{0} databases in use", databases));
     }
 
     /** How much of the keyspace is on screen, said again every time a page of keys comes in. */
     private void showLoaded() {
         loadedLabel.setText(total > keys.size()
-                ? keys.size() + " of " + total + " keys loaded, scan further for more"
-                : keys.size() + (keys.size() == 1 ? " key loaded" : " keys loaded"));
+                ? t("{0} of {1} keys read", keys.size(), total)
+                : keys.size() == 1 ? t("1 key") : t("{0} keys", keys.size()));
     }
 
     private void applyInstance() {
@@ -337,7 +351,7 @@ public final class RedisScope extends StackPane {
         serviceChips.setAlignment(Pos.CENTER_LEFT);
         for (int i = 0; i < instances.size(); i++) {
             RedisStatus each = instances.get(i).status();
-            Button chip = new Button(each.location() == RedisStatus.Location.HOST ? "host" : each.where());
+            Button chip = new Button(each.location() == RedisStatus.Location.HOST ? t("the server itself") : each.where());
             chip.getStyleClass().add("service-chip");
             chip.setFocusTraversable(false);
             int index = i;
@@ -453,7 +467,7 @@ public final class RedisScope extends StackPane {
         valueArea.setText("");
         collectionBox.getChildren().clear();
         inspectorStatus.getStyleClass().setAll("label", "card-note");
-        inspectorStatus.setText("reading…");
+        inspectorStatus.setText(t("reading"));
         RedisService source = redis;
         int forDb = db;
         int forInstance = activeInstance;
@@ -483,7 +497,7 @@ public final class RedisScope extends StackPane {
         // Only a collection Redis can be told to rebuild is worth offering to edit.
         editEntriesButton.setVisible(!string && rebuildable && !value.failed());
         editEntriesButton.setManaged(!string && rebuildable && !value.failed());
-        editEntriesButton.setText(editingEntries ? "stop editing" : "edit entries");
+        editEntriesButton.setText(editingEntries ? t("stop editing") : t("edit the entries"));
         if (value.failed()) {
             valueArea.setVisible(true);
             valueArea.setManaged(true);
@@ -501,9 +515,8 @@ public final class RedisScope extends StackPane {
             valueArea.setText(RedisJson.writeEntries(value));
             inspectorStatus.getStyleClass().setAll("label", "card-note");
             inspectorStatus.setText(value.truncated()
-                    ? "only the first entries were read. saving would replace the key with just these, "
-                            + "so stop editing unless that is what you want."
-                    : "saving rewrites the whole key from this json and keeps its ttl.");
+                    ? t("only a part is shown: saving would drop the rest")
+                    : "");
         } else {
             collectionBox.getChildren().clear();
             for (RedisValue.Entry entry : value.entries()) {
@@ -534,7 +547,7 @@ public final class RedisScope extends StackPane {
         track.select(key == null ? null : key.name());
         keyList.select(key == null ? null : key.name());
         if (key == null) {
-            keyName.setText("no key open");
+            keyName.setText(t("no key open"));
             typeBadge.setVisible(false);
             typeBadge.setManaged(false);
             ttlLabel.setText("—");
@@ -556,8 +569,8 @@ public final class RedisScope extends StackPane {
         Color color = RedisPalette.color(key.type());
         typeBadge.setStyle("-fx-text-fill: " + RedisPalette.web(color)
                 + "; -fx-border-color: " + RedisPalette.web(color) + ";");
-        ttlLabel.setText(key.isPersistent() ? "never expires"
-                : key.expires() ? "expires in " + RedisTrack.ttl(key.ttlSeconds()) : "—");
+        ttlLabel.setText(key.isPersistent() ? t("never expires")
+                : key.expires() ? t("expires in {0}", RedisTrack.ttl(key.ttlSeconds())) : "—");
         for (Button each : new Button[]{setTtlButton, persistButton, deleteButton,
                 cloneButton, renameButton, exportButton}) {
             each.setDisable(false);
@@ -574,7 +587,7 @@ public final class RedisScope extends StackPane {
         }
         if (selectedValue.type() == RedisType.STRING) {
             String value = valueArea.getText();
-            run("saved", () -> redis.set(db, selected.name(), value));
+            run(com.kubo.i18n.Words.context("redis", "saved"), () -> redis.set(db, selected.name(), value));
             return;
         }
         if (!editingEntries) {
@@ -591,17 +604,16 @@ public final class RedisScope extends StackPane {
             return;
         }
         RedisKey key = selected;
-        showOverlay(new PromptCard("REDIS", "REWRITE " + key.name(),
-                "Redis cannot edit part of a collection, so Kubo deletes the key and writes it again from your "
-                        + "JSON, in one atomic script, keeping its TTL. Type the key name to confirm.",
-                key.name(), "REWRITE", true, (typed, done) -> {
+        showOverlay(new PromptCard("redis", t("rewrite {0}", key.name()),
+                t("type {0} to go ahead", key.name()),
+                key.name(), t("rewrite"), true, (typed, done) -> {
             if (!typed.strip().equals(key.name())) {
-                done.accept("Type the key name exactly to confirm.");
+                done.accept(t("type {0} to go ahead", key.name()));
                 return;
             }
             hideOverlay();
             editingEntries = false;
-            run("rewritten", () -> redis.replace(db, key.name(), rebuilt));
+            run(t("rewritten"), () -> redis.replace(db, key.name(), rebuilt));
         }, this::hideOverlay));
     }
 
@@ -614,22 +626,22 @@ public final class RedisScope extends StackPane {
             seconds = Long.parseLong(ttlField.getText().strip());
         } catch (NumberFormatException e) {
             inspectorStatus.getStyleClass().setAll("label", "card-problem");
-            inspectorStatus.setText("the ttl is a number of seconds.");
+            inspectorStatus.setText(t("the expiry: a number of seconds"));
             return;
         }
-        run("ttl set", () -> redis.expire(db, selected.name(), seconds));
+        run(t("expiry set"), () -> redis.expire(db, selected.name(), seconds));
     }
 
     private void persist() {
         if (selected != null) {
-            run("never expires now", () -> redis.persist(db, selected.name()));
+            run(t("never expires now"), () -> redis.persist(db, selected.name()));
         }
     }
 
     private void delete() {
         if (selected != null) {
             RedisKey key = selected;
-            run("deleted", () -> redis.delete(db, key.name()));
+            run(t("{0} deleted", key.name()), () -> redis.delete(db, key.name()));
             keys.removeIf(each -> each.name().equals(key.name()));
             track.setKeys(keys, cursor != 0);
             showType(track.selectedType());
@@ -644,7 +656,7 @@ public final class RedisScope extends StackPane {
     private void showKeyDialog(RedisKeyDialog.Request preset) {
         RedisKeyDialog dialog = new RedisKeyDialog(preset, (request, done) -> runWithRoot(() -> {
             if (redis == null) {
-                done.accept("No active Redis service.");
+                done.accept(t("no redis"));
                 return;
             }
             RedisService source = redis;
@@ -655,7 +667,7 @@ public final class RedisScope extends StackPane {
                     if (result.success()) {
                         hideOverlay();
                         inspectorStatus.getStyleClass().setAll("label", "card-success");
-                        inspectorStatus.setText("created " + request.name());
+                        inspectorStatus.setText(t("{0} created", request.name()));
                         reload();
                     } else {
                         done.accept(problem(result));
@@ -671,14 +683,14 @@ public final class RedisScope extends StackPane {
         if (key == null) {
             return;
         }
-        PromptCard card = new PromptCard("REDIS KEY", "CLONE KEY",
-                "The source stays untouched. The destination name must not already exist.",
-                key.name() + ":copy", "CLONE", false, (name, done) -> runWithRoot(() -> {
+        PromptCard card = new PromptCard("redis", t("copy {0}", key.name()),
+                "",
+                key.name() + ":copy", t("copy"), false, (name, done) -> runWithRoot(() -> {
             RedisService source = redis;
             int targetDb = db;
             worker.execute(() -> {
                 CommandEntry result = source.cloneKey(targetDb, key.name(), name);
-                Platform.runLater(() -> finishMutation(result, "cloned to " + name, done));
+                Platform.runLater(() -> finishMutation(result, t("copied to {0}", name), done));
             });
         }), this::hideOverlay);
         showOverlay(card);
@@ -689,14 +701,14 @@ public final class RedisScope extends StackPane {
         if (key == null) {
             return;
         }
-        PromptCard card = new PromptCard("REDIS KEY", "RENAME KEY",
-                "Redis RENAME is atomic. If the destination exists, Redis replaces it.",
-                key.name(), "RENAME", false, (name, done) -> runWithRoot(() -> {
+        PromptCard card = new PromptCard("redis", t("rename {0}", key.name()),
+                "",
+                key.name(), t("rename"), false, (name, done) -> runWithRoot(() -> {
             RedisService source = redis;
             int targetDb = db;
             worker.execute(() -> {
                 CommandEntry result = source.rename(targetDb, key.name(), name);
-                Platform.runLater(() -> finishMutation(result, "renamed to " + name, done));
+                Platform.runLater(() -> finishMutation(result, t("renamed to {0}", name), done));
             });
         }), this::hideOverlay);
         showOverlay(card);
@@ -718,7 +730,7 @@ public final class RedisScope extends StackPane {
         if (key == null || redis == null || getScene() == null) {
             return;
         }
-        FileChooser chooser = jsonChooser("EXPORT REDIS KEY");
+        FileChooser chooser = jsonChooser(t("export a redis key"));
         chooser.setInitialFileName(safeFileName(key.name()) + ".json");
         java.io.File chosen = chooser.showSaveDialog(getScene().getWindow());
         if (chosen == null) {
@@ -729,7 +741,7 @@ public final class RedisScope extends StackPane {
         int sourceDb = db;
         runWithRoot(() -> {
             inspectorStatus.getStyleClass().setAll("label", "card-note");
-            inspectorStatus.setText("exporting json…");
+            inspectorStatus.setText(t("exporting"));
             worker.execute(() -> {
                 String error = null;
                 try {
@@ -741,7 +753,7 @@ public final class RedisScope extends StackPane {
                 String outcome = error;
                 Platform.runLater(() -> {
                     inspectorStatus.getStyleClass().setAll("label", outcome == null ? "card-success" : "card-problem");
-                    inspectorStatus.setText(outcome == null ? "exported to " + path : outcome);
+                    inspectorStatus.setText(outcome == null ? t("exported to {0}", path) : outcome);
                 });
             });
         });
@@ -751,7 +763,7 @@ public final class RedisScope extends StackPane {
         if (getScene() == null) {
             return;
         }
-        java.io.File chosen = jsonChooser("IMPORT REDIS KEY").showOpenDialog(getScene().getWindow());
+        java.io.File chosen = jsonChooser(t("import a redis key")).showOpenDialog(getScene().getWindow());
         if (chosen == null) {
             return;
         }
@@ -768,37 +780,34 @@ public final class RedisScope extends StackPane {
             } catch (IOException e) {
                 Platform.runLater(() -> {
                     inspectorStatus.getStyleClass().setAll("label", "card-problem");
-                    inspectorStatus.setText("import failed: " + e.getMessage());
+                    inspectorStatus.setText(t("import failed: {0}", e.getMessage()));
                 });
             }
         });
     }
 
+    /** Emptying a database or all of them: the keys that go, drawn, and the name typed back. */
     private void confirmFlush(boolean all) {
-        String expected = all ? "ALL" : "DB" + db;
-        PromptCard card = new PromptCard("DANGER ZONE", all ? "FLUSH ALL DATABASES" : "FLUSH " + expected,
-                "This removes data asynchronously and cannot be undone. Type " + expected + " to confirm.",
-                expected, all ? "FLUSH ALL" : "FLUSH DB", true, (typed, done) -> {
-            if (!typed.equals(expected)) {
-                done.accept("Type " + expected + " exactly to confirm.");
-                return;
-            }
-            runWithRoot(() -> {
-                RedisService source = redis;
-                int targetDb = db;
-                worker.execute(() -> {
-                    CommandEntry result = all ? source.flushAll() : source.flushDb(targetDb);
-                    Platform.runLater(() -> finishMutation(result, expected.toLowerCase(Locale.ROOT) + " flushed", done));
-                });
-            });
-        }, this::hideOverlay);
+        String expected = all ? t("ALL") : "DB" + db;
+        com.kubo.ui.ConfirmCard card = new com.kubo.ui.ConfirmCard(com.kubo.ui.Glyph.Kind.TRASH,
+                all ? t("empty every database?") : t("empty db{0}?", db), "", expected,
+                com.kubo.i18n.Words.context("log", "empty"), true, done -> runWithRoot(() -> {
+                    RedisService source = redis;
+                    int targetDb = db;
+                    worker.execute(() -> {
+                        CommandEntry result = all ? source.flushAll() : source.flushDb(targetDb);
+                        Platform.runLater(() -> finishMutation(result, all ? t("every database emptied")
+                                : t("db{0} emptied", targetDb), done));
+                    });
+                }, () -> done.accept(t("needs root"))), this::hideOverlay);
+        card.picture(new FlushPicture(lastInfo == null ? List.of() : lastInfo.keyspace(), all ? -1 : db));
         showOverlay(card);
     }
 
     private void measureMemory() {
         if (redis == null || keys.isEmpty()) {
             inspectorStatus.getStyleClass().setAll("label", "card-problem");
-            inspectorStatus.setText("no loaded keys to measure.");
+            inspectorStatus.setText(t("no key"));
             return;
         }
         RedisService source = redis;
@@ -817,18 +826,18 @@ public final class RedisScope extends StackPane {
                     track.setMemoryUsage(measured);
                     keyList.setMemoryUsage(measured);
                     inspectorStatus.getStyleClass().setAll("label", "card-success");
-                    inspectorStatus.setText("weighed " + measured.size() + " keys, the sizes are beside each name");
+                    inspectorStatus.setText(measured.size() + " keys weighed");
                 });
             });
         });
     }
 
     private void showSlowlog() {
-        showDiagnostic("SLOWLOG · LAST 10", false);
+        showDiagnostic(t("the 10 slowest commands"), false);
     }
 
     private void showMonitor() {
-        showDiagnostic("LIVE TRAFFIC · 6 SECONDS", true);
+        showDiagnostic(t("6 seconds of traffic"), true);
     }
 
     private void showDiagnostic(String title, boolean monitor) {
@@ -836,7 +845,7 @@ public final class RedisScope extends StackPane {
             return;
         }
         inspectorStatus.getStyleClass().setAll("label", "card-note");
-        inspectorStatus.setText(monitor ? "watching live traffic for 6 seconds…" : "reading the slowlog…");
+        inspectorStatus.setText(t("reading"));
         runWithRoot(() -> {
             RedisService source = redis;
             int sourceDb = db;
@@ -845,7 +854,7 @@ public final class RedisScope extends StackPane {
                 Platform.runLater(() -> {
                     inspectorStatus.setText("");
                     String text = !result.output().isBlank() ? result.output() : result.error();
-                    showOverlay(PromptCard.output("REDIS DIAGNOSTICS", title, text, this::hideOverlay));
+                    showOverlay(PromptCard.output("redis", title, text, this::hideOverlay));
                 });
             });
         });
@@ -879,11 +888,11 @@ public final class RedisScope extends StackPane {
         if (keyMenu != null) {
             keyMenu.hide();
         }
-        MenuItem open = item("open", event -> openKey(key));
-        MenuItem clone = item("clone", event -> cloneSelected());
-        MenuItem rename = item("rename", event -> renameSelected());
-        MenuItem export = item("export json", event -> exportSelected());
-        MenuItem remove = item("delete", event -> delete());
+        MenuItem open = item(t("open"), event -> openKey(key));
+        MenuItem clone = item(t("copy"), event -> cloneSelected());
+        MenuItem rename = item(t("rename"), event -> renameSelected());
+        MenuItem export = item(t("export as json"), event -> exportSelected());
+        MenuItem remove = item(t("delete"), event -> delete());
         remove.getStyleClass().add("redis-menu-danger");
         keyMenu = new ContextMenu(open, new SeparatorMenuItem(), clone, rename, export,
                 new SeparatorMenuItem(), remove);
@@ -901,7 +910,7 @@ public final class RedisScope extends StackPane {
         FileChooser chooser = new FileChooser();
         chooser.setTitle(title);
         chooser.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Redis JSON", "*.json"),
-                new FileChooser.ExtensionFilter("All files", "*.*"));
+                new FileChooser.ExtensionFilter(t("all files"), "*.*"));
         return chooser;
     }
 
@@ -913,7 +922,7 @@ public final class RedisScope extends StackPane {
     private void run(String done, java.util.function.Supplier<CommandEntry> action) {
         runWithRoot(() -> {
             inspectorStatus.getStyleClass().setAll("label", "card-note");
-            inspectorStatus.setText("WORKING…");
+            inspectorStatus.setText(t("sending"));
             worker.execute(() -> {
                 CommandEntry result = action.get();
                 Platform.runLater(() -> {
@@ -942,7 +951,7 @@ public final class RedisScope extends StackPane {
             SudoPrompt prompt = new SudoPrompt(privilege,
                     (command, doneCallback) -> worker.execute(() -> {
                         CommandEntry entry = redis.verify(command);
-                        Platform.runLater(() -> doneCallback.accept(entry.success()));
+                        Platform.runLater(() -> doneCallback.accept(entry));
                     }),
                     () -> {
                         hideOverlay();
@@ -998,11 +1007,7 @@ public final class RedisScope extends StackPane {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         serviceChips.setAlignment(Pos.CENTER_LEFT);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
-        Button help = new Button("help");
-        help.getStyleClass().add("ghost-button");
-        help.setFocusTraversable(false);
-        help.setOnAction(event -> showOverlay(new RedisHelp(this::hideOverlay)));
-        HBox bar = new HBox(14, wordmark, instanceName, instanceCaption, serviceChips, spacer, help, rootSlot);
+        HBox bar = new HBox(14, wordmark, instanceName, instanceCaption, serviceChips, spacer, rootSlot);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("term-bar");
         return new VBox(bar, buildActions());
@@ -1015,25 +1020,25 @@ public final class RedisScope extends StackPane {
     private HBox buildActions() {
         dbSelector.setMinWidth(76);
         patternField.getStyleClass().addAll("card-field", "redis-pattern");
-        patternField.setPromptText("match  user:*");
+        patternField.setPromptText(t("keys like  user:*"));
         patternField.setPrefColumnCount(13);
         patternField.setOnAction(event -> {
             pattern = patternField.getText().isBlank() ? "*" : patternField.getText().strip();
             reload();
         });
 
-        Button refresh = action("scan again", event -> {
+        Button refresh = action(t("read again"), event -> {
             loadInfo();
             reload();
         });
-        Button add = action("new key", event -> showAddKey());
+        Button add = action(t("new key"), event -> showAddKey());
         add.getStyleClass().add("redis-action-lit");
-        Button importButton = action("import json", event -> importJson());
-        Button heavy = action("weigh keys", event -> measureMemory());
-        Button slowlog = action("slowlog", event -> showSlowlog());
-        Button monitor = action("live traffic", event -> showMonitor());
-        Button flushDb = action("flush db", event -> confirmFlush(false));
-        Button flushAll = action("flush all", event -> confirmFlush(true));
+        Button importButton = action(t("import json"), event -> importJson());
+        Button heavy = action(t("weigh the keys"), event -> measureMemory());
+        Button slowlog = action(t("slowest commands"), event -> showSlowlog());
+        Button monitor = action(t("live traffic"), event -> showMonitor());
+        Button flushDb = action(t("empty this db"), event -> confirmFlush(false));
+        Button flushAll = action(t("empty everything"), event -> confirmFlush(true));
         flushDb.getStyleClass().add("redis-action-danger");
         flushAll.getStyleClass().add("redis-action-danger");
 
@@ -1084,12 +1089,12 @@ public final class RedisScope extends StackPane {
         persistButton.setOnAction(event -> persist());
         setTtlButton.setOnAction(event -> setTtl());
         ttlField.getStyleClass().add("card-field");
-        ttlField.setPromptText("seconds");
+        ttlField.setPromptText(t("seconds"));
         ttlField.setPrefColumnCount(7);
         ttlField.setMinWidth(Region.USE_PREF_SIZE);
         ttlField.setOnAction(event -> setTtl());
 
-        Label ttlKey = label("ttl", "fetch-key");
+        Label ttlKey = label(t("expiry"), "fetch-key");
         ttlKey.setMinWidth(Region.USE_PREF_SIZE);
         ttlLabel.setMinWidth(Region.USE_PREF_SIZE);
         HBox ttlNow = new HBox(12, ttlKey, ttlLabel);
@@ -1146,7 +1151,7 @@ public final class RedisScope extends StackPane {
         if (!error.isEmpty()) {
             return error.lines().findFirst().orElse("");
         }
-        return entry.ran() ? "failed with exit code " + entry.exitCode() : "could not run";
+        return entry.ran() ? t("code {0}", entry.exitCode()) : t("the server does not answer");
     }
 
     private static Button button(String text, String styleClass) {
@@ -1167,6 +1172,19 @@ public final class RedisScope extends StackPane {
     }
 
     // Previews reach in through these.
+
+    RedisPulse pulse() {
+        return pulse;
+    }
+
+    void confirmFlushForPreview() {
+        confirmFlush(false);
+        // Without the fade it plays in a window.
+        overlay.getChildren().forEach(node -> {
+            node.setOpacity(1);
+            node.setTranslateY(0);
+        });
+    }
 
     RedisTrack track() {
         return track;

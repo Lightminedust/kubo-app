@@ -1,5 +1,7 @@
 package com.kubo.ui.users;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
@@ -72,7 +74,8 @@ public final class UsersScope extends StackPane {
 
     private static final System.Logger LOG = System.getLogger(UsersScope.class.getName());
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH);
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM HH:mm",
+            com.kubo.i18n.Words.french() ? Locale.FRENCH : Locale.ENGLISH);
 
     private final UserService service;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -93,8 +96,8 @@ public final class UsersScope extends StackPane {
     private final Label tally = new Label();
     /** Says a reading is on its way: reading as root takes a few seconds, and a click must show it was heard. */
     private final Pulse readingPulse = new Pulse();
-    private final Button addKeyButton = action("add key", event -> showAddKey(board.chosen()));
-    private final Label statusMode = new Label("users");
+    private final Button addKeyButton = action(t("add a key"), event -> showAddKey(board.chosen()));
+    private final Label statusMode = new Label(t("users"));
     private final Label statusMessage = new Label("");
     private final Label sshFact = new Label("");
     private final Label readLabel = new Label("");
@@ -108,12 +111,36 @@ public final class UsersScope extends StackPane {
     private final HBox offer = new HBox(12);
     private Tile accountTile;
 
+    /** The account picked, drawn: every way in, the account, every way on. */
+    private final AccountReach reachMap = new AccountReach();
+
     private final VBox lines = new VBox(1);
     private ScrollPane linesScroll;
     private final Label linesSource = new Label();
-    private final Button ownTab = action("this account", event -> showFailed(false));
-    private final Button failedTab = action("failed", event -> showFailed(true));
-    private boolean showingFailed;
+
+    /** What the activity tile shows. */
+    private enum Showing { SIGN_INS, PROCESSES, FAILED }
+
+    private Showing showing = Showing.SIGN_INS;
+    private final Button ownTab = action(t("sign ins"), event -> showTab(Showing.SIGN_INS));
+    private final Button processesTab = action(t("processes"), event -> showTab(Showing.PROCESSES));
+    private final Button failedTab = action(t("failed"), event -> showTab(Showing.FAILED));
+    private final Button endAllButton = action(t("end all"), event -> confirmEndAll(board.chosen()));
+    private final Pulse samplingPulse = new Pulse();
+    /** Samples the processes of the account picked, apart from the worker: a sample takes a second. */
+    private final ExecutorService sampler = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-users-sample");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Timeline samplePoll = new Timeline(new KeyFrame(Duration.seconds(5), event -> {
+        if (showing == Showing.PROCESSES && com.kubo.command.Attention.holds(ATTENTION)) {
+            sample();
+        }
+    }));
+    private boolean sampling;
+    private com.kubo.model.users.Running running = com.kubo.model.users.Running.NONE;
+    private String runningOf = "";
 
     private UsersReport report = UsersReport.EMPTY;
     /** This computer's keys and the server this window is on, so a key put here is remembered as being here. */
@@ -146,8 +173,14 @@ public final class UsersScope extends StackPane {
         });
         board.setOnSelect(account -> {
             hide(status);
+            running = com.kubo.model.users.Running.NONE;
+            runningOf = "";
             drawChosen();
+            paintTabs();
             fillLines();
+            if (showing == Showing.PROCESSES) {
+                sample();
+            }
         });
         board.setOnMenu(this::showMenu);
         board.setOnSwitch(this::switched);
@@ -190,12 +223,12 @@ public final class UsersScope extends StackPane {
     private void placedKey(Account account, String publicLine) {
         String fingerprint = com.kubo.keys.KeyRing.fingerprintOf(publicLine);
         if (ring == null || fingerprint == null) {
-            say(true, "the key signs in as " + account.name() + " now");
+            say(true, t("the key signs in as {0} now", account.name()));
             return;
         }
         com.kubo.keys.KeyRing.Entry mine = ring.byFingerprint(fingerprint);
         if (mine == null) {
-            say(true, "the key signs in as " + account.name() + " now");
+            say(true, t("the key signs in as {0} now", account.name()));
             return;
         }
         try {
@@ -207,24 +240,21 @@ public final class UsersScope extends StackPane {
         if (mine.publicOnly() || !account.name().equals(report.login()) || saved == null
                 || saved.auth() == com.kubo.connection.SavedSession.Auth.KEY
                 && mine.privateFile().equals(saved.keyFile())) {
-            say(true, mine.name() + " signs in as " + account.name() + " now");
+            say(true, t("{0} signs in as {1} now", mine.name(), account.name()));
             return;
         }
-        say(true, mine.name() + " signs in as " + account.name() + " now. kubo can use it for this server "
-                + "instead of " + (saved.auth() == com.kubo.connection.SavedSession.Auth.KEY ? "the key it uses"
-                : "the password") + ".");
-        Button use = action("sign in with it from now on", event -> {
+        say(true, t("{0} signs in as {1} now", mine.name(), account.name()));
+        Button use = action(t("use it for this server"), event -> {
             try {
                 sessions.useKey(saved.id(), mine.privateFile());
-                say(true, "the next connection to " + serverHost + " signs in with " + mine.name()
-                        + (mine.protection().equals("passphrase") ? ": its passphrase is asked then" : ""));
+                say(true, t("{0} now signs in with {1}", serverHost, mine.name()));
             } catch (java.io.IOException | RuntimeException e) {
-                say(false, "the saved session could not be changed: " + e.getMessage());
+                say(false, t("not saved: {0}", e.getMessage()));
             }
             hide(offer);
         });
         use.getStyleClass().add("apps-lit");
-        Button no = action("not now", event -> hide(offer));
+        Button no = action(t("not now"), event -> hide(offer));
         offer.getChildren().setAll(use, no);
         show(offer);
     }
@@ -260,19 +290,21 @@ public final class UsersScope extends StackPane {
         closed = true;
         RootSession.elevatedProperty().removeListener(rootWatch);
         poll.stop();
+        samplePoll.stop();
         board.stop();
         hideMenu();
         worker.shutdownNow();
+        sampler.shutdownNow();
     }
 
     // Building
 
     private VBox buildHeader() {
         Label wordmark = com.kubo.ui.RootButton.wordmark();
-        Label window = new Label("users");
+        Label window = new Label(t("users"));
         window.getStyleClass().add("term-window");
         who.getStyleClass().add("term-window-quiet");
-        who.setText("accounts, keys and the ssh door");
+        who.setText("");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
@@ -280,15 +312,16 @@ public final class UsersScope extends StackPane {
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("term-bar");
 
-        Button reread = action("re-read", event -> refresh());
+        Button reread = action(t("re-read"), event -> refresh());
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
         readingPulse.setRunning(false);
         hide(readingPulse);
-        Button create = action("new account", event -> showNewAccount());
-        HBox row = new HBox(18, reread, create, addKeyButton, gap, readingPulse, tally);
+        Button create = action(t("new account"), event -> showNewAccount());
+        Button groups = action(t("groups"), event -> showGroups());
+        HBox row = new HBox(18, reread, create, addKeyButton, groups, gap, readingPulse, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
         return new VBox(bar, row);
@@ -297,8 +330,8 @@ public final class UsersScope extends StackPane {
     private HBox buildBody() {
         ScrollPane boardScroll = scroll(board);
         boardScroll.setFitToHeight(true);
-        Tile boardTile = new Tile("accounts", boardScroll).accent("tile-cyan");
-        boardTile.setMinWidth(600);
+        Tile boardTile = new Tile(t("accounts"), boardScroll).accent("tile-cyan");
+        boardTile.setMinWidth(560);
         HBox.setHgrow(boardTile, Priority.ALWAYS);
 
         status.setWrapText(true);
@@ -329,28 +362,36 @@ public final class UsersScope extends StackPane {
         columnScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         columnScroll.getStyleClass().add("track-scroll");
         columnScroll.setFitToHeight(false);
-        accountTile = new Tile("account", columnScroll).accent("tile-violet");
+        accountTile = new Tile(t("account"), columnScroll).accent("tile-violet");
         accountTile.setMinHeight(220);
 
         linesSource.getStyleClass().add("home-muted");
-        HBox tabs = new HBox(16, ownTab, failedTab);
+        linesSource.setMinWidth(0);
+        Region tabsGap = new Region();
+        HBox.setHgrow(tabsGap, Priority.ALWAYS);
+        samplingPulse.setRunning(false);
+        hide(samplingPulse);
+        endAllButton.getStyleClass().add("port-danger");
+        hide(endAllButton);
+        HBox tabs = new HBox(16, ownTab, processesTab, failedTab, tabsGap, samplingPulse, endAllButton);
         tabs.setAlignment(Pos.CENTER_LEFT);
         linesScroll = scroll(lines);
         // Small by its nature: the room left under the account is what it fills.
         linesScroll.setPrefViewportHeight(120);
         VBox.setVgrow(linesScroll, Priority.ALWAYS);
         VBox linesBox = new VBox(8, tabs, linesSource, linesScroll);
-        Tile linesTile = new Tile("sign ins", linesBox).accent("tile-green");
+        Tile linesTile = new Tile(t("activity"), linesBox).accent("tile-green");
         linesTile.setMinHeight(170);
         VBox.setVgrow(linesTile, Priority.ALWAYS);
 
         VBox right = new VBox(18, accountTile, linesTile);
-        right.setMinWidth(360);
-        right.setPrefWidth(440);
-        right.setMaxWidth(480);
+        right.setMinWidth(440);
+        right.setPrefWidth(600);
+        right.setMaxWidth(660);
 
         HBox body = new HBox(18, boardTile, right);
         body.getStyleClass().add("tiles");
+        samplePoll.setCycleCount(Timeline.INDEFINITE);
         return body;
     }
 
@@ -408,12 +449,15 @@ public final class UsersScope extends StackPane {
         report = read;
         board.show(read);
         if (read.accounts().isEmpty()) {
-            board.setEmpty(read.notes().isEmpty() ? "no account read" : read.notes().get(0));
+            board.setEmpty(read.notes().isEmpty() ? t("no account read") : t(read.notes().get(0)));
         }
         drawHeader();
         drawStatus();
         drawChosen();
         fillLines();
+        if (groupsCard != null) {
+            groupsCard.show(read);
+        }
         if (first) {
             onFirstRead.run();
         }
@@ -451,11 +495,11 @@ public final class UsersScope extends StackPane {
     private void drawHeader() {
         List<String> parts = new ArrayList<>();
         long people = report.accounts().stream().filter(Account::canSignIn).count();
-        parts.add(people + (people == 1 ? " account signs in" : " accounts sign in"));
-        long keys = report.accounts().stream().mapToLong(account -> account.keys().size()).sum();
-        parts.add(keys + (keys == 1 ? " key" : " keys"));
+        parts.add(people == 1 ? t("1 account signs in") : t("{0} accounts sign in", people));
+        long keys = report.everyone().stream().mapToLong(account -> account.keys().size()).sum();
+        parts.add(keys == 1 ? t("1 key") : t("{0} keys", keys));
         if (report.failuresRead()) {
-            parts.add(report.failuresSince(report.now().minus(java.time.Duration.ofDays(1))) + " failed in 24 h");
+            parts.add(t("{0} failed in 24 h", report.failuresSince(report.now().minus(java.time.Duration.ofDays(1)))));
         }
         tally.setText(String.join("  ·  ", parts));
         addKeyButton.setDisable(board.chosen() == null || !canChangeKeys(board.chosen()));
@@ -466,25 +510,36 @@ public final class UsersScope extends StackPane {
                 && account.password() == Account.Password.EMPTY).count();
         String mode;
         String message;
+        long freeSudo = report.accounts().stream().filter(account -> report.standing(account.name()).sudo()
+                == com.kubo.model.users.Standing.Sudo.FREE_ALL).count();
         if (empty > 0 && report.sshd().passwordsAccepted()) {
             mode = "open";
-            message = empty + (empty == 1 ? " account signs in" : " accounts sign in") + " with no password at all";
+            message = empty == 1 ? t("1 account without a password") : t("{0} accounts without a password", empty);
+        } else if (freeSudo > 0) {
+            mode = "sudo";
+            message = freeSudo == 1 ? t("1 account is root without a password")
+                    : t("{0} accounts are root without a password", freeSudo);
+        } else if (!report.openServices().isEmpty()) {
+            mode = "service";
+            List<String> names = report.openServices().stream().map(Account::name).toList();
+            message = t("a service opens a session: {0}", String.join(", ", names));
         } else if (report.sshd().readable() && report.sshd().passwordsAccepted()) {
             mode = "passwords";
-            message = "the ssh server accepts passwords: a guessed one gets in";
+            message = t("ssh accepts passwords");
         } else if (!report.notes().isEmpty()) {
             mode = "note";
-            message = report.notes().get(0);
+            message = t(report.notes().get(0));
         } else {
             mode = "users";
-            message = report.sshd().readable() ? "keys only: a password alone gets nobody in" : "";
+            message = report.sshd().readable() ? t("keys only") : "";
         }
-        statusMode.setText(mode);
+        statusMode.setText(t(mode));
         statusMode.getStyleClass().setAll("label", "status-mode", mode.equals("users") ? "status-mode-ok"
-                : mode.equals("open") ? "status-mode-error" : "status-mode-busy");
+                : mode.equals("open") || mode.equals("sudo") || mode.equals("service") ? "status-mode-error"
+                : "status-mode-busy");
         statusMessage.setText(message);
         sshFact.setText(report.sshd().readable() ? "ssh :" + report.sshd().port() : "");
-        readLabel.setText(everRead ? "read " + LocalTime.now().format(CLOCK) : "");
+        readLabel.setText(everRead ? t("read {0}", LocalTime.now().format(CLOCK)) : "");
     }
 
     // The chosen account
@@ -499,7 +554,7 @@ public final class UsersScope extends StackPane {
 
     /** Its own keys an account changes itself; anybody else's need root. */
     private boolean canChangeKeys(Account account) {
-        return service != null && account.canSignIn() && (ownAccount(account) || service.rootPossible());
+        return (service != null || previewHands) && account.canSignIn() && (ownAccount(account) || canRoot());
     }
 
     private void drawChosen() {
@@ -514,197 +569,118 @@ public final class UsersScope extends StackPane {
         addKeyButton.setDisable(none || !canChangeKeys(account));
         if (none) {
             accountTile.setTag("");
-            facts.getChildren().add(muted(everRead ? "pick an account" : "reading"));
+            facts.getChildren().add(muted(everRead ? "—" : t("reading")));
             return;
         }
-        accountTile.setTag(account.root() ? "root" : "uid " + account.uid());
-
-        Label initial = new Label(account.name().substring(0, 1).toUpperCase(Locale.ROOT));
-        Color colour = UsersBoard.colour(account);
-        initial.setStyle("-fx-text-fill: " + hex(colour) + "; -fx-border-color: " + hex(colour)
-                + "; -fx-border-radius: 5; -fx-padding: 0 7 0 7; -fx-font-weight: bold;");
-        Label name = new Label(account.name() + (ownAccount(account) ? "  (you)" : ""));
-        name.getStyleClass().add("fetch-host");
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        Label state = new Label(account.canSignIn() ? "● can sign in" : "● cannot sign in");
-        state.getStyleClass().add(account.canSignIn() ? "journal-ok" : "port-what");
-        state.setMinWidth(Region.USE_PREF_SIZE);
-        HBox head = new HBox(10, initial, name, gap, state);
-        head.setAlignment(Pos.CENTER_LEFT);
-        head.setPadding(new Insets(0, 0, 4, 0));
-        facts.getChildren().add(head);
-
-        facts.getChildren().add(fact("signs in", signsIn(account), account.canSignIn()
-                && account.keys().isEmpty() && report.sshd().passwordsAccepted() ? "fetch-note" : "fetch-value"));
-        drawPassword(account);
-        drawSudo(account);
-        if (account.docker()) {
-            facts.getChildren().add(fact("docker", "in the docker group: it can do what root can, through docker",
-                    "fetch-note"));
-        }
-        facts.getChildren().add(fact("home", account.home(), "port-quiet"));
-        drawKeys(account);
-        Instant last = Account.lastOf(account.name(), report.logins());
-        String from = "";
-        for (Login login : report.logins()) {
-            if (login.user().equals(account.name()) && login.ok() && login.at().equals(last)) {
-                from = login.from();
-            }
-        }
-        facts.getChildren().add(fact("last in", last == null ? "no sign in in the record"
-                : stamp(last) + (from.isEmpty() ? "" : "  ·  from " + from), last == null ? "port-quiet" : "fetch-value"));
+        boolean service = report.service(account);
+        accountTile.setTag(account.root() ? "root" : (service ? t("service") + "  ·  " : "") + "uid " + account.uid());
+        com.kubo.model.users.Reach reach = com.kubo.model.users.Reach.of(report, account);
+        facts.getChildren().add(com.kubo.ui.Parts.head(AccountReach.colourOf(reach.verdict()), account.name()
+                + (ownAccount(account) ? "  " + t("(you)") : ""), AccountReach.words(reach)));
+        reachMap.show(report, account, new AccountReach.Allowed(canChangeKeys(account), canRoot(),
+                canRoot() && !account.root(), canRoot() && !rootOn() && !reading), reachHands(account));
+        facts.getChildren().add(reachMap);
 
         if (canChangeKeys(account)) {
-            Button add = action("add key", event -> showAddKey(account));
+            Button add = action(t("add a key"), event -> showAddKey(account));
             add.getStyleClass().add("apps-lit");
             actions.getChildren().add(add);
         }
+        if (canRoot() && !account.root()) {
+            actions.getChildren().add(action("sudo", event -> showSudo(account)));
+            com.kubo.model.users.Standing standing = report.standing(account.name());
+            if (standing.expiry() == com.kubo.model.users.Standing.Expiry.SUSPENDED) {
+                Button resume = action(t("let in again"), event -> confirmResume(account));
+                resume.getStyleClass().add("apps-lit");
+                actions.getChildren().add(resume);
+            } else if (Lockout.suspending(report, account) == null) {
+                Button suspend = action(t("suspend"), event -> confirmSuspend(account));
+                suspend.getStyleClass().add("port-danger");
+                actions.getChildren().add(suspend);
+            }
+            if (service && account.canSignIn() && !report.tools().nologin().isEmpty()) {
+                Button close = action(t("close its shell"), event -> confirmCloseShell(account));
+                if (report.openServices().contains(account)) {
+                    close.getStyleClass().add("apps-warn");
+                }
+                actions.getChildren().add(close);
+            }
+        }
         if (canRoot()) {
-            actions.getChildren().add(action("settings", event -> showSettings(account)));
-        }
-        if (service == null) {
-            actions.getChildren().add(muted("nothing to change in a preview"));
+            actions.getChildren().add(action(t("settings"), event -> showSettings(account)));
         }
     }
 
-    private String signsIn(Account account) {
-        if (!account.canSignIn()) {
-            return "it cannot: its shell is " + account.shellShown();
-        }
-        boolean passwords = report.sshd().passwordsAccepted() && account.password() == Account.Password.SET
-                || account.password() == Account.Password.EMPTY;
-        boolean keys = !account.keys().isEmpty();
-        if (account.root()) {
-            String root = report.sshd().rootLogin().toLowerCase(Locale.ROOT);
-            if (root.equals("no")) {
-                return "never over ssh: the server refuses root";
+    /** What a click on the drawing of the account asks for. */
+    private AccountReach.Hands reachHands(Account account) {
+        return new AccountReach.Hands() {
+            @Override
+            public void removeKey(AuthorizedKey key) {
+                confirmRemoveKey(account, key);
             }
-            if (!root.equals("yes")) {
-                return keys ? "with a key only" : "not over ssh: root has no key, and passwords are refused for it";
+
+            @Override
+            public void lock(boolean lock) {
+                confirmLock(account, lock);
             }
-        }
-        if (!account.keysReadable()) {
-            return passwords ? "with a password, and maybe a key: root reads its keys" : "root reads its keys";
-        }
-        if (keys && passwords) {
-            return "with a key or a password";
-        }
-        if (keys) {
-            return "with a key";
-        }
-        return passwords ? "with a password only" : "it cannot: no key, and no password accepted";
+
+            @Override
+            public void addKey() {
+                showAddKey(account);
+            }
+
+            @Override
+            public void readAsRoot() {
+                UsersScope.this.readAsRoot();
+            }
+
+            @Override
+            public void settings() {
+                showSettings(account);
+            }
+
+            @Override
+            public void sudo() {
+                showSudo(account);
+            }
+
+            @Override
+            public void leave(com.kubo.model.users.Group group) {
+                confirmLeave(account, group);
+            }
+
+            @Override
+            public void endAll() {
+                confirmEndAll(account);
+            }
+        };
     }
 
-    private void drawPassword(Account account) {
-        Button trailing = null;
-        String text;
-        String style;
-        switch (account.password()) {
-            case SET -> {
-                text = "set";
-                style = "fetch-value";
-                if (canRoot() && Lockout.locking(report, account) == null) {
-                    trailing = action("lock", event -> confirmLock(account, true));
-                }
-            }
-            case LOCKED -> {
-                text = "locked: no password works, keys still do";
-                style = "port-quiet";
-                if (canRoot()) {
-                    trailing = action("unlock", event -> confirmLock(account, false));
-                }
-            }
-            case EMPTY -> {
-                text = "empty: no password is asked";
-                style = "port-alert";
-                if (canRoot() && Lockout.locking(report, account) == null) {
-                    trailing = action("lock", event -> confirmLock(account, true));
-                    trailing.getStyleClass().add("apps-warn");
-                }
-            }
-            default -> {
-                text = "root reads it";
-                style = "port-quiet";
-                if (service != null && service.rootPossible() && !rootOn()) {
-                    trailing = readAsRootButton();
-                }
-            }
+    /** Takes an account out of a group, after asking; its open sessions keep the group until they end. */
+    private void confirmLeave(Account account, com.kubo.model.users.Group group) {
+        String refusal = Lockout.leaving(report, account, group.name());
+        if (refusal != null) {
+            showOverlay(ConfirmCard.refusal(t("keep {0}", group.name()), t(refusal), this::hideOverlay));
+            return;
         }
-        facts.getChildren().add(fact("password", text, style, trailing));
+        boolean live = report.activityKnown(account) && report.activity(account.name()).running();
+        showOverlay(marked(t("group"), new ConfirmCard(com.kubo.ui.Glyph.Kind.PEOPLE, t("take {0} out of {1}?", account.name(),
+                group.name()), live ? t("its open sessions keep {0} until they end", group.name()) : "", null,
+                t("take out"), group.asRoot(), done -> act(t("taking {0} out of {1}", account.name(), group.name()),
+                () -> service.member(report, account, group.name(), false), true,
+                t("{0} left {1}", account.name(), group.name()), done), this::hideOverlay)));
     }
 
     private boolean canRoot() {
-        return service != null && service.rootPossible();
+        return previewHands || service != null && service.rootPossible();
     }
 
-    private void drawSudo(Account account) {
-        if (account.root()) {
-            return;
-        }
-        Button trailing = null;
-        if (canRoot() && !report.sudoGroup().isEmpty()) {
-            if (account.sudo() && Lockout.removingSudo(report, account) == null) {
-                trailing = action("take away", event -> confirmSudo(account, false));
-            } else if (!account.sudo() && account.canSignIn()) {
-                trailing = action("give", event -> confirmSudo(account, true));
-            }
-        }
-        facts.getChildren().add(fact("sudo", account.sudo() ? "yes: it can become root" : "no",
-                account.sudo() ? "fetch-note" : "port-quiet", trailing));
-    }
+    /** Only for the previews: draws what root could do, with no server behind it. */
+    private boolean previewHands;
 
-    private void drawKeys(Account account) {
-        if (!account.keysReadable()) {
-            Button read = service != null && service.rootPossible() && !rootOn()
-                    ? readAsRootButton() : null;
-            facts.getChildren().add(fact("keys", "its key file is closed to this account", "port-quiet", read));
-            return;
-        }
-        if (account.keys().isEmpty()) {
-            Button add = canChangeKeys(account) ? action("add", event -> showAddKey(account)) : null;
-            if (add != null) {
-                add.getStyleClass().add("apps-warn");
-            }
-            facts.getChildren().add(fact("keys", "none", "fetch-note", add));
-            return;
-        }
-        boolean first = true;
-        for (AuthorizedKey key : account.keys()) {
-            boolean session = ownAccount(account) && key.fingerprint().equals(report.sessionKey());
-            Node trailing;
-            if (session) {
-                Label you = new Label("in use");
-                javafx.scene.control.Tooltip.install(you, new javafx.scene.control.Tooltip(
-                        "this session signed in with it: it cannot be removed from here"));
-                you.getStyleClass().add("journal-ok");
-                you.setMinWidth(Region.USE_PREF_SIZE);
-                trailing = you;
-            } else if (canChangeKeys(account)) {
-                Button remove = action("remove", event -> confirmRemoveKey(account, key));
-                remove.getStyleClass().add("port-danger");
-                trailing = remove;
-            } else {
-                trailing = null;
-            }
-            String type = key.type().startsWith("ssh-") ? key.type().substring(4) : key.type();
-            String print = key.fingerprint().length() > 27 ? key.fingerprint().substring(0, 26) + "…"
-                    : key.fingerprint();
-            String text = key.label() + "\n" + type + "  " + print
-                    + (key.options().isEmpty() ? "" : "\nonly " + key.options()) + used(account, key);
-            facts.getChildren().add(fact(first ? "keys" : "", text, "fetch-value", trailing));
-            first = false;
-        }
-    }
-
-    /** When the key last signed in, a line under it; only sshd's log knows which key a session used. */
-    private String used(Account account, AuthorizedKey key) {
-        if (!report.signInsFrom().equals("sshd's log")) {
-            return "";
-        }
-        Instant used = Account.lastUse(account.name(), key.fingerprint(), report.logins());
-        return used == null ? "\nnot used in two weeks"
-                : "\nlast used " + UsersBoard.ago(java.time.Duration.between(used, report.now()));
+    void handsForPreview() {
+        previewHands = true;
+        drawChosen();
     }
 
     /** How a sign in got in: the key's name when it is one of the account's, else how sshd calls it. */
@@ -714,16 +690,16 @@ public final class UsersScope extends StackPane {
             if (account != null) {
                 for (AuthorizedKey key : account.keys()) {
                     if (key.fingerprint().equals(login.key())) {
-                        return "key " + key.label();
+                        return t("key {0}", key.label());
                     }
                 }
             }
-            return "a key not in its file now";
+            return t("a removed key");
         }
         return switch (login.method()) {
             case "" -> "";
-            case "publickey" -> "a key";
-            case "password", "keyboard-interactive/pam" -> "a password";
+            case "publickey" -> t("a key");
+            case "password", "keyboard-interactive/pam" -> t("a password");
             default -> login.method();
         };
     }
@@ -731,68 +707,213 @@ public final class UsersScope extends StackPane {
     // Sign ins
 
     private void showFailed(boolean failed) {
-        showingFailed = failed;
+        showTab(failed ? Showing.FAILED : Showing.SIGN_INS);
+    }
+
+    private void showTab(Showing which) {
+        showing = which;
         paintTabs();
         fillLines();
+        if (which == Showing.PROCESSES) {
+            sample();
+            samplePoll.playFromStart();
+        } else {
+            samplePoll.stop();
+        }
     }
 
     private void paintTabs() {
-        ownTab.getStyleClass().remove("tab-on");
-        failedTab.getStyleClass().remove("tab-on");
-        (showingFailed ? failedTab : ownTab).getStyleClass().add("tab-on");
+        for (Button tab : List.of(ownTab, processesTab, failedTab)) {
+            tab.getStyleClass().remove("tab-on");
+        }
+        (switch (showing) {
+            case SIGN_INS -> ownTab;
+            case PROCESSES -> processesTab;
+            case FAILED -> failedTab;
+        }).getStyleClass().add("tab-on");
+        Account account = board.chosen();
+        boolean endable = showing == Showing.PROCESSES && account != null && canRoot()
+                && Lockout.endingAll(report, account) == null && report.activityKnown(account)
+                && report.activity(account.name()).running();
+        if (endable) {
+            show(endAllButton);
+        } else {
+            hide(endAllButton);
+        }
     }
 
     private void fillLines() {
         lines.getChildren().clear();
-        if (showingFailed) {
-            if (!report.failuresRead()) {
-                linesSource.setText("");
-                lines.getChildren().add(muted(report.asRoot()
-                        ? "this server keeps no record of failed sign ins: no sshd log kubo can find, no lastb"
-                        : "failed sign ins are root's to read: turn on root"));
-                return;
-            }
-            Map<String, Integer> names = new HashMap<>();
-            for (Login login : report.failures()) {
-                names.merge(login.user(), 1, Integer::sum);
-            }
-            String most = names.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                    .limit(4).map(entry -> entry.getKey() + " " + entry.getValue())
-                    .reduce((a, b) -> a + ", " + b).orElse("");
-            linesSource.setText(report.failures().size() + " in " + (report.signInsFrom().isEmpty() ? "the record"
-                    : report.signInsFrom()) + (most.isEmpty() ? "" : "  ·  tried: " + most));
-            if (report.failures().isEmpty()) {
-                lines.getChildren().add(muted("no failed sign in in the record"));
-                return;
-            }
-            for (Login login : report.failures().subList(0, Math.min(120, report.failures().size()))) {
-                lines.getChildren().add(line(String.format("%-18s %-10s %s", stamp(login.at()), login.user(),
-                                login.from()),
-                        report.account(login.user()) != null ? "journal-error" : "journal-detail"));
-            }
+        switch (showing) {
+            case FAILED -> fillFailed();
+            case PROCESSES -> fillProcesses();
+            default -> fillSignIns();
+        }
+    }
+
+    private void fillFailed() {
+        if (!report.failuresRead()) {
+            linesSource.setText("");
+            lines.getChildren().add(muted(report.asRoot() ? t("no record") : t("needs root")));
             return;
         }
+        Map<String, Integer> names = new HashMap<>();
+        for (Login login : report.failures()) {
+            names.merge(login.user(), 1, Integer::sum);
+        }
+        String most = names.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .limit(4).map(entry -> entry.getKey() + " " + entry.getValue())
+                .reduce((a, b) -> a + ", " + b).orElse("");
+        linesSource.setText(t("{0} in {1}", report.failures().size(), report.signInsFrom().isEmpty()
+                ? t("the record") : t(report.signInsFrom())) + (most.isEmpty() ? "" : "  ·  " + t("tried: {0}", most)));
+        if (report.failures().isEmpty()) {
+            lines.getChildren().add(muted(t("none")));
+            return;
+        }
+        for (Login login : report.failures().subList(0, Math.min(120, report.failures().size()))) {
+            lines.getChildren().add(line(String.format("%-18s %-10s %s", stamp(login.at()), login.user(),
+                            login.from()),
+                    report.account(login.user()) != null ? "journal-error" : "journal-detail"));
+        }
+    }
+
+    private void fillSignIns() {
         Account account = board.chosen();
         if (account == null) {
             linesSource.setText("");
             return;
         }
-        linesSource.setText(report.signInsFrom().isEmpty() ? "no record of sign ins on this server"
-                : report.signInsFrom() + ", for " + account.name());
+        linesSource.setText(report.signInsFrom().isEmpty() ? t("no record")
+                : t("{0}, for {1}", t(report.signInsFrom()), account.name()));
         int shown = 0;
         for (Login login : report.logins()) {
             if (login.user().equals(account.name()) && shown < 80) {
                 lines.getChildren().add(line(String.format("%-18s %-20s %s", stamp(login.at()),
-                        login.from().isEmpty() ? "at the console" : "from " + login.from(), how(login)),
+                        login.from().isEmpty() ? t("at the console") : login.from(), how(login)),
                         "journal-command"));
                 shown++;
             }
         }
         if (shown == 0) {
-            lines.getChildren().add(muted(report.signInsFrom().isEmpty() ? (report.asRoot()
-                    ? "no sshd log kubo can read, and last has nothing" : "turn on root to read sshd's log")
-                    : "no sign in in two weeks"));
+            lines.getChildren().add(muted(report.signInsFrom().isEmpty() ? (report.asRoot() ? t("no record")
+                    : t("needs root")) : t("none in two weeks")));
         }
+    }
+
+    /** What runs as the account picked: the busiest first, each with its share of a core, measured. */
+    private void fillProcesses() {
+        Account account = board.chosen();
+        if (account == null) {
+            linesSource.setText("");
+            return;
+        }
+        if (!report.activityKnown(account)) {
+            linesSource.setText("");
+            lines.getChildren().add(muted(t("needs root")));
+            return;
+        }
+        com.kubo.model.users.Activity activity = report.activity(account.name());
+        boolean measured = running.read() && runningOf.equals(account.name());
+        if (!measured) {
+            linesSource.setText(summary(activity.processes(), activity.memoryKb(), -1));
+            if (!activity.running()) {
+                lines.getChildren().add(muted(t("nothing runs as {0}", account.name())));
+            }
+            return;
+        }
+        linesSource.setText(summary(running.processes().size(), running.memoryKb(), running.cpu()));
+        if (running.processes().isEmpty()) {
+            lines.getChildren().add(muted(t("nothing runs as {0}", account.name())));
+            return;
+        }
+        for (com.kubo.model.users.Running.Process process
+                : running.processes().subList(0, Math.min(80, running.processes().size()))) {
+            lines.getChildren().add(processRow(account, process));
+        }
+    }
+
+    private static String summary(int processes, long memoryKb, double cpu) {
+        String count = processes == 1 ? t("1 process") : t("{0} processes", processes);
+        return count + "  ·  " + UsersBoard.memory(memoryKb)
+                + (cpu < 0 ? "" : "  ·  " + t("{0} % of a core", String.format(Locale.ROOT, "%.0f", cpu)));
+    }
+
+    /** One process: what it runs, its number, its share of a core, its memory, its age, and ending it. */
+    private HBox processRow(Account account, com.kubo.model.users.Running.Process process) {
+        Label name = new Label(AccountReach.shortCommand(process.command()));
+        name.getStyleClass().add("journal-command");
+        name.setMinWidth(0);
+        name.setMaxWidth(Double.MAX_VALUE);
+        name.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+        HBox.setHgrow(name, Priority.ALWAYS);
+        Label pid = new Label(String.valueOf(process.pid()));
+        pid.getStyleClass().add("home-muted");
+        pid.setMinWidth(50);
+        Color colour = process.cpu() >= 80 ? UsersBoard.RED : process.cpu() >= 30 ? UsersBoard.AMBER : UsersBoard.CYAN;
+        javafx.scene.layout.StackPane bar = com.kubo.ui.Parts.bar(process.cpu() / 100, colour, 48);
+        Label cpu = new Label(String.format(Locale.ROOT, "%.0f %%", process.cpu()));
+        cpu.getStyleClass().add("journal-command");
+        cpu.setMinWidth(40);
+        cpu.setAlignment(Pos.CENTER_RIGHT);
+        Label memory = new Label(UsersBoard.memory(process.memoryKb()));
+        memory.getStyleClass().add("journal-command");
+        memory.setMinWidth(62);
+        memory.setAlignment(Pos.CENTER_RIGHT);
+        Label age = new Label(UsersBoard.age(process.seconds()));
+        age.getStyleClass().add("home-muted");
+        age.setMinWidth(62);
+        age.setAlignment(Pos.CENTER_RIGHT);
+        HBox row = new HBox(10, name, pid, bar, cpu, memory, age);
+        row.setAlignment(Pos.CENTER_LEFT);
+        boolean may = (service != null || previewHands) && (ownAccount(account) || canRoot())
+                && Lockout.endingProcess(report, account, process) == null;
+        if (may) {
+            Button end = action(t("end"), event -> confirmEndProcess(account, process));
+            end.getStyleClass().add("port-danger");
+            row.getChildren().add(end);
+        } else {
+            Region room = new Region();
+            room.setMinWidth(30);
+            row.getChildren().add(room);
+        }
+        return row;
+    }
+
+    /** Samples the processes of the account picked; one sample at a time. */
+    private void sample() {
+        Account account = board.chosen();
+        if (account == null || service == null || sampling || closed || sampler.isShutdown()
+                || !report.activityKnown(account)) {
+            return;
+        }
+        sampling = true;
+        samplingPulse.setText(t("measuring"));
+        samplingPulse.setRunning(true);
+        show(samplingPulse);
+        sampler.execute(() -> {
+            com.kubo.model.users.Running read;
+            try {
+                read = service.sample(account);
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Sampling the processes of an account failed", e);
+                read = com.kubo.model.users.Running.NONE;
+            }
+            com.kubo.model.users.Running answer = read;
+            Platform.runLater(() -> {
+                sampling = false;
+                samplingPulse.setRunning(false);
+                hide(samplingPulse);
+                Account now = board.chosen();
+                if (closed || now == null || !now.name().equals(account.name())) {
+                    return;
+                }
+                running = answer;
+                runningOf = account.name();
+                if (showing == Showing.PROCESSES) {
+                    fillLines();
+                }
+            });
+        });
     }
 
     // Changes
@@ -807,12 +928,12 @@ public final class UsersScope extends StackPane {
 
     private boolean sshdChangeable() {
         if (!report.sshd().dropIns()) {
-            showOverlay(ConfirmCard.refusal("not from here", "this server's sshd_config does not read "
-                    + "/etc/ssh/sshd_config.d, so kubo has nowhere safe to write. change it by hand.", this::hideOverlay));
+            showOverlay(ConfirmCard.refusal(t("not from here"), t("sshd_config does not include sshd_config.d"),
+                    this::hideOverlay));
             return false;
         }
         if (!canRoot()) {
-            say(false, "this needs root, and this account cannot become root here");
+            say(false, t("needs root"));
             return false;
         }
         return true;
@@ -825,72 +946,85 @@ public final class UsersScope extends StackPane {
         if (report.sshd().passwordsAccepted()) {
             String refusal = Lockout.passwordsOff(report);
             if (refusal != null) {
-                showOverlay(ConfirmCard.refusal("keep passwords for now", refusal, this::hideOverlay));
+                showOverlay(pictured(ConfirmCard.refusal(t("keep passwords for now"), refusal, this::hideOverlay),
+                        door(false, report.sshd().rootLogin())));
                 return;
             }
             List<String> without = report.withoutKeys().stream().map(Account::name).toList();
-            String consequence = "only a key will sign in from then on. guessing a password stops working for "
-                    + "everybody." + (without.isEmpty() ? "" : " " + String.join(", ", without)
-                    + (without.size() == 1 ? " has" : " have") + " no key and will not get in.")
-                    + " the sessions open now stay open.";
-            showOverlay(new ConfirmCard("keys only?", consequence, "keys only", "keys only", true,
-                    done -> sshd("PasswordAuthentication", "no", "only keys sign in now", done), this::hideOverlay));
+            String consequence = without.isEmpty() ? "" : t("no key: {0}", String.join(", ", without));
+            showOverlay(pictured(marked("ssh", new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, t("keys only?"), consequence, t("keys only"), t("keys only"), true,
+                    done -> sshd("PasswordAuthentication", "no", t("only keys sign in now"), done), this::hideOverlay)),
+                    door(false, report.sshd().rootLogin())));
         } else {
-            showOverlay(new ConfirmCard("accept passwords again?", "anybody who knows or guesses a password can "
-                    + "sign in with it again.", null, "accept them", false,
-                    done -> sshd("PasswordAuthentication", "yes", "passwords are accepted again", done),
-                    this::hideOverlay));
+            showOverlay(pictured(marked("ssh", new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, t("accept passwords again?"), "", null, t("accept them"), false,
+                    done -> sshd("PasswordAuthentication", "yes", t("passwords accepted"), done),
+                    this::hideOverlay)), door(true, report.sshd().rootLogin())));
         }
+    }
+
+    /** The SSH door as a change would leave it. */
+    private SshDoor door(boolean passwords, String rootLogin) {
+        SshDoor door = new SshDoor(report);
+        door.show(passwords, rootLogin);
+        return door;
+    }
+
+    /** A card with the drawing of what it is about on top. */
+    private static <T extends javafx.scene.layout.Region> T pictured(T card, Node picture) {
+        if (card instanceof com.kubo.ui.KuboCard kubo) {
+            kubo.pin(picture);
+            kubo.setPrefWidth(Math.max(kubo.getPrefWidth(), 620));
+        }
+        return card;
     }
 
     private void rootSwitch() {
         if (service == null || !sshdChangeable()) {
             return;
         }
-        Label title = new Label("how root signs in");
-        title.getStyleClass().add("fetch-host");
-        Label now = new Label(report.sshd().rootWords());
-        now.getStyleClass().add("home-muted");
-        String refusal = Lockout.rootLoginOff(report);
-        Button keyOnly = action("with a key only", event -> {
-            hideOverlay();
-            sshd("PermitRootLogin", "prohibit-password", "root signs in with a key only", trouble -> { });
-        });
-        Button never = action("never", event -> {
-            hideOverlay();
-            sshd("PermitRootLogin", "no", "root cannot sign in over ssh any more", trouble -> { });
-        });
-        never.setDisable(refusal != null);
-        Button password = action("with a password too", event -> {
-            hideOverlay();
-            sshd("PermitRootLogin", "yes", "root signs in with a password again", trouble -> { });
-        });
-        password.getStyleClass().add("port-danger");
-        Button cancel = action("cancel", event -> hideOverlay());
-        HBox choices = new HBox(18, keyOnly, never, password);
-        Label note = new Label(refusal != null ? "never is not offered: this session is root."
-                : "a person signs in as themselves and becomes root with sudo: root needs no door of its own.");
-        note.getStyleClass().add(refusal != null ? "fetch-note" : "home-muted");
-        note.setWrapText(true);
-        note.setMinHeight(Region.USE_PREF_SIZE);
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        VBox card = new VBox(14, title, now, choices, note, new HBox(gap, cancel));
-        card.getStyleClass().addAll("float-card", "redis-help");
-        card.setPadding(new Insets(22, 26, 20, 26));
-        card.setPrefWidth(500);
-        card.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        showOverlay(card);
+        showOverlay(rootCard());
     }
 
-    /** "read as root", or while a reading is on its way, a word saying so that cannot be clicked twice. */
-    private Button readAsRootButton() {
-        if (reading) {
-            Button busy = action("reading…", null);
-            busy.setDisable(true);
-            return busy;
+    /** How root signs in: the door drawn with root's lines, and the three answers, each previewed under the pointer. */
+    private com.kubo.ui.KuboCard rootCard() {
+        com.kubo.ui.KuboCard card = new com.kubo.ui.KuboCard(com.kubo.ui.Glyph.Kind.LOCK, com.kubo.ui.KuboCard.AMBER,
+                t("how root signs in"), "", this::hideOverlay);
+        card.setPrefWidth(620);
+        String current = report.sshd().rootLogin();
+        SshDoor door = door(report.sshd().passwordsAccepted(), current);
+        card.pin(door);
+        String refusal = Lockout.rootLoginOff(report);
+        Button keyOnly = com.kubo.ui.KuboCard.small(t("key only"), () -> {
+            hideOverlay();
+            sshd("PermitRootLogin", "prohibit-password", t("root: key only"), trouble -> { });
+        });
+        Button never = com.kubo.ui.KuboCard.small(t("never"), () -> {
+            hideOverlay();
+            sshd("PermitRootLogin", "no", t("root: never"), trouble -> { });
+        });
+        never.setDisable(refusal != null);
+        Button password = com.kubo.ui.KuboCard.smallDanger(t("password too"), () -> {
+            hideOverlay();
+            sshd("PermitRootLogin", "yes", t("root: password"), trouble -> { });
+        });
+        boolean passwords = report.sshd().passwordsAccepted();
+        hover(keyOnly, door, passwords, "prohibit-password", current);
+        hover(never, door, passwords, "no", current);
+        hover(password, door, passwords, "yes", current);
+        HBox choices = new HBox(10, keyOnly, never, password);
+        choices.setAlignment(Pos.CENTER_LEFT);
+        card.add(choices);
+        if (refusal != null) {
+            card.add(com.kubo.ui.KuboCard.locked(t("never"), null));
         }
-        return action("read as root", event -> readAsRoot());
+        card.secondary(t("cancel"), this::hideOverlay);
+        return card;
+    }
+
+    /** Under the pointer, the door drawn as the button would leave it; back as it is when the pointer leaves. */
+    private static void hover(Button button, SshDoor door, boolean passwords, String rootLogin, String current) {
+        button.setOnMouseEntered(event -> door.show(passwords, rootLogin));
+        button.setOnMouseExited(event -> door.show(passwords, current));
     }
 
     private void readAsRoot() {
@@ -901,7 +1035,7 @@ public final class UsersScope extends StackPane {
 
     private void sshd(String key, String value, String done, Consumer<String> answer) {
         withRoot(() -> {
-            working("changing the ssh server");
+            working(t("changing the ssh server"));
             worker.execute(() -> {
                 String trouble;
                 try {
@@ -915,7 +1049,7 @@ public final class UsersScope extends StackPane {
                     answer.accept(outcome);
                     if (outcome == null) {
                         hideOverlay();
-                        say(true, done + ". the sessions open now are untouched");
+                        say(true, done);
                     } else {
                         say(false, outcome);
                     }
@@ -930,9 +1064,326 @@ public final class UsersScope extends StackPane {
             return;
         }
         AddKeyCard[] card = new AddKeyCard[1];
-        card[0] = new AddKeyCard(account, myKeys(), this::hideOverlay, key -> {
+        AddKeyCard.Context context = new AddKeyCard.Context(serverHost, kept().canSeal(), report.sshd(),
+                report.standing(account.name()));
+        card[0] = new AddKeyCard(account, myKeys(), context, this::hideOverlay, new AddKeyCard.Hands() {
+            @Override
+            public void add(String publicLine) {
+                addKey(card[0], account, publicLine);
+            }
+
+            @Override
+            public void make(AddKeyCard.Making making) {
+                Runnable go = () -> makeKey(card[0], account, making);
+                if (ownAccount(account)) {
+                    go.run();
+                } else {
+                    withRoot(go);
+                }
+            }
+        });
+        showOverlay(card[0]);
+    }
+
+    private GroupsCard groupsCard;
+
+    /** The groups, drawn, and changed from there. */
+    private void showGroups() {
+        groupsCard = new GroupsCard(report, canRoot(), () -> {
+            groupsCard = null;
+            hideOverlay();
+        }, new GroupsCard.Hands() {
+            @Override
+            public void member(Account account, com.kubo.model.users.Group group, boolean add) {
+                groupMember(account, group, add);
+            }
+
+            @Override
+            public void create(String name) {
+                groupChange(t("making the group {0}", name), () -> service.createGroup(report, name));
+            }
+
+            @Override
+            public void delete(com.kubo.model.users.Group group) {
+                groupChange(t("deleting the group {0}", group.name()),
+                        () -> service.deleteGroup(report, group.name()));
+            }
+
+            @Override
+            public void endAll(Account account) {
+                String refusal = Lockout.endingAll(report, account);
+                if (refusal != null) {
+                    groupsCard.failed(t(refusal));
+                    return;
+                }
+                showOverlayOnTop(endAllCard(account, UsersScope.this::hideTopOverlay));
+            }
+
+            @Override
+            public void restrict(Account account) {
+                if (!account.root()) {
+                    showOverlayOnTop(sudoCard(account, UsersScope.this::hideTopOverlay));
+                }
+            }
+
+            @Override
+            public void browse(String start, Consumer<String> chosen) {
+                pickFolder(start, chosen);
+            }
+
+            @Override
+            public void facts(String path, Consumer<com.kubo.model.users.Sharing.Facts> done) {
+                if (service == null || worker.isShutdown()) {
+                    done.accept(null);
+                    return;
+                }
+                worker.execute(() -> {
+                    com.kubo.model.users.Sharing.Facts facts;
+                    try {
+                        facts = service.folderFacts(path);
+                    } catch (RuntimeException e) {
+                        facts = null;
+                    }
+                    com.kubo.model.users.Sharing.Facts read = facts;
+                    Platform.runLater(() -> done.accept(read));
+                });
+            }
+
+            @Override
+            public void share(com.kubo.model.users.Sharing sharing, Consumer<String> done) {
+                withRoot(() -> worker.execute(() -> {
+                    String trouble;
+                    try {
+                        CommandEntry entry = service.share(report, sharing);
+                        trouble = entry.success() ? null : problem(entry);
+                    } catch (RuntimeException e) {
+                        trouble = reason(e);
+                    }
+                    String outcome = trouble;
+                    Platform.runLater(() -> {
+                        done.accept(outcome);
+                        if (outcome == null) {
+                            refresh();
+                        }
+                    });
+                }));
+            }
+        });
+        showOverlay(groupsCard);
+    }
+
+    /**
+     * An account put in a group or taken out from the groups card. A group as strong as root is asked about first,
+     * over the card; any other changes at once, the card saying it.
+     */
+    private void groupMember(Account account, com.kubo.model.users.Group group, boolean add) {
+        if (!add) {
+            String refusal = Lockout.leaving(report, account, group.name());
+            if (refusal != null) {
+                groupsCard.failed(t(refusal));
+                return;
+            }
+        }
+        String what = add ? t("putting {0} in {1}", account.name(), group.name())
+                : t("taking {0} out of {1}", account.name(), group.name());
+        Supplier<CommandEntry> send = () -> service.member(report, account, group.name(), add);
+        if (!group.asRoot()) {
+            groupChange(what, send);
+            return;
+        }
+        boolean live = report.activityKnown(account) && report.activity(account.name()).running();
+        ConfirmCard card = new ConfirmCard(com.kubo.ui.Glyph.Kind.SHIELD, add
+                ? t("put {0} in {1}?", account.name(), group.name())
+                : t("take {0} out of {1}?", account.name(), group.name()),
+                add ? t("as much as root") : live ? t("its open sessions keep {0} until they end", group.name()) : "",
+                add ? account.name() : null, add ? t("put it in") : t("take out"), true, done -> {
+                    hideTopOverlay();
+                    groupChange(what, send);
+                }, this::hideTopOverlay);
+        card.setMark(t("group"));
+        showOverlayOnTop(card);
+    }
+
+    /** Opens the server's folders over what is on screen, to walk to a folder rather than type it. */
+    private void pickFolder(String start, Consumer<String> chosen) {
+        com.kubo.ui.PathPicker picker = new com.kubo.ui.PathPicker(t("folder"), com.kubo.model.files.PathKind.FOLDER,
+                (path, done) -> {
+                    if (service == null || worker.isShutdown()) {
+                        return;
+                    }
+                    worker.execute(() -> {
+                        com.kubo.model.files.DirectoryListing listing;
+                        try {
+                            listing = service.list(path);
+                        } catch (RuntimeException e) {
+                            listing = com.kubo.model.files.DirectoryListing.failed(path, reason(e));
+                        }
+                        com.kubo.model.files.DirectoryListing read = listing;
+                        Platform.runLater(() -> done.accept(read));
+                    });
+                }, start, picked -> {
+                    hideTopOverlay();
+                    chosen.accept(picked);
+                }, this::hideTopOverlay);
+        showOverlayOnTop(picker);
+    }
+
+    /** One change to the groups, as root, said on the card, and the screen read again once it took. */
+    private void groupChange(String what, Supplier<CommandEntry> send) {
+        GroupsCard card = groupsCard;
+        withRoot(() -> {
+            working(what);
+            if (card != null) {
+                card.working(what);
+            }
+            worker.execute(() -> {
+                String trouble;
+                try {
+                    CommandEntry entry = send.get();
+                    trouble = entry.success() ? null : problem(entry);
+                } catch (RuntimeException e) {
+                    trouble = reason(e);
+                }
+                String outcome = trouble;
+                Platform.runLater(() -> {
+                    resting();
+                    if (card == null) {
+                        return;
+                    }
+                    if (outcome != null) {
+                        card.failed(outcome);
+                    } else {
+                        card.done(what);
+                        refresh();
+                    }
+                });
+            });
+        });
+    }
+
+    /** Only for the previews: the groups card in one of its views, adding to one thing or with one picked. */
+    GroupsNet groupsForPreview(boolean groups, String addTo, String picked) {
+        showGroups();
+        groupsCard.openForPreview(groups, addTo, picked);
+        return groupsCard.netForPreview();
+    }
+
+    /** Only for the previews: the step that gives a folder to a group, the folder read. */
+    void sharingForPreview(String group, String folder, com.kubo.model.users.Sharing.Facts facts) {
+        showGroups();
+        groupsCard.sharingForPreview(group, folder, facts);
+    }
+
+    private com.kubo.keys.KeptKeys keptKeys;
+
+    /** Where Kubo keeps the keys it is asked to keep; another one only in the previews. */
+    private com.kubo.keys.KeptKeys kept() {
+        if (keptKeys == null) {
+            keptKeys = com.kubo.keys.KeptKeys.standard();
+        }
+        return keptKeys;
+    }
+
+    /**
+     * Makes a key on this PC for an account, then puts its public half on it.
+     *
+     * <p>The private half is written first, where the user said: if that fails, nothing is sent. If the server then
+     * refuses the public half, what was just written is taken back, so no key is left that opens nothing. Only a key
+     * Kubo keeps is written in Kubo's lists, with a session ready for the account; one in a folder of the user's is
+     * not, until the user signs in with it.
+     */
+    private void makeKey(AddKeyCard card, Account account, AddKeyCard.Making making) {
+        working(t("making a key for {0}", account.name()));
+        worker.execute(() -> {
+            String trouble = null;
+            java.nio.file.Path written = null;
+            java.nio.file.Path writtenPublic = null;
+            com.kubo.keys.KeyMaker.Pair pair = null;
+            try {
+                pair = com.kubo.keys.KeyMaker.make(making.type(), making.comment());
+                if (making.kept()) {
+                    written = kept().keep(pair, making.name());
+                } else {
+                    com.kubo.keys.KeyMaker.Made made = com.kubo.keys.KeyMaker.write(pair,
+                            making.folder().resolve(making.name()), making.format(), making.passphrase());
+                    written = made.privateFile();
+                    writtenPublic = made.publicFile();
+                }
+                CommandEntry entry = service.addKey(report, account, pair.publicLine());
+                if (!entry.success()) {
+                    trouble = problem(entry);
+                }
+            } catch (java.io.IOException | java.security.GeneralSecurityException | RuntimeException e) {
+                trouble = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            } finally {
+                AddKeyCard.wipe(making.passphrase());
+            }
+            if (trouble != null && written != null) {
+                // The server did not take it: the key that would open nothing is not kept.
+                try {
+                    if (making.kept()) {
+                        kept().delete(written);
+                    } else {
+                        java.nio.file.Files.deleteIfExists(written);
+                        if (writtenPublic != null) {
+                            java.nio.file.Files.deleteIfExists(writtenPublic);
+                        }
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    LOG.log(System.Logger.Level.WARNING, "Taking back a key the server refused failed", e);
+                }
+            }
+            String ready = null;
+            if (trouble == null && making.kept()) {
+                ready = keepInKubo(account, pair, written, making.name());
+            }
+            String outcome = trouble;
+            java.nio.file.Path file = written;
+            String note = ready;
+            Platform.runLater(() -> {
+                resting();
+                if (outcome != null) {
+                    card.failed(outcome);
+                    return;
+                }
+                hideOverlay();
+                refresh();
+                if (making.kept()) {
+                    say(true, note != null ? note : t("{0} signs in with the key kubo keeps", account.name()));
+                } else {
+                    say(true, t("the key is in {0}", AddKeyCard.home(file)));
+                }
+            });
+        });
+    }
+
+    /**
+     * A key Kubo keeps: in the key ring, noted on this server, and a session ready for the account, so the
+     * connection screen signs in with it at once. Returns what to say, or null when all went as it should.
+     */
+    private String keepInKubo(Account account, com.kubo.keys.KeyMaker.Pair pair, java.nio.file.Path file,
+                              String name) {
+        try {
+            if (ring != null) {
+                ring.addKept(pair, file, name);
+                ring.placed(pair.fingerprint(), account.name(), serverHost, serverPort);
+            }
+            if (sessions != null && !serverHost.isBlank()) {
+                com.kubo.connection.SavedSession current = savedSession();
+                sessions.remember(new com.kubo.connection.ssh.SshTarget(account.name(), serverHost,
+                        serverPort <= 0 ? 22 : serverPort), com.kubo.connection.SavedSession.Auth.KEY,
+                        file.toString(), false, null, current == null ? "" : current.jump());
+            }
+            return null;
+        } catch (java.io.IOException | RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Writing down a kept key failed", e);
+            return t("the key works, but kubo could not note it: {0}", e.getMessage());
+        }
+    }
+
+    private void addKey(AddKeyCard card, Account account, String key) {
             Runnable go = () -> {
-                working("adding a key to " + account.name());
+                working(t("adding the key to {0}", account.name()));
                 worker.execute(() -> {
                     String trouble;
                     try {
@@ -945,7 +1396,7 @@ public final class UsersScope extends StackPane {
                     Platform.runLater(() -> {
                         resting();
                         if (outcome != null) {
-                            card[0].failed(outcome);
+                            card.failed(outcome);
                             return;
                         }
                         hideOverlay();
@@ -959,8 +1410,6 @@ public final class UsersScope extends StackPane {
             } else {
                 withRoot(go);
             }
-        });
-        showOverlay(card[0]);
     }
 
     // The account itself
@@ -970,14 +1419,30 @@ public final class UsersScope extends StackPane {
         if (account == null) {
             return;
         }
-        showOverlay(new AccountCard(report, account, new AccountCard.Changes() {
+        showOverlay(settingsCard(account));
+    }
+
+    /** Only for the previews: the settings of an account, on the step that deletes it. */
+    void deleteForPreview(String name) {
+        AccountCard card = settingsCard(report.account(name));
+        card.deleteForPreview();
+        showOverlay(card);
+    }
+
+    private AccountCard settingsCard(Account account) {
+        return new AccountCard(report, account, new AccountCard.Changes() {
             @Override
             public void rename(String newName, boolean moveHome, Consumer<String> done) {
                 change(() -> service.rename(report, account, newName, moveHome), done, () -> {
                     hideOverlay();
                     preferred = newName;
-                    say(true, account.name() + " is " + newName + " now");
+                    say(true, t("{0} is {1} now", account.name(), newName));
                 });
+            }
+
+            @Override
+            public void expire(java.time.LocalDate day, Consumer<String> done) {
+                change(() -> service.expire(report, account, day), done, null);
             }
 
             @Override
@@ -996,14 +1461,22 @@ public final class UsersScope extends StackPane {
             }
 
             @Override
-            public void delete(boolean removeHome, Consumer<String> done) {
-                change(() -> service.delete(report, account, removeHome), done, () -> {
+            public void delete(AccountCard.Home home, Consumer<String> done) {
+                String stamp = java.time.LocalDateTime.ofInstant(report.now(), report.offset())
+                        .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"));
+                Supplier<CommandEntry> send = home == AccountCard.Home.ARCHIVE
+                        ? () -> service.deleteArchiving(report, account, stamp)
+                        : () -> service.delete(report, account, home == AccountCard.Home.REMOVE);
+                change(send, done, () -> {
                     hideOverlay();
                     preferred = report.login();
-                    say(true, account.name() + " is deleted");
+                    say(true, home == AccountCard.Home.ARCHIVE
+                            ? t("{0} is deleted, its home is in {1}", account.name(),
+                                    com.kubo.users.UserCommands.archiveOf(account.name(), stamp))
+                            : t("{0} is deleted", account.name()));
                 });
             }
-        }, this::hideOverlay));
+        }, this::hideOverlay);
     }
 
     /**
@@ -1043,12 +1516,13 @@ public final class UsersScope extends StackPane {
             return;
         }
         if (!canRoot()) {
-            say(false, "making an account needs root, and this account cannot become root here");
+            say(false, t("needs root"));
             return;
         }
         NewAccountCard[] card = new NewAccountCard[1];
         card[0] = new NewAccountCard(report, this::hideOverlay, draft -> withRoot(() -> worker.execute(() -> {
             String trouble;
+            boolean keyOnly = draft.password().length == 0;
             try {
                 trouble = service.create(report, draft.name(), draft.shell(), draft.password(), draft.sudo());
             } catch (RuntimeException e) {
@@ -1064,8 +1538,9 @@ public final class UsersScope extends StackPane {
                 }
                 hideOverlay();
                 preferred = draft.name();
-                say(outcome == null, outcome != null ? outcome : draft.name() + " is made. add a key so it can "
-                        + "sign in" + (draft.password().length == 0 ? ": it has no password" : ""));
+                // Without a password it signs in with a key only: the key card opens on it as soon as it is read.
+                preferredAddKey = keyOnly;
+                say(outcome == null, outcome != null ? outcome : t("{0} created", draft.name()));
                 refresh();
             });
         })));
@@ -1075,44 +1550,187 @@ public final class UsersScope extends StackPane {
     private void confirmRemoveKey(Account account, AuthorizedKey key) {
         String refusal = Lockout.removingKey(report, account, key);
         if (refusal != null) {
-            showOverlay(ConfirmCard.refusal("keep this key", refusal, this::hideOverlay));
+            showOverlay(ConfirmCard.refusal(t("keep this key"), refusal, this::hideOverlay));
             return;
         }
         String expected = account.name();
-        showOverlay(new ConfirmCard("remove " + key.label() + "?", "it stops signing in as " + account.name()
-                + ". whoever holds its private half is shut out, and any session they have open stays open.",
-                expected, "remove it", true, done -> act("removing a key", () -> service.removeKey(report, account, key),
-                        !ownAccount(account), "the key is gone from " + account.name(), done), this::hideOverlay));
+        showOverlay(marked(t("key"), new ConfirmCard(t("remove {0}?", key.label()), "", expected, t("remove it"), true,
+                done -> act(t("removing a key"), () -> service.removeKey(report, account, key),
+                        !ownAccount(account), t("key removed"), done), this::hideOverlay)));
     }
 
     private void confirmLock(Account account, boolean lock) {
         String refusal = lock ? Lockout.locking(report, account) : null;
         if (refusal != null) {
-            showOverlay(ConfirmCard.refusal("keep this password", refusal, this::hideOverlay));
+            showOverlay(ConfirmCard.refusal(t("keep this password"), refusal, this::hideOverlay));
             return;
         }
-        showOverlay(new ConfirmCard((lock ? "lock the password of " : "unlock the password of ") + account.name() + "?",
-                lock ? "no password signs in as " + account.name() + " any more. its keys still do."
-                        : "its password works again, where the ssh server accepts passwords.",
-                lock ? account.name() : null, lock ? "lock it" : "unlock it", lock,
-                done -> act(lock ? "locking" : "unlocking", () -> service.lock(report, account, lock), true,
-                        account.name() + (lock ? "'s password is locked" : "'s password works again"), done),
-                this::hideOverlay));
+        showOverlay(marked(t("password"), new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, lock ? t("lock the password of {0}?", account.name())
+                : t("unlock the password of {0}?", account.name()),
+                lock ? t("keys still work") : "",
+                lock ? account.name() : null, lock ? t("lock it") : t("unlock it"), lock,
+                done -> act(lock ? t("locking") : t("unlocking"), () -> service.lock(report, account, lock), true,
+                        lock ? t("locked") : t("unlocked"), done),
+                this::hideOverlay)));
     }
 
     private void confirmSudo(Account account, boolean give) {
         String refusal = give ? null : Lockout.removingSudo(report, account);
         if (refusal != null) {
-            showOverlay(ConfirmCard.refusal("keep sudo", refusal, this::hideOverlay));
+            showOverlay(ConfirmCard.refusal(t("keep sudo"), refusal, this::hideOverlay));
             return;
         }
-        showOverlay(new ConfirmCard((give ? "give sudo to " : "take sudo from ") + account.name() + "?",
-                give ? account.name() + " can become root with its own password, and do anything on this server."
-                        : account.name() + " cannot become root any more. its next sign in shows it.",
-                account.name(), give ? "give sudo" : "take it away", true,
-                done -> act(give ? "giving sudo" : "taking sudo away", () -> service.sudo(report, account, give), true,
-                        account.name() + (give ? " can use sudo now" : " cannot use sudo any more"), done),
+        showOverlay(marked("sudo", new ConfirmCard(com.kubo.ui.Glyph.Kind.SHIELD, give ? t("give sudo to {0}?", account.name())
+                : t("take sudo from {0}?", account.name()),
+                "",
+                account.name(), give ? t("give sudo") : t("take it away"), true,
+                done -> act(give ? t("giving sudo") : t("taking sudo away"), () -> service.sudo(report, account, give),
+                        true, give ? t("sudo given") : t("sudo taken away"), done),
+                this::hideOverlay)));
+    }
+
+    /**
+     * Suspends an account after asking, with the account drawn as it will be: every way in stopped at it. What runs
+     * as it is ended too, unless the toggle is turned off.
+     */
+    private void confirmSuspend(Account account) {
+        String refusal = Lockout.suspending(report, account);
+        if (refusal != null) {
+            showOverlay(ConfirmCard.refusal(t("keep {0} open", account.name()), t(refusal), this::hideOverlay));
+            return;
+        }
+        com.kubo.model.users.Standing standing = report.standing(account.name());
+        AccountReach after = new AccountReach();
+        after.preview(report, account, standing.withExpiry(com.kubo.model.users.Standing.Expiry.SUSPENDED,
+                java.time.LocalDate.ofEpochDay(com.kubo.model.users.Standing.SUSPENDED_DAY)));
+        com.kubo.model.users.Activity activity = report.activity(account.name());
+        boolean live = report.activityKnown(account) && activity.running();
+        boolean[] end = {live};
+        ConfirmCard card = marked(t("account"), new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, t("suspend {0}?", account.name()),
+                t("nothing gets in, keys included"), null, t("suspend it"), true,
+                done -> act(t("suspending {0}", account.name()), () -> service.suspend(report, account, end[0]), true,
+                        t("{0} is suspended", account.name()), done), this::hideOverlay));
+        card.picture(after);
+        if (live) {
+            card.add(new com.kubo.ui.KuboCard.Toggles<>(List.of(new com.kubo.ui.KuboCard.Option<>("end",
+                    com.kubo.ui.Glyph.Kind.CROSS, t("end what runs"), activity.processes() == 1
+                    ? t("1 process") : t("{0} processes", activity.processes()), com.kubo.ui.KuboCard.RED)),
+                    List.of("end"), (value, on) -> end[0] = on));
+        }
+        card.add(com.kubo.ui.KuboCard.typedGuard(account.name(), card.primaryButton()));
+        showOverlay(card);
+    }
+
+    /** Lifts a suspension after asking, the account drawn as it will be: open again. */
+    private void confirmResume(Account account) {
+        com.kubo.model.users.Standing standing = report.standing(account.name());
+        AccountReach after = new AccountReach();
+        after.preview(report, account, standing.withExpiry(com.kubo.model.users.Standing.Expiry.NEVER, null));
+        ConfirmCard card = marked(t("account"), new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, t("let {0} in again?", account.name()), "",
+                null, t("let in"), false, done -> act(t("letting {0} in", account.name()),
+                () -> service.resume(report, account), true, t("{0} is open again", account.name()), done),
                 this::hideOverlay));
+        card.picture(after);
+        showOverlay(card);
+    }
+
+    /** Ends everything that runs as an account, after asking. */
+    private void confirmEndAll(Account account) {
+        if (account == null) {
+            return;
+        }
+        String refusal = Lockout.endingAll(report, account);
+        if (refusal != null) {
+            showOverlay(ConfirmCard.refusal(t("keep what runs"), t(refusal), this::hideOverlay));
+            return;
+        }
+        showOverlay(endAllCard(account, this::hideOverlay));
+    }
+
+    private ConfirmCard endAllCard(Account account, Runnable close) {
+        int count = report.activity(account.name()).processes();
+        ConfirmCard card = new ConfirmCard(com.kubo.ui.Glyph.Kind.CROSS, t("end everything {0} runs?",
+                account.name()), count == 1 ? t("1 process") : t("{0} processes", count), account.name(),
+                t("end them"), true, done -> act(t("ending what {0} runs", account.name()),
+                () -> service.endAll(report, account), true, t("nothing runs as {0} now", account.name()), trouble -> {
+                    done.accept(trouble);
+                    if (trouble == null) {
+                        close.run();
+                    }
+                }), close);
+        card.setMark(t("process"));
+        return card;
+    }
+
+    /** Ends one process, after asking. */
+    private void confirmEndProcess(Account account, com.kubo.model.users.Running.Process process) {
+        String refusal = Lockout.endingProcess(report, account, process);
+        if (refusal != null) {
+            showOverlay(ConfirmCard.refusal(t("keep it running"), t(refusal), this::hideOverlay));
+            return;
+        }
+        showOverlay(marked(t("process"), new ConfirmCard(com.kubo.ui.Glyph.Kind.CROSS, t("end {0}?",
+                AccountReach.shortCommand(process.command())), "pid " + process.pid(), null, t("end it"), true,
+                done -> act(t("ending {0}", process.pid()), () -> service.endProcess(report, account, process),
+                        !ownAccount(account), t("{0} ended", process.pid()), trouble -> {
+                            done.accept(trouble);
+                            if (trouble == null) {
+                                running = com.kubo.model.users.Running.NONE;
+                                sample();
+                            }
+                        }), this::hideOverlay)));
+    }
+
+    /** Gives a service the shell that refuses every session, after asking. */
+    private void confirmCloseShell(Account account) {
+        String nologin = report.tools().nologin();
+        String refusal = Lockout.shell(report, account, nologin);
+        if (refusal != null) {
+            showOverlay(ConfirmCard.refusal(t("keep its shell"), t(refusal), this::hideOverlay));
+            return;
+        }
+        showOverlay(marked(t("account"), new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, t("close the shell of {0}?", account.name()),
+                account.shellShown() + "  →  " + nologin, null, t("close it"), true,
+                done -> act(t("closing the shell of {0}", account.name()),
+                        () -> service.shell(report, account, nologin), true,
+                        t("{0} has no shell now", account.name()), done), this::hideOverlay)));
+    }
+
+    /** What sudo does for an account, drawn and changed. */
+    private void showSudo(Account account) {
+        if (account == null || account.root()) {
+            return;
+        }
+        showOverlay(sudoCard(account, this::hideOverlay));
+    }
+
+    /** @param close puts the card away: the whole overlay, or only what lies over the groups. */
+    private SudoCard sudoCard(Account account, Runnable close) {
+        return new SudoCard(report, account, close, (everything, rule, done) -> withRoot(() ->
+                worker.execute(() -> {
+                    String trouble = null;
+                    try {
+                        if (everything != null) {
+                            CommandEntry entry = service.sudo(report, account, everything);
+                            trouble = entry.success() ? null : problem(entry);
+                        }
+                        if (trouble == null && rule != null) {
+                            CommandEntry entry = service.writeSudo(report, account, rule);
+                            trouble = entry.success() ? null : problem(entry);
+                        }
+                    } catch (RuntimeException e) {
+                        trouble = reason(e);
+                    }
+                    String outcome = trouble;
+                    Platform.runLater(() -> {
+                        done.accept(outcome);
+                        if (outcome == null) {
+                            close.run();
+                            say(true, t("sudo of {0} written", account.name()));
+                            refresh();
+                        }
+                    });
+                })));
     }
 
     /** One change, as root when it needs to be; the card that asked is told how it went. */
@@ -1151,7 +1769,7 @@ public final class UsersScope extends StackPane {
             return;
         }
         if (!service.rootPossible()) {
-            say(false, "this needs root, and this account cannot become root on this server");
+            say(false, t("needs root"));
             return;
         }
         if (service.needsPassword() && rootSession != null) {
@@ -1165,15 +1783,15 @@ public final class UsersScope extends StackPane {
         action.run();
     }
 
-    private BiConsumer<Privilege.Command, Consumer<Boolean>> verification() {
+    private BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verification() {
         return (command, done) -> {
             if (service == null || worker.isShutdown()) {
-                done.accept(false);
+                done.accept(null);
                 return;
             }
             worker.execute(() -> {
                 CommandEntry entry = service.verify(command);
-                Platform.runLater(() -> done.accept(entry.success()));
+                Platform.runLater(() -> done.accept(entry));
             });
         };
     }
@@ -1191,28 +1809,48 @@ public final class UsersScope extends StackPane {
         hideMenu();
         List<MenuItem> items = new ArrayList<>();
         if (canChangeKeys(account)) {
-            items.add(item("add a key…", () -> showAddKey(account)));
+            items.add(item(t("add a key…"), () -> showAddKey(account)));
         }
         if (canRoot() && account.password() == Account.Password.LOCKED) {
-            items.add(item("unlock its password…", () -> confirmLock(account, false)));
+            items.add(item(t("unlock its password…"), () -> confirmLock(account, false)));
         } else if (canRoot() && Lockout.locking(report, account) == null
                 && (account.password() == Account.Password.SET || account.password() == Account.Password.EMPTY)) {
-            items.add(item("lock its password…", () -> confirmLock(account, true)));
+            items.add(item(t("lock its password…"), () -> confirmLock(account, true)));
         }
         if (canRoot() && !account.root() && !report.sudoGroup().isEmpty()) {
             if (account.sudo() && Lockout.removingSudo(report, account) == null) {
-                MenuItem take = item("take sudo away…", () -> confirmSudo(account, false));
+                MenuItem take = item(t("take sudo away…"), () -> confirmSudo(account, false));
                 take.getStyleClass().add("redis-menu-danger");
                 items.add(take);
             } else if (!account.sudo() && account.canSignIn()) {
-                items.add(item("give sudo…", () -> confirmSudo(account, true)));
+                items.add(item(t("give sudo…"), () -> confirmSudo(account, true)));
+            }
+        }
+        if (canRoot() && !account.root()) {
+            items.add(item(t("sudo…"), () -> showSudo(account)));
+            if (report.standing(account.name()).expiry() == com.kubo.model.users.Standing.Expiry.SUSPENDED) {
+                items.add(item(t("let in again…"), () -> confirmResume(account)));
+            } else if (Lockout.suspending(report, account) == null) {
+                MenuItem suspend = item(t("suspend…"), () -> confirmSuspend(account));
+                suspend.getStyleClass().add("redis-menu-danger");
+                items.add(suspend);
+            }
+            if (report.activityKnown(account) && report.activity(account.name()).running()
+                    && Lockout.endingAll(report, account) == null) {
+                MenuItem end = item(t("end what it runs…"), () -> confirmEndAll(account));
+                end.getStyleClass().add("redis-menu-danger");
+                items.add(end);
+            }
+            if (report.service(account) && account.canSignIn() && !report.tools().nologin().isEmpty()) {
+                items.add(item(t("close its shell…"), () -> confirmCloseShell(account)));
             }
         }
         if (canRoot()) {
-            items.add(item("settings…", () -> showSettings(account)));
+            items.add(item(t("settings…"), () -> showSettings(account)));
         }
         items.add(new SeparatorMenuItem());
-        items.add(item("its sign ins", () -> showFailed(false)));
+        items.add(item(t("its sign ins"), () -> showTab(Showing.SIGN_INS)));
+        items.add(item(t("its processes"), () -> showTab(Showing.PROCESSES)));
         ContextMenu shown = new ContextMenu(items.toArray(new MenuItem[0]));
         shown.getStyleClass().add("redis-context-menu");
         shown.setAutoHide(true);
@@ -1257,7 +1895,13 @@ public final class UsersScope extends StackPane {
     }
 
     private String stamp(Instant at) {
-        return LocalDateTime.ofInstant(at, report.offset()).format(WHEN).toLowerCase(Locale.ROOT);
+        return LocalDateTime.ofInstant(at, report.offset()).format(WHEN).toLowerCase(Locale.ROOT).replace(".", "");
+    }
+
+    /** A confirmation with the word its head block says, rather than the one its sign gives. */
+    private static ConfirmCard marked(String word, ConfirmCard card) {
+        card.setMark(word);
+        return card;
     }
 
     private void showOverlay(Region card) {
@@ -1292,33 +1936,6 @@ public final class UsersScope extends StackPane {
             getChildren().remove(topOverlay);
             topOverlay = null;
         }
-    }
-
-    private static Label key(String text) {
-        Label name = new Label(text);
-        name.getStyleClass().add("fetch-key");
-        name.setMinWidth(66);
-        return name;
-    }
-
-    private static HBox fact(String key, String value, String style) {
-        return fact(key, value, style, null);
-    }
-
-    private static HBox fact(String key, String value, String style, Node trailing) {
-        Label text = new Label(value);
-        text.getStyleClass().add(style);
-        text.setWrapText(true);
-        text.setMinWidth(0);
-        text.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(text, Priority.ALWAYS);
-        HBox row = new HBox(10, key(key), text);
-        row.setAlignment(Pos.TOP_LEFT);
-        if (trailing != null) {
-            trailing.getStyleClass().add("apps-inline");
-            row.getChildren().add(trailing);
-        }
-        return row;
     }
 
     static Button action(String text, EventHandler<ActionEvent> handler) {
@@ -1367,14 +1984,9 @@ public final class UsersScope extends StackPane {
         node.setManaged(false);
     }
 
-    private static String hex(Color colour) {
-        return String.format("#%02x%02x%02x", (int) Math.round(colour.getRed() * 255),
-                (int) Math.round(colour.getGreen() * 255), (int) Math.round(colour.getBlue() * 255));
-    }
-
     private static String problem(CommandEntry entry) {
         String text = entry.error().isBlank() ? entry.output() : entry.error();
-        return text == null || text.isBlank() ? "it failed without saying why"
+        return text == null || text.isBlank() ? "failed"
                 : text.strip().lines().findFirst().orElse("it failed");
     }
 
@@ -1395,15 +2007,71 @@ public final class UsersScope extends StackPane {
         showFailed(true);
     }
 
+    /** Only for the previews: the processes tab, with a sample as the server would give it. */
+    void processesForPreview(String sample) {
+        showing = Showing.PROCESSES;
+        running = com.kubo.users.UserCommands.running(sample);
+        runningOf = board.chosen() == null ? "" : board.chosen().name();
+        paintTabs();
+        fillLines();
+    }
+
+    void sudoForPreview(String name, String added) {
+        SudoCard card = sudoCard(report.account(name), this::hideOverlay);
+        if (added != null) {
+            card.addForPreview(added);
+        }
+        card.flowForPreview().freeze(1.2);
+        showOverlay(card);
+    }
+
+    void suspendForPreview(String name) {
+        confirmSuspend(report.account(name));
+    }
+
+    void leaveForPreview(String name, String group) {
+        confirmLeave(report.account(name), report.group(group));
+    }
+
+    AccountReach reachForPreview() {
+        return reachMap;
+    }
+
     UsersBoard board() {
         return board;
     }
 
     void addKeyForPreview(String name, String text, java.util.List<com.kubo.keys.KeyRing.Entry> mine) {
-        Account account = report.account(name);
-        AddKeyCard card = new AddKeyCard(account, mine, this::hideOverlay, key -> { });
+        AddKeyCard card = previewKeyCard(name, mine);
         card.fillForPreview(text);
+        card.routeForPreview().freeze(1.3);
         showOverlay(card);
+    }
+
+    /** Only for the previews: a new key, kept by Kubo, or written to a folder with or without a passphrase. */
+    void makeKeyForPreview(String name, String folder, boolean locked) {
+        AddKeyCard card = previewKeyCard(name, java.util.List.of());
+        if (folder != null) {
+            card.folderForPreview(folder, locked);
+        }
+        card.routeForPreview().freeze(1.3);
+        showOverlay(card);
+    }
+
+    private AddKeyCard previewKeyCard(String name, java.util.List<com.kubo.keys.KeyRing.Entry> mine) {
+        return new AddKeyCard(report.account(name), mine,
+                new AddKeyCard.Context("203.0.113.10", true, report.sshd(), report.standing(name)),
+                this::hideOverlay,
+                new AddKeyCard.Hands() {
+                    @Override
+                    public void add(String publicLine) {
+                    }
+
+                    @Override
+                    public void make(AddKeyCard.Making making) {
+                        AddKeyCard.wipe(making.passphrase());
+                    }
+                });
     }
 
     void settingsForPreview(String name) {
@@ -1416,10 +2084,18 @@ public final class UsersScope extends StackPane {
 
     void passwordsForPreview() {
         List<String> without = report.withoutKeys().stream().map(Account::name).toList();
-        showOverlay(new ConfirmCard("keys only?", "only a key will sign in from then on. guessing a password stops "
-                + "working for everybody." + (without.isEmpty() ? "" : " " + String.join(", ", without)
-                + (without.size() == 1 ? " has" : " have") + " no key and will not get in.")
-                + " the sessions open now stay open.", "keys only", "keys only", true, done -> { },
-                this::hideOverlay));
+        SshDoor door = door(false, report.sshd().rootLogin());
+        door.freeze(1.4);
+        showOverlay(pictured(marked("ssh", new ConfirmCard(com.kubo.ui.Glyph.Kind.LOCK, t("keys only?"), without.isEmpty() ? "" : t("no key: {0}",
+                String.join(", ", without)), t("keys only"), t("keys only"), true, done -> { }, this::hideOverlay)), door));
+    }
+
+    void rootForPreview() {
+        com.kubo.ui.KuboCard card = rootCard();
+        if (card.pinnedPicture() instanceof SshDoor door) {
+            door.show(report.sshd().passwordsAccepted(), "yes");
+            door.freeze(1.4);
+        }
+        showOverlay(card);
     }
 }

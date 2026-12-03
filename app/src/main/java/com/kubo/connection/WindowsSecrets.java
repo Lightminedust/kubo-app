@@ -38,8 +38,7 @@ public final class WindowsSecrets implements SessionStore.Protection {
 
     @Override
     public String explanation() {
-        return t("Encrypted by Windows for your account only (DPAPI). Anyone using your open Windows session "
-                + "could connect with it.");
+        return t("Encrypted by Windows for your account (DPAPI).");
     }
 
     @Override

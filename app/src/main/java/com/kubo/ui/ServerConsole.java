@@ -149,9 +149,6 @@ public final class ServerConsole extends VBox {
         shellTab.setOnAction(event -> show(Page.SHELL));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        hint.setTooltip(new javafx.scene.control.Tooltip(
-                "Logs list this screen's commands, without their output. Open LOGS for the full session.\n"
-                        + "The shell accepts commands and replies to interactive prompts."));
         hint.setMinWidth(0);
         title.setMinWidth(Region.USE_PREF_SIZE);
         fold.setOnAction(event -> setCollapsed(!collapsed));
@@ -169,7 +166,7 @@ public final class ServerConsole extends VBox {
         });
 
         input.getStyleClass().add("prompt-input");
-        input.setPromptText("run a command on the server");
+        input.setPromptText("command");
         input.setOnAction(event -> run());
         // A filter, not a handler: it has to run before the one below, which silences the keys while a
         // command is running, and it has to be on both fields.
@@ -223,7 +220,6 @@ public final class ServerConsole extends VBox {
         stop.setFocusTraversable(false);
         stop.setVisible(false);
         stop.setManaged(false);
-        stop.setTooltip(new javafx.scene.control.Tooltip("Sends Control-C, the way a terminal does"));
         stop.setOnAction(event -> {
             SshConnection.Live running = live;
             if (running != null) {
@@ -247,8 +243,6 @@ public final class ServerConsole extends VBox {
 
         VBox.setVgrow(pages, Priority.ALWAYS);
         getChildren().addAll(grip, header, pages, inputRow);
-        logOutput.append("every command this screen sends appears here as it happens", "prompt-meta");
-        shellOutput.append("type a command to run it on the server", "prompt-meta");
 
         stopListening = commands == null ? () -> {
         } : commands.addLoggedListener(logged -> {
@@ -370,7 +364,7 @@ public final class ServerConsole extends VBox {
         shellTab.getStyleClass().remove("mode-toggle-active");
         (page == Page.LOGS ? logsTab : shellTab).getStyleClass().add("mode-toggle-active");
         title.setText(page == Page.LOGS ? activity : "this server");
-        hint.setText(page == Page.LOGS ? "commands · exit · duration" : "enter to run  ·  ↑↓ history");
+        hint.setText("");
         logOutput.setVisible(page == Page.LOGS);
         logOutput.setManaged(page == Page.LOGS);
         shellOutput.setVisible(page == Page.SHELL);
@@ -492,7 +486,7 @@ public final class ServerConsole extends VBox {
                 live = null;
                 working(false);
                 if (result == null) {
-                    shellOutput.append("KUBO COULD NOT RUN THAT.", "prompt-error");
+                    shellOutput.append("FAILED.", "prompt-error");
                 } else {
                     shellOutput.append("exit " + result.exitCode() + "  \u00b7  "
                                     + result.duration().toMillis() + " ms",
@@ -580,14 +574,14 @@ public final class ServerConsole extends VBox {
         reveal.setVisible(busy);
         reveal.setManaged(busy);
         if (!busy) {
-            input.setPromptText("run a command on the server");
+            input.setPromptText("command");
             hidden.setPromptText("");
         } else if (open) {
             input.setPromptText("answer it");
-            hidden.setPromptText("answer it, nothing is shown");
+            hidden.setPromptText("hidden");
         } else {
-            input.setPromptText("it is running, nothing is being asked");
-            hidden.setPromptText("it is running, nothing is being asked");
+            input.setPromptText("running");
+            hidden.setPromptText("running");
         }
         if (open && !was) {
             focusField();
@@ -631,19 +625,18 @@ public final class ServerConsole extends VBox {
             return;
         }
         if (call.paths().isEmpty()) {
-            shellOutput.append("KUBO EDIT OPENS A FILE. NAME ONE: " + call.program() + " /etc/hosts",
+            shellOutput.append(call.program() + " /etc/hosts",
                     "prompt-meta");
             shellOutput.follow();
             return;
         }
         if (call.paths().size() > 1) {
-            shellOutput.append("ONE FILE AT A TIME. OPENING " + call.paths().get(0), "prompt-meta");
+            shellOutput.append("OPENING " + call.paths().get(0), "prompt-meta");
         }
         if (call.asRoot() && (root == null || !root.isElevated())) {
             // Said once, and it does not stop the file opening: plenty of them are readable either way, and
             // finding out on the save is worse than being told now.
-            shellOutput.append("ROOT IS THE SWITCH ON THIS SCREEN, NOT THE WORD SUDO. WITHOUT IT THIS SAVES "
-                    + "ONLY WHAT YOU CAN ALREADY WRITE.", "prompt-meta");
+            shellOutput.append("TURN ROOT ON TO SAVE AS ROOT.", "prompt-meta");
         }
         String wanted = call.paths().get(0);
         shellOutput.follow();
@@ -688,7 +681,7 @@ public final class ServerConsole extends VBox {
      */
     private void openStream(String typed, com.kubo.model.shell.StreamCall call) {
         shellOutput.append(CLOCK.format(Instant.now()) + "  $ " + typed, "shell-sent");
-        shellOutput.append("IT FOLLOWS A LOG, SO IT OPENED IN ITS OWN WINDOW. CLOSING THAT STOPS IT.",
+        shellOutput.append("OPENED IN ITS OWN WINDOW.",
                 "prompt-meta");
         shellOutput.follow();
         com.kubo.ui.logs.StreamWindow window = streams.get(call.command());
@@ -702,10 +695,7 @@ public final class ServerConsole extends VBox {
     /** Sends a command whose output is a drawn table to the table Kubo draws itself. */
     private void openTable(String typed, com.kubo.model.shell.TableCall call) {
         shellOutput.append(CLOCK.format(Instant.now()) + "  $ " + typed, "shell-sent");
-        shellOutput.append(call.kind() == com.kubo.model.shell.TableCall.Kind.PROCESSES
-                        ? "IT DRAWS A SCREEN, SO KUBO ASKED PS THE SAME QUESTION AND DREW THE ANSWER."
-                        : "READ AS DATA RATHER THAN AS A DRAWING, IN ITS OWN WINDOW.",
-                "prompt-meta");
+        shellOutput.append("OPENED IN ITS OWN WINDOW.", "prompt-meta");
         shellOutput.follow();
         if (call.kind() == com.kubo.model.shell.TableCall.Kind.PM2) {
             if (processes == null || !processes.isShowing()) {
@@ -770,13 +760,12 @@ public final class ServerConsole extends VBox {
         String folder = shellFolder;
         if (!wanted.startsWith("/") && !wanted.startsWith("~") && (folder == null || folder.startsWith("~"))) {
             shellOutput.append(CLOCK.format(Instant.now()) + "  $ " + command, "shell-sent");
-            shellOutput.append("KUBO CANNOT SEE WHERE THIS SHELL IS. GIVE THE WHOLE PATH, OR LEAVE THE SHELL "
-                    + "AND TYPE IT HERE.", "prompt-meta");
+            shellOutput.append("GIVE THE FULL PATH.", "prompt-meta");
             shellOutput.follow();
             return true;
         }
         shellOutput.append(CLOCK.format(Instant.now()) + "  $ " + command, "shell-sent");
-        shellOutput.append("IT DRAWS A SCREEN, SO KUBO OPENED THE FILE INSTEAD.", "prompt-meta");
+        shellOutput.append("OPENED IN THE EDITOR.", "prompt-meta");
         shellOutput.follow();
         openFile(com.kubo.model.shell.EditorCall.resolve(wanted, folder));
         return true;

@@ -7,6 +7,7 @@ import com.kubo.model.services.Dependencies;
 import com.kubo.model.services.Resource;
 import com.kubo.model.services.Signal;
 import com.kubo.model.services.ServiceUnit;
+import com.kubo.model.services.UnitFacts;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -61,12 +62,12 @@ public final class ServiceCommands {
     }
 
     /**
-     * What each of several units requires, wants, and starts after. Only the relations that are services
-     * themselves are of any use on the map: the targets, sockets and mounts around them are systemd's own
-     * plumbing, and they would bury the few links a person is actually looking for.
+     * What each of several units requires, wants, and starts after, where its file is and what memory it holds.
+     * Only the relations that are services themselves are of any use on the map: the targets, sockets and mounts
+     * around them are systemd's own plumbing, and they would bury the few links a person is actually looking for.
      */
     public static String relations(List<String> units) {
-        return properties(units, "Id", "Requires", "Wants", "After");
+        return properties(units, "Id", "Requires", "Wants", "After", "FragmentPath", "MemoryCurrent");
     }
 
     private static String properties(List<String> units, String... names) {
@@ -382,6 +383,29 @@ public final class ServiceCommands {
             needs.put(id, List.copyOf(mine));
         }
         return Dependencies.of(needs);
+    }
+
+    /** Where the file of each unit is and what memory it holds, from the same answer. */
+    public static Map<String, UnitFacts> parseFacts(String output) {
+        Map<String, UnitFacts> facts = new LinkedHashMap<>();
+        for (Map<String, String> block : parseBlocks(output)) {
+            String id = block.get("Id");
+            if (id != null) {
+                facts.put(id.trim(), new UnitFacts(block.getOrDefault("FragmentPath", "").trim(),
+                        memory(block.getOrDefault("MemoryCurrent", ""))));
+            }
+        }
+        return facts;
+    }
+
+    /** systemd answers the largest number it has, or "[not set]", for what it does not count. */
+    private static long memory(String value) {
+        try {
+            long bytes = Long.parseLong(value.trim());
+            return bytes < 0 || bytes > 1L << 50 ? -1 : bytes;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     /**

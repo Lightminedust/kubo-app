@@ -54,8 +54,7 @@ public final class CommandPrompt extends VBox {
 
     private static final double MIN_EXPANDED = 140;
 
-    private final Label hint = new Label(t("every command sent from this window is listed  ·  yours show their output  ·  "
-            + "non-interactive, 15 s max  ·  ↑↓ history  ·  ctrl+l clear"));
+    private final Label hint = new Label(t("↑↓ history  ·  ctrl+l clear"));
     private final Label lastLine = new Label();
     private final Button sizeButton = new Button();
     private final Region grip = new Region();
@@ -115,7 +114,7 @@ public final class CommandPrompt extends VBox {
         Label promptSign = new Label("$");
         promptSign.getStyleClass().add("prompt-sign");
         input.getStyleClass().add("prompt-input");
-        input.setPromptText(t("type a command and press Enter"));
+        input.setPromptText(t("command"));
         HBox.setHgrow(input, Priority.ALWAYS);
         HBox inputRow = new HBox(10, promptSign, input);
         inputRow.setAlignment(Pos.CENTER_LEFT);

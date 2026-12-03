@@ -76,14 +76,20 @@ public final class UserCommands {
             "echo '@@allgroups'; getent group;",
             "echo '@@shells'; grep -v '^#' /etc/shells 2>/dev/null;",
             "echo '@@group'; getent group sudo wheel admin docker 2>/dev/null;",
-            "echo '@@shadow'; getent shadow 2>/dev/null | awk -F: '{ print $1 \":\" substr($2, 1, 1) }';",
+            // Of each shadow entry: the first character of the hash, never the hash, and the day the account
+            // expires, in days since 1970.
+            "echo '@@shadow'; getent shadow 2>/dev/null | awk -F: '{ print $1 \":\" substr($2, 1, 1) \":\" $8 }';",
+            // Where people's accounts start and end: below is the system's.
+            "echo '@@uids'; awk '$1 == \"UID_MIN\" || $1 == \"UID_MAX\" { print $1, $2 }' /etc/login.defs"
+                    + " 2>/dev/null;",
+            // Every account's keys, services included: a key opens tunnels even where the shell is nologin.
             "echo '@@keys'; getent passwd | while IFS=: read -r u x uid gid g home shell; do",
-            "if [ \"$uid\" = 0 ] || { [ \"$uid\" -ge 1000 ] && [ \"$uid\" -lt 65534 ]; }; then",
             "f=\"$home/.ssh/authorized_keys\";",
             "if [ -r \"$f\" ]; then echo \"@@@ $u\"; cat \"$f\"; echo; elif [ -e \"$f\" ]; then echo \"@@! $u\"; fi;",
-            "fi; done;",
+            "done;",
             "echo '@@sshd'; sshd -T 2>/dev/null | grep -iE '^(port|permitrootlogin|passwordauthentication|"
-                    + "pubkeyauthentication|kbdinteractiveauthentication|challengeresponseauthentication) ';",
+                    + "pubkeyauthentication|kbdinteractiveauthentication|challengeresponseauthentication|"
+                    + "permitemptypasswords|allowtcpforwarding) ';",
             "echo '@@include'; grep -iE '^[[:space:]]*Include[[:space:]].*sshd_config\\.d' /etc/ssh/sshd_config "
                     + "2>/dev/null;",
             "echo '@@kubo'; cat " + KUBO_SSHD + " 2>/dev/null;",
@@ -98,6 +104,28 @@ public final class UserCommands {
             "if [ -n \"$j\" ]; then printf '%s\\n' \"$j\"; else for f in /var/log/auth.log /var/log/secure; do"
                     + " [ -r \"$f\" ] && grep -hE 'sshd(-session)?\\[' \"$f\" | grep -E '" + SSH_EVENTS
                     + "' | tail -n 6000; done; fi;",
+            // What sudo lets each account do, and whether it asks first: root reads it with sudo -l, which also
+            // sees the rules written straight into sudoers, not only the sudo group.
+            "echo '@@sudo'; if [ \"$(id -u)\" = 0 ] && command -v sudo >/dev/null 2>&1; then getent passwd |"
+                    + " while IFS=: read -r u x uid rest; do if [ \"$uid\" != 0 ];"
+                    + " then echo \"@@@ $u\"; LC_ALL=C sudo -n -l -U \"$u\" </dev/null 2>&1 |"
+                    + " sed -n '/may run the following/,$p;/not allowed/p'; fi; done; fi;",
+            // Where each rule is written, so one without a password can be traced to its file, and Kubo's own
+            // files read back: every line that is not a comment, with its file.
+            "echo '@@sudoers'; if [ \"$(id -u)\" = 0 ]; then for f in /etc/sudoers /etc/sudoers.d/*; do"
+                    + " [ -f \"$f\" ] && grep -HE '^[[:space:]]*[^#[:space:]]' \"$f\" 2>/dev/null; done; fi;",
+            // What runs as each account, from /proc: kernel threads have no memory and are left out. The groups
+            // a process holds are the ones it started with.
+            "echo '@@procs'; cat /proc/[0-9]*/status 2>/dev/null | awk '"
+                    + "/^Name:/ { if (p != \"\" && r != \"\") print p, u, r, (g == \"\" ? \"-\" : g);"
+                    + " p = \"\"; u = \"\"; r = \"\"; g = \"\" }"
+                    + " /^Pid:/ { p = $2 } /^Uid:/ { u = $3 } /^VmRSS:/ { r = $2 }"
+                    + " /^Groups:/ { g = \"\"; for (i = 2; i <= NF; i++) g = g (i > 2 ? \",\" : \"\") $i }"
+                    + " END { if (p != \"\" && r != \"\") print p, u, r, (g == \"\" ? \"-\" : g) }';",
+            "echo '@@hidepid'; if [ \"$(id -u)\" != 0 ] && grep -qE '^proc /proc proc .*hidepid=([1-9]|invisible|"
+                    + "noaccess|ptraceable)' /proc/mounts 2>/dev/null; then echo hidden; fi;",
+            "echo '@@tools'; echo \"systemctl $(command -v systemctl)\"; echo \"nologin $(command -v nologin"
+                    + " || ls /usr/sbin/nologin /sbin/nologin 2>/dev/null | head -n 1)\";",
             "echo '@@last'; LC_ALL=C last -F -w -n 300 2>/dev/null;",
             "echo '@@lastb'; LC_ALL=C lastb -F -w -n 400 2>/dev/null || echo '@@closed';",
             "echo '@@end'");
@@ -220,7 +248,8 @@ public final class UserCommands {
             if (colon <= 0) {
                 continue;
             }
-            String first = line.substring(colon + 1).strip();
+            String[] fields = line.split(":", -1);
+            String first = fields.length > 1 ? fields[1].strip() : "";
             states.put(line.substring(0, colon), first.isEmpty() ? Account.Password.EMPTY
                     : first.equals("!") || first.equals("*") ? Account.Password.LOCKED : Account.Password.SET);
         }
@@ -228,10 +257,295 @@ public final class UserCommands {
     }
 
     /**
-     * The accounts people sign in with: root, and every account from uid 1000 up to the one before nobody,
-     * with its groups, its password state and its keys.
+     * What root read of each account: the day it expires, from its shadow entry, and what sudo lets it do. Empty
+     * when the shadow entries were not readable, which is when nothing here is known.
+     *
+     * @param today the server's own day, which says whether a day has passed
+     */
+    public static Map<String, com.kubo.model.users.Standing> standings(String output, java.time.LocalDate today) {
+        Map<String, com.kubo.model.users.Standing> standings = new HashMap<>();
+        for (String line : section(output, "shadow").split("\\R")) {
+            String[] fields = line.strip().split(":", -1);
+            if (fields.length < 3 || fields[0].isEmpty()) {
+                continue;
+            }
+            com.kubo.model.users.Standing.Expiry expiry = com.kubo.model.users.Standing.Expiry.NEVER;
+            java.time.LocalDate day = null;
+            String written = fields[2].strip();
+            if (!written.isEmpty()) {
+                try {
+                    long number = Long.parseLong(written);
+                    day = java.time.LocalDate.ofEpochDay(number);
+                    expiry = number >= 0 && number <= com.kubo.model.users.Standing.SUSPENDED_DAY
+                            ? com.kubo.model.users.Standing.Expiry.SUSPENDED
+                            : day.isAfter(today) ? com.kubo.model.users.Standing.Expiry.ON
+                            : com.kubo.model.users.Standing.Expiry.EXPIRED;
+                } catch (RuntimeException notADay) {
+                    expiry = com.kubo.model.users.Standing.Expiry.UNKNOWN;
+                }
+            }
+            standings.put(fields[0], com.kubo.model.users.Standing.UNKNOWN.withExpiry(expiry, day));
+        }
+        sudoRules(output).forEach((user, rule) -> standings.merge(user, rule,
+                (known, read) -> known.withSudo(read.sudo(), read.freeCommands(), read.asksAll())));
+        Map<String, List<String>> files = sudoers(output);
+        if (!files.isEmpty()) {
+            List<com.kubo.model.users.Group> groups = allGroups(output);
+            for (Account account : everyone(output)) {
+                List<String> mine = new ArrayList<>();
+                for (com.kubo.model.users.Group group : groups) {
+                    if (group.members().contains(account.name()) || group.gid() == account.gid()) {
+                        mine.add("%" + group.name());
+                    }
+                }
+                List<String> freeIn = new ArrayList<>();
+                files.forEach((file, lines) -> {
+                    for (String line : lines) {
+                        String first = line.strip().split("\\s+")[0];
+                        if ((first.equals(account.name()) || mine.contains(first)) && line.contains("NOPASSWD")
+                                && !freeIn.contains(file)) {
+                            freeIn.add(file);
+                        }
+                    }
+                });
+                com.kubo.model.users.SudoFile own = com.kubo.model.users.SudoFile.parse(
+                        files.getOrDefault(com.kubo.model.users.SudoFile.pathFor(account.name()), List.of()),
+                        account.name());
+                if (!freeIn.isEmpty() || own.any()) {
+                    com.kubo.model.users.Standing known = standings.getOrDefault(account.name(),
+                            com.kubo.model.users.Standing.UNKNOWN);
+                    standings.put(account.name(), known.withSources(freeIn, own));
+                }
+            }
+        }
+        return standings;
+    }
+
+    /** The lines of every sudoers file root read, by file, comments left out. */
+    static Map<String, List<String>> sudoers(String output) {
+        Map<String, List<String>> files = new LinkedHashMap<>();
+        for (String line : section(output, "sudoers").split("\\R")) {
+            int colon = line.indexOf(':');
+            if (colon <= 0 || !line.startsWith("/")) {
+                continue;
+            }
+            files.computeIfAbsent(line.substring(0, colon), file -> new ArrayList<>()).add(line.substring(colon + 1));
+        }
+        return files;
+    }
+
+    /**
+     * What runs as each account, from the lines {@code /proc/PID/status} gave: the process, its effective uid, its
+     * resident memory and the groups it holds.
+     */
+    public static Map<String, com.kubo.model.users.Activity> activity(String output) {
+        Map<Integer, String> names = new HashMap<>();
+        for (Account account : everyone(output)) {
+            names.putIfAbsent(account.uid(), account.name());
+        }
+        Map<String, int[]> counts = new HashMap<>();
+        Map<String, long[]> memory = new HashMap<>();
+        Map<String, Set<Integer>> held = new HashMap<>();
+        for (String line : section(output, "procs").split("\\R")) {
+            String[] parts = line.strip().split("\\s+");
+            if (parts.length < 3) {
+                continue;
+            }
+            try {
+                String name = names.get(Integer.parseInt(parts[1]));
+                if (name == null) {
+                    continue;
+                }
+                long kb = Long.parseLong(parts[2]);
+                Set<Integer> gids = new HashSet<>();
+                if (parts.length > 3 && !parts[3].equals("-")) {
+                    for (String gid : parts[3].split(",")) {
+                        gids.add(Integer.parseInt(gid));
+                    }
+                }
+                counts.computeIfAbsent(name, key -> new int[1])[0]++;
+                memory.computeIfAbsent(name, key -> new long[1])[0] += kb;
+                held.computeIfAbsent(name, key -> new HashSet<>()).addAll(gids);
+            } catch (NumberFormatException ignored) {
+                // A line cut short by a process that ended while it was read.
+            }
+        }
+        Map<String, com.kubo.model.users.Activity> activity = new HashMap<>();
+        counts.forEach((name, count) -> activity.put(name, new com.kubo.model.users.Activity(count[0],
+                memory.get(name)[0], held.get(name))));
+        return activity;
+    }
+
+    /** False when /proc hides the other accounts' processes from the one reading, or nothing was read. */
+    public static boolean activityRead(String output) {
+        return !section(output, "hidepid").contains("hidden") && output.contains("@@procs");
+    }
+
+    /** Where systemctl and nologin are, as the server found them. */
+    public static com.kubo.model.users.UsersReport.Tools tools(String output) {
+        String systemctl = "";
+        String nologin = "";
+        for (String line : section(output, "tools").split("\\R")) {
+            String[] parts = line.strip().split("\\s+", 2);
+            if (parts.length == 2 && SHELL.matcher(parts[1]).matches()) {
+                if (parts[0].equals("systemctl")) {
+                    systemctl = parts[1];
+                } else if (parts[0].equals("nologin")) {
+                    nologin = parts[1];
+                }
+            }
+        }
+        return new com.kubo.model.users.UsersReport.Tools(systemctl, nologin);
+    }
+
+    /**
+     * What {@code sudo -l -U} said of each account, read as root: nothing allowed, allowed after its password,
+     * or some commands, or all of them, without one.
+     */
+    static Map<String, com.kubo.model.users.Standing> sudoRules(String output) {
+        Map<String, com.kubo.model.users.Standing> rules = new HashMap<>();
+        String user = null;
+        boolean allowed = false;
+        boolean free = false;
+        boolean everything = false;
+        boolean asksAll = false;
+        List<String> commands = new ArrayList<>();
+        for (String line : (section(output, "sudo") + "@@@ \n").split("\\R")) {
+            if (line.startsWith("@@@ ")) {
+                if (user != null) {
+                    com.kubo.model.users.Standing.Sudo sudo = !allowed ? com.kubo.model.users.Standing.Sudo.NONE
+                            : everything ? com.kubo.model.users.Standing.Sudo.FREE_ALL
+                            : free ? com.kubo.model.users.Standing.Sudo.FREE_SOME
+                            : com.kubo.model.users.Standing.Sudo.ASKS;
+                    rules.put(user, com.kubo.model.users.Standing.UNKNOWN.withSudo(sudo,
+                            sudo == com.kubo.model.users.Standing.Sudo.FREE_ALL ? List.of("ALL") : commands,
+                            asksAll || sudo == com.kubo.model.users.Standing.Sudo.ASKS));
+                }
+                user = line.substring(4).strip();
+                user = user.isEmpty() ? null : user;
+                allowed = false;
+                free = false;
+                everything = false;
+                asksAll = false;
+                commands = new ArrayList<>();
+                continue;
+            }
+            String text = line.strip();
+            if (user == null || !text.startsWith("(")) {
+                continue;
+            }
+            // "(ALL : ALL) ALL", "(ALL) NOPASSWD: /usr/bin/systemctl restart nginx, /usr/bin/journalctl"
+            allowed = true;
+            int close = text.indexOf(')');
+            String rest = close < 0 ? "" : text.substring(close + 1).strip();
+            boolean noPassword = false;
+            Matcher tag = Pattern.compile("^([A-Z_]+):\\s*").matcher(rest);
+            while (tag.find()) {
+                noPassword |= tag.group(1).equals("NOPASSWD");
+                rest = rest.substring(tag.end());
+                tag = Pattern.compile("^([A-Z_]+):\\s*").matcher(rest);
+            }
+            if (!noPassword) {
+                for (String command : rest.split(",\\s*")) {
+                    asksAll |= command.strip().equals("ALL");
+                }
+                continue;
+            }
+            free = true;
+            for (String command : rest.split(",\\s*")) {
+                String one = command.strip();
+                if (one.equals("ALL")) {
+                    everything = true;
+                } else if (!one.isEmpty() && !commands.contains(one)) {
+                    commands.add(one);
+                }
+            }
+        }
+        return rules;
+    }
+
+    /** Sets the day an account stops signing in, or, with no day, takes the end away. */
+    public static String expire(String user, java.time.LocalDate day) {
+        return "chage -E " + (day == null ? "-1" : ShellQuote.quote(day.toString())) + " "
+                + ShellQuote.quote(checkedUser(user));
+    }
+
+    /** Where Kubo puts the home folders it archives before deleting an account: root alone reads it. */
+    public static final String ARCHIVES = "/var/backups/kubo";
+
+    private static final Pattern STAMP = Pattern.compile("^\\d{8}-\\d{4}$");
+
+    /** The archive an account's home goes to, named after it and the moment. */
+    public static String archiveOf(String user, String stamp) {
+        if (stamp == null || !STAMP.matcher(stamp).matches()) {
+            throw new IllegalArgumentException("Not a stamp: " + stamp);
+        }
+        return ARCHIVES + "/" + checkedUser(user) + "-" + stamp + ".tar.gz";
+    }
+
+    /**
+     * Deletes an account once its home folder is in an archive. If the archive cannot be made, nothing is
+     * deleted.
+     */
+    public static String archiveAndDelete(String user, String home, String stamp) {
+        String folder = checkedHome(home);
+        int slash = folder.lastIndexOf('/');
+        if (slash < 0 || folder.length() <= 1 || slash == folder.length() - 1) {
+            throw new IllegalArgumentException("Not a home folder to archive: " + home);
+        }
+        String parent = slash == 0 ? "/" : folder.substring(0, slash);
+        String base = folder.substring(slash + 1);
+        String archive = ShellQuote.quote(archiveOf(user, stamp));
+        return "mkdir -p " + ARCHIVES + " && chmod 700 " + ARCHIVES
+                + " && if [ -d " + ShellQuote.quote(folder) + " ]; then tar -czf " + archive + " -C "
+                + ShellQuote.quote(parent) + " " + ShellQuote.quote(base) + " && chmod 600 " + archive + "; fi"
+                + " && userdel -r " + ShellQuote.quote(checkedUser(user));
+    }
+
+    /** Where people's accounts start and end, from login.defs: 1000 and 60000 when it says nothing. */
+    public static int[] peopleRange(String output) {
+        int min = 1000;
+        int max = 60000;
+        for (String line : section(output, "uids").split("\\R")) {
+            String[] parts = line.strip().split("\\s+");
+            if (parts.length != 2) {
+                continue;
+            }
+            try {
+                int value = Integer.parseInt(parts[1]);
+                if (parts[0].equals("UID_MIN")) {
+                    min = value;
+                } else if (parts[0].equals("UID_MAX")) {
+                    max = value;
+                }
+            } catch (NumberFormatException ignored) {
+                // A line Kubo does not read.
+            }
+        }
+        return new int[]{min, Math.min(max, 65533)};
+    }
+
+    private static boolean person(Account account, int[] range) {
+        return account.uid() == 0 || account.uid() >= range[0] && account.uid() <= range[1];
+    }
+
+    /**
+     * The accounts people sign in with: root, and every account in the range login.defs gives people, with its
+     * groups, its password state and its keys.
      */
     public static List<Account> accounts(String output) {
+        int[] range = peopleRange(output);
+        return everyone(output).stream().filter(account -> person(account, range)).toList();
+    }
+
+    /** The accounts the system and its programs run as: every other one, nobody included. */
+    public static List<Account> services(String output) {
+        int[] range = peopleRange(output);
+        return everyone(output).stream().filter(account -> !person(account, range)).toList();
+    }
+
+    /** Every account of passwd, with its groups, its password state and its keys. */
+    private static List<Account> everyone(String output) {
         Map<String, Set<String>> groups = groups(output);
         String sudo = sudoGroup(groups);
         Map<String, Account.Password> passwords = passwords(output);
@@ -273,8 +587,11 @@ public final class UserCommands {
             } catch (NumberFormatException e) {
                 continue;
             }
-            if (uid != 0 && (uid < 1000 || uid >= 65534)) {
-                continue;
+            int gid;
+            try {
+                gid = Integer.parseInt(parts[3]);
+            } catch (NumberFormatException e) {
+                gid = -1;
             }
             String name = parts[0];
             String file = keyFiles.getOrDefault(name, "");
@@ -282,7 +599,7 @@ public final class UserCommands {
             boolean sudoer = uid == 0 || !sudo.isEmpty() && groups.getOrDefault(sudo, Set.of()).contains(name);
             boolean docker = groups.getOrDefault("docker", Set.of()).contains(name);
             accounts.add(new Account(name, uid, parts[5], parts[6], sudoer, docker,
-                    passwords.getOrDefault(name, Account.Password.UNKNOWN), keys, !closed.contains(name), file));
+                    passwords.getOrDefault(name, Account.Password.UNKNOWN), keys, !closed.contains(name), file, gid));
         }
         return accounts;
     }
@@ -459,6 +776,201 @@ public final class UserCommands {
 
     // Changing
 
+    // Suspending, and what runs
+
+    /**
+     * Shuts an account entirely: its end set to the second day of 1970, the way usermod(8) says to stop keys as well
+     * as passwords. Its shell and its password stay as they are, so lifting it is only taking the end away.
+     *
+     * @param endSessions also ends everything that runs as it, its open sessions first among them
+     */
+    public static String suspend(String user, boolean endSessions) {
+        String u = ShellQuote.quote(checkedUser(user));
+        return "chage -E " + com.kubo.model.users.Standing.SUSPENDED_DAY + " " + u
+                + (endSessions ? " && " + endAll(u) : "");
+    }
+
+    /** Lifts a suspension: the account no longer ends. */
+    public static String resume(String user) {
+        return "chage -E -1 " + ShellQuote.quote(checkedUser(user));
+    }
+
+    /** Ends everything that runs as an account: asked first, then made to, two seconds later. */
+    public static String endSessions(String user) {
+        return endAll(ShellQuote.quote(checkedUser(user)));
+    }
+
+    private static String endAll(String quoted) {
+        return "{ pkill -TERM -u " + quoted + "; sleep 2; pkill -KILL -u " + quoted + "; true; }";
+    }
+
+    /** Ends one process, only if it still runs as that account: a number freed and taken again is left alone. */
+    public static String endProcess(String user, int pid) {
+        if (pid <= 1) {
+            throw new IllegalArgumentException("Not a process Kubo ends: " + pid);
+        }
+        String u = ShellQuote.quote(checkedUser(user));
+        return "[ \"$(ps -o uid= -p " + pid + " | tr -d ' ')\" = \"$(id -u " + u + ")\" ] && kill -TERM " + pid;
+    }
+
+    /**
+     * Samples the processes of one account: the clock and each one's CPU ticks, twice a second apart, then their
+     * memory, age and command line.
+     */
+    public static String sample(String user) {
+        String u = ShellQuote.quote(checkedUser(user));
+        return "p=$(pgrep -u " + u + " | tr '\\n' ' '); l=''; for i in $p; do l=\"$l /proc/$i/stat\"; done;"
+                + " echo '@@tck'; getconf CLK_TCK;"
+                + " echo '@@a'; cat /proc/uptime; [ -n \"$l\" ] && cat $l 2>/dev/null;"
+                + " sleep 1;"
+                + " echo '@@b'; cat /proc/uptime; [ -n \"$l\" ] && cat $l 2>/dev/null;"
+                + " echo '@@ps'; [ -n \"$p\" ] && ps -ww -o pid=,rss=,etimes=,args= -p \"$(echo $p | tr ' ' ',')\""
+                + " 2>/dev/null; echo '@@end'";
+    }
+
+    /** Reads a sample: each process's share of one core over the second between the two readings. */
+    public static com.kubo.model.users.Running running(String output) {
+        if (output == null || !output.contains("@@ps")) {
+            return com.kubo.model.users.Running.NONE;
+        }
+        double tick = 100;
+        try {
+            tick = Double.parseDouble(section(output, "tck").strip());
+        } catch (NumberFormatException ignored) {
+            // The usual hundred.
+        }
+        double[] clock = new double[2];
+        Map<Integer, Long> before = ticks(section(output, "a"), clock, 0);
+        Map<Integer, Long> after = ticks(section(output, "b"), clock, 1);
+        double elapsed = clock[1] - clock[0];
+        List<com.kubo.model.users.Running.Process> processes = new ArrayList<>();
+        for (String line : section(output, "ps").split("\\R")) {
+            String[] parts = line.strip().split("\\s+", 4);
+            if (parts.length < 4) {
+                continue;
+            }
+            try {
+                int pid = Integer.parseInt(parts[0]);
+                double cpu = 0;
+                if (elapsed > 0 && before.containsKey(pid) && after.containsKey(pid)) {
+                    cpu = Math.max(0, (after.get(pid) - before.get(pid)) / tick / elapsed * 100);
+                }
+                processes.add(new com.kubo.model.users.Running.Process(pid, cpu, Long.parseLong(parts[1]),
+                        Long.parseLong(parts[2]), parts[3].strip()));
+            } catch (NumberFormatException ignored) {
+                // Not a process line.
+            }
+        }
+        processes.sort(java.util.Comparator.comparingDouble(com.kubo.model.users.Running.Process::cpu).reversed()
+                .thenComparing(java.util.Comparator.comparingLong(
+                        com.kubo.model.users.Running.Process::memoryKb).reversed()));
+        return new com.kubo.model.users.Running(processes, true);
+    }
+
+    /** The CPU ticks of each process of one reading of /proc/PID/stat, and the clock it was read at. */
+    private static Map<Integer, Long> ticks(String text, double[] clock, int which) {
+        Map<Integer, Long> ticks = new HashMap<>();
+        boolean first = true;
+        for (String line : text.split("\\R")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            if (first) {
+                first = false;
+                try {
+                    clock[which] = Double.parseDouble(line.strip().split("\\s+")[0]);
+                } catch (NumberFormatException ignored) {
+                    // No clock: no share either.
+                }
+                continue;
+            }
+            // pid (command, which may hold spaces and brackets) state ppid ... utime stime ...
+            int close = line.lastIndexOf(')');
+            int space = line.indexOf(' ');
+            if (close < 0 || space < 0) {
+                continue;
+            }
+            String[] rest = line.substring(close + 1).strip().split("\\s+");
+            if (rest.length < 13) {
+                continue;
+            }
+            try {
+                ticks.put(Integer.parseInt(line.substring(0, space)), Long.parseLong(rest[11]) + Long.parseLong(rest[12]));
+            } catch (NumberFormatException ignored) {
+                // A line cut short.
+            }
+        }
+        return ticks;
+    }
+
+    // sudo
+
+    /**
+     * Writes Kubo's sudoers file of an account from standard input. visudo checks it alone first, then the whole
+     * configuration once it is in place; either refusing leaves sudo as it was.
+     */
+    public static String writeSudo(String user) {
+        String file = ShellQuote.quote(com.kubo.model.users.SudoFile.pathFor(checkedUser(user)));
+        return "f=$(mktemp) && cat > \"$f\" && visudo -cf \"$f\" >/dev/null && install -m 0440 -o root -g root \"$f\" "
+                + file + " && { visudo -c >/dev/null || { rm -f " + file + "; false; }; }; r=$?; rm -f \"$f\"; exit $r";
+    }
+
+    /** Takes Kubo's sudoers file of an account away. */
+    public static String removeSudo(String user) {
+        return "rm -f " + ShellQuote.quote(com.kubo.model.users.SudoFile.pathFor(checkedUser(user)));
+    }
+
+    // Folders shared with a group
+
+    /** What a folder is before it is shared: owner, group, mode, kind, and how many things are in it. */
+    public static String folderFacts(String path) {
+        String p = ShellQuote.quote(checkedFolder(path));
+        return "[ ! -L " + p + " ] && stat -c '%U %G %a %F' -- " + p + " && find " + p
+                + " -xdev 2>/dev/null | head -n 100001 | wc -l";
+    }
+
+    /** Reads what {@link #folderFacts} printed, or null when it is not a folder that could be read. */
+    public static com.kubo.model.users.Sharing.Facts facts(String output) {
+        String[] lines = output == null ? new String[0] : output.strip().split("\\R");
+        if (lines.length < 2) {
+            return null;
+        }
+        String[] parts = lines[0].strip().split("\\s+", 4);
+        if (parts.length < 4) {
+            return null;
+        }
+        try {
+            long count = Long.parseLong(lines[1].strip());
+            return new com.kubo.model.users.Sharing.Facts(parts[0], parts[1], Integer.parseInt(parts[2], 8),
+                    parts[3].startsWith("directory"), Math.max(0, Math.min(count, 100000) - 1), count > 100000);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Gives a folder to a group: every file in it the group's, the group's rights added, and with {@code inherit}
+     * every folder in it marked so what is made there later is the group's too. A link is never followed.
+     */
+    public static String share(com.kubo.model.users.Sharing sharing) {
+        String refusal = com.kubo.model.users.Sharing.refusal(sharing.path());
+        if (refusal != null) {
+            throw new IllegalArgumentException(refusal);
+        }
+        String p = ShellQuote.quote(sharing.folder());
+        String g = ShellQuote.quote(checkedAnyGroup(sharing.group()));
+        return "[ -d " + p + " ] && [ ! -L " + p + " ] && chgrp -R -- " + g + " " + p
+                + " && chmod -R " + (sharing.write() ? "g+rwX" : "g+rX,g-w") + " -- " + p
+                + (sharing.inherit() ? " && find " + p + " -type d -exec chmod g+s {} +" : "");
+    }
+
+    private static String checkedFolder(String path) {
+        if (path == null || !HOME.matcher(path).matches() || path.contains("..")) {
+            throw new IllegalArgumentException("Not a folder Kubo reads: " + path);
+        }
+        return path;
+    }
+
     public static String checkedUser(String user) {
         if (user == null || !USER.matcher(user).matches()) {
             throw new IllegalArgumentException("Not a user name Kubo sends: " + user);
@@ -576,6 +1088,16 @@ public final class UserCommands {
         String g = ShellQuote.quote(checkedAnyGroup(group));
         String u = ShellQuote.quote(checkedUser(user));
         return add ? "usermod -aG " + g + " " + u : "gpasswd -d " + u + " " + g;
+    }
+
+    /** Makes a group, with the next free number. */
+    public static String createGroup(String group) {
+        return "groupadd " + ShellQuote.quote(checkedAnyGroup(group));
+    }
+
+    /** Deletes a group. The server itself refuses when it is an account's own group. */
+    public static String deleteGroup(String group) {
+        return "groupdel " + ShellQuote.quote(checkedAnyGroup(group));
     }
 
     /** Gives an account another shell, or nologin to keep it from signing in. */

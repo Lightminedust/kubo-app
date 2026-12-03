@@ -61,6 +61,23 @@ public record Endpoint(ListeningSocket socket, ServiceOwner owner, List<Vhost> s
         return firewall.trusted(socket.port()).isEmpty() ? Reach.SHIELDED : Reach.TRUSTED;
     }
 
+    /**
+     * The same, knowing who holds the socket. Docker publishes a container's port with rules of its own that it
+     * puts before the firewall's: a port it publishes on every address is reached from the internet whatever UFW or
+     * firewalld say, so the firewall is not counted in front of it.
+     */
+    public static Reach reachOf(ListeningSocket socket, ServiceOwner owner, Firewall firewall) {
+        if (owner != null && owner.kind() == ServiceOwner.Kind.DOCKER && socket.exposure() == Exposure.PUBLIC) {
+            return Reach.OPEN;
+        }
+        return reachOf(socket, firewall);
+    }
+
+    /** True for a port Docker publishes on every address, which no firewall rule closes. */
+    public boolean pastTheFirewall() {
+        return owner.kind() == ServiceOwner.Kind.DOCKER && socket.exposure() == Exposure.PUBLIC;
+    }
+
     public int port() {
         return socket.port();
     }

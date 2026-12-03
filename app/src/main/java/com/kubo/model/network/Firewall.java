@@ -200,7 +200,7 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
             return new Lockout(false, "");
         }
         if (defaults.letsEverythingIn()) {
-            return new Lockout(false, "Anything not listed is let in anyway, so " + sshPort + " stays open.");
+            return new Lockout(false, "The default lets everything in: " + sshPort + " stays open.");
         }
         for (FirewallRule half : going) {
             java.util.Optional<FirewallRule> other = rules.stream()
@@ -209,21 +209,18 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
                             && rule.from().toLowerCase(Locale.ROOT).startsWith("anywhere"))
                     .findFirst();
             if (other.isEmpty() && !half.v6()) {
-                return new Lockout(true, "Kubo is connected through port " + sshPort + ", and nothing else in "
-                        + "this firewall lets " + sshPort + " through. The session open now stays open. The next "
-                        + "SSH connection, Kubo's included, will be refused, and the way back in is your "
-                        + "provider's console.");
+                return new Lockout(true, "Nothing else lets " + sshPort + " in: the next SSH connection will be "
+                        + "refused.");
             }
             if (other.isEmpty()) {
-                return new Lockout(true, "Nothing else lets " + sshPort + " through over IPv6. Kubo is not "
-                        + "affected, but anyone reaching this server by its IPv6 address will be refused SSH.");
+                return new Lockout(true, "Nothing else lets " + sshPort + " in over IPv6.");
             }
         }
         FirewallRule other = rules.stream()
                 .filter(rule -> !going.contains(rule) && rule.action().letsThrough()
                         && !rule.ports().isEmpty() && rule.ports().contains(sshPort))
                 .findFirst().orElseThrow();
-        return new Lockout(false, bare(other.to()) + " still lets " + sshPort + " through, so SSH stays open.");
+        return new Lockout(false, bare(other.to()) + " still lets " + sshPort + " in.");
     }
 
     /** The look did not come back. Not the same thing as nothing being there. */
@@ -270,11 +267,8 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         if (!isEnforcing()) {
             return new Lockout(false, "");
         }
-        String counted = rules.isEmpty() ? "" : " Its " + rules.size()
-                + (rules.size() == 1 ? " rule stays written down" : " rules stay written down")
-                + " and will apply again when it is switched back on.";
-        return new Lockout(true, "Switching " + title() + " off stops it filtering anything at all. Every port "
-                + "a program on this machine is listening on becomes reachable from anywhere, at once." + counted);
+        String counted = rules.isEmpty() ? "" : " " + rules.size() + (rules.size() == 1 ? " rule kept." : " rules kept.");
+        return new Lockout(true, "Every listening port opens to the internet." + counted);
     }
 
     /**
@@ -296,22 +290,17 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         }
         if (rules.isEmpty()) {
             // Switched off, UFW prints no rules, and there is no honest way to promise anything about them.
-            return new Lockout(true, "Kubo cannot read the rules of a firewall that is switched off, so it "
-                    + "cannot tell you whether port " + sshPort + " will still be let through. If nothing in it "
-                    + "allows " + sshPort + ", this session stays up and the next one is refused.");
+            return new Lockout(true, "Rules unreadable while off: port " + sshPort + " may be refused.");
         }
         if (defaults.known() && defaults.letsEverythingIn()) {
-            return new Lockout(false, "Its default is to let incoming traffic in, so " + sshPort
-                    + " stays open.");
+            return new Lockout(false, "The default lets everything in: " + sshPort + " stays open.");
         }
         boolean allowed = rules.stream().anyMatch(rule -> rule.action().letsThrough()
                 && !rule.ports().isEmpty() && rule.ports().contains(sshPort));
         if (allowed) {
             return new Lockout(false, "");
         }
-        return new Lockout(true, "Nothing in this firewall lets port " + sshPort + " through, and Kubo is "
-                + "connected on it. The session open now stays open. The next SSH connection will be refused, "
-                + "and the way back in is your provider's console.");
+        return new Lockout(true, "Nothing lets port " + sshPort + " in: the next SSH connection will be refused.");
     }
 
     /**
@@ -392,19 +381,11 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
     public String problem() {
         return switch (state) {
             case ACTIVE -> "";
-            case INACTIVE -> title() + " is installed but not filtering: every listening port is reachable.";
-            case ABSENT -> "No firewall was found on this server, so nothing here is filtered by the machine "
-                    + "itself. Your provider may still filter in front of it.";
-            case UNREADABLE -> title() + " is installed but only root may read its rules. Turn on ROOT in the "
-                    + "header and refresh, and this screen will show what it allows. Until then the ports it may "
-                    + "cover are under needs root: neither open nor protected.";
-            case UNRECOGNISED -> title() + " is running, but Kubo cannot read which ports it allows: either its "
-                    + "rules need root — turn on ROOT in the header and refresh — or they are in a form Kubo does "
-                    + "not read. Your server may well be protected; nothing below assumes it is.";
-            case UNCHECKED -> "Kubo could not find out whether this server has a firewall: the command that "
-                    + "looks for ufw, firewalld, nft and iptables did not answer. This is not a statement that "
-                    + "there is no firewall. Turn on ROOT and re-read, and check it yourself in the shell with "
-                    + "command -v ufw nft iptables.";
+            case INACTIVE -> title() + " is off.";
+            case ABSENT -> "No firewall.";
+            case UNREADABLE -> title() + ": rules need ROOT.";
+            case UNRECOGNISED -> title() + ": rules unreadable, try ROOT.";
+            case UNCHECKED -> "Firewall not checked.";
         };
     }
 }

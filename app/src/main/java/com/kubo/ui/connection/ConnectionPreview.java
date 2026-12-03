@@ -113,7 +113,7 @@ public final class ConnectionPreview {
         store.remember(SshTarget.parse("root@198.51.100.7"), SavedSession.Auth.KEY, "C:\\old\\missing.ppk", false, null);
         Path exampleKey = file.resolveSibling("sshKey.ppk");
         Files.writeString(exampleKey, "Preview placeholder, not an SSH key.");
-        store.remember(SshTarget.parse("xana@203.0.113.42"), SavedSession.Auth.KEY,
+        store.remember(SshTarget.parse("alex@203.0.113.42"), SavedSession.Auth.KEY,
                 exampleKey.toString(), true, "sample".toCharArray());
         return store;
     }
@@ -127,9 +127,9 @@ public final class ConnectionPreview {
         java.util.List<com.kubo.connection.SshConfig.Host> hosts = java.util.List.of(
                 new com.kubo.connection.SshConfig.Host("shop", "203.0.113.10", "deploy", 2222, "", "", ""),
                 new com.kubo.connection.SshConfig.Host("bastion", "bastion.example.com", "jump", 22, "", "", ""),
-                new com.kubo.connection.SshConfig.Host("db", "10.0.0.12", "xana", 22, "", "jump@bastion.example.com",
+                new com.kubo.connection.SshConfig.Host("db", "10.0.0.12", "alex", 22, "", "jump@bastion.example.com",
                         ""),
-                new com.kubo.connection.SshConfig.Host("old", "old.example.com", "xana", 22, "", "",
+                new com.kubo.connection.SshConfig.Host("old", "old.example.com", "alex", 22, "", "",
                         "it uses a ProxyCommand, which kubo does not run"));
         Path folder = Files.createTempDirectory("kubo-config-preview");
         ConnectionView view = new ConnectionView(store,
@@ -151,7 +151,7 @@ public final class ConnectionPreview {
         Path folder = Files.createTempDirectory("kubo-keys-preview");
         com.kubo.keys.KeyRing ring = new com.kubo.keys.KeyRing(folder.resolve("keys.json"), Clock.systemUTC());
         com.kubo.keys.KeyMaker.Made laptop = com.kubo.keys.KeyMaker.generate(com.kubo.keys.KeyMaker.Type.ED25519,
-                "xana@workstation", "preview".toCharArray(), folder.resolve("kubo_ed25519"));
+                "alex@workstation", "preview".toCharArray(), folder.resolve("kubo_ed25519"));
         ring.add(laptop, "kubo_ed25519");
         ring.placed(laptop.fingerprint(), "deploy", "shop.example", 22);
         com.kubo.keys.KeyMaker.Made old = com.kubo.keys.KeyMaker.generate(com.kubo.keys.KeyMaker.Type.ED25519,
@@ -159,12 +159,12 @@ public final class ConnectionPreview {
         ring.add(com.kubo.keys.KeyReader.read(old.privateFile()));
         // A colleague's key, known by its public half only.
         ring.add(com.kubo.keys.KeyReader.fromPublicLine(com.kubo.keys.KeyMaker.generate(
-                com.kubo.keys.KeyMaker.Type.ED25519, "olivier@desk", new char[0], folder.resolve("olivier"))
-                .publicLine(), "olivier", ""));
+                com.kubo.keys.KeyMaker.Type.ED25519, "sam@desk", new char[0], folder.resolve("sam"))
+                .publicLine(), "sam", ""));
         SessionStore store = sampleStore();
-        SavedSession xana = store.list().stream().filter(session -> session.username().equals("xana")).findFirst()
+        SavedSession alex = store.list().stream().filter(session -> session.username().equals("alex")).findFirst()
                 .orElseThrow();
-        store.useKey(xana.id(), laptop.privateFile().toString());
+        store.useKey(alex.id(), laptop.privateFile().toString());
         ConnectionView view = new ConnectionView(store, ring);
         Scene scene = new Scene(view, KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#0a0a0f"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);

@@ -137,13 +137,7 @@ public final class PathPicker extends VBox {
         HBox bottom = new HBox(12, what, gap, choose);
         bottom.setAlignment(Pos.CENTER_LEFT);
 
-        // One line. The keyboard works the way it does everywhere and needs no sentence.
-        Label help = label(kind.wantsFolder()
-                ? "double-click a folder to go in. the dots are its files."
-                : "click a folder to go in, a green dot to pick it.", "home-muted");
-        help.setWrapText(true);
-
-        getChildren().addAll(top, shortcuts, crumbs, list, bottom, help);
+        getChildren().addAll(top, shortcuts, crumbs, list, bottom);
         showPicked();
         open(start == null || !start.startsWith("/") ? kind.start() : start);
     }

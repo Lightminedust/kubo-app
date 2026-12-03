@@ -33,16 +33,15 @@ import java.util.function.BiConsumer;
 import static com.kubo.i18n.Words.t;
 
 /**
- * The server's health in one place, the first thing seen on connecting: what is broken, what is worth a look,
- * and what was checked and is fine, gathered from every screen's own reading. Each line opens its screen on the
- * thing it is about, and the few repairs that are safe from here are done from the line itself.
+ * The server's health in one place, the first thing seen on connecting: one sentence that says how it is, then
+ * every check on its own line with what it measured drawn small, what it found and what to do. The findings are every
+ * screen's own; each opens its screen on the thing it is about, and the few repairs that are safe from here are done
+ * from the line itself.
  */
 public final class HealthView extends BorderPane {
 
     private static final System.Logger LOG = System.getLogger(HealthView.class.getName());
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
-    private static final Map<String, String> SCREEN = Map.of("disk", "server", "services", "services", "apps", "apps",
-            "tasks", "tasks", "users", "users", "network", "network", "packages", "packages");
 
     private final HealthService service;
     private final BiConsumer<String, String> open;
@@ -53,12 +52,14 @@ public final class HealthView extends BorderPane {
     });
     private final Map<String, List<Finding>> found = new LinkedHashMap<>();
     private final Map<String, Boolean> reading = new LinkedHashMap<>();
-    private final HBox cards = new HBox(12);
-    private final FlowPane checks = new FlowPane(8, 8);
-    private final VBox lines = new VBox(0);
+    private final HealthBoard board = new HealthBoard();
+    private final Map<String, com.kubo.health.Gauge> gauges = new LinkedHashMap<>();
+    private final Label verdict = new Label();
+    private final Label besides = new Label();
+    private final Button rootButton = action(t("become root"));
     private final Label when = new Label();
     private final Button recheck = action(t("check again"));
-    private final Label rootNote = new Label();
+    private Runnable root;
     private boolean running;
     private boolean closed;
 
@@ -71,21 +72,46 @@ public final class HealthView extends BorderPane {
         this.open = open;
         getStyleClass().addAll("home-body", "tiles");
         recheck.setOnAction(event -> check());
+        recheck.getStyleClass().add("apps-lit");
         when.getStyleClass().add("home-muted");
-        rootNote.getStyleClass().add("home-muted");
-        rootNote.setWrapText(true);
+        verdict.getStyleClass().add("health-verdict");
+        verdict.setStyle("-fx-font-family: Consolas; -fx-font-size: 18px; -fx-font-weight: bold;");
+        besides.getStyleClass().add("home-muted");
+        rootButton.getStyleClass().add("apps-warn");
+        rootButton.setOnAction(event -> {
+            if (root != null) {
+                root.run();
+            }
+        });
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox head = new HBox(16, cards, gap, new VBox(6, recheck, when));
-        head.setAlignment(Pos.TOP_LEFT);
-        checks.setAlignment(Pos.CENTER_LEFT);
+        HBox head = new HBox(16, verdict, besides, rootButton, gap, when, recheck);
+        head.setAlignment(Pos.CENTER_LEFT);
+        head.setPadding(new Insets(0, 0, 6, 2));
+        board.setHands(new HealthBoard.Hands() {
+            @Override
+            public void open(String area, String focus) {
+                HealthView.this.open.accept(area, focus);
+            }
 
-        ScrollPane scroll = new ScrollPane(lines);
+            @Override
+            public void fix(Finding finding) {
+                if (finding.fix() == Finding.Fix.PM2_SAVE) {
+                    savePm2();
+                }
+            }
+
+            @Override
+            public Runnable root() {
+                return root;
+            }
+        });
+        ScrollPane scroll = new ScrollPane(board);
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("track-scroll");
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        VBox body = new VBox(16, head, checks, rootNote, scroll);
+        VBox body = new VBox(10, head, scroll);
         Tile tile = new Tile(t("health"), body).accent("tile-green");
         setCenter(tile);
         for (HealthService.Check check : HealthService.CHECKS) {
@@ -108,20 +134,22 @@ public final class HealthView extends BorderPane {
         draw();
         for (HealthService.Check check : HealthService.CHECKS) {
             worker.execute(() -> {
-                List<Finding> answer;
+                HealthService.Answer answer;
                 try {
-                    answer = service.run(check.area());
+                    answer = service.check(check.area());
                 } catch (RuntimeException e) {
                     LOG.log(System.Logger.Level.WARNING, "A health check failed: " + check.area(), e);
-                    answer = List.of(new Finding(Finding.Severity.LOOK, check.area(), t("{0} could not be read", check.words()),
-                            e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), "", Finding.Fix.NONE));
+                    answer = new HealthService.Answer(List.of(new Finding(Finding.Severity.LOOK, check.area(),
+                            t("{0} could not be read", check.words()), e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage(), "", Finding.Fix.NONE)), null);
                 }
-                List<Finding> read = answer;
+                HealthService.Answer read = answer;
                 Platform.runLater(() -> {
                     if (closed) {
                         return;
                     }
-                    found.put(check.area(), read);
+                    found.put(check.area(), read.findings());
+                    gauges.put(check.area(), read.gauge());
                     reading.put(check.area(), false);
                     if (reading.values().stream().noneMatch(Boolean::booleanValue)) {
                         running = false;
@@ -137,10 +165,13 @@ public final class HealthView extends BorderPane {
 
     /** Says whether root is on: off, some things are read only as far as the account sees. */
     public void setRootOn(boolean on, String account) {
-        rootNote.setText(on ? "" : t("root is off: {0} reads what it can, and a few checks see less. "
-                + "the root button above reads everything.", account));
-        rootNote.setVisible(!on);
-        rootNote.setManaged(!on);
+        draw();
+    }
+
+    /** How root is asked for, from a place only root can read; null when it cannot be. */
+    public void setRoot(Runnable root) {
+        this.root = root;
+        draw();
     }
 
     public void shutdown() {
@@ -150,191 +181,66 @@ public final class HealthView extends BorderPane {
 
     // Drawing
 
+    /** The sentence on top: the worst there is, what else, and root when only root can tell the rest. */
     private void draw() {
-        Map<Finding.Severity, Integer> counts = new EnumMap<>(Finding.Severity.class);
-        List<Finding> all = new ArrayList<>();
+        Map<Finding.Severity, Integer> tally = new EnumMap<>(Finding.Severity.class);
         for (List<Finding> some : found.values()) {
-            all.addAll(some);
-        }
-        for (Finding finding : all) {
-            counts.merge(finding.severity(), 1, Integer::sum);
-        }
-        cards.getChildren().setAll(
-                card(counts.getOrDefault(Finding.Severity.FIX, 0), t("to fix"), "health-fix"),
-                card(counts.getOrDefault(Finding.Severity.LOOK, 0), t("to look at"), "health-look"),
-                card(counts.getOrDefault(Finding.Severity.FINE, 0), t("checked and fine"), "health-fine"));
-        int unseen = counts.getOrDefault(Finding.Severity.UNSEEN, 0);
-        if (unseen > 0) {
-            cards.getChildren().add(card(unseen, t("needs root to tell"), "health-unseen"));
-        }
-
-        checks.getChildren().clear();
-        for (HealthService.Check check : HealthService.CHECKS) {
-            checks.getChildren().add(checkChip(check));
-        }
-
-        lines.getChildren().clear();
-        all.sort((a, b) -> a.severity().compareTo(b.severity()));
-        Finding.Severity group = null;
-        for (Finding finding : all) {
-            if (finding.severity() != group) {
-                group = finding.severity();
-                lines.getChildren().add(heading(group));
+            for (Finding finding : some) {
+                tally.merge(finding.severity(), 1, Integer::sum);
             }
-            lines.getChildren().add(row(finding));
         }
-        if (all.isEmpty()) {
-            Label waiting = new Label(service == null ? t("the checks run on the server") : running
-                    ? t("reading the server: each check fills in as it answers") : t("check again reads the server"));
-            waiting.getStyleClass().add("home-muted");
-            waiting.setPadding(new Insets(20, 0, 0, 4));
-            lines.getChildren().add(waiting);
-        }
-    }
-
-    private static VBox card(int count, String words, String tone) {
-        Label number = new Label(String.valueOf(count));
-        number.getStyleClass().addAll("health-card-number", count == 0 ? "health-zero" : tone + "-text");
-        Label label = new Label(words);
-        label.getStyleClass().add("home-muted");
-        VBox card = new VBox(2, number, label);
-        card.getStyleClass().addAll("health-card", count == 0 ? "health-card-zero" : tone);
-        card.setPadding(new Insets(10, 18, 10, 16));
-        card.setMinWidth(150);
-        return card;
-    }
-
-    /** One check as a chip: reading, or how it came out. */
-    private Node checkChip(HealthService.Check check) {
-        boolean busy = reading.getOrDefault(check.area(), false);
-        List<Finding> answer = found.get(check.area());
-        HBox chip = new HBox(6);
-        chip.setAlignment(Pos.CENTER_LEFT);
-        chip.getStyleClass().add("health-check");
-        if (busy) {
-            Pulse pulse = new Pulse();
-            pulse.setText(check.words());
-            pulse.setRunning(true);
-            chip.getChildren().add(pulse);
-            return chip;
-        }
-        String tone;
-        String mark;
-        if (answer == null) {
-            tone = "health-check-idle";
-            mark = "·";
-        } else if (answer.stream().anyMatch(finding -> finding.severity() == Finding.Severity.FIX)) {
-            tone = "health-fix-text";
-            mark = "!";
-        } else if (answer.stream().anyMatch(finding -> finding.severity() == Finding.Severity.LOOK)) {
-            tone = "health-look-text";
-            mark = "?";
-        } else if (answer.stream().anyMatch(finding -> finding.severity() == Finding.Severity.UNSEEN)) {
-            // The root prompt: what is left of this check needs root to be read.
-            tone = "health-unseen-text";
-            mark = "#";
-        } else if (answer.isEmpty()) {
-            tone = "health-check-idle";
-            mark = "–";
+        int fix = tally.getOrDefault(Finding.Severity.FIX, 0);
+        int look = tally.getOrDefault(Finding.Severity.LOOK, 0);
+        int unseen = tally.getOrDefault(Finding.Severity.UNSEEN, 0);
+        boolean busy = reading.values().stream().anyMatch(Boolean::booleanValue);
+        String said;
+        com.kubo.ui.KuboCard.Tone tone;
+        if (fix > 0) {
+            said = fix == 1 ? t("1 thing to fix") : t("{0} things to fix", fix);
+        } else if (look > 0) {
+            said = look == 1 ? t("nothing broken, 1 thing to look at") : t("nothing broken, {0} things to look at", look);
+        } else if (busy && found.isEmpty()) {
+            said = t("checking the server");
         } else {
-            tone = "health-fine-text";
-            mark = "✓";
+            said = busy ? t("all well so far") : t("all well");
         }
-        Label sign = new Label(mark);
-        sign.getStyleClass().add(tone);
-        Label name = new Label(check.words());
-        name.getStyleClass().add(answer == null || answer.isEmpty() ? "home-muted" : "fetch-value");
-        chip.getChildren().addAll(sign, name);
-        if (answer != null && answer.isEmpty()) {
-            chip.setOpacity(0.6);
+        javafx.scene.paint.Color colour = fix > 0 ? com.kubo.ui.KuboCard.RED : look > 0 ? com.kubo.ui.KuboCard.AMBER
+                : busy && found.isEmpty() ? com.kubo.ui.KuboCard.GREY : com.kubo.ui.KuboCard.GREEN;
+        verdict.setText(said);
+        verdict.setStyle("-fx-font-family: Consolas; -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: "
+                + com.kubo.ui.KuboCard.hex(colour) + ";");
+        List<String> more = new ArrayList<>();
+        if (fix > 0 && look > 0) {
+            more.add(look == 1 ? t("1 to look at") : t("{0} to look at", look));
         }
-        return chip;
+        if (unseen > 0) {
+            more.add(unseen == 1 ? t("1 thing only root can tell") : t("{0} things only root can tell", unseen));
+        }
+        besides.setText(more.isEmpty() ? "" : "·  " + String.join("  ·  ", more));
+        boolean askRoot = unseen > 0 && root != null;
+        rootButton.setVisible(askRoot);
+        rootButton.setManaged(askRoot);
+        board.show(found, gauges, reading);
     }
 
-    private static Label heading(Finding.Severity group) {
-        Label heading = new Label(switch (group) {
-            case FIX -> t("to fix");
-            case LOOK -> t("to look at");
-            case UNSEEN -> t("needs root to tell");
-            case FINE -> t("checked and fine");
-        });
-        heading.getStyleClass().addAll("health-heading", "health-heading-" + switch (group) {
-            case FIX -> "fix";
-            case LOOK -> "look";
-            case UNSEEN -> "unseen";
-            case FINE -> "fine";
-        });
-        heading.setPadding(new Insets(14, 0, 6, 2));
-        return heading;
-    }
-
-    private HBox row(Finding finding) {
-        String tone = switch (finding.severity()) {
-            case FIX -> "health-fix";
-            case LOOK -> "health-look";
-            case UNSEEN -> "health-unseen";
-            case FINE -> "health-fine";
-        };
-        Region bar = new Region();
-        bar.setMinWidth(3);
-        bar.setMaxWidth(3);
-        bar.getStyleClass().add(tone + "-bar");
-        Label title = new Label(finding.title());
-        boolean quiet = finding.severity() == Finding.Severity.FINE || finding.severity() == Finding.Severity.UNSEEN;
-        title.getStyleClass().add(quiet ? "fetch-value" : "health-title");
-        title.setWrapText(true);
-        title.setMinHeight(Region.USE_PREF_SIZE);
-        VBox text = new VBox(3, title);
-        if (!finding.detail().isEmpty()) {
-            Label detail = new Label(finding.detail());
-            detail.getStyleClass().add("home-muted");
-            detail.setWrapText(true);
-            detail.setMinHeight(Region.USE_PREF_SIZE);
-            text.getChildren().add(detail);
+    /** pm2 save, from the place that says apps are not saved; then the apps are checked again. */
+    private void savePm2() {
+        if (service == null) {
+            return;
         }
-        text.setMinWidth(0);
-        HBox.setHgrow(text, Priority.ALWAYS);
-        Label area = new Label(t(SCREEN.getOrDefault(finding.area(), finding.area())));
-        area.getStyleClass().add("health-area");
-        area.setMinWidth(Region.USE_PREF_SIZE);
-        HBox buttons = new HBox(14);
-        buttons.setAlignment(Pos.CENTER_RIGHT);
-        buttons.setMinWidth(Region.USE_PREF_SIZE);
-        if (finding.fix() == Finding.Fix.PM2_SAVE && service != null) {
-            Button save = action(t("save the list"));
-            save.getStyleClass().add("apps-warn");
-            save.setOnAction(event -> {
-                save.setDisable(true);
-                save.setText(t("saving…"));
-                worker.execute(() -> {
-                    CommandEntry entry = service.savePm2();
-                    Platform.runLater(() -> {
-                        if (entry.success()) {
-                            found.put("apps", List.of());
-                            rerun("apps");
-                        } else {
-                            save.setDisable(false);
-                            save.setText(t("save failed: try again"));
-                        }
-                    });
-                });
+        reading.put("apps", true);
+        draw();
+        worker.execute(() -> {
+            CommandEntry entry = service.savePm2();
+            Platform.runLater(() -> {
+                if (!entry.success()) {
+                    reading.put("apps", false);
+                    draw();
+                    return;
+                }
+                rerun("apps");
             });
-            buttons.getChildren().add(save);
-        }
-        if (finding.severity() != Finding.Severity.FINE || !finding.area().equals("disk")) {
-            Button go = action(t("open {0}", area.getText()));
-            if (finding.severity() == Finding.Severity.FIX) {
-                go.getStyleClass().add("apps-lit");
-            }
-            go.setOnAction(event -> open.accept(finding.area(), finding.focus()));
-            buttons.getChildren().add(go);
-        }
-        HBox row = new HBox(12, bar, text, buttons);
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.setPadding(new Insets(finding.severity() == Finding.Severity.FINE ? 6 : 10, 10,
-                finding.severity() == Finding.Severity.FINE ? 6 : 10, 0));
-        row.getStyleClass().add("apps-mini-row");
-        return row;
+        });
     }
 
     /** One check again, after a repair from its line. */
@@ -342,9 +248,10 @@ public final class HealthView extends BorderPane {
         reading.put(area, true);
         draw();
         worker.execute(() -> {
-            List<Finding> answer = service.run(area);
+            HealthService.Answer answer = service.check(area);
             Platform.runLater(() -> {
-                found.put(area, answer);
+                found.put(area, answer.findings());
+                gauges.put(area, answer.gauge());
                 reading.put(area, false);
                 draw();
             });
@@ -360,13 +267,15 @@ public final class HealthView extends BorderPane {
     }
 
     /** Only for the previews: findings as if the checks had answered. */
-    void showForPreview(Map<String, List<Finding>> answers) {
+    void showForPreview(Map<String, List<Finding>> answers, Map<String, com.kubo.health.Gauge> measured) {
         found.clear();
         found.putAll(answers);
+        gauges.clear();
+        gauges.putAll(measured);
         for (String area : reading.keySet()) {
             reading.put(area, !answers.containsKey(area));
         }
-        when.setText("checked at 14:32");
+        when.setText(t("checked at {0}", "14:32"));
         draw();
     }
 }

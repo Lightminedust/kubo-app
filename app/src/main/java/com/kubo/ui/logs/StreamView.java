@@ -74,7 +74,7 @@ public final class StreamView extends VBox {
         state.getStyleClass().add("stream-state");
 
         find.getStyleClass().add("find-field");
-        find.setPromptText("show only lines holding…");
+        find.setPromptText("filter");
         find.setPrefColumnCount(26);
         find.textProperty().addListener((observable, before, text) -> applyFilter());
 

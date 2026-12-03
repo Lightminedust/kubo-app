@@ -5,10 +5,10 @@ import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.services.BootState;
-import com.kubo.model.services.Dependencies;
 import com.kubo.model.services.ServiceUnit;
 import com.kubo.model.services.ServicesReport;
 import com.kubo.model.services.Standing;
+import com.kubo.model.services.Surroundings;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -53,13 +53,12 @@ public final class ServiceReader {
 
         List<ServiceUnit> listed = ServiceCommands.parseUnits(run(ServiceCommands.UNITS).output());
         if (listed.isEmpty()) {
-            unreadable.add("systemctl listed no service at all, which usually means the command itself failed.");
+            unreadable.add("no service listed");
         }
 
         Map<String, BootState> boots = ServiceCommands.parseUnitFiles(run(ServiceCommands.UNIT_FILES).output());
         if (boots.isEmpty() && !listed.isEmpty()) {
-            unreadable.add("What each service does at the next boot could not be read, so none of them is "
-                    + "reported as leaving for good.");
+            unreadable.add("boot state not read");
         }
 
         CommandEntry blame = run(ServiceCommands.BLAME);
@@ -68,7 +67,7 @@ public final class ServiceReader {
         Duration total = ServiceCommands.parseTotalBoot(boot.output());
         if (times.isEmpty()) {
             // A container, or a machine still booting: systemd-analyze refuses rather than answering zero.
-            unreadable.add("This machine does not say how long its last boot took, so the band below is empty.");
+            unreadable.add("boot time not read");
         }
 
         List<ServiceUnit> units = new ArrayList<>();
@@ -110,18 +109,19 @@ public final class ServiceReader {
     }
 
     /**
-     * Which service needs which. It is a second reading, asked for only once the map is up: it is the longest
-     * of the commands and nothing on the screen waits for it.
+     * Which service needs which, where each file is and what memory each holds. It is a second reading, asked for
+     * only once the board is up: it is the longest of the commands and nothing on the screen waits for it.
      */
-    public Dependencies relations(List<ServiceUnit> units) {
+    public Surroundings surroundings(List<ServiceUnit> units) {
         if (units.isEmpty()) {
-            return Dependencies.EMPTY;
+            return Surroundings.EMPTY;
         }
         List<String> names = new ArrayList<>();
         for (ServiceUnit unit : units) {
             names.add(unit.name());
         }
-        return ServiceCommands.parseRelations(run(ServiceCommands.relations(names)).output());
+        String answer = run(ServiceCommands.relations(names)).output();
+        return new Surroundings(ServiceCommands.parseRelations(answer), ServiceCommands.parseFacts(answer));
     }
 
     /** Everything systemd knows about one unit. */

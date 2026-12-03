@@ -321,15 +321,10 @@ final class NetworkTree extends Pane {
 
     private void rebuild() {
         branches.values().forEach(branch -> branch.ports.clear());
-        for (Endpoint endpoint : map.endpoints()) {
-            // The same port, protocol and process on IPv4 and IPv6 is one way in, drawn once.
-            List<Endpoint> ports = branches.get(bandOf(endpoint)).ports;
-            boolean twin = ports.stream().anyMatch(other -> other.port() == endpoint.port()
-                    && other.socket().protocol() == endpoint.socket().protocol()
-                    && other.owner().label().equals(endpoint.owner().label()));
-            if (!twin) {
-                ports.add(endpoint);
-            }
+        // The same port, protocol and process on IPv4 and IPv6 is one way in, drawn once: counted the way the
+        // status bar counts it, so the two numbers are the same number.
+        for (Endpoint endpoint : map.listening()) {
+            branches.get(bandOf(endpoint)).ports.add(endpoint);
         }
         List<Branch> kept = new ArrayList<>();
         for (Band band : Band.values()) {
@@ -1255,7 +1250,7 @@ final class NetworkTree extends Pane {
 
     private static Band bandOf(Endpoint endpoint) {
         if (endpoint.isOpenToTheWorld()) {
-            return Risk.isSensitive(endpoint.port()) ? Band.EXPOSED : Band.OPEN;
+            return Risk.alarming(endpoint) ? Band.EXPOSED : Band.OPEN;
         }
         return switch (endpoint.reach()) {
             case TRUSTED -> Band.TRUSTED;

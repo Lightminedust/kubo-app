@@ -1,5 +1,8 @@
 package com.kubo.ui.apps;
 
+import static com.kubo.i18n.Words.t;
+
+import com.kubo.i18n.Words;
 import com.kubo.model.apps.App;
 import com.kubo.model.apps.AppProcess;
 import com.kubo.model.apps.AppsReport;
@@ -15,7 +18,6 @@ import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
-import javafx.scene.paint.RadialGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.text.Font;
@@ -356,7 +358,7 @@ final class AppsBoard extends Pane {
      */
     private void drawCores(GraphicsContext gc, double w, double t) {
         double mid = 36;
-        key(gc, "cores", mid);
+        key(gc, t("cores"), mid);
         int cores = Math.max(1, report.cores());
         double left = cellsLeft();
         double room = Math.max(120, w - left - 250);
@@ -433,18 +435,19 @@ final class AppsBoard extends Pane {
         gc.fillText(count, after, mid - 6);
         gc.setFont(SMALL);
         gc.setFill(DIM);
-        gc.fillText(report.cores() == 1 ? "core" : "cores", after + width(count, BIG) + 7, mid - 4);
-        String machine = measured ? "machine " + Math.round(busy / cores * 100) + "%" : "measuring";
+        gc.fillText(report.cores() == 1 ? t("core") : t("cores"), after + width(count, BIG) + 7, mid - 4);
+        String machine = measured ? t("machine {0}", percent(busy / cores * 100)) : t("measuring");
         gc.setFill(MUTED);
-        gc.fillText(machine + "  ·  apps " + String.format(Locale.ROOT, "%.1f", used)
-                + (report.load() >= 0 ? "  ·  load " + String.format(Locale.ROOT, "%.2f", report.load()) : ""),
-                after, mid + 13);
+        Locale numbers = Words.french() ? Locale.FRENCH : Locale.ROOT;
+        gc.fillText(clip(machine + "  ·  " + t("apps {0}", String.format(numbers, "%.1f", used)) + (report.load() >= 0
+                ? "  ·  " + t("load {0}", String.format(numbers, "%.2f", report.load())) : ""), SMALL,
+                w - LEFT - after), after, mid + 13);
     }
 
     /** The machine's memory: each application's share in its colour, the rest of what is used in grey. */
     private void drawMemory(GraphicsContext gc, double w) {
         double y = 92;
-        key(gc, "memory", y);
+        key(gc, t("memory"), y);
         double left = cellsLeft();
         double bar = Math.max(120, Math.min(620, w - left - 250));
         gc.setGlobalAlpha(1);
@@ -478,7 +481,7 @@ final class AppsBoard extends Pane {
         if (total <= 0) {
             gc.setFont(SMALL);
             gc.setFill(MUTED);
-            gc.fillText("unknown", after, y);
+            gc.fillText(t("unknown"), after, y);
             return;
         }
         gc.setFont(TEXT_FONT);
@@ -487,7 +490,9 @@ final class AppsBoard extends Pane {
         gc.fillText(used, after, y);
         gc.setFont(SMALL);
         gc.setFill(MUTED);
-        gc.fillText("of " + bytes(total) + "  ·  apps " + bytes(apps), after + width(used, TEXT_FONT) + 7, y + 0.5);
+        double rest = after + width(used, TEXT_FONT) + 7;
+        gc.fillText(clip(t("of {0}", bytes(total)) + "  ·  " + t("apps {0}", bytes(apps)), SMALL, w - LEFT - rest), rest,
+                y + 0.5);
     }
 
     private void key(GraphicsContext gc, String word, double y) {
@@ -519,18 +524,18 @@ final class AppsBoard extends Pane {
         gc.setFont(SMALL);
         gc.setFill(MUTED);
         gc.setTextAlign(TextAlignment.LEFT);
-        gc.fillText("app", columns.name, headY);
-        gc.fillText("listens", columns.port, headY);
-        gc.fillText("processes", columns.workers, headY);
-        gc.fillText("cpu", columns.cpu, headY);
+        gc.fillText(Words.context("column", "app"), columns.name, headY);
+        gc.fillText(Words.context("column", "listens"), columns.port, headY);
+        gc.fillText(Words.context("column", "processes"), columns.workers, headY);
+        gc.fillText(Words.context("column", "cpu"), columns.cpu, headY);
         if (columns.memory > 0) {
-            gc.fillText("memory", columns.memory, headY);
+            gc.fillText(t("memory"), columns.memory, headY);
         } else if (columns.memoryText > 0) {
-            gc.fillText("memory", columns.memoryText, headY);
+            gc.fillText(t("memory"), columns.memoryText, headY);
         }
-        gc.fillText("up", columns.up, headY);
+        gc.fillText(Words.context("column", "up"), columns.up, headY);
         gc.setTextAlign(TextAlignment.RIGHT);
-        gc.fillText("restarts", w - LEFT, headY);
+        gc.fillText(Words.context("column", "restarts"), w - LEFT, headY);
 
         double since = t - shownAt;
         for (int i = 0; i < slots.size(); i++) {
@@ -546,7 +551,7 @@ final class AppsBoard extends Pane {
         }
     }
 
-    /** The manager's name over its lanes, with how many it runs, and a hatched rule to the edge. */
+    /** The manager's name over its lanes, with how many it runs, and a rule to the edge. */
     private void drawGroup(GraphicsContext gc, Slot slot, double w, double in) {
         double y = slot.top - GROUP / 2 + 3;
         long count = report.apps().stream().filter(app -> app.manager() == slot.app.manager()).count();
@@ -564,10 +569,7 @@ final class AppsBoard extends Pane {
         x += width(tally, SMALL) + 12;
         gc.setStroke(FAINT);
         gc.setLineWidth(1);
-        for (double hx = x; hx < Math.min(x + 60, w - LEFT); hx += 5) {
-            gc.strokeLine(hx, y + 3, hx + 3, y - 3);
-        }
-        gc.strokeLine(Math.min(x + 66, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
+        gc.strokeLine(Math.min(x, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
     }
 
     /**
@@ -644,13 +646,6 @@ final class AppsBoard extends Pane {
 
         Color state = stateColour(app.state());
         double dotX = nameX + 3;
-        if (app.state() == App.State.UP) {
-            double beat = 0.5 + 0.5 * Math.sin(t * 2.4 + app.name().length());
-            gc.setGlobalAlpha(in * 0.3 * beat);
-            gc.setFill(new RadialGradient(0, 0, dotX, mid + 10, 8, false, CycleMethod.NO_CYCLE,
-                    new Stop(0, state), new Stop(1, Color.TRANSPARENT)));
-            gc.fillOval(dotX - 8, mid + 2, 16, 16);
-        }
         gc.setGlobalAlpha(in);
         gc.setFill(state);
         gc.fillOval(dotX - 3, mid + 7, 6, 6);
@@ -661,9 +656,9 @@ final class AppsBoard extends Pane {
         gc.fillText(clip(words, SMALL, edge - x), x, mid + 10.5);
         x += width(words, SMALL) + 7;
         // What is wrong goes before how it runs: when there is room for one of the two, it is the warning.
-        if (!app.saved() && x + width("not saved", SMALL) + 10 <= edge) {
-            chip(gc, "not saved", x, mid + 10.5, AMBER, in);
-            x += width("not saved", SMALL) + 17;
+        if (!app.saved() && x + width(t("not saved"), SMALL) + 10 <= edge) {
+            chip(gc, t("not saved"), x, mid + 10.5, AMBER, in);
+            x += width(t("not saved"), SMALL) + 17;
         }
         String how = how(app);
         if (x + width(how, SMALL) <= edge) {
@@ -685,7 +680,7 @@ final class AppsBoard extends Pane {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setFont(TEXT_FONT);
         gc.setFill(running ? TEXT : MUTED);
-        gc.fillText(running ? Math.round(app.cores() * 100) + "%" : "—",
+        gc.fillText(running ? percent(app.cores() * 100) : "—",
                 columns.cpu + (columns.cpuRoom >= 30 ? columns.cpuRoom + 10 : 0), mid);
         if (columns.memory > 0) {
             spark(gc, points, 1, columns.memory, mid, columns.memoryRoom, line, in, Math.max(1, maxOf(points, 1)));
@@ -727,15 +722,12 @@ final class AppsBoard extends Pane {
             gc.setLineDashes((double[]) null);
             gc.setFont(SMALL);
             gc.setFill(MUTED);
-            gc.fillText(app.online() > 0 ? "no port" : "—", left + 19, mid);
-            return left + 19 + width(app.online() > 0 ? "no port" : "—", SMALL) + 8;
+            String none = app.online() > 0 ? t("no port") : "—";
+            gc.fillText(none, left + 19, mid);
+            return left + 19 + width(none, SMALL) + 8;
         }
         App.Listening port = app.ports().get(0);
         Color colour = port.everywhere() ? RED : CYAN;
-        gc.setGlobalAlpha(in * 0.22);
-        gc.setFill(new RadialGradient(0, 0, left + 6, mid - 6, 11, false, CycleMethod.NO_CYCLE,
-                new Stop(0, colour), new Stop(1, Color.TRANSPARENT)));
-        gc.fillOval(left - 5, mid - 17, 22, 22);
         gc.setGlobalAlpha(in);
         gc.setStroke(colour);
         gc.setLineWidth(1.3);
@@ -748,13 +740,13 @@ final class AppsBoard extends Pane {
         gc.setFont(SMALL);
         String more = app.ports().size() > 1 ? "  +" + (app.ports().size() - 1) : "";
         gc.setFill(port.everywhere() ? RED : MUTED);
-        gc.fillText((port.everywhere() ? "open to all" : port.address()) + more, left + 19, mid + 10.5);
+        gc.fillText((port.everywhere() ? t("every address") : port.address()) + more, left + 19, mid + 10.5);
         return left + 19 + width(number, TEXT_FONT) + 8;
     }
 
     /**
-     * The wire from the port to the processes. Lit and travelled while it runs, the faster the harder it
-     * works; dashed when stopped; red and cut when it crashed.
+     * The wire from the port to the processes: a thin line while it runs, dashed when stopped, red and cut when it
+     * crashed.
      */
     private void drawWire(GraphicsContext gc, App app, double from, double to, double mid, Color colour,
                           double t, double in) {
@@ -782,22 +774,11 @@ final class AppsBoard extends Pane {
         gc.strokeLine(from, y, to, y);
         gc.setFill(colour);
         gc.fillPolygon(new double[]{to + 4, to - 2, to - 2}, new double[]{y, y - 3.5, y + 3.5}, 3);
-        if (app.ports().isEmpty()) {
-            return;
-        }
-        double speed = 0.35 + Math.min(1.6, app.cores() * 1.2);
-        for (int i = 0; i < 2; i++) {
-            double along = (t * speed + i * 0.5 + app.name().length() * 0.13) % 1.0;
-            double x = from + (to - from) * along;
-            gc.setGlobalAlpha(in * Math.sin(along * Math.PI));
-            gc.setFill(Color.WHITE);
-            gc.fillOval(x - 1.6, y - 1.6, 3.2, 3.2);
-        }
     }
 
     /**
-     * One cell per process. The cell fills from the bottom with the CPU it uses, and a running one beats, a
-     * little faster the harder it works. A crashed one is red with a cross; a stopped one is an empty frame.
+     * One cell per process. The cell fills from the bottom with the CPU it uses. A crashed one is red with a cross; a
+     * stopped one is an empty frame.
      */
     private void drawWorkers(GraphicsContext gc, App app, double left, double mid, double room, double t,
                              double in) {
@@ -817,11 +798,6 @@ final class AppsBoard extends Pane {
             gc.fillRoundRect(x, top, cellWidth, height, 4, 4);
             if (process.online()) {
                 double load = Math.max(0.07, Math.min(1, process.cpu() / 100));
-                double beat = 0.5 + 0.5 * Math.sin(t * (2 + process.cpu() / 20) + i * 1.3);
-                gc.setGlobalAlpha(in * (0.1 + 0.18 * beat));
-                gc.setFill(new RadialGradient(0, 0, x + cellWidth / 2, mid, 18, false, CycleMethod.NO_CYCLE,
-                        new Stop(0, colour), new Stop(1, Color.TRANSPARENT)));
-                gc.fillOval(x + cellWidth / 2 - 18, mid - 18, 36, 36);
                 gc.setGlobalAlpha(in * 0.9);
                 gc.setFill(colour);
                 double filled = (height - 4) * load;
@@ -884,10 +860,10 @@ final class AppsBoard extends Pane {
             String which = "#" + (app.cluster() ? process.instance() : Math.max(0, process.id()));
             gc.fillText(which, trunk + 14, y);
             gc.setFill(MUTED);
-            gc.fillText(process.pid() > 0 ? "pid " + process.pid() : "no pid", trunk + 46, y);
+            gc.fillText(process.pid() > 0 ? "pid " + process.pid() : "—", trunk + 46, y);
             Color state = process.online() ? GREEN : process.failed() ? RED : process.moving() ? CYAN : GREY;
             gc.setFill(state);
-            gc.fillText(process.status().toLowerCase(Locale.ROOT), columns.port + 19, y);
+            gc.fillText(status(process), columns.port + 19, y);
 
             double bar = Math.min(columns.workersRoom, 96);
             gc.setFill(WELL);
@@ -899,7 +875,7 @@ final class AppsBoard extends Pane {
             }
             gc.setGlobalAlpha(alpha);
             gc.setFill(process.online() ? TEXT : MUTED);
-            gc.fillText(process.online() ? Math.round(process.cpu()) + "%" : "—",
+            gc.fillText(process.online() ? percent(process.cpu()) : "—",
                     columns.cpu + (columns.cpuRoom >= 30 ? columns.cpuRoom + 10 : 0), y);
             if (columns.memoryText > 0) {
                 gc.fillText(process.online() ? bytes(process.memory()) : "—", columns.memoryText, y);
@@ -916,7 +892,7 @@ final class AppsBoard extends Pane {
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setFont(SMALL);
             gc.setFill(MUTED);
-            gc.fillText("and " + (processes.size() - shown) + " more", trunk + 14, first + shown * ROW);
+            gc.fillText(t("+{0} more", processes.size() - shown), trunk + 14, first + shown * ROW);
         }
         gc.restore();
     }
@@ -996,43 +972,57 @@ final class AppsBoard extends Pane {
         int all = app.processes().size();
         AppProcess first = app.first();
         return switch (app.state()) {
-            case UP -> all == 1 ? "online" : all + " online";
-            case PARTLY -> up + " of " + all + " online";
-            case FAILED -> first == null ? "down" : first.status().toLowerCase(Locale.ROOT);
-            case MOVING -> first == null ? "moving" : first.status().toLowerCase(Locale.ROOT);
-            case STOPPED -> "stopped";
+            case UP -> all == 1 ? t("online") : t("{0} online", all);
+            case PARTLY -> t("{0} of {1} online", up, all);
+            case FAILED -> Words.context("app", "crashed");
+            case MOVING -> first == null ? t("starting") : status(first);
+            case STOPPED -> Words.context("app", "stopped");
+        };
+    }
+
+    /** The manager's word for one process, said plainly when there is a plainer one. */
+    static String status(AppProcess process) {
+        String word = process.status().toLowerCase(Locale.ROOT);
+        return switch (word) {
+            case "online", "running" -> t("online");
+            case "stopped" -> Words.context("app", "stopped");
+            case "errored", "fatal", "exited", "backoff" -> Words.context("app", "crashed");
+            case "launching", "starting", "one-launch-status" -> t("starting");
+            case "stopping" -> t("stopping");
+            case "waiting restart" -> t("restarting");
+            default -> word;
         };
     }
 
     static String how(App app) {
         return switch (app.manager()) {
-            case SUPERVISOR -> "program";
+            case SUPERVISOR -> "supervisor";
             case PM2 -> app.cluster() ? "cluster" : "fork";
         };
     }
 
-    private String uptime(App app) {
-        AppProcess first = app.first();
-        if (first == null || app.online() == 0) {
-            return "—";
+    /** How long its youngest process has been up, or null when none is. */
+    static Duration upSince(App app, Instant now) {
+        if (app.online() == 0) {
+            return null;
         }
         Duration up = app.processes().stream().map(process -> process.uptime(now))
                 .filter(duration -> !duration.isZero()).min(Duration::compareTo).orElse(Duration.ZERO);
-        return duration(up);
+        return up.isZero() ? null : up;
+    }
+
+    /** 46 % in French, 46% otherwise. */
+    static String percent(double value) {
+        return Math.round(value) + (Words.french() ? " %" : "%");
+    }
+
+    private String uptime(App app) {
+        Duration up = upSince(app, now);
+        return up == null ? "—" : duration(up);
     }
 
     static String duration(Duration up) {
-        long minutes = up.toMinutes();
-        if (minutes < 1) {
-            return up.toSeconds() + "s";
-        }
-        if (minutes < 60) {
-            return minutes + "m";
-        }
-        if (minutes < 60 * 24) {
-            return up.toHours() + "h " + (minutes % 60) + "m";
-        }
-        return up.toDays() + "d " + (up.toHours() % 24) + "h";
+        return com.kubo.ui.Parts.duration(up.toSeconds());
     }
 
     static Color stateColour(App.State state) {
@@ -1045,17 +1035,20 @@ final class AppsBoard extends Pane {
         };
     }
 
+    /** A size the way it is said: 694 Mo in French, 694 MB otherwise. */
     static String bytes(long value) {
+        boolean french = Words.french();
         if (value >= 1L << 30) {
-            return String.format(Locale.ROOT, "%.1f GB", value / (double) (1L << 30));
+            return String.format(french ? Locale.FRENCH : Locale.ROOT, "%.1f ", value / (double) (1L << 30))
+                    + (french ? "Go" : "GB");
         }
         if (value >= 1L << 20) {
-            return Math.round(value / (double) (1L << 20)) + " MB";
+            return Math.round(value / (double) (1L << 20)) + (french ? " Mo" : " MB");
         }
         if (value >= 1L << 10) {
-            return Math.round(value / (double) (1L << 10)) + " KB";
+            return Math.round(value / (double) (1L << 10)) + (french ? " Ko" : " KB");
         }
-        return value + " B";
+        return value + (french ? " o" : " B");
     }
 
     private static double ease(double value) {

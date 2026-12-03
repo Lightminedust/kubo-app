@@ -220,7 +220,7 @@ class SiteDraftTest {
         assertTrue(summary.contains("port 8080"));
         assertTrue(summary.contains("websockets"));
         assertTrue(summary.contains("compression"));
-        assertTrue(summary.contains("10 requests a second per address"));
+        assertTrue(summary.contains("10 per second per address"));
     }
     private static SiteDraft named(String domain) {
         return new SiteDraft(List.of(domain), Target.PORT, 0, "", "", "", Security.PLAIN, "", "", false, false,

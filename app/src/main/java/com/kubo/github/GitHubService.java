@@ -111,7 +111,7 @@ public final class GitHubService {
                 return new Listing(parse(remote.output(), view, repository), Source.SERVER);
             }
             throw new IllegalStateException(remote.ran()
-                    ? "gh is on neither this computer nor the server, or neither is signed in to github.com"
+                    ? "gh not installed or not signed in"
                     : "the server did not answer");
         }
         return new Listing(parse(require(entry), view, repository), Source.THIS_COMPUTER);
@@ -133,7 +133,7 @@ public final class GitHubService {
             if (trouble.contains("key is already in use")) {
                 return;
             }
-            throw new IllegalStateException(!entry.ran() ? "gh is not on this computer"
+            throw new IllegalStateException(!entry.ran() ? "gh not installed"
                     : trouble.isBlank() ? "github refused the key (exit " + entry.exitCode() + ")" : firstLine(trouble));
         }
     }
@@ -150,11 +150,10 @@ public final class GitHubService {
     private static String require(CommandEntry entry) {
         if (!entry.success()) {
             if (!entry.ran()) {
-                throw new IllegalStateException(entry.error().isBlank() ? "gh did not answer on this computer"
+                throw new IllegalStateException(entry.error().isBlank() ? "gh did not answer"
                         : entry.error());
             }
-            throw new IllegalStateException("github could not be read. on this computer, run gh auth login, and "
-                    + "check this account can see the repository (exit " + entry.exitCode() + ")");
+            throw new IllegalStateException("gh auth login needed (exit " + entry.exitCode() + ")");
         }
         return entry.output();
     }
@@ -234,8 +233,7 @@ public final class GitHubService {
             }
             return List.copyOf(items);
         } catch (IOException exception) {
-            throw new IllegalStateException("github returned an answer kubo could not read: check the gh version",
-                    exception);
+            throw new IllegalStateException("unreadable answer from gh", exception);
         }
     }
 
@@ -256,7 +254,6 @@ public final class GitHubService {
     }
 
     private static IllegalStateException unreadable(IOException exception) {
-        return new IllegalStateException("github returned an answer kubo could not read: check the gh version",
-                exception);
+        return new IllegalStateException("unreadable answer from gh", exception);
     }
 }

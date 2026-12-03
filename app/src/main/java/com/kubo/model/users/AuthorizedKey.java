@@ -128,17 +128,17 @@ public record AuthorizedKey(int line, String options, String type, String blob, 
     public static String problem(String text) {
         String line = text == null ? "" : text.strip();
         if (line.isEmpty()) {
-            return "paste a public key, or pick a .pub file";
+            return "a public key";
         }
         if (line.contains("PRIVATE KEY")) {
-            return "that is a private key: it never leaves your computer. the .pub file is the one to add";
+            return "a private key: add the .pub one";
         }
         if (line.contains("\n") || line.contains("\r")) {
             return "one key, on one line";
         }
         String[] parts = line.split("\\s+", 3);
         if (!TYPES.contains(parts[0])) {
-            return "it should start with its type, like ssh-ed25519 or ssh-rsa";
+            return "start with its type: ssh-ed25519, ssh-rsa";
         }
         if (parts.length < 2 || fingerprint(parts[1]) == null) {
             return "the key itself is not readable";
@@ -148,7 +148,7 @@ public record AuthorizedKey(int line, String options, String type, String blob, 
             return "the key does not match its type";
         }
         if (parts.length > 2 && !COMMENT.matcher(parts[2]).matches()) {
-            return "its comment holds characters kubo does not write: letters, digits and @ . _ - only";
+            return "comment: letters, digits, @ . _ - only";
         }
         return null;
     }

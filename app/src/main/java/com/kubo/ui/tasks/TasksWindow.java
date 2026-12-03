@@ -90,7 +90,7 @@ public final class TasksWindow {
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
         String who = connection.target().username() + "@" + connection.target().host();
-        journal.start("reading", who, "the crontabs, the system cron files, the timers, and cron's log");
+        journal.start("reading", who);
         stopJournal = journal.follow(commands, CommandService.Origin.TASKS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -144,13 +144,13 @@ public final class TasksWindow {
             return null;
         }
         if (command.equals(TaskCommands.READ)) {
-            return "the crontabs, the system files, the timers";
+            return "crontabs and timers";
         }
         if (command.contains("systemctl show")) {
-            return "when each timer runs, and how it ended";
+            return "timers";
         }
         if (command.equals(TaskCommands.CRON_LOG)) {
-            return "when cron last ran each line";
+            return "cron log";
         }
         return null;
     }

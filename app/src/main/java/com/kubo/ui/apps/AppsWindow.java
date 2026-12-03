@@ -1,5 +1,7 @@
 package com.kubo.ui.apps;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.apps.AppService;
 import com.kubo.command.CommandService;
@@ -63,7 +65,7 @@ public final class AppsWindow {
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
         String who = connection.target().username() + "@" + connection.target().host();
-        journal.start("reading", who, "what pm2 and supervisor keep running, the cores, the ports");
+        journal.start(t("reading"), who);
         stopJournal = journal.follow(commands, CommandService.Origin.APPS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -90,11 +92,28 @@ public final class AppsWindow {
                 scope = new AppsScope(service, connection.target().username());
                 scope.setRootSession(session);
                 AppsScope opened = scope;
-                // An app's folder opens in the github screen, which offers to restart it once a pull is in.
-                scope.setOnCode((path, app) -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, session,
-                        path, new com.kubo.ui.github.GitHubScope.FollowUp(path, "restart " + app.name(),
-                                () -> opened.restart(app.key()))));
-                scope.setOnFirstRead(() -> journal.finish("read", null));
+                // An app's folder is looked at in place; the github screen is a click further, and both offer to
+                // restart the app once a pull is in.
+                com.kubo.github.GitService git = new com.kubo.github.GitService(connection, commands, session);
+                scope.setOnCode((path, app) -> {
+                    com.kubo.ui.github.GitHubScope.FollowUp followUp = new com.kubo.ui.github.GitHubScope.FollowUp(
+                            path, t("restart") + " " + app.name(), () -> opened.restart(app.key()));
+                    opened.showCard(new com.kubo.ui.github.RepoGlance(git, path, new com.kubo.ui.github.RepoGlance.Hands() {
+                        @Override
+                        public void openFull() {
+                            com.kubo.ui.github.GitHubWindow.openPath(connection, commands, session, path, followUp);
+                        }
+
+                        @Override
+                        public Runnable cloneHere() {
+                            return () -> {
+                                opened.hideCard();
+                                com.kubo.ui.github.GitHubWindow.cloneInto(connection, commands, session, path);
+                            };
+                        }
+                    }, followUp, opened::hideCard));
+                });
+                scope.setOnFirstRead(() -> journal.finish(com.kubo.i18n.Words.context("journal", "read"), null));
                 if (wanted != null) {
                     scope.prefer(wanted);
                 }
@@ -112,13 +131,13 @@ public final class AppsWindow {
             return null;
         }
         if (command.contains("@@pm2")) {
-            return "pm2, the cores, the memory, the ports";
+            return "pm2";
         }
         if (command.startsWith("supervisorctl status")) {
-            return "what supervisor runs";
+            return "supervisor";
         }
         if (command.startsWith("ps -o")) {
-            return "cpu and memory of supervisor's programs";
+            return t("processor") + ", " + t("memory");
         }
         return null;
     }

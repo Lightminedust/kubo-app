@@ -186,7 +186,6 @@ class GitHubTest {
     void signInTroubleNamesThisComputer() {
         GitHubService service = new GitHubService((args, input) -> reply(4, ""), null, new CommandService());
         String message = assertThrows(IllegalStateException.class, () -> service.account(1)).getMessage();
-        assertTrue(message.contains("this computer"));
         assertTrue(message.contains("gh auth login"));
         assertThrows(IllegalArgumentException.class, () -> service.account(0));
     }

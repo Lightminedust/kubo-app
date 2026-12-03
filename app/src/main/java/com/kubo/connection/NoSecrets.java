@@ -23,8 +23,7 @@ public final class NoSecrets implements SessionStore.Protection {
 
     @Override
     public String explanation() {
-        return t("This system has no per-account encryption Kubo can use, so passwords are never written to disk. "
-                + "Key files are still remembered by their path.");
+        return t("Passwords are not stored on this system.");
     }
 
     @Override

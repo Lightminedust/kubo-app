@@ -1,147 +1,202 @@
 package com.kubo.ui.services;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.services.Resource;
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
-import javafx.scene.input.KeyCode;
-import javafx.scene.layout.FlowPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Holding a service back without stopping it: a memory ceiling and a share of the processor.
- *
- * <p>A choice fills the field and sends nothing; "set" sends what the field says. A value systemd would not
- * take is refused here, before it goes near a command.
+ * Holding a service back without stopping it: the memory it may not go past and the share of the processor it may
+ * use, drawn as walls that move with every choice. Only what changed is sent.
  */
-final class LimitCard extends VBox {
+final class LimitCard extends KuboCard {
 
     /** Sends one limit. The callback is called with null once it is set, or with what went wrong. */
     interface Setter {
         void set(Resource resource, String value, Consumer<String> done);
     }
 
-    private static final String[][] MEMORY = {{"256M", "256 MB"}, {"512M", "512 MB"}, {"1G", "1 GB"},
-        {"2G", "2 GB"}, {"infinity", "no limit"}};
-    private static final String[][] CPU = {{"25%", "a quarter"}, {"50%", "half a core"}, {"100%", "one core"},
-        {"200%", "two cores"}, {"infinity", "no limit"}};
+    private static final String NONE = "infinity";
+    private static final String OTHER = "other";
+    private static final long MEGA = 1L << 20;
 
-    private final Label result = new Label();
+    private final LimitFlow flow = new LimitFlow();
+    private final Setter setter;
+    private final long used;
+    private String memoryWas;
+    private String cpuWas;
+    private String memory;
+    private String cpu;
 
-    LimitCard(String unit, String memoryNow, String memoryLimit, String cpuLimit, Setter setter,
-              Runnable onClose) {
-        getStyleClass().addAll("float-card", "redis-help");
-        setSpacing(16);
-        setPadding(new Insets(22, 28, 20, 26));
-        setPrefWidth(580);
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+    /**
+     * @param memoryUsed  systemd's own value, in bytes
+     * @param memoryLimit systemd's own value: bytes, or infinity
+     * @param cpuLimit    "50 %", or null for none
+     */
+    LimitCard(String unit, String memoryUsed, String memoryLimit, String cpuLimit, Setter setter, Runnable onClose) {
+        super(Glyph.Kind.SERVER, AMBER, unit, "", onClose);
+        setMark(t("limits"));
+        this.setter = setter;
+        this.used = bytes(memoryUsed);
+        memoryWas = written(memoryLimit);
+        cpuWas = cpuLimit == null ? NONE : cpuLimit.replace(" ", "");
+        memory = memoryWas;
+        cpu = cpuWas;
+        setPrefWidth(760);
+        pin(flow);
+        section(t("memory"), choices(Resource.MEMORY_MAX, List.of(NONE, "256M", "512M", "1G", "2G"), memoryWas,
+                "768M", value -> {
+                    memory = value;
+                    redraw();
+                }));
+        section(t("processor"), choices(Resource.CPU_QUOTA, List.of(NONE, "25%", "50%", "100%", "200%"), cpuWas, "150%",
+                value -> {
+                    cpu = value;
+                    redraw();
+                }));
+        secondary(t("cancel"), onClose);
+        primary(t("apply"), this::apply);
+        redraw();
+    }
 
-        Label title = new Label("limits of " + unit);
-        title.getStyleClass().add("fetch-host");
-        Label under = new Label("held back now, no restart");
-        under.getStyleClass().add("home-muted");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = ServicesScope.action("close", event -> onClose.run());
-        HBox top = new HBox(14, title, under, spacer, close);
-        top.setAlignment(Pos.BASELINE_LEFT);
-
-        GridPane form = new GridPane();
-        form.setHgap(18);
-        form.setVgap(10);
-        form.addRow(0, key("memory"), row(Resource.MEMORY_MAX, MEMORY, setter,
-                "uses " + memoryNow + "  ·  limit " + memoryLimit + ". past it, the service is killed"));
-        form.addRow(1, key("cpu"), row(Resource.CPU_QUOTA, CPU, setter,
-                "limit " + cpuLimit + ". 100% is one whole core"));
-
-        result.setWrapText(true);
-        result.setMinHeight(Region.USE_PREF_SIZE);
-        result.setVisible(false);
-        result.setManaged(false);
-        Label note = new Label("systemd keeps them across restarts. no limit takes one off again.");
-        note.getStyleClass().add("home-muted");
-        note.setWrapText(true);
-        note.setMinHeight(Region.USE_PREF_SIZE);
-
-        setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ESCAPE) {
-                onClose.run();
-                event.consume();
+    /** Tiles for the usual values and one to write another. */
+    private VBox choices(Resource resource, List<String> usual, String now, String prompt, Consumer<String> pick) {
+        TextField other = new TextField(usual.contains(now) ? "" : now);
+        other.getStyleClass().add("kfield");
+        other.setPromptText(prompt);
+        other.setPrefColumnCount(8);
+        other.setMaxWidth(140);
+        List<Option<String>> options = new ArrayList<>();
+        for (String value : usual) {
+            options.add(new Option<>(value, value.equals(NONE) ? Glyph.Kind.ARROWS : resource == Resource.MEMORY_MAX
+                    ? Glyph.Kind.SERVER : Glyph.Kind.WRENCH, words(resource, value), null, value.equals(NONE) ? GREEN
+                    : AMBER));
+        }
+        options.add(new Option<>(OTHER, Glyph.Kind.PLUS, t("another"), null, CYAN));
+        HBox row = new HBox(other);
+        row.setAlignment(Pos.CENTER_LEFT);
+        boolean custom = !usual.contains(now);
+        row.setVisible(custom);
+        row.setManaged(custom);
+        Choice<String> choice = new Choice<>(options, custom ? OTHER : now, value -> {
+            boolean own = value.equals(OTHER);
+            row.setVisible(own);
+            row.setManaged(own);
+            pick.accept(own ? other.getText().strip() : value);
+            if (own) {
+                other.requestFocus();
             }
         });
-        getChildren().addAll(top, form, note, result);
+        other.textProperty().addListener((observable, before, text) -> pick.accept(text.strip()));
+        return new VBox(8, choice, row);
     }
 
-    private VBox row(Resource resource, String[][] choices, Setter setter, String hint) {
-        TextField field = new TextField();
-        field.getStyleClass().add("card-field");
-        field.setPromptText(resource == Resource.MEMORY_MAX ? "512M, 2G or infinity" : "50%, 200% or infinity");
-        field.setPrefColumnCount(12);
-        Button set = ServicesScope.action("set", null);
-        set.getStyleClass().add("apps-lit");
-        Runnable send = () -> {
-            String value = field.getText().strip();
-            if (!resource.accepts(value)) {
-                say(false, (value.isEmpty() ? "nothing typed" : "“" + value + "” is not a value systemd takes")
-                        + ". " + resource.meaning());
+    private static String words(Resource resource, String value) {
+        if (value.equals(NONE)) {
+            return t("no limit");
+        }
+        if (resource == Resource.MEMORY_MAX) {
+            return ServicesBoard.bytes(bytes(value)).replace(".0 ", " ").replace(",0 ", " ");
+        }
+        return switch (value) {
+            case "25%" -> t("a quarter of a core");
+            case "50%" -> t("half a core");
+            case "100%" -> t("1 core");
+            case "200%" -> t("{0} cores", 2);
+            default -> value;
+        };
+    }
+
+    private void redraw() {
+        boolean memoryGood = Resource.MEMORY_MAX.accepts(memory);
+        boolean cpuGood = Resource.CPU_QUOTA.accepts(cpu);
+        flow.show(used, memoryGood && !memory.equals(NONE) ? bytes(memory) : -1, !memory.equals(memoryWas),
+                cpuGood && !cpu.equals(NONE) ? Integer.parseInt(cpu.replace("%", "")) : -1, !cpu.equals(cpuWas));
+        boolean changed = !memory.equals(memoryWas) || !cpu.equals(cpuWas);
+        if (primaryButton() != null) {
+            primaryButton().setDisable(!changed || !memoryGood || !cpuGood);
+        }
+        say(Tone.NOTE, !memoryGood ? memory.isEmpty() ? "" : t("memory: 512M, 2G") : !cpuGood ? cpu.isEmpty() ? ""
+                : t("processor: 50%, 200%") : "");
+    }
+
+    private void apply() {
+        say(Tone.WORKING, t("sending"));
+        if (!memory.equals(memoryWas)) {
+            String sent = memory;
+            setter.set(Resource.MEMORY_MAX, sent, trouble -> {
+                if (trouble != null) {
+                    say(Tone.PROBLEM, trouble);
+                    return;
+                }
+                memoryWas = sent;
+                applyCpu();
+            });
+        } else {
+            applyCpu();
+        }
+    }
+
+    private void applyCpu() {
+        if (cpu.equals(cpuWas)) {
+            done();
+            return;
+        }
+        String sent = cpu;
+        setter.set(Resource.CPU_QUOTA, sent, trouble -> {
+            if (trouble != null) {
+                say(Tone.PROBLEM, trouble);
                 return;
             }
-            set.setDisable(true);
-            set.setText("setting…");
-            setter.set(resource, value, trouble -> {
-                set.setDisable(false);
-                set.setText("set");
-                say(trouble == null, trouble == null
-                        ? (resource == Resource.MEMORY_MAX ? "memory" : "cpu") + " limit set to " + value
-                        : trouble);
-            });
-        };
-        set.setOnAction(event -> send.run());
-        field.setOnAction(event -> send.run());
-        HBox.setHgrow(field, Priority.ALWAYS);
-        HBox line = new HBox(14, field, set);
-        line.setAlignment(Pos.CENTER_LEFT);
+            cpuWas = sent;
+            done();
+        });
+    }
 
-        FlowPane chips = new FlowPane(8, 6);
-        for (String[] choice : choices) {
-            Button chip = new Button(choice[1]);
-            chip.getStyleClass().add("service-chip");
-            chip.setFocusTraversable(false);
-            chip.setMinWidth(Region.USE_PREF_SIZE);
-            chip.setOnAction(event -> {
-                field.setText(choice[0]);
-                field.positionCaret(choice[0].length());
-            });
-            chips.getChildren().add(chip);
+    private void done() {
+        redraw();
+        say(Tone.DONE, t("applied"));
+        primaryButton().setDisable(true);
+    }
+
+    /** Only for the previews. */
+    void chooseForPreview(String memory, String cpu) {
+        this.memory = memory;
+        this.cpu = cpu;
+        redraw();
+    }
+
+    /** systemd's bytes as a person would have written them. */
+    private static String written(String value) {
+        long bytes = bytes(value);
+        if (bytes <= 0) {
+            return NONE;
         }
-        Label under = new Label(hint);
-        under.getStyleClass().add("home-muted");
-        under.setWrapText(true);
-        under.setMinHeight(Region.USE_PREF_SIZE);
-        return new VBox(7, line, chips, under);
+        if (bytes % (MEGA * 1024) == 0) {
+            return bytes / (MEGA * 1024) + "G";
+        }
+        return bytes % MEGA == 0 ? bytes / MEGA + "M" : String.valueOf(bytes);
     }
 
-    private void say(boolean good, String text) {
-        result.getStyleClass().setAll("label", good ? "card-success" : "card-problem");
-        result.setText(text);
-        result.setVisible(true);
-        result.setManaged(true);
-    }
-
-    private static Label key(String text) {
-        Label key = new Label(text);
-        key.getStyleClass().add("fetch-key");
-        key.setMinWidth(62);
-        key.setPadding(new Insets(5, 0, 0, 0));
-        GridPane.setValignment(key, javafx.geometry.VPos.TOP);
-        return key;
+    /** 512M, 2G, 1.5G or a plain number of bytes; -1 for anything that is not one. */
+    private static long bytes(String value) {
+        String text = value == null ? "" : value.strip();
+        if (!text.matches("[0-9]{1,15}(\\.[0-9]+)?[KMGT]?")) {
+            return -1;
+        }
+        char unit = text.charAt(text.length() - 1);
+        int power = "KMGT".indexOf(unit) + 1;
+        double number = Double.parseDouble(power > 0 ? text.substring(0, text.length() - 1) : text);
+        double all = number * Math.pow(1024, power);
+        return all > 1L << 50 ? -1 : (long) all;
     }
 }

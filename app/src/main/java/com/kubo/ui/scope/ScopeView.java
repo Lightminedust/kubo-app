@@ -114,6 +114,8 @@ public final class ScopeView extends StackPane {
     private com.kubo.ui.services.ServicesWindow servicesWindow;
     /** One root state for the whole session, so the sudo password is asked for once, not per window. */
     private volatile com.kubo.privilege.RootSession rootSession;
+    /** Screens asked for before the root state was known, opened the moment it is. */
+    private final java.util.List<Runnable> waitingForRoot = new java.util.ArrayList<>();
     /** Holds the root button once the server has said whether root is possible at all. */
     private final HBox rootSlot = new HBox();
     private StackPane rootOverlay;
@@ -143,7 +145,6 @@ public final class ScopeView extends StackPane {
     private final Label titleLabel = label("READING", "scope-title");
     /** Recording failures stay visible even when the journal is hidden. */
     private final Label logTrouble = label("", "card-problem");
-    private final Label ledeLabel = label("WAITING FOR THE FIRST ANSWER FROM THE SERVER.", "lede");
     private final HBox badges = new HBox(8);
     private final Label loadValue = label("—", "metric-value");
     private final Label osValue = label("—", "fetch-value");
@@ -154,8 +155,10 @@ public final class ScopeView extends StackPane {
     private final Label uptimeValue = label("—", "metric-value");
 
 
-    private final Label lostMessage = label("", "lede");
-    private final VBox lostCard;
+    /** What the screen turns into when the session ends without anybody leaving it. */
+    private final LostView lostView = new LostView(this::leave);
+    /** When the server last answered a command: where the time line of a lost session starts. */
+    private volatile java.time.Instant lastAnswer;
 
 
     private SshConnection connection;
@@ -165,7 +168,7 @@ public final class ScopeView extends StackPane {
     /** The key that seals this server's history on this computer, held only while connected. */
     private volatile com.kubo.vault.Vault vault;
     /** Why there is no vault yet, or none at all; empty once it is open. */
-    private volatile String vaultState = t("the server's key is still being read: open this window again in a moment");
+    private volatile String vaultState = t("opening");
     private Runnable onClosed = () -> {
     };
     private volatile boolean closed;
@@ -216,9 +219,7 @@ public final class ScopeView extends StackPane {
         layout = new BorderPane(serverStack);
         layout.setTop(buildHeader());
         layout.setBottom(buildStatus());
-        lostCard = buildLostCard();
-        StackPane.setAlignment(lostCard, Pos.CENTER);
-        getChildren().addAll(layout, lostCard);
+        getChildren().addAll(layout, lostView);
     }
 
     /**
@@ -236,10 +237,13 @@ public final class ScopeView extends StackPane {
         targetLabel.setText(connection.target().toString());
         stateDot.setFill(AMBER);
         // Until the first answer, the journal of what is being asked rather than a screen of dashes.
-        bootJournal.start(t("reading"), connection.target().username() + "@" + connection.target().host(),
-                t("who the machine is, its disks, what it is doing"));
+        bootJournal.start(t("reading"), connection.target().username() + "@" + connection.target().host());
         stopBootJournal = bootJournal.follow(commands, CommandService.Origin.MONITOR);
+        com.kubo.monitor.SleepWatch.start();
         stopLogListener = commands.addListener((entry, origin) -> {
+            if (entry.ran()) {
+                lastAnswer = java.time.Instant.now();
+            }
             if (logQueued.compareAndSet(false, true)) {
                 Platform.runLater(() -> {
                     logQueued.set(false);
@@ -287,8 +291,7 @@ public final class ScopeView extends StackPane {
                     com.kubo.vault.Vault.open(reached, commands, reached.target().username());
             if (opened.isEmpty()) {
                 recorder.refuse();
-                notRecording(t("this server has no machine id to seal its history with, so kubo keeps none of it "
-                        + "on this computer"));
+                notRecording(t("no machine id"));
                 return;
             }
             com.kubo.vault.Vault open = opened.get().vault();
@@ -348,6 +351,7 @@ public final class ScopeView extends StackPane {
     /** Stops monitoring and closes the connection in the background. Safe to call more than once. */
     public void shutdown() {
         closed = true;
+        waitingForRoot.clear();
         com.kubo.privilege.RootSession.elevatedProperty().removeListener(healthRoot);
         if (healthView != null) {
             healthView.shutdown();
@@ -438,6 +442,12 @@ public final class ScopeView extends StackPane {
         }
     }
 
+    /** Only for the previews: the lost screen for one way of losing the session. */
+    void lostForPreview(String target, com.kubo.connection.ssh.LinkLoss loss) {
+        lostView.show(target, loss);
+        lostView.freeze(2.2);
+    }
+
     /**
      * Shows sample data without a server, to render previews.
      */
@@ -456,6 +466,7 @@ public final class ScopeView extends StackPane {
         if (lost) {
             showLost("Connection lost: Broken pipe");
             updateLog(log);
+            lostView.freeze(2.2);
         }
         applyCss();
         layout();
@@ -669,16 +680,26 @@ public final class ScopeView extends StackPane {
         }
         if (bootJournal.active()) {
             stopBootJournal.run();
-            bootJournal.finish(t("read"), t("the connection was lost"));
+            bootJournal.finish(t("read"), t("disconnected"));
         }
         connectionState.setText(t("disconnected"));
         // The block that was green goes red: the one place on the screen that says the link is gone.
         connectionState.getStyleClass().remove("status-mode-live");
         connectionState.getStyleClass().add("status-mode-error");
-        sampleTime.setText(t("last reading · connection lost"));
+        sampleTime.setText(t("disconnected"));
         stateDot.setFill(ALERT);
-        lostMessage.setText(message);
-        lostCard.setVisible(true);
+        java.time.Instant last = lastAnswer;
+        SshConnection reached = connection;
+        String said = reached == null || reached.dropMessage().isBlank() ? message : reached.dropMessage();
+        com.kubo.connection.ssh.LinkLoss loss = new com.kubo.connection.ssh.LinkLoss(
+                reached == null ? com.kubo.connection.ssh.LinkLoss.classify(null, message) : reached.dropCause(message),
+                said, last, java.time.Instant.now(), com.kubo.monitor.SleepWatch.since(last));
+        lostView.show(reached == null ? targetLabel.getText() : reached.target().toString(), loss);
+        // Seen from whichever Kubo window is in front: the others only hold what the connection gave them.
+        if (getScene() != null && getScene().getWindow() instanceof javafx.stage.Stage stage
+                && javafx.stage.Window.getWindows().stream().anyMatch(javafx.stage.Window::isFocused)) {
+            stage.toFront();
+        }
         disconnectButton.setText(t("BACK"));
         filesButton.setDisable(true);
         updateLog(commands.getHistory());
@@ -688,6 +709,9 @@ public final class ScopeView extends StackPane {
      * Opens the file manager window, or brings it forward when already open.
      */
     private void openFiles() {
+        if (waitForRoot(this::openFiles)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -701,6 +725,9 @@ public final class ScopeView extends StackPane {
      * Opens the Docker screen, finding out first whether Docker is usable and how to reach it.
      */
     private void openDocker() {
+        if (waitForRoot(this::openDocker)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -721,6 +748,9 @@ public final class ScopeView extends StackPane {
         if (connection == null || closed) {
             return;
         }
+        if (waitForRoot(this::showHealth)) {
+            return;
+        }
         serverTab.getStyleClass().remove("scope-tab-active");
         packagesTab.getStyleClass().remove("scope-tab-active");
         healthTab.getStyleClass().remove("scope-tab-active");
@@ -730,6 +760,10 @@ public final class ScopeView extends StackPane {
                     rootSession == null ? null : rootSession.privilege()), this::openFor);
             healthView.setRootOn(com.kubo.privilege.RootSession.elevatedProperty().get(),
                     connection.target().username());
+            // What only root can tell asks for root the way the header does.
+            healthView.setRoot(() -> rootSlot.getChildren().stream()
+                    .filter(node -> node instanceof com.kubo.ui.RootButton).findFirst()
+                    .ifPresent(node -> ((com.kubo.ui.RootButton) node).fire()));
             com.kubo.privilege.RootSession.elevatedProperty().addListener(healthRoot);
             healthView.check();
         }
@@ -738,6 +772,9 @@ public final class ScopeView extends StackPane {
 
     /** Opens the screen a health line is about, on the thing it is about. */
     private void openFor(String area, String focus) {
+        if (waitForRoot(() -> openFor(area, focus))) {
+            return;
+        }
         String picked = focus == null || focus.isEmpty() ? null : focus;
         switch (area) {
             case "disk" -> showPackages(false);
@@ -752,6 +789,9 @@ public final class ScopeView extends StackPane {
     }
 
     private void showPackages(boolean packages) {
+        if (packages && packagesView == null && waitForRoot(() -> showPackages(true))) {
+            return;
+        }
         serverTab.getStyleClass().remove("scope-tab-active");
         packagesTab.getStyleClass().remove("scope-tab-active");
         healthTab.getStyleClass().remove("scope-tab-active");
@@ -805,22 +845,66 @@ public final class ScopeView extends StackPane {
 
     private void detectRootAccess(SshConnection connection) {
         Thread thread = new Thread(() -> {
-            try {
-                rootSession = new com.kubo.privilege.RootSession(
-                        com.kubo.privilege.RootAccess.parse(connection.exec(
-                                com.kubo.privilege.RootAccess.DETECT).output()));
-            } catch (RuntimeException e) {
-                rootSession = new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.NONE);
-            }
+            rootSession = new com.kubo.privilege.RootSession(rootAccess(connection));
             detectPlatforms(connection);
             Platform.runLater(() -> {
                 installRootButton();
-                // Root known: the health of the server is what the session opens on.
-                showHealth();
+                // Root known: the health of the server is what the session opens on, unless the shell was
+                // opened meanwhile.
+                if (!terminalVisible) {
+                    showHealth();
+                }
+                java.util.List<Runnable> waiting = java.util.List.copyOf(waitingForRoot);
+                waitingForRoot.clear();
+                if (!closed) {
+                    waiting.forEach(Runnable::run);
+                }
             });
         }, "kubo-root-detect");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * How this account becomes root. Asked a second time when the first answer does not come back: a session
+     * marked "no root" for the rest of its life because one command timed out is what made screens say "needs
+     * root" to an account that is root.
+     */
+    private com.kubo.privilege.RootAccess rootAccess(SshConnection connection) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                CommandEntry entry = connection.exec(com.kubo.privilege.RootAccess.DETECT);
+                commands.add(entry, CommandService.Origin.MONITOR);
+                if (entry.ran()) {
+                    return com.kubo.privilege.RootAccess.parse(entry.output());
+                }
+            } catch (RuntimeException e) {
+                // Asked again below, then taken as no root.
+            }
+        }
+        return com.kubo.privilege.RootAccess.NONE;
+    }
+
+    /**
+     * Runs {@code open} now when the root state is known, or as soon as it is. Every screen is handed this
+     * session's root state: one opened before it was known used to make a root state of its own, which never saw
+     * the password typed afterwards and went on saying "needs root" under a Kubo_root wordmark.
+     *
+     * @return true when {@code open} was put off
+     */
+    private boolean waitForRoot(Runnable open) {
+        if (rootSession != null || closed) {
+            return false;
+        }
+        waitingForRoot.add(open);
+        return true;
+    }
+
+    /** Runs {@code open} once the root state is known: now, or the moment it is. */
+    private void afterRoot(Runnable open) {
+        if (!waitForRoot(open)) {
+            open.run();
+        }
     }
 
     /**
@@ -834,14 +918,14 @@ public final class ScopeView extends StackPane {
         rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(rootSession,
                 (command, done) -> {
                     Thread thread = new Thread(() -> {
-                        boolean ok;
+                        com.kubo.command.CommandEntry answer;
                         try {
-                            ok = connection.exec(command.command(), command.input(),
-                                    java.time.Duration.ofSeconds(20)).success();
+                            answer = connection.exec(command.command(), command.input(),
+                                    java.time.Duration.ofSeconds(20));
                         } catch (RuntimeException e) {
-                            ok = false;
+                            answer = null;
                         }
-                        boolean result = ok;
+                        com.kubo.command.CommandEntry result = answer;
                         Platform.runLater(() -> done.accept(result));
                     }, "kubo-root-verify");
                     thread.setDaemon(true);
@@ -870,6 +954,9 @@ public final class ScopeView extends StackPane {
      * Opens the network screen: the firewall, the web routing and what listens behind them.
      */
     private void openNetwork() {
+        if (waitForRoot(this::openNetwork)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -883,6 +970,9 @@ public final class ScopeView extends StackPane {
      * Opens the services screen: what systemd is running, and what it would still be running after a reboot.
      */
     private void openServices() {
+        if (waitForRoot(this::openServices)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -896,6 +986,9 @@ public final class ScopeView extends StackPane {
      * Opens the apps screen: what PM2 and supervisor keep running, and the cores and ports they use.
      */
     private void openApps() {
+        if (waitForRoot(this::openApps)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -907,6 +1000,9 @@ public final class ScopeView extends StackPane {
      * ran when it should.
      */
     private void openTasks() {
+        if (waitForRoot(this::openTasks)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -918,6 +1014,9 @@ public final class ScopeView extends StackPane {
      * signed in or tried.
      */
     private void openUsers() {
+        if (waitForRoot(this::openUsers)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -928,6 +1027,9 @@ public final class ScopeView extends StackPane {
      * Opens the server repository and its GitHub activity.
      */
     private void openGitHub() {
+        if (waitForRoot(this::openGitHub)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -935,18 +1037,27 @@ public final class ScopeView extends StackPane {
     }
 
     private void openDatabases() {
+        if (waitForRoot(this::openDatabases)) {
+            return;
+        }
         if (connection != null && !closed) {
             com.kubo.ui.databases.DatabasesWindow.open(connection, commands, rootSession);
         }
     }
 
     private void openKubernetes() {
+        if (waitForRoot(this::openKubernetes)) {
+            return;
+        }
         if (connection != null && !closed) {
             com.kubo.ui.kubernetes.KubeWindow.open(connection, commands, rootSession);
         }
     }
 
     private void openMachines() {
+        if (waitForRoot(this::openMachines)) {
+            return;
+        }
         if (connection != null && !closed) {
             com.kubo.ui.machines.MachinesWindow.open(connection, commands, rootSession);
         }
@@ -970,6 +1081,9 @@ public final class ScopeView extends StackPane {
 
     /** The download page: software this server can have, one click each. */
     private void openSoftware() {
+        if (waitForRoot(this::openSoftware)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -979,6 +1093,9 @@ public final class ScopeView extends StackPane {
 
     /** Opens Redis on the host or in a container. */
     private void openRedis() {
+        if (waitForRoot(this::openRedis)) {
+            return;
+        }
         if (connection == null || closed) {
             return;
         }
@@ -1014,35 +1131,35 @@ public final class ScopeView extends StackPane {
             return java.util.List.of();
         }
         java.util.List<com.kubo.ui.Palette.Entry> all = new java.util.ArrayList<>();
-        all.add(screen(t("health"), t("what is broken, what to look at, what is fine"), this::showHealth));
-        all.add(screen(t("files"), t("browse, edit, upload, download"), this::openFiles));
-        all.add(screen(t("services"), t("systemd: start, stop, at boot, journal"), this::openServices));
-        all.add(screen(t("apps"), t("pm2 and supervisor"), this::openApps));
-        all.add(screen(t("tasks"), t("cron and timers, what ran and what did not"), this::openTasks));
-        all.add(screen(t("users"), t("accounts, keys, sudo, the ssh door"), this::openUsers));
-        all.add(screen(t("network"), t("ports, firewall, nginx, connections"), this::openNetwork));
-        all.add(screen("docker", t("containers, images, logs"), this::openDocker));
-        all.add(screen("redis", t("keys and memory"), this::openRedis));
-        all.add(screen("github", t("the repositories on the server, pull, branches, your github"), this::openGitHub));
-        all.add(action(t("clone from github"), t("a repository copied onto the server"), () ->
-                com.kubo.ui.github.GitHubWindow.cloneInto(connection, commands, rootSession, null)));
-        all.add(action(t("add software"), t("git, docker, redis, nginx and more, one click each"), this::openSoftware));
-        all.add(screen(t("databases"), t("postgres and mysql: sizes, connections, slow queries"), this::openDatabases));
-        all.add(screen("kubernetes", t("workloads, pods, nodes, through kubectl"), this::openKubernetes));
-        all.add(screen(t("machines"), t("virtual machines under proxmox or kvm"), this::openMachines));
-        all.add(screen(t("packages"), t("installed, upgradable, security"), () -> showPackages(true)));
-        all.add(screen(t("server"), t("the machine: cpu, memory, disks"), () -> showPackages(false)));
-        all.add(screen("terminal", t("a shell on the server"), this::toggleTerminal));
-        all.add(screen(t("local shell"), t("a shell on this computer"), this::openLocalShell));
-        all.add(screen("logs", t("every command kubo sent"), this::openLogs));
-        all.add(action(t("new task"), t("a cron line, written for you"), () ->
-                com.kubo.ui.tasks.TasksWindow.openNewTask(connection, commands, rootSession)));
-        all.add(action(t("new account"), t("an account on the server"), () ->
-                com.kubo.ui.users.UsersWindow.openNewAccount(connection, commands, rootSession)));
-        all.add(action(t("add a key"), t("to the account kubo signs in as"), () ->
+        all.add(screen(t("health"), "", this::showHealth));
+        all.add(screen(t("files"), "", this::openFiles));
+        all.add(screen(t("services"), "", this::openServices));
+        all.add(screen(t("apps"), "", this::openApps));
+        all.add(screen(t("tasks"), "", this::openTasks));
+        all.add(screen(t("users"), "", this::openUsers));
+        all.add(screen(t("network"), "", this::openNetwork));
+        all.add(screen("docker", "", this::openDocker));
+        all.add(screen("redis", "", this::openRedis));
+        all.add(screen("github", "", this::openGitHub));
+        all.add(action(t("clone from github"), "", () -> afterRoot(() ->
+                com.kubo.ui.github.GitHubWindow.cloneInto(connection, commands, rootSession, null))));
+        all.add(action(t("add software"), "", this::openSoftware));
+        all.add(screen(t("databases"), "", this::openDatabases));
+        all.add(screen("kubernetes", "", this::openKubernetes));
+        all.add(screen(t("machines"), "", this::openMachines));
+        all.add(screen(t("packages"), "", () -> showPackages(true)));
+        all.add(screen(t("server"), "", () -> showPackages(false)));
+        all.add(screen("terminal", "", this::toggleTerminal));
+        all.add(screen(t("local shell"), "", this::openLocalShell));
+        all.add(screen("logs", "", this::openLogs));
+        all.add(action(t("new task"), "", () -> afterRoot(() ->
+                com.kubo.ui.tasks.TasksWindow.openNewTask(connection, commands, rootSession))));
+        all.add(action(t("new account"), "", () -> afterRoot(() ->
+                com.kubo.ui.users.UsersWindow.openNewAccount(connection, commands, rootSession))));
+        all.add(action(t("add a key"), "", () -> afterRoot(() ->
                 com.kubo.ui.users.UsersWindow.open(connection, commands, rootSession, connection.target().username(),
-                        true)));
-        all.add(action(t("disconnect"), t("back to the connection screen"), this::leave));
+                        true))));
+        all.add(action(t("disconnect"), "", this::leave));
         return all;
     }
 
@@ -1126,7 +1243,7 @@ public final class ScopeView extends StackPane {
         software.setGraphic(com.kubo.ui.Glyph.of(com.kubo.ui.Glyph.Kind.DOWNLOAD, 15, Color.web("#35e8ff")));
         software.getStyleClass().add("kicon-button");
         software.setFocusTraversable(false);
-        Tooltip.install(software, new Tooltip(t("add software to this server")));
+        Tooltip.install(software, new Tooltip(t("software")));
         software.setOnAction(event -> openSoftware());
         HBox header = new HBox(14, wordmark, targetLabel, spacer, software, rootSlot,
                 disconnectButton);
@@ -1221,7 +1338,7 @@ public final class ScopeView extends StackPane {
         all.setMinHeight(Region.USE_PREF_SIZE);
         VBox content = new VBox(12, counts, history, all);
         content.setMinHeight(0);
-        com.kubo.ui.Tile box = new com.kubo.ui.Tile("session.log", content).accent("tile-green");
+        com.kubo.ui.Tile box = new com.kubo.ui.Tile("log", content).accent("tile-green");
         box.setMinHeight(0);
         box.setMinWidth(310);
         box.setMaxWidth(380);
@@ -1246,6 +1363,9 @@ public final class ScopeView extends StackPane {
     private void toggleTerminal() {
         if (console == null) return;
         terminalVisible = !terminalVisible;
+        if (terminalVisible) {
+            showPackages(false);
+        }
         terminalButton.setText(terminalVisible ? t("close shell") : "shell");
         serverBody.setRight(terminalVisible ? null : journal);
         if (terminalVisible) {
@@ -1288,22 +1408,6 @@ public final class ScopeView extends StackPane {
         return box;
     }
 
-    private VBox buildLostCard() {
-        Button back = new Button(t("BACK TO CONNECTION"));
-        back.getStyleClass().add("primary-button");
-        back.setOnAction(event -> leave());
-        lostMessage.setWrapText(true);
-        lostMessage.setMaxWidth(320);
-
-        VBox card = new VBox(14, label(t("CONNECTION LOST"), "series"), label(t("THE SERVER STOPPED ANSWERING"), "host-key-host"),
-                lostMessage, back);
-        VBox.setMargin(back, new Insets(8, 0, 0, 0));
-        card.getStyleClass().add("overlay-card");
-        card.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        card.setVisible(false);
-        return card;
-    }
-
     private static ScrollPane scroll(Node content) {
         ScrollPane pane = new ScrollPane(content);
         pane.setFitToWidth(true);
@@ -1342,13 +1446,13 @@ public final class ScopeView extends StackPane {
             return t("disks");
         }
         if (command.equals(com.kubo.monitor.parse.MetricsParser.COMMAND)) {
-            return t("processor, memory and network");
+            return t("processor, memory, network");
         }
         if (command.equals(com.kubo.monitor.parse.PortsParser.COMMAND)) {
             return t("listening ports");
         }
         if (command.contains("sudo")) {
-            return t("how this account becomes root");
+            return "sudo";
         }
         return null;
     }
@@ -1356,7 +1460,7 @@ public final class ScopeView extends StackPane {
     /** Only for the previews: the first reading of a session, part way through. */
     void firstReadingForPreview() {
         java.time.Instant now = java.time.Instant.now();
-        bootJournal.showForPreview("reading", "xana@vmi2412345", "who the machine is, its disks, what it is doing",
+        bootJournal.showForPreview("reading", "alex@web-01",
                 List.of(new CommandEntry(now, com.kubo.monitor.parse.IdentityParser.COMMAND, false, 0, "", "",
                                 java.time.Duration.ofMillis(84)),
                         new CommandEntry(now, com.kubo.monitor.parse.DisksParser.COMMAND, false, 0, "", "",

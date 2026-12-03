@@ -86,18 +86,12 @@ public final class MachinesScope extends ScreenFrame {
         setWho(who);
         tabs.setAlignment(Pos.CENTER_LEFT);
         search.getStyleClass().add("kfind");
-        search.setPromptText("a name, an id or a node");
+        search.setPromptText("filter");
         search.setPrefColumnCount(18);
         search.setMinWidth(210);
         search.textProperty().addListener((observable, before, text) -> drawMachines());
-        addActions(tabs, separator(), search, action("re-read", () -> read(false)),
-                action("?", () -> showOverlay(help())));
+        addActions(tabs, separator(), search, action("re-read", () -> read(false)));
 
-        allStat.setTip("every virtual machine and container: click to show them all");
-        runningStat.setTip("running now: click to show only them");
-        stoppedStat.setTip("stopped: click to show only them");
-        memoryStat.setTip("the memory the running machines use, of what they were given");
-        cpuStat.setTip("processors given to the running machines, against the host's");
         stats = new HBox(10, allStat, runningStat, stoppedStat, memoryStat, cpuStat);
 
         machinesTile = new Tile("machines", Parts.column(machinesBox, null)).accent("tile-cyan");
@@ -130,7 +124,7 @@ public final class MachinesScope extends ScreenFrame {
         if (service == null || closed) {
             return;
         }
-        begin("looking for proxmox and libvirt");
+        begin("searching");
         worker.execute(() -> {
             List<Vm.Platform> found;
             try {
@@ -283,10 +277,10 @@ public final class MachinesScope extends ScreenFrame {
         Parts.show(stats, !none && !locked && !failed);
         if (none) {
             emptyBox.getChildren().add(Parts.empty(Glyph.Kind.SERVER, KuboCard.CYAN, "no virtual machines here",
-                    "kubo looked for proxmox and for kvm through libvirt on this server and found neither."));
+                    ""));
         } else if (locked) {
-            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.LOCK, KuboCard.AMBER, "proxmox answers to root only",
-                    "turn root on with the button at the top right and kubo reads every node of the cluster."));
+            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.LOCK, KuboCard.AMBER, "proxmox needs root", "",
+                    askRoot()));
         } else if (failed) {
             emptyBox.getChildren().add(Parts.empty(Glyph.Kind.CROSS, KuboCard.RED, platform.word()
                     + " did not answer", Parts.lower(problem)));
@@ -431,24 +425,29 @@ public final class MachinesScope extends ScreenFrame {
         actions.setAlignment(Pos.CENTER_LEFT);
         String name = one.name().isEmpty() ? one.id() : one.name();
         if (one.template()) {
-            actions.getChildren().add(Parts.muted("a template is cloned, never started"));
+            actions.getChildren().add(Parts.muted("template"));
         } else if (one.state() == Vm.State.STOPPED) {
             Button start = action("start", () -> act(one, VmCommands.Verb.START, "starting " + name,
                     name + " is starting"));
             start.getStyleClass().add("apps-lit");
+            com.kubo.ui.ActionPreview.on(start, () -> scene(one, VmCommands.Verb.START));
             actions.getChildren().add(start);
         } else if (one.state() == Vm.State.PAUSED) {
             actions.getChildren().add(action("resume", () -> act(one, VmCommands.Verb.RESUME, "resuming " + name,
                     name + " runs again")));
         } else {
-            actions.getChildren().add(action("shut down", () -> confirm(one, VmCommands.Verb.SHUTDOWN)));
-            actions.getChildren().add(action("reboot", () -> confirm(one, VmCommands.Verb.REBOOT)));
+            Button down = action("shut down", () -> confirm(one, VmCommands.Verb.SHUTDOWN));
+            com.kubo.ui.ActionPreview.on(down, () -> scene(one, VmCommands.Verb.SHUTDOWN));
+            Button reboot = action("reboot", () -> confirm(one, VmCommands.Verb.REBOOT));
+            com.kubo.ui.ActionPreview.on(reboot, () -> scene(one, VmCommands.Verb.REBOOT));
+            actions.getChildren().addAll(down, reboot);
             if (platform == Vm.Platform.LIBVIRT || one.kind() == Vm.Kind.VM) {
                 actions.getChildren().add(action("pause", () -> act(one, VmCommands.Verb.PAUSE, "pausing " + name,
                         name + " is paused")));
             }
             Button force = action("force off", () -> confirm(one, VmCommands.Verb.STOP));
             force.getStyleClass().add("port-danger");
+            com.kubo.ui.ActionPreview.on(force, () -> scene(one, VmCommands.Verb.STOP));
             actions.getChildren().add(force);
         }
         actions.getChildren().forEach(node -> node.setDisable(acting));
@@ -464,20 +463,34 @@ public final class MachinesScope extends ScreenFrame {
             default -> "force " + name + " off?";
         };
         String consequence = switch (verb) {
-            case SHUTDOWN -> "it is asked to shut down on its own, the way pressing the power button asks: what it "
-                    + "runs stops cleanly.";
-            case REBOOT -> "it shuts down cleanly, then starts again.";
-            default -> "the power cord: it stops at once, without saving anything, the way a crash does. use it "
-                    + "only when shutting down does not work.";
+            case SHUTDOWN, REBOOT -> "";
+            default -> "like pulling the power cord";
         };
-        showOverlay(new ConfirmCard(question, consequence, force ? name : null, force ? "force it off"
+        ConfirmCard card = new ConfirmCard(question, consequence, force ? name : null, force ? "force it off"
                 : verb == VmCommands.Verb.REBOOT ? "reboot" : "shut down", force, done -> {
                     hideOverlay();
                     act(one, verb, (force ? "forcing " : verb == VmCommands.Verb.REBOOT ? "rebooting "
                             : "shutting down ") + name, name + (force ? " is off" : verb == VmCommands.Verb.REBOOT
                             ? " is rebooting" : " is shutting down"));
                     done.accept(null);
-                }, this::hideOverlay));
+                }, this::hideOverlay);
+        card.picture(com.kubo.ui.ActionPreview.picture(scene(one, verb)));
+        showOverlay(card);
+    }
+
+    /**
+     * What a power action does to a machine: a shutdown asks the system inside and waits for it, forcing it off
+     * cuts it at once, a reboot goes down and comes back.
+     */
+    private static com.kubo.ui.ActionPreview.Scene scene(Vm.Machine one, VmCommands.Verb verb) {
+        com.kubo.ui.ActionPreview.Verb shown = switch (verb) {
+            case START -> com.kubo.ui.ActionPreview.Verb.START;
+            case REBOOT -> com.kubo.ui.ActionPreview.Verb.REBOOT;
+            case STOP -> com.kubo.ui.ActionPreview.Verb.FORCE_OFF;
+            default -> com.kubo.ui.ActionPreview.Verb.SHUT_DOWN;
+        };
+        return com.kubo.ui.ActionPreview.Scene.of(shown, one.name().isEmpty() ? one.id() : one.name(),
+                com.kubo.ui.Glyph.Kind.SERVER).running(one.state() == Vm.State.RUNNING);
     }
 
     private void drawHosts() {
@@ -518,19 +531,6 @@ public final class MachinesScope extends ScreenFrame {
             case STOPPED -> KuboCard.GREY;
             case OTHER -> KuboCard.CYAN;
         };
-    }
-
-    private KuboCard help() {
-        KuboCard card = new KuboCard(Glyph.Kind.SERVER, KuboCard.CYAN, "reading the machines",
-                "what kubo asks, and how", this::hideOverlay);
-        card.setPrefWidth(600);
-        card.section("where it reads", null, KuboCard.line("proxmox through pvesh, its own api, which answers root "
-                + "only and reaches every node of a cluster. kvm through virsh on the system connection, as this "
-                + "account when it is in the libvirt group, through root otherwise."));
-        card.section("stopping", null, KuboCard.line("shut down asks the machine to stop on its own, the way the "
-                + "power button asks. force off pulls the cord, and wants the machine's name typed first."));
-        card.primary("close", this::hideOverlay);
-        return card;
     }
 
     // Previews

@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kubo.files.ShellQuote;
 import com.kubo.model.docker.ContainerDetails;
+import com.kubo.model.docker.ContainerInside;
 import com.kubo.model.docker.ContainerState;
 import com.kubo.model.docker.ContainerStats;
 import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.DockerStatus;
+import com.kubo.model.docker.DockerDisk;
 import com.kubo.model.docker.DockerImage;
 import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.DockerStatus.Availability;
@@ -34,12 +36,20 @@ public final class DockerCommands {
     }
 
     /**
-     * Tells whether Docker is installed and reachable. Prints "ABSENT", "NOPERM", or "OK &lt;version&gt;".
+     * Tells whether Docker is installed and reachable. Prints "ABSENT", "OK &lt;version&gt;", or "NO" followed by
+     * what Docker said, which tells a refused account from a daemon that does not run.
      */
     public static final String STATUS = "if ! command -v docker >/dev/null 2>&1; then echo ABSENT; exit 0; fi; "
-            + "V=$(docker version --format '{{.Server.Version}}' 2>/dev/null) && printf 'OK %s\\n' \"$V\" || echo NOPERM";
+            + "V=$(docker version --format '{{.Server.Version}}' 2>/dev/null) && printf 'OK %s\\n' \"$V\" "
+            + "|| { echo NO; docker version --format '{{.Server.Version}}' 2>&1 | tail -n 3; }";
 
     public static final String LIST = "docker ps -a --no-trunc --format '{{json .}}'";
+
+    /** The containers Compose started from this folder, running or not. */
+    public static String listIn(String folder) {
+        return "docker ps -a --no-trunc --filter " + ShellQuote.quote("label=com.docker.compose.project.working_dir="
+                + folder) + " --format '{{json .}}'";
+    }
     public static final String STATS = "docker stats --no-stream --no-trunc --format '{{json .}}'";
 
     public static DockerStatus parseStatus(String output, boolean needsRoot) {
@@ -47,10 +57,26 @@ public final class DockerCommands {
         if (text.startsWith("OK")) {
             return new DockerStatus(Availability.USABLE, text.substring(2).strip(), needsRoot);
         }
+        if (text.isEmpty()) {
+            return new DockerStatus(Availability.NO_ANSWER, "", needsRoot);
+        }
         if (text.equals("NOPERM")) {
             return new DockerStatus(Availability.NO_PERMISSION, "", needsRoot);
         }
-        return new DockerStatus(Availability.ABSENT, "", false);
+        if (text.equals("ABSENT")) {
+            return new DockerStatus(Availability.ABSENT, "", false);
+        }
+        String said = text.startsWith("NO") ? text.substring(2).strip() : text;
+        String lower = said.toLowerCase(Locale.ROOT);
+        if (said.isEmpty() || lower.contains("permission denied")) {
+            return new DockerStatus(Availability.NO_PERMISSION, "", needsRoot);
+        }
+        if (lower.contains("cannot connect to the docker daemon") || lower.contains("is the docker daemon running")
+                || lower.contains("no such file or directory")) {
+            return new DockerStatus(Availability.STOPPED, "", needsRoot);
+        }
+        String first = said.lines().map(String::strip).filter(line -> !line.isEmpty()).reduce((a, b) -> b).orElse("");
+        return new DockerStatus(Availability.OTHER, "", needsRoot, first);
     }
 
     public static String inspect(String id) {
@@ -74,6 +100,10 @@ public final class DockerCommands {
 
     public static String restart(String id) {
         return "docker restart " + ShellQuote.quote(id);
+    }
+
+    public static String unpause(String id) {
+        return "docker unpause " + ShellQuote.quote(id);
     }
 
     /**
@@ -104,18 +134,30 @@ public final class DockerCommands {
         return command.toString();
     }
 
-    /**
-     * Frees disk space: removes stopped containers, unused networks, dangling images and build cache.
-     */
-    public static final String PRUNE = "docker system prune -f";
+    /** Removes these containers and nothing else; one that started meanwhile is refused by Docker and stays. */
+    public static String removeStopped(List<String> ids) {
+        return "docker rm " + quoted(ids);
+    }
+
+    /** Removes these images and nothing else; one that is in use is refused by Docker and stays. */
+    public static String removeImages(List<String> references) {
+        return "docker rmi " + quoted(references);
+    }
+
+    private static String quoted(List<String> names) {
+        if (names.isEmpty()) {
+            throw new IllegalArgumentException("Nothing to remove");
+        }
+        return String.join(" ", names.stream().map(ShellQuote::quote).toList());
+    }
 
     /**
-     * The space {@code docker system prune} reclaimed, in bytes, from its "Total reclaimed space" line.
+     * The space a prune reclaimed, in bytes: its "Total reclaimed space" line, or "Total" as the builder writes it.
      */
     public static long parseReclaimed(String output) {
         for (String line : output.split("\\R")) {
-            String lower = line.toLowerCase(Locale.ROOT);
-            if (lower.contains("reclaimed space")) {
+            String lower = line.strip().toLowerCase(Locale.ROOT);
+            if (lower.contains("reclaimed space") || lower.startsWith("total:")) {
                 int colon = line.indexOf(':');
                 if (colon >= 0) {
                     return parseSize(line.substring(colon + 1));
@@ -162,7 +204,147 @@ public final class DockerCommands {
         return images;
     }
 
+    /**
+     * Everything Docker keeps on the disk, with what each image shares and which volumes are linked. One object, not
+     * a line per thing; slower than a listing, because Docker measures before it answers.
+     */
+    public static final String DISK = "docker system df -v --format '{{json .}}'";
+
+    /** Reads {@link #DISK}; null when it is not the answer expected, such as from a Docker too old for it. */
+    public static DockerDisk parseDisk(String output) {
+        JsonNode root;
+        try {
+            root = MAPPER.readTree(output.strip());
+        } catch (com.fasterxml.jackson.core.JacksonException e) {
+            return null;
+        }
+        if (root == null || !root.isObject() || !root.path("Images").isArray()) {
+            return null;
+        }
+        List<DockerImage> images = new ArrayList<>();
+        for (JsonNode node : root.path("Images")) {
+            String id = node.path("ID").asText("");
+            if (id.isEmpty()) {
+                continue;
+            }
+            String repository = node.path("Repository").asText("");
+            String tag = node.path("Tag").asText("");
+            String unique = node.path("UniqueSize").asText("");
+            images.add(new DockerImage(id, repository, tag, parseSize(node.path("Size").asText("0B")),
+                    node.path("CreatedSince").asText(""), repository.equals("<none>") || repository.isEmpty()
+                    || tag.equals("<none>"), unique.isEmpty() || unique.equals("N/A") ? -1 : parseSize(unique)));
+        }
+        images.sort((a, b) -> Long.compare(b.sizeBytes(), a.sizeBytes()));
+        List<DockerDisk.Volume> volumes = new ArrayList<>();
+        for (JsonNode node : root.path("Volumes")) {
+            String name = node.path("Name").asText("");
+            if (!name.isEmpty()) {
+                volumes.add(new DockerDisk.Volume(name, parseSize(node.path("Size").asText("0B")),
+                        number(node.path("Links").asText(""))));
+            }
+        }
+        volumes.sort((a, b) -> Long.compare(b.size(), a.size()));
+        long cache = 0;
+        long idle = 0;
+        for (JsonNode node : root.path("BuildCache")) {
+            long size = parseSize(node.path("Size").asText("0B"));
+            // A shared layer is counted with the image it is shared with.
+            if (!node.path("Shared").asText("false").equals("true")) {
+                cache += size;
+                if (!node.path("InUse").asText("false").equals("true")) {
+                    idle += size;
+                }
+            }
+        }
+        return new DockerDisk(images, volumes, cache, idle, true);
+    }
+
+    private static int number(String text) {
+        try {
+            return Integer.parseInt(text.strip());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Removes the build cache no build is using. */
+    public static final String PRUNE_CACHE = "docker builder prune -f";
+
+    public static String removeVolume(String name) {
+        return "docker volume rm " + ShellQuote.quote(name);
+    }
+
     // Networks
+
+    /** Every network with its addresses and who is on it, in one answer. */
+    public static final String NETWORK_DETAILS =
+            "docker network ls -q | xargs -r docker network inspect 2>/dev/null";
+
+    /** Reads {@link #NETWORK_DETAILS}; empty when it could not be read. */
+    public static List<DockerNetwork> parseNetworkDetails(String output) {
+        List<DockerNetwork> networks = new ArrayList<>();
+        JsonNode root;
+        try {
+            root = MAPPER.readTree(output.strip());
+        } catch (com.fasterxml.jackson.core.JacksonException e) {
+            return networks;
+        }
+        if (root == null || !root.isArray()) {
+            return networks;
+        }
+        for (JsonNode node : root) {
+            String name = node.path("Name").asText("");
+            String id = node.path("Id").asText("");
+            if (name.isEmpty() || id.isEmpty()) {
+                continue;
+            }
+            JsonNode config = node.path("IPAM").path("Config");
+            JsonNode pool = config.isArray() && config.size() > 0 ? config.get(0) : null;
+            List<String> members = new ArrayList<>();
+            Map<String, String> addresses = new LinkedHashMap<>();
+            node.path("Containers").fields().forEachRemaining(entry -> {
+                String member = entry.getValue().path("Name").asText("");
+                if (!member.isEmpty()) {
+                    members.add(member);
+                    String address = entry.getValue().path("IPv4Address").asText("");
+                    int slash = address.indexOf('/');
+                    addresses.put(member, slash < 0 ? address : address.substring(0, slash));
+                }
+            });
+            networks.add(new DockerNetwork(id, name, node.path("Driver").asText(""), node.path("Scope").asText(""),
+                    members, pool == null ? "" : pool.path("Subnet").asText(""),
+                    pool == null ? "" : pool.path("Gateway").asText(""), node.path("Internal").asBoolean(false),
+                    addresses));
+        }
+        return networks;
+    }
+
+    public static String connect(String network, String container) {
+        return "docker network connect " + ShellQuote.quote(network) + " " + ShellQuote.quote(container);
+    }
+
+    public static String disconnect(String network, String container) {
+        return "docker network disconnect " + ShellQuote.quote(network) + " " + ShellQuote.quote(container);
+    }
+
+    /** @param internal nothing on it reaches the outside */
+    public static String createNetwork(String name, boolean internal) {
+        return "docker network create " + (internal ? "--internal " : "") + ShellQuote.quote(name);
+    }
+
+    public static String removeNetwork(String name) {
+        return "docker network rm " + ShellQuote.quote(name);
+    }
+
+    /** True for a name Docker takes for a network. */
+    public static boolean validNetworkName(String name) {
+        return name != null && name.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,62}");
+    }
+
+    /** What Docker does with a container when the server starts again: "unless-stopped" or "no". */
+    public static String restartPolicy(String id, boolean comesBack) {
+        return "docker update --restart " + (comesBack ? "unless-stopped" : "no") + " " + ShellQuote.quote(id);
+    }
 
     public static final String NETWORKS = "docker network ls --format '{{json .}}'";
 
@@ -227,13 +409,21 @@ public final class DockerCommands {
      * A "hostPort:containerPort" mapping from two ports, or empty when either is out of range.
      */
     public static java.util.Optional<String> portMapping(String hostPort, String containerPort) {
+        return portMapping(hostPort, containerPort, false);
+    }
+
+    /**
+     * The same, bound to 127.0.0.1 when {@code local}: only this server reaches it, such as Nginx in front of it.
+     * Docker writes its own firewall rules for a published port, so binding is what keeps it in, not UFW.
+     */
+    public static java.util.Optional<String> portMapping(String hostPort, String containerPort, boolean local) {
         try {
             int host = Integer.parseInt(hostPort.strip());
             int container = Integer.parseInt(containerPort.strip());
             if (host < 1 || host > 65535 || container < 1 || container > 65535) {
                 return java.util.Optional.empty();
             }
-            return java.util.Optional.of(host + ":" + container);
+            return java.util.Optional.of((local ? "127.0.0.1:" : "") + host + ":" + container);
         } catch (NumberFormatException e) {
             return java.util.Optional.empty();
         }
@@ -352,10 +542,32 @@ public final class DockerCommands {
                     c.path("Created").asText(""),
                     parseInspectPorts(c.path("NetworkSettings").path("Ports")),
                     parseMounts(c.path("Mounts")),
-                    parseEnv(config.path("Env")));
+                    parseEnv(config.path("Env")), parseInside(c, config, hostConfig));
         } catch (com.fasterxml.jackson.core.JacksonException e) {
             return null;
         }
+    }
+
+    private static ContainerInside parseInside(JsonNode c, JsonNode config, JsonNode hostConfig) {
+        JsonNode state = c.path("State");
+        JsonNode health = state.path("Health");
+        JsonNode log = health.path("Log");
+        String output = log.isArray() && log.size() > 0 ? log.get(log.size() - 1).path("Output").asText("") : "";
+        List<ContainerInside.Plug> plugs = new ArrayList<>();
+        c.path("NetworkSettings").path("Networks").fields().forEachRemaining(entry -> plugs.add(
+                new ContainerInside.Plug(entry.getKey(), entry.getValue().path("IPAddress").asText(""))));
+        return new ContainerInside(state.path("ExitCode").asInt(0), state.path("OOMKilled").asBoolean(false),
+                state.path("Error").asText("").strip(), moment(state.path("StartedAt").asText("")),
+                moment(state.path("FinishedAt").asText("")), c.path("RestartCount").asInt(0),
+                health.path("FailingStreak").asInt(0), output.strip(), hostConfig.path("Memory").asLong(0),
+                hostConfig.path("Privileged").asBoolean(false), hostConfig.path("NetworkMode").asText(""),
+                config.path("User").asText(""), plugs,
+                config.path("Labels").path("com.docker.compose.project.working_dir").asText(""));
+    }
+
+    /** Docker writes the year 1 for what never happened. */
+    private static String moment(String written) {
+        return written.startsWith("0001-") ? "" : written;
     }
 
     // Ports

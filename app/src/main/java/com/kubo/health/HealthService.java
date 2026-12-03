@@ -24,6 +24,15 @@ import java.util.Objects;
  */
 public final class HealthService {
 
+    /** What one check found, and what it measured. */
+    public record Answer(List<Finding> findings, Gauge gauge) {
+
+        public Answer {
+            findings = List.copyOf(findings);
+            gauge = gauge == null ? Gauge.NONE : gauge;
+        }
+    }
+
     /** One check: the screen it reads, and what it looks at, in a few words. */
     public record Check(String area, String words) {
 
@@ -56,23 +65,49 @@ public final class HealthService {
 
     /** What one check finds. A check that cannot read anything finds nothing, rather than a false alarm. */
     public List<Finding> run(String area) {
+        return check(area).findings();
+    }
+
+    /** What one check finds, with what it measured. */
+    public Answer check(String area) {
         return switch (area) {
             case "disk" -> {
                 CommandEntry entry = connection.exec(DisksParser.COMMAND);
                 commands.add(entry, CommandService.Origin.MONITOR);
-                yield entry.ran() ? HealthCheck.disks(DisksParser.parse(entry.output())) : List.of();
+                if (!entry.ran()) {
+                    yield new Answer(List.of(), Gauge.NONE);
+                }
+                var disks = DisksParser.parse(entry.output());
+                yield new Answer(HealthCheck.disks(disks), HealthCheck.diskGauge(disks));
             }
-            case "services" -> HealthCheck.services(new ServiceReader(connection, commands).read());
-            case "apps" -> HealthCheck.apps(new AppService(connection, commands, privilege).read());
+            case "services" -> {
+                var report = new ServiceReader(connection, commands).read();
+                yield new Answer(HealthCheck.services(report), HealthCheck.serviceGauge(report));
+            }
+            case "apps" -> {
+                var report = new AppService(connection, commands, privilege).read();
+                yield new Answer(HealthCheck.apps(report), HealthCheck.appGauge(report));
+            }
             case "tasks" -> {
                 com.kubo.model.tasks.TasksReport report = new TaskService(connection, commands, privilege).read();
-                yield HealthCheck.tasks(Task.of(report), report.logClosed());
+                List<Task> tasks = Task.of(report);
+                yield new Answer(HealthCheck.tasks(tasks, report.logClosed()),
+                        HealthCheck.taskGauge(tasks, report.logClosed()));
             }
-            case "users" -> HealthCheck.users(new UserService(connection, commands, privilege).read());
-            case "network" -> HealthCheck.network(new NetworkService(connection, commands, privilege,
-                    new DockerService(connection, commands, privilege)).read(), Instant.now());
-            case "packages" -> HealthCheck.packages(new AptService(connection, commands, privilege).read());
-            default -> List.of();
+            case "users" -> {
+                var report = new UserService(connection, commands, privilege).read();
+                yield new Answer(HealthCheck.users(report), HealthCheck.userGauge(report));
+            }
+            case "network" -> {
+                var map = new NetworkService(connection, commands, privilege,
+                        new DockerService(connection, commands, privilege)).read();
+                yield new Answer(HealthCheck.network(map, Instant.now()), HealthCheck.networkGauge(map));
+            }
+            case "packages" -> {
+                var inventory = new AptService(connection, commands, privilege).read();
+                yield new Answer(HealthCheck.packages(inventory), HealthCheck.packageGauge(inventory));
+            }
+            default -> new Answer(List.of(), Gauge.NONE);
         };
     }
 

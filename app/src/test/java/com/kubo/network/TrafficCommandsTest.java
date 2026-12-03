@@ -75,11 +75,11 @@ class TrafficCommandsTest {
     @Test
     @DisplayName("IPv6 addresses keep their shape once the brackets are off")
     void readsIpv6() {
-        String output = "tcp ESTAB 0 0 [2a02:c207::1]:443 [2001:4860:4860::8888]:33012 users:((\"nginx\",pid=7,fd=9))";
+        String output = "tcp ESTAB 0 0 [2001:db8::1]:443 [2001:4860:4860::8888]:33012 users:((\"nginx\",pid=7,fd=9))";
 
         Connection connection = TrafficCommands.parseConnections(output, LISTENING).get(0);
 
-        assertEquals("2a02:c207::1", connection.localAddress());
+        assertEquals("2001:db8::1", connection.localAddress());
         assertEquals(443, connection.localPort());
         assertEquals("2001:4860:4860::8888", connection.remoteAddress());
         assertEquals(33012, connection.remotePort());
@@ -189,13 +189,13 @@ class TrafficCommandsTest {
     @Test
     @DisplayName("an IPv6 row with no State column is read, brackets, colons and all")
     void readsIpv6WithoutAState() {
-        String output = "tcp  0 0  [2a02:c207:2307:3638::1]:443  [2001:db8::9]:51234  "
+        String output = "tcp  0 0  [2001:db8:2307:3638::1]:443  [2001:db8::9]:51234  "
                 + "users:((\"nginx\",pid=700,fd=9))";
 
         List<Connection> connections = TrafficCommands.parseConnections(output, Set.of(443));
 
         assertEquals(1, connections.size());
-        assertEquals("2a02:c207:2307:3638::1", connections.get(0).localAddress());
+        assertEquals("2001:db8:2307:3638::1", connections.get(0).localAddress());
         assertEquals(443, connections.get(0).localPort());
         assertEquals("2001:db8::9", connections.get(0).remoteAddress());
     }

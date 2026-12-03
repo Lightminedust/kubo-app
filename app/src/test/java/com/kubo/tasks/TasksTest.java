@@ -111,6 +111,8 @@ class TasksTest {
         assertEquals("cron.hourly", Task.nameOf(jobs.get(0).command()));
         assertEquals("cron.daily", Task.nameOf(jobs.get(1).command()));
         assertEquals("run.sh", Task.nameOf("/opt/backup/run.sh --full"));
+        assertEquals("e2scrub_all", Task.nameOf(
+                "test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r"), "the test is not the task");
         assertEquals("artisan", Task.nameOf("cd /var/www && /usr/bin/php artisan"), "the first word after cd is php");
     }
 

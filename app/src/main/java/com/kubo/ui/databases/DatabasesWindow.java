@@ -18,7 +18,12 @@ public final class DatabasesWindow {
     }
 
     public static void open(SshConnection connection, CommandService commands, RootSession root) {
-        ScreenWindow.open("databases", connection, DatabaseScope.ATTENTION, () -> {
+        open(connection, commands, root, "");
+    }
+
+    /** @param container the container whose database to show first, empty for the first one found */
+    public static void open(SshConnection connection, CommandService commands, RootSession root, String container) {
+        DatabaseScope shown = ScreenWindow.open("databases", connection, DatabaseScope.ATTENTION, () -> {
             RemoteRunner runner = new RemoteRunner(connection, commands, root, CommandService.Origin.DATABASES);
             DbService service = new DbService(runner);
             DatabaseScope[] scope = new DatabaseScope[1];
@@ -31,11 +36,13 @@ public final class DatabasesWindow {
             };
             scope[0].setRootSession(root, RootButton.verifyWith(checks, runner::verify), scope[0]::rootChanged);
             scope[0].openJournal(commands, CommandService.Origin.DATABASES, connection.target().username() + "@"
-                    + connection.target().host(), "the postgres and mysql servers, their sizes, who is connected",
-                    DatabasesWindow::words);
+                    + connection.target().host(), DatabasesWindow::words);
             scope[0].start();
             return scope[0];
         }, DatabaseScope::shutdown);
+        if (!container.isEmpty()) {
+            shown.prefer(container);
+        }
     }
 
     private static final java.util.regex.Pattern IN_CONTAINER =
@@ -47,20 +54,20 @@ public final class DatabasesWindow {
             return null;
         }
         if (command.equals(com.kubo.databases.DbCommands.DETECT)) {
-            return "postgres, mysql, and the containers that run them";
+            return "postgres and mysql";
         }
         if (command.equals(com.kubo.databases.DbCommands.dockerPs())) {
-            return "the containers, as root";
+            return "containers";
         }
         java.util.regex.Matcher container = IN_CONTAINER.matcher(command);
         if (container.find()) {
-            return container.group(1) + ", inside its container";
+            return container.group(1);
         }
         if (command.contains("runuser -u postgres -- psql")) {
-            return "postgres, as its own administrator";
+            return "postgres";
         }
         if (command.contains("command -v mariadb || command -v mysql")) {
-            return "mysql, over its socket";
+            return "mysql";
         }
         return null;
     }

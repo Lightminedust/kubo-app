@@ -1,159 +1,117 @@
 package com.kubo.ui.users;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.users.UsersReport;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.PasswordField;
-import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToggleGroup;
-import javafx.scene.input.KeyCode;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * A new account: its name, a password or none, its shell, and sudo or not. Without a password it signs in with a
- * key only, which the account card offers to add right after.
+ * key only, and the key card opens on it as soon as it exists.
  */
-final class NewAccountCard extends VBox {
+final class NewAccountCard extends KuboCard {
 
     /** The account asked for. The password is wiped by whoever takes it. */
     record Draft(String name, char[] password, String shell, boolean sudo) {
     }
 
-    private final Label problem = new Label();
-    private final Button make = new Button("make it");
+    private final UsersReport report;
+    private final Field name = Field.text(null, "olivier", "");
+    private final Field first = Field.password(null, t("password, or none"));
+    private final Field again = Field.password(null, t("the same again"));
+    private final Choice<String> shell;
+    private final Toggles<String> rights;
 
-    NewAccountCard(UsersReport report, Runnable onClose, java.util.function.Consumer<Draft> onMake) {
-        getStyleClass().addAll("float-card", "redis-help");
-        setSpacing(14);
-        setPadding(new Insets(22, 26, 18, 26));
+    NewAccountCard(UsersReport report, Runnable onClose, Consumer<Draft> onMake) {
+        super(Glyph.Kind.USER, CYAN, t("new account"), "", onClose);
+        this.report = report;
         setPrefWidth(600);
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ESCAPE) {
-                onClose.run();
-                event.consume();
-            }
-        });
 
-        Label title = new Label("new account");
-        title.getStyleClass().add("fetch-host");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = UsersScope.action("close", event -> onClose.run());
-        HBox top = new HBox(14, title, spacer, close);
-        top.setAlignment(Pos.BASELINE_LEFT);
+        section(t("name"), name);
 
-        TextField name = new TextField();
-        name.setPromptText("olivier");
-        Label home = muted("its home: /home/…");
-        PasswordField first = new PasswordField();
-        PasswordField again = new PasswordField();
-        first.setPromptText("password, or none");
-        again.setPromptText("the same again");
-        Label passwordNote = muted("");
         HBox fields = new HBox(10, first, again);
         HBox.setHgrow(first, Priority.ALWAYS);
         HBox.setHgrow(again, Priority.ALWAYS);
+        section(t("password"), fields);
 
-        List<String> shells = new ArrayList<>(report.shells());
+        List<String> shells = new ArrayList<>();
+        for (String path : report.shells()) {
+            String base = path.substring(path.lastIndexOf('/') + 1);
+            if (!base.equals("tmux") && !base.equals("screen") && shells.stream()
+                    .noneMatch(known -> known.endsWith("/" + base))) {
+                shells.add(path);
+            }
+        }
         if (shells.isEmpty()) {
             shells.add("/bin/bash");
         }
-        ToggleGroup choice = new ToggleGroup();
-        FlowPane shellChips = new FlowPane(8, 8);
-        for (String shell : shells) {
-            ToggleButton chip = AccountCard.chip(shell.substring(shell.lastIndexOf('/') + 1));
-            chip.setUserData(shell);
-            chip.setToggleGroup(choice);
-            chip.setSelected(shell.endsWith("/bash") || choice.getSelectedToggle() == null && shells.size() == 1);
-            shellChips.getChildren().add(chip);
-        }
-        if (choice.getSelectedToggle() == null && !choice.getToggles().isEmpty()) {
-            choice.getToggles().get(0).setSelected(true);
-        }
-        choice.selectedToggleProperty().addListener((observable, before, now) -> {
-            if (now == null) {
-                before.setSelected(true);
+        List<Option<String>> options = new ArrayList<>();
+        String bash = shells.get(0);
+        for (String path : shells) {
+            String base = path.substring(path.lastIndexOf('/') + 1);
+            options.add(new Option<>(path, Glyph.Kind.TERMINAL, base, base.equals("rbash") ? t("restricted") : "",
+                    CYAN));
+            if (base.equals("bash")) {
+                bash = path;
             }
-        });
-        ToggleButton sudo = AccountCard.chip(report.sudoGroup().isEmpty() ? "no sudo group on this server"
-                : "can become root with sudo");
-        sudo.setDisable(report.sudoGroup().isEmpty());
+        }
+        shell = new Choice<>(options, bash, picked -> update());
+        section(t("shell"), shell);
 
-        problem.getStyleClass().add("card-problem");
-        problem.setWrapText(true);
-        problem.setMinHeight(Region.USE_PREF_SIZE);
-        problem.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(problem, Priority.ALWAYS);
-        make.getStyleClass().addAll("primary-button", "compact-button");
-        make.setMinWidth(Region.USE_PREF_SIZE);
-        Runnable check = () -> {
-            String wanted = name.getText().strip();
-            home.setText("its home: /home/" + (wanted.isEmpty() ? "…" : wanted));
-            String trouble = wanted.isEmpty() ? "" : !AccountCard.NAME.matcher(wanted).matches()
-                    ? "lower case letters, digits, - and _ ; a letter first"
-                    : report.account(wanted) != null || report.group(wanted) != null ? wanted + " is taken" : "";
-            if (trouble.isEmpty() && !first.getText().equals(again.getText())) {
-                trouble = "the two passwords are not the same";
-            }
-            passwordNote.setText(first.getText().isEmpty() ? "no password: it signs in with a key only, added next"
-                    : first.getText().length() < 10 ? "short: a guessed password is a way in" : "");
-            problem.setText(trouble);
-            make.setDisable(wanted.isEmpty() || !trouble.isEmpty());
-        };
-        name.textProperty().addListener((observable, before, now) -> check.run());
-        first.textProperty().addListener((observable, before, now) -> check.run());
-        again.textProperty().addListener((observable, before, now) -> check.run());
-        check.run();
-        make.setOnAction(event -> {
-            make.setDisable(true);
-            make.setText("making it…");
-            char[] password = first.getText().toCharArray();
-            first.clear();
-            again.clear();
-            onMake.accept(new Draft(name.getText().strip(), password,
-                    (String) choice.getSelectedToggle().getUserData(), sudo.isSelected()));
-        });
-        Button cancel = UsersScope.action("cancel", event -> onClose.run());
-        HBox buttons = new HBox(16, problem, cancel, make);
-        buttons.setAlignment(Pos.CENTER_RIGHT);
+        rights = new Toggles<>(List.of(new Option<>("sudo", Glyph.Kind.SHIELD, "sudo", t("becomes root"), AMBER,
+                report.sudoGroup().isEmpty() ? t("no sudo group") : null)), List.of(), (value, on) -> update());
+        section(t("rights"), rights);
 
-        getChildren().addAll(top, line("name", new VBox(6, name, home)), line("password", new VBox(6, fields,
-                passwordNote)), line("shell", shellChips), line("rights", sudo), buttons);
-        name.requestFocus();
+        for (Field field : List.of(name, first, again)) {
+            field.input().textProperty().addListener((observable, before, now) -> update());
+        }
+        secondary(t("cancel"), onClose);
+        Button make = primary(t("create it"), () -> {
+            primaryButton().setDisable(true);
+            say(Tone.WORKING, t("creating {0}", name.text().strip()));
+            char[] password = first.text().toCharArray();
+            first.input().clear();
+            again.input().clear();
+            onMake.accept(new Draft(name.text().strip(), password, shell.chosen(), rights.isOn("sudo")));
+        });
+        make.setDisable(true);
+        update();
+        name.input().requestFocus();
     }
 
     void failed(String trouble) {
-        make.setDisable(false);
-        make.setText("try again");
-        problem.setText(trouble);
+        say(Tone.PROBLEM, trouble);
+        primaryButton().setDisable(false);
     }
 
-    private static HBox line(String key, javafx.scene.Node value) {
-        Label name = new Label(key);
-        name.getStyleClass().add("fetch-key");
-        name.setMinWidth(76);
-        HBox row = new HBox(12, name, value);
-        row.setAlignment(Pos.TOP_LEFT);
-        HBox.setHgrow(value, Priority.ALWAYS);
-        return row;
-    }
-
-    private static Label muted(String text) {
-        Label label = new Label(text);
-        label.getStyleClass().add("home-muted");
-        label.setWrapText(true);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
+    private void update() {
+        if (shell == null || rights == null) {
+            return;
+        }
+        String wanted = name.text().strip();
+        String trouble = wanted.isEmpty() ? "" : !AccountCard.NAME.matcher(wanted).matches()
+                ? t("a-z, 0-9, - and _, a letter first")
+                : report.account(wanted) != null || report.group(wanted) != null ? t("{0} is taken", wanted) : "";
+        name.say(trouble.isEmpty() && !wanted.isEmpty() ? "/home/" + wanted : trouble, trouble.isEmpty());
+        boolean same = first.text().equals(again.text());
+        again.say(!again.text().isEmpty() && !same ? t("not the same") : "", false);
+        first.say(first.text().isEmpty() ? t("none: a key only") : first.text().length() < 10 ? t("short") : "",
+                first.text().isEmpty());
+        boolean ready = !wanted.isEmpty() && trouble.isEmpty() && same;
+        if (primaryButton() != null) {
+            primaryButton().setDisable(!ready);
+        }
+        String base = shell.chosen() == null ? "" : shell.chosen().substring(shell.chosen().lastIndexOf('/') + 1);
+        say(Tone.NOTE, wanted.isEmpty() ? "" : wanted + "  ·  " + base + "  ·  "
+                + (first.text().isEmpty() ? t("key only") : t("key or password"))
+                + (rights.isOn("sudo") ? "  ·  sudo" : ""));
     }
 }

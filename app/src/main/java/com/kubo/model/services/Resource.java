@@ -15,11 +15,11 @@ import java.util.regex.Pattern;
 public enum Resource {
 
     MEMORY_MAX("MemoryMax", "MEMORY LIMIT",
-            "512M, 2G, 1.5G, or infinity for none. The service is killed if it goes past it.",
+            "512M, 2G, 1.5G or infinity.",
             Pattern.compile("^(infinity|[0-9]+(\\.[0-9]+)?[KMGT]?)$")),
 
     CPU_QUOTA("CPUQuota", "CPU LIMIT",
-            "50% is half a core, 200% is two of them, infinity for none.",
+            "50%, 200% or infinity.",
             Pattern.compile("^(infinity|[0-9]{1,4}%)$"));
 
     private final String property;

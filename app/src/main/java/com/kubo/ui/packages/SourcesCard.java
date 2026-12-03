@@ -42,7 +42,7 @@ final class SourcesCard extends KuboCard {
         /** Writes a new source as its own file under sources.list.d. */
         default void addSource(String name, String uri, String suite, String components, String signedBy,
                                Consumer<String> done) {
-            done.accept(t("this screen was opened without a way to write"));
+            done.accept(t("not available"));
         }
     }
 
@@ -53,7 +53,7 @@ final class SourcesCard extends KuboCard {
 
     SourcesCard(List<AptSource> sources, List<SigningKey> keys, LocalDate today, long cacheBytes,
                 Hands hands, Runnable onClose) {
-        super(Glyph.Kind.GLOBE, VIOLET, t("where the software comes from"), "", onClose);
+        super(Glyph.Kind.GLOBE, VIOLET, t("sources"), "", onClose);
         this.hands = hands;
         this.sources = List.copyOf(sources);
         setPrefWidth(740);
@@ -63,7 +63,7 @@ final class SourcesCard extends KuboCard {
         List<AptSource> third = programs.stream().filter(source -> !source.fromTheDistribution()).toList();
         List<AptSource> code = sources.stream().filter(AptSource::sourceCode).toList();
         setSubtitle((programs.size() == 1 ? t("1 source") : t("{0} sources", programs.size()))
-                + (third.isEmpty() ? t(", all the distribution's own") : "  ·  " + t("{0} added afterwards", third.size()))
+                + (third.isEmpty() ? "" : "  ·  " + t("{0} added afterwards", third.size()))
                 + (cacheBytes > 0 ? "  ·  cache " + com.kubo.model.packages.PackageSheet.bytes(cacheBytes) : ""));
 
         form.setVisible(false);
@@ -79,21 +79,16 @@ final class SourcesCard extends KuboCard {
             for (SigningKey key : trouble) {
                 blocks.getChildren().add(keyBlock(key, today));
             }
-            section(t("a key needs you"), t("a publisher hands out its new key from its own address: kubo says whose it "
-                    + "is and which source uses it, and their instructions do the rest."), blocks);
+            section(t("a key needs you"), blocks);
         }
-        section(t("the distribution's own  {0}", own.size()), t("what this machine is built of. switching one off stops "
-                + "the updates it was installed with, security ones included."), rows(own));
-        section(t("added afterwards  {0}", third.size()), t("each was added for something. one that no longer has a "
-                + "reason is one more place that can ship a package to this server."), third.isEmpty()
-                ? line(t("nothing was added to this machine")) : rows(third));
+        section(t("the distribution's own  {0}", own.size()), rows(own));
+        section(t("added afterwards  {0}", third.size()), third.isEmpty()
+                ? line(t("none")) : rows(third));
         if (!code.isEmpty()) {
-            section(t("source code  {0}", code.size()), t("nothing installed came from these: they are for building "
-                    + "packages, and can be off on a server that does not."), rows(code));
+            section(t("source code  {0}", code.size()), rows(code));
         }
         if (keys.isEmpty()) {
-            add(locked(t("keys not read"), t("kubo could not read any signing key: gpg may be missing, or the keyrings "
-                    + "readable by root only. that is not the same as there being none.")));
+            add(locked(t("keys not read"), null));
         }
         addButton = secondary(t("add a source"), this::showForm);
     }
@@ -110,7 +105,7 @@ final class SourcesCard extends KuboCard {
         Label note = line(lower(key.note(today)));
         note.setStyle("-fx-text-fill: " + hex(colour) + ";");
         String uses = uses(key);
-        return block(colour, head, note, line(key.keyring() + (uses.isEmpty() ? "  ·  " + t("no source here names it")
+        return block(colour, head, note, line(key.keyring() + (uses.isEmpty() ? "  ·  " + t("unused")
                 : "  ·  " + t("used by {0}", uses))));
     }
 
@@ -141,8 +136,7 @@ final class SourcesCard extends KuboCard {
 
         Label title = new Label(t("a new source"));
         title.getStyleClass().add("ksection-title");
-        HBox head = new HBox(8, title, info(t("without a keyring apt refuses all it offers. the publisher says where "
-                + "to get theirs: kubo does not fetch keys.")));
+        HBox head = new HBox(8, title);
         head.setAlignment(Pos.CENTER_LEFT);
         form.getChildren().setAll(head, grid);
         form.getStyleClass().setAll("kunderstood");
@@ -160,7 +154,7 @@ final class SourcesCard extends KuboCard {
                     form.setManaged(false);
                     clearActions();
                     addButton = secondary(t("add a source"), this::showForm);
-                    say(Tone.DONE, t("written: read the index again for apt to use it"));
+                    say(Tone.DONE, t("written: read the index"));
                 } else {
                     say(Tone.PROBLEM, trouble);
                 }
@@ -201,7 +195,7 @@ final class SourcesCard extends KuboCard {
         line.setAlignment(Pos.CENTER_LEFT);
         if (source.deb822()) {
             // Commenting a line does not switch off a deb822 paragraph: that needs Enabled: no, a different edit.
-            line.getChildren().add(locked(t("edit its file"), t("written in the newer format, which kubo reads but does not switch. its file is {0}.", source.file())));
+            line.getChildren().add(locked(t("edit its file"), t("deb822 format: {0}", source.file())));
         } else {
             Button toggle = on[0] && source.fromTheDistribution() ? smallDanger(t("switch off"), () -> { })
                     : smallQuiet(on[0] ? t("switch off") : t("switch on"), () -> { });
@@ -215,7 +209,7 @@ final class SourcesCard extends KuboCard {
                         state.setText(on[0] ? t("on") : t("off"));
                         state.setStyle(pill("", on[0] ? GREEN : GREY).getStyle());
                         toggle.setText(on[0] ? t("switch off") : t("switch on"));
-                        say(Tone.DONE, t("changed: read the index again for apt to notice"));
+                        say(Tone.DONE, t("changed: read the index"));
                     } else {
                         say(Tone.PROBLEM, trouble);
                     }

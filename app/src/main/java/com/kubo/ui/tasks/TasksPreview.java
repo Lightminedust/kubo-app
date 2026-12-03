@@ -68,8 +68,8 @@ public final class TasksPreview {
                 String prune = report.cron().get(1).key();
                 render(output, "tasks-broken", 1400, 860, report, scope -> {
                     scope.pickForPreview(prune);
-                    scope.anatomyForPreview(prune, anatomy(report, prune, "d 0 - /var/www/gemmie\n"
-                            + "- 0 - /var/www/gemmie/artisan\n", null, null));
+                    scope.anatomyForPreview(prune, anatomy(report, prune, "d 0 - /var/www/shop\n"
+                            + "- 0 - /var/www/shop/artisan\n", null, null));
                 });
                 render(output, "tasks-timer-made", 1400, 860, report, scope -> {
                     scope.pickForPreview("timer:certs-renew.timer");
@@ -94,10 +94,14 @@ public final class TasksPreview {
                             + "  412 expired sessions removed\n  done in 0.84s");
                 });
                 render(output, "tasks-new", 1400, 860, report, scope -> scope.newTaskForPreview("rotate uploads",
-                        "/opt/gemmie/bin/rotate-uploads.sh"));
+                        "/opt/shop/bin/rotate-uploads.sh"));
+                render(output, "tasks-new-weekdays", 1400, 860, report, scope -> scope.scheduleForPreview(
+                        "30 3,15 * * 1-5"));
+                render(output, "tasks-new-monthly", 1400, 860, report, scope -> scope.scheduleForPreview(
+                        "0 4 1,15 * *"));
                 render(output, "tasks-narrow", 1100, 720, report, scope -> scope.pickForPreview(backup));
                 mini(output, report);
-                render(output, "tasks-empty", 1100, 640, new TasksReport(NOW, OFFSET, "xana", List.of(), List.of(),
+                render(output, "tasks-empty", 1100, 640, new TasksReport(NOW, OFFSET, "alex", List.of(), List.of(),
                         List.of(), List.of(), null, false, List.of(), List.of()), scope -> { });
             } catch (Throwable e) {
                 e.printStackTrace();
@@ -132,18 +136,28 @@ public final class TasksPreview {
         System.out.println("Wrote " + file.toAbsolutePath());
     }
 
-    /** The card other screens open over themselves. */
+    /** The card other screens open over themselves, in the language it is read in. */
     private static void mini(Path output, TasksReport report) throws IOException {
+        com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.FRENCH);
+        mini(output, "tasks-mini", report, 1365, 735);
+        mini(output, "tasks-mini-small", report, 760, 600);
+        com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.ENGLISH);
+    }
+
+    private static void mini(Path output, String name, TasksReport report, int width, int height) throws IOException {
         TasksMini card = new TasksMini(null, null, key -> { }, () -> { });
         StackPane holder = new StackPane(card);
         holder.setStyle("-fx-background-color: #050508;");
-        Scene scene = new Scene(holder, 760, 620, Color.web("#050508"));
+        Scene scene = new Scene(holder, width, height, Color.web("#050508"));
         scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
         card.apply(report);
         holder.applyCss();
         holder.layout();
+        card.freezeForPreview();
+        holder.applyCss();
+        holder.layout();
         WritableImage image = scene.snapshot(null);
-        Path file = output.resolve("tasks-mini.png");
+        Path file = output.resolve(name + ".png");
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
         System.out.println("Wrote " + file.toAbsolutePath());
     }
@@ -171,9 +185,9 @@ public final class TasksPreview {
             f 734003200 binary /mnt/backup/files.tgz
             d 0 - /mnt/backup/storage
             - 0 - /mnt/backup/old
-            d 0 - /srv/gemmie/uploads
+            d 0 - /srv/shop/uploads
             d 0 - /etc/nginx
-            d 0 - /var/www/gemmie/storage
+            d 0 - /var/www/shop/storage
             - 0 - /tmp/backup.lock
             """;
 
@@ -185,9 +199,9 @@ public final class TasksPreview {
             BACKUP_DIR=/mnt/backup
             LOG=/var/log/backup.log
             echo "start $(date)" >> "$LOG"
-            pg_dump gemmie > "$BACKUP_DIR/db-$(date +%F).sql"
-            tar czf "$BACKUP_DIR/files.tgz" /srv/gemmie/uploads /etc/nginx
-            rsync -a /var/www/gemmie/storage/ "${BACKUP_DIR}/storage/"
+            pg_dump shop > "$BACKUP_DIR/db-$(date +%F).sql"
+            tar czf "$BACKUP_DIR/files.tgz" /srv/shop/uploads /etc/nginx
+            rsync -a /var/www/shop/storage/ "${BACKUP_DIR}/storage/"
             find /mnt/backup/old -mtime +14 -delete
             rm -f /tmp/backup.lock
             """;
@@ -200,13 +214,13 @@ public final class TasksPreview {
             systemctl reload nginx
             """;
 
-    private static final String XANA = """
+    private static final String ALEX = """
             # nightly backup
             30 3 * * * /opt/backup/run.sh --full >> /var/log/backup.log 2>&1
             # prune sessions
-            0 */4 * * * cd /var/www/gemmie && /usr/bin/php artisan app:prune-sessions
+            0 */4 * * * cd /var/www/shop && /usr/bin/php artisan app:prune-sessions
             */15 * * * * /usr/local/bin/heartbeat --quiet
-            #kubo-off 0 6 * * 1 /opt/gemmie/bin/weekly-report.sh
+            #kubo-off 0 6 * * 1 /opt/shop/bin/weekly-report.sh
             """;
 
     private static final String ROOT = """
@@ -279,18 +293,18 @@ public final class TasksPreview {
     private static final String JOURNAL = """
             2026-11-17T04:00:02+0100 vps systemd[1]: Starting certs-renew.service - Renew the certificates...
             2026-11-17T04:00:03+0100 vps renew-certs[90112]: checking 3 certificates
-            2026-11-17T04:00:04+0100 vps renew-certs[90112]: shop.gemmi-e.com: renewal failed: connection refused by the CA
+            2026-11-17T04:00:04+0100 vps renew-certs[90112]: shop.example.com: renewal failed: connection refused by the CA
             2026-11-17T04:00:04+0100 vps systemd[1]: certs-renew.service: Main process exited, code=exited, status=1/FAILURE
             2026-11-17T04:00:04+0100 vps systemd[1]: certs-renew.service: Failed with result 'exit-code'.
             2026-11-17T04:00:04+0100 vps systemd[1]: Failed to start certs-renew.service - Renew the certificates.
             """;
 
     static TasksReport report() {
-        CronSource xana = new CronSource(CronSource.Kind.USER, "xana", XANA);
+        CronSource alex = new CronSource(CronSource.Kind.USER, "alex", ALEX);
         CronSource root = new CronSource(CronSource.Kind.USER, "root", ROOT);
         CronSource system = new CronSource(CronSource.Kind.FILE, "/etc/crontab", SYSTEM);
         List<CronJob> cron = new ArrayList<>();
-        for (CronSource source : List.of(xana, root, system)) {
+        for (CronSource source : List.of(alex, root, system)) {
             cron.addAll(TaskCommands.parseSource(source));
         }
         Map<String, Map<String, String>> shown = TaskCommands.parseShow(SHOW);
@@ -318,7 +332,7 @@ public final class TasksPreview {
         List<String> periodic = List.of("hourly /etc/cron.hourly/fake-hwclock", "daily /etc/cron.daily/apt-compat",
                 "daily /etc/cron.daily/dpkg", "daily /etc/cron.daily/logrotate", "daily /etc/cron.daily/man-db",
                 "weekly /etc/cron.weekly/man-db");
-        return new TasksReport(NOW, OFFSET, "xana", List.of(xana, root, system), cron, timers, runs, logFrom, false,
+        return new TasksReport(NOW, OFFSET, "alex", List.of(alex, root, system), cron, timers, runs, logFrom, false,
                 periodic, List.of());
     }
 }

@@ -86,7 +86,6 @@ public final class PackagesView extends StackPane {
     private final Tile mapTile;
     private final Tile listTile;
     private final Tile packageTile;
-    private final Label listNote = new Label();
     private final ToggleButton askedForOnly = new ToggleButton(t("asked for only"));
     private final TextField findField = new TextField();
     private final ListView<PackageEntry> list = new ListView<>();
@@ -163,31 +162,31 @@ public final class PackagesView extends StackPane {
             return null;
         }
         if (command.equals(com.kubo.packages.AptCommands.STATUS)) {
-            return t("is apt here");
+            return "apt";
         }
         if (command.equals(com.kubo.packages.AptCommands.INSTALLED)) {
-            return t("what is installed");
+            return t("installed");
         }
         if (command.equals(com.kubo.packages.AptCommands.UPGRADABLE_LIST)) {
-            return t("what is waiting to be upgraded");
+            return t("upgradable");
         }
         if (command.equals(com.kubo.packages.AptCommands.AUTOREMOVE_PREVIEW)) {
-            return t("what is no longer needed");
+            return t("unneeded");
         }
         if (command.equals(com.kubo.packages.AptCommands.MANUAL)) {
-            return t("what was asked for by hand");
+            return t("manual");
         }
         if (command.equals(com.kubo.packages.AptCommands.REBOOT_REQUIRED)) {
-            return t("does it want a reboot");
+            return com.kubo.i18n.Words.context("apt", "reboot");
         }
         if (command.equals(com.kubo.packages.AptCommands.SOURCES)) {
-            return t("where packages come from");
+            return t("sources");
         }
         if (command.equals(com.kubo.packages.AptCommands.KEYS)) {
-            return t("the keys they are signed with");
+            return com.kubo.i18n.Words.context("apt", "keys");
         }
         if (command.equals(com.kubo.packages.AptCommands.NEEDRESTART)) {
-            return t("what runs on old libraries");
+            return "needrestart";
         }
         return null;
     }
@@ -195,8 +194,7 @@ public final class PackagesView extends StackPane {
     /** Only for the previews: a reading part way through. */
     void readingForPreview() {
         java.time.Instant now = java.time.Instant.now();
-        journal.showForPreview(t("reading"), "xana@vmi2412345",
-                t("what apt has installed, what is waiting, what it would change"), java.util.List.of(
+        journal.showForPreview(t("reading"), "alex@web-01", java.util.List.of(
                         new com.kubo.command.CommandEntry(now, com.kubo.packages.AptCommands.STATUS, false, 0, "", "",
                                 java.time.Duration.ofMillis(19)),
                         new com.kubo.command.CommandEntry(now, com.kubo.packages.AptCommands.INSTALLED, false, 0, "",
@@ -240,7 +238,7 @@ public final class PackagesView extends StackPane {
         reading = true;
         sayWorking();
         tree.setLoading(true);
-        journal.start(t("reading"), who, t("what apt has installed, what is waiting, what it would change"));
+        journal.start(t("reading"), who);
         worker.execute(() -> {
             PackageInventory read;
             try {
@@ -276,18 +274,17 @@ public final class PackagesView extends StackPane {
         installedStat.set(read.total());
         diskStat.set(bytes(read.bytes()), false);
         restartSlot.getChildren().setAll(read.status().rebootRequired()
-                ? List.of(KuboCard.actionTile(Glyph.Kind.RESTART, com.kubo.i18n.Words.context("package shortcut", "restart needed"), t("which services, exactly"),
+                ? List.of(KuboCard.actionTile(Glyph.Kind.RESTART, com.kubo.i18n.Words.context("package shortcut", "restart needed"), "",
                         KuboCard.AMBER, null, this::showRestartNeeds))
                 : List.of());
         upgradeButton.getStyleClass().removeAll("apps-lit", "apps-warn");
         if (waiting > 0) {
             upgradeButton.getStyleClass().add(security > 0 ? "apps-warn" : "apps-lit");
         }
-        long branches = read.packages().stream().map(PackageEntry::role).distinct().count();
         mapTile.setTag(read.status().usable()
-                ? t("apt {0}  ·  {1} branches  ·  {2} asked for, {3} came as dependencies",
-                        read.status().version(), branches, read.manual(), read.total() - read.manual())
-                : t("this server does not use apt"));
+                ? t("apt {0}  ·  {1} manual  ·  {2} dependencies", read.status().version(), read.manual(),
+                        read.total() - read.manual())
+                : t("no apt"));
         tally.setText(t("{0} installed  ·  {1} waiting", read.total(), waiting)
                 + (security > 0 ? "  ·  " + t("{0} security", security) : ""));
         if (!read.status().usable()) {
@@ -331,21 +328,17 @@ public final class PackagesView extends StackPane {
     private void refreshList() {
         List<PackageEntry> source = new ArrayList<>();
         String title;
-        String note;
         if (role == null) {
             source.addAll(inventory.packages());
             title = t("everything installed");
-            note = t("open a branch on the map to see what is in it");
         } else if (section == null) {
             inventory.packages().stream().filter(entry -> entry.role() == role).forEach(source::add);
             title = role.title();
-            note = role.note();
         } else {
             inventory.packages().stream()
                     .filter(entry -> entry.role() == role && entry.family().equals(section))
                     .forEach(source::add);
             title = role.title() + " · " + section;
-            note = t("the {0} section of {1}", section, role.title());
         }
         switch (show) {
             case WAITING -> {
@@ -355,12 +348,10 @@ public final class PackagesView extends StackPane {
             case SECURITY -> {
                 source.removeIf(entry -> !entry.security());
                 title = role == null ? t("security fixes") : title + " · " + t("security");
-                note = t("each has a fix for a known hole waiting");
             }
             case UNNEEDED -> {
                 source.removeIf(entry -> !entry.autoRemovable());
                 title = role == null ? t("no longer needed") : title + " · " + t("unneeded");
-                note = t("came in as dependencies, and nothing needs them now");
             }
             case ALL -> { }
         }
@@ -382,7 +373,6 @@ public final class PackagesView extends StackPane {
         }
         listTile.setTitle(title);
         listTile.setTag(String.valueOf(matching.size()));
-        listNote.setText(note);
         securityStat.setLit(show == Show.SECURITY);
         waitingStat.setLit(show == Show.WAITING);
         unneededStat.setLit(show == Show.UNNEEDED);
@@ -394,7 +384,6 @@ public final class PackagesView extends StackPane {
         packageBox.getChildren().clear();
         if (entry == null) {
             packageTile.setTag("");
-            packageBox.getChildren().add(muted(t("pick a package in the list, or on the map")));
             return;
         }
         Color colour = colour(entry);
@@ -427,7 +416,7 @@ public final class PackagesView extends StackPane {
         packageBox.getChildren().add(fact(t("came"), entry.manual() ? t("asked for by somebody") : t("as a dependency"),
                 null));
         if (entry.essential()) {
-            packageBox.getChildren().add(fact(t("kept"), t("essential: the system does not run without it"), AMBER));
+            packageBox.getChildren().add(fact(t("kept"), t("essential"), AMBER));
         }
         Region rule = new Region();
         rule.getStyleClass().add("fetch-rule");
@@ -438,7 +427,7 @@ public final class PackagesView extends StackPane {
         HBox actions = new HBox(18, what);
         actions.setAlignment(Pos.CENTER_LEFT);
         if (entry.essential()) {
-            actions.getChildren().add(KuboCard.locked(t("kept"), t("essential: removing it would break the server")));
+            actions.getChildren().add(KuboCard.locked(t("kept"), t("essential")));
         } else {
             Button remove = action(t("remove"), event -> propose(entry.name(), false));
             remove.getStyleClass().add("port-danger");
@@ -475,7 +464,7 @@ public final class PackagesView extends StackPane {
      * @param work    the streaming call on the service
      */
     private void showWork(Glyph.Kind icon, Color accent, String title, String subtitle, String listName,
-                          String listMore, Node before, String go, String confirm,
+                          Node before, String go, String confirm,
                           Function<Consumer<String>, CommandEntry> work) {
         if (apt == null) {
             return;
@@ -483,10 +472,10 @@ public final class PackagesView extends StackPane {
         if (running != null) {
             // Apt takes one lock for the whole machine. A second job started while the first runs does not fail,
             // it waits, silently, for as long as the first takes.
-            report(t("apt is already {0}: wait for it, two at once only queue behind each other", running), true);
+            report(t("apt is busy: {0}", running), true);
             return;
         }
-        showOverlay(new AptWorkCard(icon, accent, title, subtitle, listName, listMore, before, go, confirm,
+        showOverlay(new AptWorkCard(icon, accent, title, subtitle, listName, before, go, confirm,
                 (onLine, done) -> runWithRoot(() -> {
                     running = title;
                     sayWorking();
@@ -519,12 +508,11 @@ public final class PackagesView extends StackPane {
 
     /** A package by name: what apt would do to install it comes first. */
     private void showInstall() {
-        KuboCard card = new KuboCard(Glyph.Kind.PACKAGE, KuboCard.CYAN, t("install a package"),
-                t("apt says what it would do before anything happens"), this::hideOverlay);
+        KuboCard card = new KuboCard(Glyph.Kind.PACKAGE, KuboCard.CYAN, t("install a package"), "",
+                this::hideOverlay);
         card.setPrefWidth(520);
         KuboCard.Field name = KuboCard.Field.text(null, "htop", "");
-        card.section(t("its name"), t("the name apt knows it by. the next step shows what comes with it, and nothing is "
-                + "installed until you say so there."), name);
+        card.section(t("its name"), name);
         Runnable go = () -> {
             String typed = name.text().strip();
             java.util.Optional<String> problem = AptCommands.nameProblem(typed);
@@ -551,8 +539,7 @@ public final class PackagesView extends StackPane {
             return;
         }
         runWithRoot(() -> {
-            waiting(Glyph.Kind.GLOBE, KuboCard.VIOLET, t("where the software comes from"),
-                    t("reading the sources and the keys they are signed with"));
+            waiting(Glyph.Kind.GLOBE, KuboCard.VIOLET, t("sources"), t("reading"));
             worker.execute(() -> {
                 List<com.kubo.model.packages.AptSource> sources = apt.sources();
                 List<com.kubo.model.packages.SigningKey> keys = apt.keys();
@@ -612,15 +599,14 @@ public final class PackagesView extends StackPane {
             return;
         }
         runWithRoot(() -> {
-            waiting(Glyph.Kind.RESTART, KuboCard.AMBER, t("what needs a restart"),
-                    t("asking which services still run on old libraries"));
+            waiting(Glyph.Kind.RESTART, KuboCard.AMBER, t("what needs a restart"), t("reading"));
             worker.execute(() -> {
                 com.kubo.model.packages.RestartNeeds needs = apt.restartNeeds();
                 Platform.runLater(() -> showOverlay(new RestartCard(needs, new RestartCard.Hands() {
                     @Override
                     public void restart(String unit, Consumer<String> done) {
                         if (services == null) {
-                            done.accept(t("this screen was opened without a way to restart services"));
+                            done.accept(t("not available"));
                             return;
                         }
                         worker.execute(() -> {
@@ -657,13 +643,12 @@ public final class PackagesView extends StackPane {
             com.kubo.model.tools.PackageManager manager = apt.manager();
             Platform.runLater(() -> {
                 if (manager == com.kubo.model.tools.PackageManager.NONE) {
-                    report(t("kubo found no package manager it knows on this machine"), true);
+                    report(t("no known package manager"), true);
                     return;
                 }
-                mapTile.setTag(t("this server uses {0}  ·  {1}  ·  kubo reads apt only",
-                        manager.name().toLowerCase(Locale.ROOT), manager.family().toLowerCase(Locale.ROOT)));
-                report(t("kubo reads apt in full, and knows {0} well enough to install tools with it, not to list its packages",
-                        manager.name().toLowerCase(Locale.ROOT)), false);
+                mapTile.setTag(manager.name().toLowerCase(Locale.ROOT) + "  ·  "
+                        + manager.family().toLowerCase(Locale.ROOT));
+                report(t("apt only"), false);
             });
         });
     }
@@ -674,8 +659,7 @@ public final class PackagesView extends StackPane {
         if (!plan.warning().isEmpty()) {
             Label warning = KuboCard.line(lower(plan.warning()));
             warning.setStyle("-fx-text-fill: #ff8095;");
-            HBox head = new HBox(8, Glyph.of(Glyph.Kind.SHIELD, 14, KuboCard.RED), new Label(t("this cannot be put "
-                    + "back")) {{ getStyleClass().add("ktile-title"); }});
+            HBox head = new HBox(8, Glyph.of(Glyph.Kind.SHIELD, 14, KuboCard.RED), new Label(t("cannot be undone")) {{ getStyleClass().add("ktile-title"); }});
             head.setAlignment(Pos.CENTER_LEFT);
             VBox box = new VBox(6, head, warning);
             box.getStyleClass().add("kdanger");
@@ -694,7 +678,7 @@ public final class PackagesView extends StackPane {
         names(body, t("arriving"), plan.installing(), KuboCard.GREEN);
         names(body, t("to a newer version"), plan.upgrading(), KuboCard.CYAN);
         if (plan.removing().isEmpty() && plan.installing().isEmpty() && plan.upgrading().isEmpty()) {
-            body.getChildren().add(KuboCard.line(t("apt did not name anything it would change")));
+            body.getChildren().add(KuboCard.line(t("no change")));
         }
         return body;
     }
@@ -718,14 +702,14 @@ public final class PackagesView extends StackPane {
         if (apt == null) {
             return;
         }
-        waiting(Glyph.Kind.PACKAGE, KuboCard.CYAN, name, t("reading what apt says of it"));
+        waiting(Glyph.Kind.PACKAGE, KuboCard.CYAN, name, t("reading"));
         worker.execute(() -> {
             com.kubo.model.packages.PackageSheet sheet =
                     com.kubo.model.packages.PackageSheet.parse(apt.describe(name).output());
             Platform.runLater(() -> {
                 if (sheet.isEmpty()) {
                     hideOverlay();
-                    report(t("apt knows nothing about {0}", name), true);
+                    report(t("unknown: {0}", name), true);
                     return;
                 }
                 showOverlay(new PackageSheetCard(sheet, sheetHands(), this::hideOverlay));
@@ -750,7 +734,7 @@ public final class PackagesView extends StackPane {
                 try {
                     com.kubo.platform.Host.openLink(url);
                 } catch (RuntimeException | java.io.IOException e) {
-                    report(t("could not open that link: {0}", e.getMessage()), true);
+                    report(t("failed: {0}", e.getMessage()), true);
                 }
             }
         };
@@ -761,9 +745,7 @@ public final class PackagesView extends StackPane {
         List<PackageEntry> waiting = inventory.waiting();
         showWork(Glyph.Kind.DOWNLOAD, full ? KuboCard.AMBER : KuboCard.CYAN,
                 full ? t("full upgrade") : t("upgrade everything"), AptWorkCard.waitingHeadline(waiting),
-                t("what moves"), full ? t("every waiting version, and apt may add or remove packages to satisfy new "
-                        + "dependencies.") : t("every waiting version is installed. nothing is added and nothing is "
-                        + "removed."), AptWorkCard.waitingList(waiting),
+                t("what moves"), AptWorkCard.waitingList(waiting),
                 waiting.isEmpty() ? t("read the index first") : full ? t("full upgrade") : t("upgrade {0}", waiting.size()),
                 full ? t("full") : null,
                 onLine -> full ? apt.fullUpgrade(onLine) : apt.upgrade(onLine));
@@ -777,8 +759,8 @@ public final class PackagesView extends StackPane {
     private void showAutoremove() {
         List<PackageEntry> orphans = inventory.packages().stream().filter(PackageEntry::autoRemovable).toList();
         if (orphans.isEmpty()) {
-            KuboCard card = new KuboCard(Glyph.Kind.TRASH, KuboCard.VIOLET, t("remove what is no longer needed"),
-                    t("nothing came in as a dependency that nothing needs now"), this::hideOverlay);
+            KuboCard card = new KuboCard(Glyph.Kind.TRASH, KuboCard.VIOLET, t("remove unneeded"),
+                    "", this::hideOverlay);
             card.setPrefWidth(500);
             card.say(KuboCard.Tone.DONE, t("nothing to remove"));
             showOverlay(card);
@@ -797,17 +779,15 @@ public final class PackagesView extends StackPane {
             rows.getChildren().add(row);
         }
         long freed = orphans.stream().mapToLong(PackageEntry::installedBytes).sum();
-        showWork(Glyph.Kind.TRASH, KuboCard.VIOLET, t("remove what is no longer needed"),
+        showWork(Glyph.Kind.TRASH, KuboCard.VIOLET, t("remove unneeded"),
                 (orphans.size() == 1 ? t("1 package") : t("{0} packages", orphans.size()))
-                        + "  ·  " + t("{0} back on disk", bytes(freed)), t("what goes"), t("each came in as a dependency of something, and nothing "
-                        + "depends on it any more."), rows, t("remove {0}", orphans.size()), t("remove"),
+                        + "  ·  " + t("{0} back on disk", bytes(freed)), t("what goes"), rows, t("remove {0}", orphans.size()), t("remove"),
                 onLine -> apt.autoremove(onLine));
     }
 
     /** Reading the index, watched: it downloads from every source and is where a broken one shows itself. */
     private void showIndex() {
-        showWork(Glyph.Kind.DOWNLOAD, KuboCard.CYAN, t("read the index"),
-                t("apt asks every source what it has now  ·  nothing installed changes"), null, null, null, null, null,
+        showWork(Glyph.Kind.DOWNLOAD, KuboCard.CYAN, t("read the index"), "apt update", null, null, null, null,
                 onLine -> apt.updateIndex(onLine));
     }
 
@@ -819,7 +799,6 @@ public final class PackagesView extends StackPane {
     void showUpgradeForPreview(List<PackageEntry> waiting, boolean full, List<String> printed) {
         AptWorkCard card = new AptWorkCard(Glyph.Kind.DOWNLOAD, full ? KuboCard.AMBER : KuboCard.CYAN,
                 full ? t("full upgrade") : t("upgrade everything"), AptWorkCard.waitingHeadline(waiting), t("what moves"),
-                t("every waiting version is installed. nothing is added and nothing is removed."),
                 AptWorkCard.waitingList(waiting), t("upgrade {0}", waiting.size()), full ? t("full") : null,
                 (onLine, done) -> { }, () -> { });
         if (printed != null) {
@@ -852,8 +831,8 @@ public final class PackagesView extends StackPane {
 
     /** Only for the previews: reading the index, partway through. */
     void showIndexForPreview(List<String> printed, boolean finished, boolean worked) {
-        AptWorkCard card = new AptWorkCard(Glyph.Kind.DOWNLOAD, KuboCard.CYAN, t("read the index"),
-                t("apt asks every source what it has now  ·  nothing installed changes"), null, null, null,
+        AptWorkCard card = new AptWorkCard(Glyph.Kind.DOWNLOAD, KuboCard.CYAN, t("read the index"), "apt update",
+                null, null,
                 "never", null, (onLine, done) -> { }, () -> { });
         card.showForPreview(printed, finished, worked);
         showOverlay(card);
@@ -889,7 +868,7 @@ public final class PackagesView extends StackPane {
         }
         String clean = name.strip().toLowerCase(Locale.ROOT);
         waiting(installing ? Glyph.Kind.PACKAGE : Glyph.Kind.TRASH, installing ? KuboCard.CYAN : KuboCard.RED,
-                (installing ? t("install {0}", clean) : t("remove {0}", clean)), t("asking apt what it would do"));
+                (installing ? t("install {0}", clean) : t("remove {0}", clean)), t("reading"));
         worker.execute(() -> {
             com.kubo.model.packages.PackagePlan plan =
                     installing ? apt.planInstall(clean) : apt.planRemove(clean);
@@ -902,9 +881,8 @@ public final class PackagesView extends StackPane {
                 hideOverlay();
                 showWork(installing ? Glyph.Kind.PACKAGE : Glyph.Kind.TRASH,
                         installing ? KuboCard.CYAN : KuboCard.RED, (installing ? t("install {0}", clean) : t("remove {0}", clean)),
-                        plan.summary().isBlank() ? t("apt did not say what it would do") : lower(plan.summary()),
-                        t("what changes"), t("apt was asked to pretend first: this is its answer, and nothing has "
-                                + "changed yet."), planBody(plan), (installing ? t("install {0}", clean) : t("remove {0}", clean)),
+                        plan.summary().isBlank() ? "" : lower(plan.summary()),
+                        t("what changes"), planBody(plan), (installing ? t("install {0}", clean) : t("remove {0}", clean)),
                         !installing || !plan.breaking().isEmpty() ? clean : null,
                         onLine -> installing ? apt.install(clean, onLine) : apt.remove(clean, onLine));
             });
@@ -950,7 +928,7 @@ public final class PackagesView extends StackPane {
             showOverlay(new SudoPrompt(root.privilege(),
                     (command, done) -> worker.execute(() -> {
                         CommandEntry entry = apt.verify(command);
-                        Platform.runLater(() -> done.accept(entry.success()));
+                        Platform.runLater(() -> done.accept(entry));
                     }),
                     () -> {
                         root.refresh();
@@ -1001,12 +979,9 @@ public final class PackagesView extends StackPane {
         Button index = action(t("read the index"), event -> showIndex());
         Button full = action(t("full upgrade"), event -> showUpgrade(true));
         Button autoremove = action(t("remove unneeded"), event -> showAutoremove());
-        Button clean = action(t("clean the cache"), event -> run(t("clean the cache"), t("emptying the packages apt "
-                + "downloaded"), apt == null ? null : apt::clean));
+        Button clean = action(t("clean the cache"), event -> run(t("clean the cache"), "apt-get clean", apt == null ? null : apt::clean));
         Button sources = action(t("sources & keys"), event -> showSources());
         Button reread = action(t("re-read"), event -> refresh());
-        Button legend = action("?", event -> showOverlay(new PackagesHelp(this::hideOverlay)));
-        legend.setTooltip(new javafx.scene.control.Tooltip(t("what the colours, the rings and the arcs mean")));
 
         aptPulse.setRunning(false);
         setShown(aptPulse, false);
@@ -1017,7 +992,7 @@ public final class PackagesView extends StackPane {
         findField.textProperty().addListener((observable, before, value) -> refreshList());
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        FlowPane row = new FlowPane(18, 8, reread, install, upgradeButton, full, index, autoremove, clean, sources, legend,
+        FlowPane row = new FlowPane(18, 8, reread, install, upgradeButton, full, index, autoremove, clean, sources,
                 aptPulse, findField, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
@@ -1028,10 +1003,6 @@ public final class PackagesView extends StackPane {
         restartSlot.setAlignment(Pos.CENTER_LEFT);
         HBox stats = new HBox(10, securityStat, waitingStat, unneededStat, installedStat, diskStat, restartSlot);
         stats.setAlignment(Pos.CENTER_LEFT);
-        securityStat.setTip(t("waiting updates that fix a known hole: click to list them"));
-        waitingStat.setTip(t("every package with a newer version waiting: click to list them"));
-        unneededStat.setTip(t("came in as dependencies, and nothing needs them now: click to list them"));
-        installedStat.setTip(t("everything, with the map closed back to its branches"));
 
         message.setWrapText(true);
         message.setMinHeight(Region.USE_PREF_SIZE);
@@ -1054,14 +1025,9 @@ public final class PackagesView extends StackPane {
     }
 
     private VBox buildList() {
-        listNote.getStyleClass().add("home-muted");
-        listNote.setWrapText(true);
-        listNote.setMinHeight(Region.USE_PREF_SIZE);
         askedForOnly.getStyleClass().add("kfilter");
         askedForOnly.setMinWidth(Region.USE_PREF_SIZE);
         askedForOnly.setFocusTraversable(false);
-        askedForOnly.setTooltip(new javafx.scene.control.Tooltip(t("hides, here and on the map, what only came in as "
-                + "a dependency")));
         askedForOnly.setOnAction(event -> {
             tree.setAskedForOnly(askedForOnly.isSelected());
             refreshList();
@@ -1079,8 +1045,7 @@ public final class PackagesView extends StackPane {
         VBox.setVgrow(list, Priority.ALWAYS);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox head = new HBox(10, listNote, gap, askedForOnly);
-        HBox.setHgrow(listNote, Priority.SOMETIMES);
+        HBox head = new HBox(10, gap, askedForOnly);
         head.setAlignment(Pos.CENTER_LEFT);
         return new VBox(10, head, list);
     }
@@ -1187,9 +1152,5 @@ public final class PackagesView extends StackPane {
 
     void showForPreview(PackageInventory read) {
         apply(read);
-    }
-
-    void showLegendForPreview() {
-        showOverlay(new PackagesHelp(this::hideOverlay));
     }
 }

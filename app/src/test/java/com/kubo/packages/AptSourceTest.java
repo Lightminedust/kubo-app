@@ -147,8 +147,8 @@ class AptSourceTest {
         assertTrue(key.expiredOn(LocalDate.of(2026, 10, 2)));
         assertTrue(key.expiringSoon(LocalDate.of(2026, 9, 24)));
         assertFalse(key.expiringSoon(LocalDate.of(2026, 1, 1)), "not worth saying months ahead");
-        assertTrue(key.note(LocalDate.of(2026, 9, 24)).contains("start failing"));
-        assertTrue(key.note(LocalDate.of(2026, 11, 1)).contains("has stopped updating"));
+        assertTrue(key.note(LocalDate.of(2026, 9, 24)).contains("Expires in"));
+        assertTrue(key.note(LocalDate.of(2026, 11, 1)).contains("Expired on"));
         assertEquals("", key.note(LocalDate.of(2026, 1, 1)));
     }
 

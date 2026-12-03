@@ -22,7 +22,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.Tooltip;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
@@ -109,22 +108,14 @@ final class KeysCard extends StackPane {
     void showList() {
         Label title = new Label("my keys");
         title.getStyleClass().add("fetch-host");
-        Label under = new Label("on this computer");
-        under.getStyleClass().add("home-muted");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Button make = action("new key", event -> showMaker());
         make.getStyleClass().add("apps-lit");
         Button bring = action("import", event -> importKey());
         Button close = action("close", event -> onClose.run());
-        HBox top = new HBox(14, title, under, spacer, make, bring, close);
+        HBox top = new HBox(14, title, spacer, make, bring, close);
         top.setAlignment(Pos.BASELINE_LEFT);
-
-        Label note = new Label("the private halves stay in their files, locked by their passphrase. kubo keeps "
-                + "their paths and fingerprints, never a key or a passphrase.");
-        note.getStyleClass().add("home-muted");
-        note.setWrapText(true);
-        note.setMinHeight(Region.USE_PREF_SIZE);
 
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
@@ -138,7 +129,7 @@ final class KeysCard extends StackPane {
         working.setRunning(false);
         working.setVisible(false);
         working.setManaged(false);
-        card.getChildren().setAll(top, note, scroll, working, status);
+        card.getChildren().setAll(top, scroll, working, status);
         fill();
     }
 
@@ -147,8 +138,7 @@ final class KeysCard extends StackPane {
         List<KeyRing.Entry> keys = ring.list();
         List<SavedSession> sessions = store.list();
         if (keys.isEmpty()) {
-            Label empty = new Label("no key yet. new key makes a pair in " + home(KeyMaker.folder().toString())
-                    + ", import takes one you already have.");
+            Label empty = new Label("no key yet");
             empty.getStyleClass().add("home-muted");
             empty.setWrapText(true);
             empty.setPadding(new Insets(24, 0, 24, 0));
@@ -171,20 +161,19 @@ final class KeysCard extends StackPane {
         type.getStyleClass().add("home-muted");
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
+        boolean kept = key.protection().equals(KeyRing.KEPT);
         Label lock = new Label(missing ? "file not there" : key.publicOnly() ? "public half only"
-                : key.protection().equals("passphrase") ? "locked by a passphrase"
+                : kept ? com.kubo.i18n.Words.t("sealed by kubo")
+                : key.protection().equals("passphrase") ? "passphrase"
                 : key.protection().equals("none") ? "no passphrase" : "");
         lock.getStyleClass().add(missing ? "port-alert" : key.protection().equals("none") ? "fetch-note"
                 : key.publicOnly() ? "port-what" : "journal-ok");
         lock.setMinWidth(Region.USE_PREF_SIZE);
-        if (key.protection().equals("none") && !missing) {
-            lock.setTooltip(new Tooltip("whoever copies this file signs in with it. a key with a passphrase is "
-                    + "useless to them"));
-        }
         HBox head = new HBox(10, mark, name, type, gap, lock);
         head.setAlignment(Pos.CENTER_LEFT);
 
-        String where = key.publicOnly() ? "someone else's key, to put on servers" : home(key.privateFile());
+        String where = key.publicOnly() ? "public half only"
+                : kept ? com.kubo.i18n.Words.t("sealed on this PC") : home(key.privateFile());
         Label facts = new Label(shortPrint(key.fingerprint()) + "   " + where);
         facts.getStyleClass().add("port-quiet");
         facts.setPadding(new Insets(0, 0, 0, 28));
@@ -201,7 +190,7 @@ final class KeysCard extends StackPane {
                 used.add(place.words());
             }
         }
-        Label opens = new Label(used.isEmpty() ? "on no server kubo knows of yet" : "opens " + String.join("  ·  ",
+        Label opens = new Label(used.isEmpty() ? "not placed" : "opens " + String.join("  ·  ",
                 used));
         opens.getStyleClass().add(used.isEmpty() ? "home-muted" : "fetch-value");
         opens.setWrapText(true);
@@ -215,8 +204,7 @@ final class KeysCard extends StackPane {
             ClipboardContent content = new ClipboardContent();
             content.putString(key.publicLine());
             javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
-            say(true, "the public half of " + key.name() + " is copied: paste it in a server's users screen, "
-                    + "add a key");
+            say(true, "public half of " + key.name() + " copied");
         }));
         if (!key.publicOnly() && !missing) {
             Button use = action("use for…", null);
@@ -226,19 +214,21 @@ final class KeysCard extends StackPane {
                 onPick.accept(key.privateFile());
                 onClose.run();
             }));
-            actions.getChildren().add(action("show the file", event -> {
-                try {
-                    Host.reveal(Path.of(key.privateFile()));
-                } catch (IOException e) {
-                    say(false, "the folder could not be opened: " + e.getMessage());
-                }
-            }));
+            if (!kept) {
+                // A sealed key opens nowhere but in Kubo: its file is no use to show.
+                actions.getChildren().add(action("show the file", event -> {
+                    try {
+                        Host.reveal(Path.of(key.privateFile()));
+                    } catch (IOException e) {
+                        say(false, "not opened: " + e.getMessage());
+                    }
+                }));
+            }
         }
         Region push = new Region();
         HBox.setHgrow(push, Priority.ALWAYS);
         Button forget = action("forget", event -> forget(key));
         forget.getStyleClass().add("port-danger");
-        forget.setTooltip(new Tooltip("off this list. the files stay where they are"));
         actions.getChildren().addAll(push, forget);
 
         VBox box = new VBox(4, head, facts, opens, actions);
@@ -294,18 +284,23 @@ final class KeysCard extends StackPane {
             onSessionsChanged.run();
             lit = key.id();
             fill();
-            say(true, session.username() + "@" + session.host() + " signs in with " + key.name() + " from now on. "
-                    + "its public half has to be on the server: connect once the old way, then users, add a key");
+            say(true, session.username() + "@" + session.host() + " now uses " + key.name());
         } catch (IOException | RuntimeException e) {
-            say(false, "the session could not be changed: " + e.getMessage());
+            say(false, "not changed: " + e.getMessage());
         }
     }
 
     private void forget(KeyRing.Entry key) {
-        Region question = new ConfirmCard("forget " + key.name() + "?", "it goes off this list. its files stay in "
-                + (key.publicOnly() ? "the folder they came from" : home(key.privateFile()))
-                + ", and the servers that have it still accept it.", null, "forget it", false, done -> {
+        // A key Kubo keeps sealed has no other copy: forgetting it is deleting it.
+        boolean kept = key.protection().equals(KeyRing.KEPT);
+        Region question = new ConfirmCard("forget " + key.name() + "?", kept
+                ? com.kubo.i18n.Words.t("the sealed key is deleted: nothing signs in with it any more")
+                : "its files stay.", null, "forget it",
+                kept, done -> {
                     try {
+                        if (kept) {
+                            com.kubo.keys.KeptKeys.standard().delete(Path.of(key.privateFile()));
+                        }
                         ring.forget(key.id());
                         done.accept(null);
                         getChildren().remove(getChildren().size() - 1);
@@ -321,7 +316,7 @@ final class KeysCard extends StackPane {
 
     private void importKey() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Choose a key: the private file, or a .pub");
+        chooser.setTitle("Choose a key");
         File ssh = KeyMaker.folder().toFile();
         if (ssh.isDirectory()) {
             chooser.setInitialDirectory(ssh);
@@ -335,10 +330,9 @@ final class KeysCard extends StackPane {
             KeyRing.Entry entry = ring.add(read);
             lit = entry.id();
             fill();
-            say(true, entry.name() + " is on the list" + (read.privateFile().isEmpty()
-                    ? ": its public half, to put on servers" : ""));
+            say(true, entry.name() + " added");
         } catch (IOException e) {
-            say(false, e.getMessage() == null ? "that file could not be read" : e.getMessage());
+            say(false, e.getMessage() == null ? "unreadable file" : e.getMessage());
         }
     }
 
@@ -359,7 +353,7 @@ final class KeysCard extends StackPane {
         top.setAlignment(Pos.BASELINE_LEFT);
 
         ToggleGroup types = new ToggleGroup();
-        ToggleButton ed25519 = chip("ed25519 · recommended");
+        ToggleButton ed25519 = chip("ed25519");
         ToggleButton rsa = chip("rsa 4096");
         ed25519.setToggleGroup(types);
         rsa.setToggleGroup(types);
@@ -369,15 +363,13 @@ final class KeysCard extends StackPane {
                 before.setSelected(true);
             }
         });
-        Label typeNote = new Label("rsa only for old servers that do not know ed25519");
-        typeNote.getStyleClass().add("home-muted");
 
         TextField name = new TextField(freeName("kubo_ed25519"));
         TextField comment = new TextField(defaultComment());
         PasswordField phrase = new PasswordField();
         PasswordField again = new PasswordField();
         phrase.setPromptText("passphrase");
-        again.setPromptText("the same again");
+        again.setPromptText("again");
         types.selectedToggleProperty().addListener((observable, before, now) -> {
             if (name.getText().startsWith("kubo_")) {
                 name.setText(freeName(now == rsa ? "kubo_rsa" : "kubo_ed25519"));
@@ -404,18 +396,16 @@ final class KeysCard extends StackPane {
             where.setText("→ " + home(path.toString()) + "  and  " + home(path + ".pub"));
             String trouble = null;
             if (!KeyMaker.validName(file)) {
-                trouble = "a file name: letters, digits, dot, dash, underscore";
+                trouble = "name: letters, digits, . - _";
             } else if (Files.exists(path) || Files.exists(Path.of(path + ".pub"))) {
-                trouble = "a key of that name is already there: kubo never writes over a key";
+                trouble = "that name is taken";
             } else if (!KeyMaker.validComment(comment.getText().strip())) {
-                trouble = "the comment: letters, digits, spaces and @ . _ - only";
+                trouble = "comment: letters, digits, spaces, @ . _ -";
             } else if (!phrase.getText().equals(again.getText())) {
-                trouble = "the two passphrases are not the same";
+                trouble = "passphrases differ";
             }
             boolean none = phrase.getText().isEmpty();
-            phraseNote.setText(none ? "no passphrase: whoever copies the file signs in with it. allowed, not advised"
-                    : phrase.getText().length() < 8 ? "short: a passphrase is only as strong as it is long"
-                    : "it locks the file: copied without it, the key is worth nothing");
+            phraseNote.setText(none ? "no passphrase" : phrase.getText().length() < 8 ? "short" : "");
             phraseNote.getStyleClass().setAll("label", none ? "fetch-note" : phrase.getText().length() < 8
                     ? "fetch-note" : "journal-ok");
             problem.setText(trouble == null ? "" : trouble);
@@ -435,7 +425,7 @@ final class KeysCard extends StackPane {
             phrase.clear();
             again.clear();
             make.setDisable(true);
-            working.setText(type == KeyMaker.Type.RSA ? "making a 4096-bit rsa key: a few seconds" : "making the key");
+            working.setText(type == KeyMaker.Type.RSA ? "making the key" : "making the key");
             working.setRunning(true);
             working.setVisible(true);
             working.setManaged(true);
@@ -446,7 +436,7 @@ final class KeysCard extends StackPane {
                     KeyMaker.Made pair = KeyMaker.generate(type, note, secret, file);
                     made = ring.add(pair, file.getFileName().toString());
                 } catch (FileAlreadyExistsException e) {
-                    trouble = "a key of that name is already there";
+                    trouble = "that name is taken";
                 } catch (Exception e) {
                     trouble = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 } finally {
@@ -468,8 +458,7 @@ final class KeysCard extends StackPane {
                     ClipboardContent content = new ClipboardContent();
                     content.putString(entry.publicLine());
                     javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
-                    say(true, entry.name() + " is made, and its public half copied. give it to a session with "
-                            + "use for, then put it on the server from its users screen");
+                    say(true, entry.name() + " made, public half copied");
                 });
             });
         });
@@ -483,7 +472,7 @@ final class KeysCard extends StackPane {
         HBox buttons = new HBox(16, problem, cancel, make);
         buttons.setAlignment(Pos.CENTER_RIGHT);
         card.getChildren().setAll(top,
-                line("type", new VBox(6, typeRow, typeNote)),
+                line("type", typeRow),
                 line("name", new VBox(6, name, where)),
                 line("comment", comment),
                 line("phrase", new VBox(6, phraseRow, phraseNote)),

@@ -85,7 +85,6 @@ class UfwRulesTest {
 
         assertTrue(lockout.risky(), "22/tcp has no IPv6 twin, so IPv6 loses SSH");
         assertTrue(lockout.reason().contains("IPv6"));
-        assertTrue(lockout.reason().contains("Kubo is not affected"));
     }
 
     @Test
@@ -94,7 +93,7 @@ class UfwRulesTest {
         Firewall.Lockout lockout = firewall().ifDeleted(group("22/tcp"), 22);
 
         assertFalse(lockout.risky());
-        assertEquals("OpenSSH still lets 22 through, so SSH stays open.", lockout.reason());
+        assertEquals("OpenSSH still lets 22 in.", lockout.reason());
     }
 
     @Test
@@ -111,8 +110,7 @@ class UfwRulesTest {
         Firewall.Lockout lockout = firewall.ifDeleted(firewall.grouped().get(0), 22);
 
         assertTrue(lockout.risky());
-        assertTrue(lockout.reason().contains("Kubo's included"));
-        assertTrue(lockout.reason().contains("provider's console"));
+        assertTrue(lockout.reason().contains("will be refused"));
     }
 
     @Test
@@ -143,7 +141,7 @@ class UfwRulesTest {
         Firewall.Lockout lockout = firewall.ifDeleted(firewall.grouped().get(0), 22);
 
         assertFalse(lockout.risky());
-        assertTrue(lockout.reason().contains("let in anyway"));
+        assertTrue(lockout.reason().contains("lets everything in"));
         assertFalse(firewall.blocks(3306), "a port no rule names is not blocked when the default lets it in");
     }
 

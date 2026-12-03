@@ -57,6 +57,45 @@ class UsersTest {
     }
 
     @Test
+    void rootReadsWhenEachAccountExpiresAndWhatSudoLetsItDoWithoutAPassword() {
+        // 20 409 days after 1970 is in 2025, gone; 20 800 is 2026-12-13, to come.
+        String read = "@@shadow\nroot:*:\nxana:$:\ndeploy:$:20800\nbackup:!:20409\n"
+                + "@@sudo\n@@@ xana\nUser xana may run the following commands on srv:\n    (ALL : ALL) ALL\n"
+                + "@@@ deploy\nUser deploy may run the following commands on srv:\n"
+                + "    (ALL) NOPASSWD: /usr/bin/systemctl restart nginx, /usr/bin/journalctl\n"
+                + "@@@ ops\nUser ops may run the following commands on srv:\n    (ALL : ALL) NOPASSWD: ALL\n"
+                + "@@@ backup\nUser backup is not allowed to run sudo on srv.\n@@end\n";
+        java.util.Map<String, com.kubo.model.users.Standing> standings =
+                UserCommands.standings(read, java.time.LocalDate.of(2026, 12, 1));
+
+        assertEquals(com.kubo.model.users.Standing.Expiry.NEVER, standings.get("xana").expiry());
+        assertEquals(com.kubo.model.users.Standing.Expiry.ON, standings.get("deploy").expiry());
+        assertEquals(java.time.LocalDate.of(2026, 12, 13), standings.get("deploy").expires());
+        assertEquals(com.kubo.model.users.Standing.Expiry.EXPIRED, standings.get("backup").expiry());
+        assertEquals(com.kubo.model.users.Standing.Sudo.ASKS, standings.get("xana").sudo());
+        assertEquals(com.kubo.model.users.Standing.Sudo.FREE_SOME, standings.get("deploy").sudo());
+        assertEquals(List.of("/usr/bin/systemctl restart nginx", "/usr/bin/journalctl"),
+                standings.get("deploy").freeCommands());
+        assertEquals(com.kubo.model.users.Standing.Sudo.FREE_ALL, standings.get("ops").sudo());
+        assertEquals(com.kubo.model.users.Standing.Sudo.NONE, standings.get("backup").sudo());
+        assertEquals(com.kubo.model.users.Standing.Sudo.UNKNOWN, standings.get("root").sudo(), "not asked for root");
+        assertTrue(UserCommands.standings("@@shadow\n@@end\n", java.time.LocalDate.of(2026, 12, 1)).isEmpty(),
+                "without root nothing is known");
+    }
+
+    @Test
+    void anEndIsSetOrTakenAwayAndAHomeIsArchivedBeforeItsAccountGoes() {
+        assertEquals("chage -E '2027-01-31' 'deploy'", UserCommands.expire("deploy", java.time.LocalDate.of(2027, 1, 31)));
+        assertEquals("chage -E -1 'deploy'", UserCommands.expire("deploy", null));
+        String delete = UserCommands.archiveAndDelete("olivier", "/home/olivier", "20261201-1830");
+        assertEquals("mkdir -p /var/backups/kubo && chmod 700 /var/backups/kubo && if [ -d '/home/olivier' ]; then"
+                + " tar -czf '/var/backups/kubo/olivier-20261201-1830.tar.gz' -C '/home' 'olivier'"
+                + " && chmod 600 '/var/backups/kubo/olivier-20261201-1830.tar.gz'; fi && userdel -r 'olivier'", delete);
+        assertThrows(IllegalArgumentException.class, () -> UserCommands.archiveAndDelete("olivier", "/", "20261201-1830"));
+        assertThrows(IllegalArgumentException.class, () -> UserCommands.archiveOf("olivier", "now; reboot"));
+    }
+
+    @Test
     void theAccountsPeopleSignInWithAreReadWithTheirKeysAndPasswordsButNeverAHash() throws Exception {
         String keyA = publicKey();
         String keyB = publicKey();
@@ -162,6 +201,9 @@ class UsersTest {
         assertEquals("usermod -aG 'www-data' 'deploy'", UserCommands.member("deploy", "www-data", true));
         assertEquals("gpasswd -d 'deploy' 'docker'", UserCommands.member("deploy", "docker", false));
         assertThrows(IllegalArgumentException.class, () -> UserCommands.member("deploy", "a b", true));
+        assertEquals("groupadd 'devs'", UserCommands.createGroup("devs"));
+        assertEquals("groupdel 'devs'", UserCommands.deleteGroup("devs"));
+        assertThrows(IllegalArgumentException.class, () -> UserCommands.createGroup("devs; rm -rf /"));
         assertEquals("usermod -s '/usr/sbin/nologin' 'backup'", UserCommands.shell("backup", "/usr/sbin/nologin"));
         assertThrows(IllegalArgumentException.class, () -> UserCommands.shell("backup", "/bin/sh -c id"));
         assertEquals("userdel -r 'olivier'", UserCommands.delete("olivier", true));

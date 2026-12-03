@@ -108,11 +108,37 @@ public final class SshConnection implements AutoCloseable {
     /** What the private key that signed in adds to the vault's key ({@link KeySecret}); null after a password. */
     private byte[] keySecret;
 
+    /** Why the transport went down, as sshj reported it: its reason, then its message. Null while it is up. */
+    private volatile String[] drop;
+
     private SshConnection(SSHClient client, SshTarget target, String hostKeyWarning, String keyFingerprint) {
         this.client = client;
         this.target = target;
         this.hostKeyWarning = hostKeyWarning;
         this.keyFingerprint = keyFingerprint;
+        // Kept so the screen can say where the line broke rather than only that it did.
+        client.getTransport().setDisconnectListener((reason, message) -> {
+            if (drop == null) {
+                drop = new String[]{reason == null ? null : reason.name(), message == null ? "" : message};
+            }
+        });
+    }
+
+    /**
+     * Where the connection broke, from what sshj reported as it went down, or from {@code fallback} when it reported
+     * nothing.
+     *
+     * @param fallback the error a command met, used when the transport itself said nothing
+     */
+    public LinkLoss.Cause dropCause(String fallback) {
+        String[] seen = drop;
+        return seen == null ? LinkLoss.classify(null, fallback) : LinkLoss.classify(seen[0], seen[1]);
+    }
+
+    /** What the transport said as it went down, or empty. */
+    public String dropMessage() {
+        String[] seen = drop;
+        return seen == null ? "" : seen[1];
     }
 
     /**
@@ -805,8 +831,7 @@ public final class SshConnection implements AutoCloseable {
         int attempt = 0;
         while (true) {
             if (counted && !gate.enter(Math.max(1, end - System.currentTimeMillis()))) {
-                throw new ConnectionException("The server is busy: no session came free within "
-                        + OPEN_PATIENCE_MS / 1000 + " s");
+                throw new ConnectionException("Server busy: no free session after " + OPEN_PATIENCE_MS / 1000 + " s");
             }
             try {
                 Session session = client.startSession();
@@ -830,8 +855,7 @@ public final class SshConnection implements AutoCloseable {
                 attempt++;
                 long pause = Math.min(2_000, 150L * attempt);
                 if (System.currentTimeMillis() + pause > end) {
-                    throw new ConnectionException("The server refused a new session again and again: it allows only "
-                            + "so many at once on one connection (sshd's MaxSessions), and they were all taken", refused);
+                    throw new ConnectionException("No free session (sshd MaxSessions)", refused);
                 }
                 Thread.sleep(pause);
             } catch (IllegalStateException gone) {
@@ -1066,6 +1090,9 @@ public final class SshConnection implements AutoCloseable {
         if (!Files.isRegularFile(keyFile.file())) {
             throw new SshConnectionException(Reason.KEY_UNREADABLE, "Key file not found: " + keyFile.file());
         }
+        if (com.kubo.keys.KeptKeys.holds(keyFile.file())) {
+            return loadKept(keyFile);
+        }
         String location = keyFile.file().toString();
         try {
             // The format (PuTTY .ppk, OpenSSH, PEM) is detected from the file content.
@@ -1078,11 +1105,44 @@ public final class SshConnection implements AutoCloseable {
             if (keyFile.passphrase().length == 0) {
                 // Nothing was given for a key that is locked: not a wrong passphrase, a missing one.
                 throw new SshConnectionException(Reason.KEY_UNREADABLE,
-                        "This key is locked by a passphrase and none was given: type it in phrase (" + e.getMessage()
-                                + ")", e);
+                        "Passphrase needed (" + e.getMessage() + ")", e);
             }
             throw new SshConnectionException(Reason.KEY_UNREADABLE,
                     "Cannot read the private key (wrong passphrase or unsupported format): " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * A key Kubo keeps sealed: opened in memory, read by the SSH library from there, and the opened copy wiped as
+     * soon as it has been read. It is never written in clear.
+     */
+    private static KeyProvider loadKept(SshCredentials.KeyFile keyFile) throws SshConnectionException {
+        char[] text;
+        try {
+            text = com.kubo.keys.KeptKeys.standard().open(keyFile.file());
+        } catch (IOException e) {
+            throw new SshConnectionException(Reason.KEY_UNREADABLE,
+                    "Kubo's sealed key does not open on this computer: " + e.getMessage(), e);
+        }
+        try {
+            boolean putty = new String(text, 0, Math.min(text.length, 20)).startsWith("PuTTY-User-Key-File");
+            net.schmizz.sshj.userauth.keyprovider.FileKeyProvider key = putty
+                    ? new net.schmizz.sshj.userauth.keyprovider.PuTTYKeyFile()
+                    : new com.hierynomus.sshj.userauth.keyprovider.OpenSSHKeyV1KeyFile();
+            if (keyFile.passphrase().length == 0) {
+                key.init(new java.io.CharArrayReader(text));
+            } else {
+                key.init(new java.io.CharArrayReader(text), secretFinder(keyFile.passphrase()));
+            }
+            // Read now, while the text is in hand: the provider keeps what it read.
+            key.getPrivate();
+            key.getPublic();
+            return key;
+        } catch (IOException e) {
+            throw new SshConnectionException(Reason.KEY_UNREADABLE,
+                    "Cannot read Kubo's sealed key: " + e.getMessage(), e);
+        } finally {
+            java.util.Arrays.fill(text, '\0');
         }
     }
 
@@ -1102,9 +1162,7 @@ public final class SshConnection implements AutoCloseable {
         } catch (TransportException e) {
             if (verifier.keyChanged()) {
                 throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
-                        "The server's host key changed since the last connection. If the server was reinstalled, "
-                                + "Kubo can forget the old key and show you the new one to check; otherwise someone "
-                                + "may be intercepting the connection.", e, verifier.changedHost());
+                        "The server's host key changed since the last connection.", e, verifier.changedHost());
             }
             if (e.getDisconnectReason() == DisconnectReason.HOST_KEY_NOT_VERIFIABLE) {
                 throw new SshConnectionException(Reason.HOST_KEY_REJECTED, "The server's host key was not trusted.", e);
@@ -1271,8 +1329,7 @@ public final class SshConnection implements AutoCloseable {
                 }
             } catch (IOException e) {
                 // Trusted for this session only; the connection reports it so the user knows why they are asked again.
-                notSaved = "The server was trusted for this session only: " + knownHosts + " could not be written ("
-                        + e.getMessage() + ")";
+                notSaved = "Trusted for this session only (" + e.getMessage() + ")";
             }
             return true;
         }

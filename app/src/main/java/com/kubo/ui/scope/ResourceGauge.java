@@ -3,8 +3,6 @@ package com.kubo.ui.scope;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
 import javafx.scene.control.Label;
-import javafx.scene.effect.BlurType;
-import javafx.scene.effect.DropShadow;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -55,8 +53,6 @@ final class ResourceGauge extends HBox {
         fill.setStroke(accent);
         fill.setStrokeWidth(WIDTH);
         fill.setStrokeLineCap(StrokeLineCap.BUTT);
-        // The faint halo every lit thing on this screen has, so the dial reads as lit rather than printed.
-        fill.setEffect(new DropShadow(BlurType.GAUSSIAN, accent.deriveColor(0, 1, 1, 0.5), 10, 0.1, 0, 0));
         Group ring = new Group(track, fill);
         value.getStyleClass().add("gauge-value");
         StackPane dial = new StackPane(ring, value);

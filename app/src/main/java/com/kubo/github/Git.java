@@ -426,22 +426,22 @@ public final class Git {
     /** "3 days ago", the way every age in Kubo is said. */
     public static String age(Instant when, Instant now) {
         if (when == null) {
-            return "never";
+            return com.kubo.i18n.Words.t("never");
         }
         long seconds = Math.max(0, now.getEpochSecond() - when.getEpochSecond());
         if (seconds < 90) {
-            return "just now";
+            return com.kubo.i18n.Words.t("just now");
         }
         if (seconds < 3600) {
-            return seconds / 60 + " min ago";
+            return com.kubo.i18n.Words.t("{0} min ago", seconds / 60);
         }
         if (seconds < 86_400 * 2) {
-            return seconds / 3600 + " h ago";
+            return com.kubo.i18n.Words.t("{0} h ago", seconds / 3600);
         }
         if (seconds < 86_400 * 60) {
-            return seconds / 86_400 + " days ago";
+            return com.kubo.i18n.Words.t("{0} days ago", seconds / 86_400);
         }
-        return seconds / (86_400 * 30) + " months ago";
+        return com.kubo.i18n.Words.t("{0} months ago", seconds / (86_400 * 30));
     }
 
     /** The header lines a repository's status starts with, gathered while reading. */

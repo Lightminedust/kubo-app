@@ -72,8 +72,8 @@ class PackagePlanTest {
 
         assertEquals(List.of("openssh-server"), plan.breaking());
         String warning = plan.warning();
-        assertTrue(warning.contains("Kubo is connected over SSH"), warning);
-        assertTrue(warning.contains("provider's console"), warning);
+        assertTrue(warning.contains("the SSH server"), warning);
+        assertTrue(warning.contains("will be refused"), warning);
     }
 
     @Test
@@ -87,7 +87,7 @@ class PackagePlanTest {
 
         // The kernel is named with its version, so it is matched by its beginning rather than by a fixed name.
         assertEquals(List.of("libc6", "systemd", "linux-image-6.1.0-18-amd64"), plan.breaking());
-        assertTrue(plan.warning().contains("needs to run or to boot"), plan.warning());
+        assertTrue(plan.warning().contains("to run or to boot"), plan.warning());
         assertFalse(plan.warning().contains("SSH"), "this one is not about the way in");
     }
 

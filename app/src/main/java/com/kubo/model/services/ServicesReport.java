@@ -24,7 +24,7 @@ public record ServicesReport(List<ServiceUnit> units, Duration boot, Duration us
         return units.isEmpty() && unreadable.contains(NO_SYSTEMD);
     }
 
-    public static final String NO_SYSTEMD = "This server does not run systemd";
+    public static final String NO_SYSTEMD = "no systemd";
 
     /**
      * The units of one standing, the ones that need looking at first and then by name.

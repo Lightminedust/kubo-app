@@ -1,5 +1,7 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.RemoteEntry;
 import javafx.geometry.Insets;
@@ -50,8 +52,8 @@ public final class PathPeek extends VBox {
     private final Source source;
     private final Consumer<String> edit;
     private final Label where = new Label();
-    private final Button up = ghost("up");
-    private final Button editButton = ghost("edit");
+    private final Button up = ghost(t("up one folder"));
+    private final Button editButton = ghost(t("edit"));
     private final StackPane body = new StackPane();
     private final Pulse pulse = new Pulse();
     private String path = "";
@@ -87,7 +89,7 @@ public final class PathPeek extends VBox {
         body.setMinHeight(0);
         VBox.setVgrow(body, Priority.ALWAYS);
         getChildren().addAll(top, body);
-        empty("pick preview on a piece of the task");
+        empty("");
     }
 
     /** Looks at a path: its text when it is a file, its entries when it is a folder. */
@@ -98,7 +100,7 @@ public final class PathPeek extends VBox {
         up.setDisable(target.equals("/"));
         editButton.setVisible(false);
         editButton.setManaged(false);
-        pulse.setText(folder ? "reading the folder" : "reading the file");
+        pulse.setText(t("reading"));
         pulse.setRunning(true);
         body.getChildren().setAll(pulse);
         if (folder) {
@@ -127,21 +129,21 @@ public final class PathPeek extends VBox {
             return;
         }
         if (text.startsWith("@@closed")) {
-            empty("closed to this account: turn root on to read it");
+            empty(t("needs root"));
             return;
         }
         if (text.startsWith("@@binary")) {
             String size = text.substring(8).strip();
-            empty("not text: a program, an archive, a database" + (size.isEmpty() ? "" : "  ·  " + bytes(size)));
+            empty(t("not text") + (size.isEmpty() ? "" : "  ·  " + bytes(size)));
             return;
         }
         if (text.isEmpty()) {
-            empty("empty");
+            empty(t("empty"));
             return;
         }
         editButton.setVisible(edit != null);
         editButton.setManaged(edit != null);
-        TextArea area = new TextArea(text.length() >= LARGEST ? text + "\n… the first 64 KB only" : text);
+        TextArea area = new TextArea(text.length() >= LARGEST ? text + "\n… " + t("the first 64 KB only") : text);
         area.setEditable(false);
         area.setWrapText(true);
         area.getStyleClass().addAll("redis-diagnostic-output", "peek-text");
@@ -150,7 +152,7 @@ public final class PathPeek extends VBox {
         if (format.isPresent() && text.length() < LARGEST) {
             // Shown for what it holds; the plain text stays under a click.
             StructuredView view = new StructuredView(format.get(), text);
-            Button asText = ghost("as text");
+            Button asText = ghost(t("as text"));
             asText.setOnAction(event -> body.getChildren().setAll(area));
             VBox shown = new VBox(6, view, asText);
             VBox.setVgrow(view, Priority.ALWAYS);
@@ -164,7 +166,7 @@ public final class PathPeek extends VBox {
     private void showFolder(DirectoryListing listing) {
         pulse.setRunning(false);
         if (listing.failed()) {
-            empty(listing.error() == null || listing.error().isBlank() ? "the folder could not be read"
+            empty(listing.error() == null || listing.error().isBlank() ? t("unreadable")
                     : listing.error().strip().lines().findFirst().orElse(""));
             return;
         }
@@ -172,7 +174,7 @@ public final class PathPeek extends VBox {
         entries.sort((a, b) -> a.isDirectory() != b.isDirectory() ? (a.isDirectory() ? -1 : 1)
                 : a.name().compareToIgnoreCase(b.name()));
         if (entries.isEmpty()) {
-            empty("an empty folder");
+            empty(t("an empty folder"));
             return;
         }
         VBox rows = new VBox(0);
@@ -180,7 +182,7 @@ public final class PathPeek extends VBox {
             rows.getChildren().add(row(entry));
         }
         if (entries.size() > 400 || listing.truncated()) {
-            Label more = new Label("and more: the files screen shows them all");
+            Label more = new Label(t("and more"));
             more.getStyleClass().add("home-muted");
             more.setPadding(new Insets(6, 0, 0, 4));
             rows.getChildren().add(more);
@@ -211,7 +213,7 @@ public final class PathPeek extends VBox {
         Label when = new Label(entry.modified().getEpochSecond() == 0 ? "" : DAY.format(entry.modified())
                 .toLowerCase(Locale.ROOT));
         when.getStyleClass().add("home-muted");
-        when.setMinWidth(90);
+        when.setMinWidth(when.getText().isEmpty() ? 0 : 90);
         when.setAlignment(Pos.CENTER_RIGHT);
         HBox row = new HBox(8, mark, name, gap, size, when);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -248,16 +250,7 @@ public final class PathPeek extends VBox {
         } catch (NumberFormatException e) {
             return text;
         }
-        if (size < 1024) {
-            return size + " B";
-        }
-        if (size < 1024 * 1024) {
-            return String.format(Locale.ROOT, "%.1f KB", size / 1024.0);
-        }
-        if (size < 1024L * 1024 * 1024) {
-            return String.format(Locale.ROOT, "%.1f MB", size / (1024.0 * 1024));
-        }
-        return String.format(Locale.ROOT, "%.1f GB", size / (1024.0 * 1024 * 1024));
+        return com.kubo.ui.scope.Format.bytes(size);
     }
 
     private static Button ghost(String text) {

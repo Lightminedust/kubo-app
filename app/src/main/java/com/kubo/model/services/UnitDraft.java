@@ -1,5 +1,7 @@
 package com.kubo.model.services;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -65,25 +67,25 @@ public record UnitDraft(String name, String description, String command, String 
     public List<String> problems() {
         List<String> found = new ArrayList<>();
         if (name.isEmpty()) {
-            found.add("it needs a name");
+            found.add(t("a name"));
         } else if (!validName(name)) {
-            found.add("a name holds letters, digits and _ . @ - only, and kubo adds .service itself");
+            found.add(t("a name: letters, digits, _ . @ -"));
         }
         if (command.isEmpty()) {
-            found.add("it needs something to run");
+            found.add(t("a program"));
         } else if (!command.startsWith("/")) {
-            found.add("what it runs needs its full path, starting with /: systemd gives a service no PATH");
+            found.add(t("the program's full path"));
         }
         if (!workingDirectory.isEmpty() && !workingDirectory.startsWith("/")) {
-            found.add("where it runs needs its full path, starting with /");
+            found.add(t("the folder's full path"));
         }
         if (!user.isEmpty() && !USER.matcher(user).matches()) {
-            found.add("that is not a user name the system takes");
+            found.add(t("not an account name"));
         }
         // Each of these becomes one line of the file: a line break would write a second setting into it.
         for (String field : new String[]{description, command, arguments, workingDirectory}) {
             if (field.contains("\n") || field.contains("\r")) {
-                found.add("each field stays on one line");
+                found.add(t("one line per field"));
                 break;
             }
         }

@@ -58,7 +58,7 @@ class FrenchBoundariesTest {
         PackagePlan plan = PackagePlan.parse("Remv openssh-server [1.0]\n"
                 + "0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.\n");
         assertEquals(java.util.List.of("openssh-server"), plan.breaking());
-        assertTrue(plan.warning().startsWith("Cette opération retire openssh-server"));
+        assertTrue(plan.warning().startsWith("Retire openssh-server"));
         assertEquals("0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.", plan.summary());
     }
 

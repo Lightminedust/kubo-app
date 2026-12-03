@@ -7,6 +7,7 @@ import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.docker.ContainerDetails;
 import com.kubo.model.docker.ContainerStats;
 import com.kubo.model.docker.DockerContainer;
+import com.kubo.model.docker.DockerDisk;
 import com.kubo.model.docker.DockerImage;
 import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.DockerStatus;
@@ -45,7 +46,11 @@ public final class DockerService {
      * root, it checks again as root and, if that works, remembers to run every later command as root.
      */
     public DockerStatus detect() {
-        DockerStatus asUser = DockerCommands.parseStatus(run(DockerCommands.STATUS).output(), false);
+        CommandEntry asked = run(DockerCommands.STATUS);
+        if (!asked.ran()) {
+            return new DockerStatus(DockerStatus.Availability.NO_ANSWER, "", false);
+        }
+        DockerStatus asUser = DockerCommands.parseStatus(asked.output(), false);
         deniedAsUser = asUser.availability() == DockerStatus.Availability.NO_PERMISSION;
         if (asUser.availability() != DockerStatus.Availability.NO_PERMISSION || !privilege.available()
                 || privilege.needsPassword()) {
@@ -93,6 +98,11 @@ public final class DockerService {
         }).toList();
     }
 
+    /** The containers Compose started from a folder, without their live figures. */
+    public List<DockerContainer> containersIn(String folder) {
+        return DockerCommands.parseList(docker(DockerCommands.listIn(folder)).output());
+    }
+
     public ContainerDetails inspect(String id) {
         return DockerCommands.parseInspect(docker(DockerCommands.inspect(id)).output());
     }
@@ -104,6 +114,66 @@ public final class DockerService {
         List<DockerImage> images = new ArrayList<>(DockerCommands.parseImages(docker(DockerCommands.IMAGES).output()));
         images.sort((a, b) -> Long.compare(b.sizeBytes(), a.sizeBytes()));
         return images;
+    }
+
+    /**
+     * What Docker keeps on the disk. A Docker too old to say it all still lists its images.
+     */
+    public DockerDisk disk() {
+        DockerDisk disk = DockerCommands.parseDisk(docker(DockerCommands.DISK, Duration.ofSeconds(60)).output());
+        return disk != null ? disk : new DockerDisk(images(), List.of(), -1, 0, false);
+    }
+
+    public CommandEntry pruneCache() {
+        return docker(DockerCommands.PRUNE_CACHE, Duration.ofMinutes(2));
+    }
+
+    public CommandEntry removeVolume(String name) {
+        return docker(DockerCommands.removeVolume(name), ACTION_TIMEOUT);
+    }
+
+    public CommandEntry connect(String network, String container) {
+        return docker(DockerCommands.connect(network, container), ACTION_TIMEOUT);
+    }
+
+    public CommandEntry disconnect(String network, String container) {
+        return docker(DockerCommands.disconnect(network, container), ACTION_TIMEOUT);
+    }
+
+    public CommandEntry createNetwork(String name, boolean internal) {
+        return docker(DockerCommands.createNetwork(name, internal), ACTION_TIMEOUT);
+    }
+
+    public CommandEntry removeNetwork(String name) {
+        return docker(DockerCommands.removeNetwork(name), ACTION_TIMEOUT);
+    }
+
+    public CommandEntry restartPolicy(String id, boolean comesBack) {
+        return docker(DockerCommands.restartPolicy(id, comesBack), ACTION_TIMEOUT);
+    }
+
+    /**
+     * The networks with their addresses, and on each the containers that run on it and the stopped ones that would
+     * be on it. Falls back on the plain listing when they could not be inspected.
+     */
+    public List<DockerNetwork> networkDetails() {
+        List<DockerNetwork> detailed = DockerCommands.parseNetworkDetails(docker(DockerCommands.NETWORK_DETAILS)
+                .output());
+        if (detailed.isEmpty()) {
+            return networks();
+        }
+        Map<String, List<String>> membership = DockerCommands.parseNetworkMembership(
+                docker(DockerCommands.LIST).output());
+        return detailed.stream().map(network -> {
+            List<String> members = new ArrayList<>(network.containers());
+            membership.forEach((container, nets) -> {
+                if (nets.contains(network.name()) && !members.contains(container)) {
+                    members.add(container);
+                }
+            });
+            members.sort(null);
+            return network.withContainers(members);
+        }).toList();
     }
 
     public CommandEntry removeImage(String id) {
@@ -131,11 +201,18 @@ public final class DockerService {
         }).toList();
     }
 
-    /**
-     * Frees disk space; returns the command whose output holds how much was reclaimed.
-     */
-    public CommandEntry prune() {
-        return docker(DockerCommands.PRUNE, Duration.ofMinutes(2));
+    public CommandEntry unpause(String id) {
+        return docker(DockerCommands.unpause(id), ACTION_TIMEOUT);
+    }
+
+    /** Removes these stopped containers; one that started meanwhile stays. */
+    public CommandEntry removeStopped(List<String> ids) {
+        return docker(DockerCommands.removeStopped(ids), Duration.ofMinutes(2));
+    }
+
+    /** Removes these images; one that is used stays. */
+    public CommandEntry removeImages(List<String> references) {
+        return docker(DockerCommands.removeImages(references), Duration.ofMinutes(2));
     }
 
     /**

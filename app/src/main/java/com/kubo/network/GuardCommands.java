@@ -150,12 +150,10 @@ public final class GuardCommands {
             return "";
         }
         if (output.contains("@@nosqlite")) {
-            return "fail2ban keeps its history in an sqlite database, and sqlite3 is not installed here. "
-                    + "Kubo can still show what is banned right now, but not when or how often.";
+            return "sqlite3 is not installed: no ban history.";
         }
         if (output.contains("@@nodb")) {
-            return "fail2ban's database could not be read. It is usually root-only; turn on ROOT and read "
-                    + "again to see the dates and the counts.";
+            return "fail2ban's database needs ROOT.";
         }
         return "";
     }

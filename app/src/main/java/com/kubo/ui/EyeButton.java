@@ -52,6 +52,6 @@ public final class EyeButton extends Button {
         hiding = value;
         shape.setContent(value ? SHUT : OPEN);
         // The tooltip says what pressing it does, which is the half the drawing cannot show.
-        setTooltip(new Tooltip(value ? "Show what you are typing" : "Hide what you are typing"));
+        setTooltip(new Tooltip(value ? "Show" : "Hide"));
     }
 }

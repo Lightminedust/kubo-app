@@ -62,15 +62,13 @@ final class GuardCard extends KuboCard {
 
         VBox blocks = new VBox(10);
         if (jails.isEmpty()) {
-            blocks.getChildren().add(locked("no jail read", "either fail2ban is not installed, or reading it needs "
-                    + "root and root is off."));
+            blocks.getChildren().add(locked("no jail read", null));
         } else {
             for (Jail jail : jails) {
                 blocks.getChildren().add(jailBlock(jail));
             }
         }
-        section("fail2ban", "it bans an address after too many failed tries. click an address to see who owns "
-                + "it; its cross lifts the ban.", blocks);
+        section("fail2ban", blocks);
 
         lookupLine.getStyleClass().add("kverdict");
         lookupLine.setWrapText(true);
@@ -88,7 +86,7 @@ final class GuardCard extends KuboCard {
             raw.setText(shown ? "fold it" : "what it printed");
         });
         lookupBox.getChildren().addAll(lookupLine, raw, lookup);
-        VBox lookupSection = section("who owns it", null, lookupBox);
+        VBox lookupSection = section("who owns it", lookupBox);
         lookupSection.setVisible(false);
         lookupSection.setManaged(false);
         lookupBox.setUserData(lookupSection);
@@ -96,11 +94,10 @@ final class GuardCard extends KuboCard {
         // Certificates are read when this card opens rather than on every poll: they change every few months, and
         // the screen re-reads every twelve seconds.
         com.kubo.ui.Pulse reading = new com.kubo.ui.Pulse();
-        reading.setText("reading the certificates");
+        reading.setText("reading");
         reading.setRunning(true);
         certificates.getChildren().add(reading);
-        section("certificates", "the ones nginx serves. a certificate nobody renewed ends the site the day it "
-                + "runs out.", certificates);
+        section("certificates", certificates);
     }
 
     /** Fills the certificates once they come back. */
@@ -137,7 +134,7 @@ final class GuardCard extends KuboCard {
             fillBanned(banned, jail, "");
             // A busy jail holds dozens. Past a dozen, a field narrows them down.
             if (jail.banned().size() > 12) {
-                Field filter = Field.text(null, "find an address among the " + jail.banned().size(), "");
+                Field filter = Field.text(null, "filter", "");
                 filter.input().textProperty().addListener((observable, before, typed) ->
                         fillBanned(banned, jail, typed.strip()));
                 block.getChildren().add(filter);
@@ -208,7 +205,7 @@ final class GuardCard extends KuboCard {
         lookupLine.setStyle("");
         if (!canWhois) {
             // Decided at the click: whether whois is there is known a moment after the card opens, not before.
-            lookupLine.setText("whois is not on this server: the tools card adds it");
+            lookupLine.setText("no whois");
             return;
         }
         lookupLine.setText("asking who owns " + address + "…");
@@ -221,7 +218,7 @@ final class GuardCard extends KuboCard {
 
     private Region certificateList(List<Certificate> found, Instant now) {
         if (found.isEmpty()) {
-            return line("none found: no nginx site uses tls, or its configuration could not be read");
+            return line("none");
         }
         VBox rows = new VBox(6);
         for (Certificate certificate : found) {

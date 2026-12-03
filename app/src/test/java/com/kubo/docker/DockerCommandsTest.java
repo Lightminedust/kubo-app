@@ -9,7 +9,6 @@ import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.DockerStatus;
 import com.kubo.model.docker.Health;
 import com.kubo.model.docker.Mount;
-import com.kubo.model.docker.PortMapping;
 import com.kubo.model.server.ListeningPort.Exposure;
 import org.junit.jupiter.api.Test;
 
@@ -146,6 +145,7 @@ class DockerCommandsTest {
         assertTrue(DockerCommands.imageProblem("").isPresent());
         assertTrue(DockerCommands.imageProblem("bad name; rm -rf /").isPresent());
         assertEquals("8080:80", DockerCommands.portMapping("8080", "80").orElseThrow());
+        assertEquals("127.0.0.1:8080:80", DockerCommands.portMapping("8080", "80", true).orElseThrow());
         assertTrue(DockerCommands.portMapping("0", "80").isEmpty());
         assertTrue(DockerCommands.portMapping("x", "80").isEmpty());
     }

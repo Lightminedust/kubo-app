@@ -1,5 +1,7 @@
 package com.kubo.ui.users;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
 import com.kubo.model.users.Login;
@@ -36,7 +38,8 @@ import java.util.function.Consumer;
  *
  * <p>On top the door itself: what the SSH server accepts, each setting a switch that can be clicked, and how
  * many strangers knocked in the last day, hour by hour. Under it one lane per account: who it is, what it can
- * do, the keys that open it, and the last two weeks of its sign ins.
+ * do, the keys that open it, the last two weeks of its sign ins, and what runs as it now. People first, then the
+ * services: only the ones worth a look, a shell, a key, something running, a power; the rest behind one line.
  */
 final class UsersBoard extends Pane {
 
@@ -64,12 +67,16 @@ final class UsersBoard extends Pane {
 
     private static final double LEFT = 22;
     private static final double TOP_BLOCK = 122;
+    private static final double HEAD = 26;
     private static final double GROUP = 30;
     private static final double LANE = 54;
+    private static final double MORE = 34;
+    private static final double LAST = 132;
     private static final int DAYS = 14;
+    private static final double CELL = 8;
 
-    /** What a click on the top block asks for. */
-    enum Switch { PASSWORDS, ROOT, READ_AS_ROOT }
+    /** What a click on the top block asks for. MORE_SERVICES stays in the board: it shows the services left out. */
+    enum Switch { PASSWORDS, ROOT, READ_AS_ROOT, MORE_SERVICES }
 
     private final Canvas canvas = new Canvas();
     private final LiveTimer timer;
@@ -79,11 +86,13 @@ final class UsersBoard extends Pane {
     private String chosen;
     private String hovered;
     private Switch hoveredSwitch;
-    private String emptyTitle = "reading";
+    private String emptyTitle = t("reading");
     private double shownAt = -1;
     private double frozen = -1;
     /** True while a reading is on its way: the read-as-root chips say so instead of asking again. */
     private boolean reading;
+    /** True once the line under the services was clicked: every service gets its lane. */
+    private boolean allServices;
 
     private Consumer<Account> onSelect = account -> { };
     private BiConsumer<Account, double[]> onMenu = (account, at) -> { };
@@ -186,7 +195,7 @@ final class UsersBoard extends Pane {
     }
 
     private double heightNeeded() {
-        double y = TOP_BLOCK;
+        double y = TOP_BLOCK + HEAD;
         String last = null;
         for (Account account : ordered()) {
             String group = group(account);
@@ -196,23 +205,53 @@ final class UsersBoard extends Pane {
             }
             y += LANE;
         }
+        if (hiddenServices() > 0) {
+            y += MORE;
+        }
         return Math.max(TOP_BLOCK + 200, y + 20);
     }
 
-    /** People who can sign in first, root at their head; the accounts that cannot, after. */
+    /** People first, root at their head; then the services worth a lane, by number. */
     private List<Account> ordered() {
         List<Account> list = new ArrayList<>(report.accounts());
-        list.sort((a, b) -> {
-            if (a.canSignIn() != b.canSignIn()) {
-                return a.canSignIn() ? -1 : 1;
-            }
-            return Integer.compare(a.uid(), b.uid());
-        });
+        list.sort(java.util.Comparator.comparingInt(Account::uid));
+        report.services().stream().filter(account -> allServices || worthALane(account))
+                .sorted(java.util.Comparator.comparingInt(Account::uid)).forEach(list::add);
         return list;
     }
 
-    private static String group(Account account) {
-        return account.canSignIn() ? "can sign in" : "cannot sign in";
+    /**
+     * A service worth a lane: one that can be signed in to, holds a key, runs something, has sudo, or is in a group
+     * that gives something. The others sleep behind one line.
+     */
+    private boolean worthALane(Account account) {
+        if (account.canSignIn() || account.keysReadable() && !account.keys().isEmpty()) {
+            return true;
+        }
+        if (report.activityKnown(account) && report.activity(account.name()).running()) {
+            return true;
+        }
+        com.kubo.model.users.Standing.Sudo sudo = report.standing(account.name()).sudo();
+        if (sudo == com.kubo.model.users.Standing.Sudo.FREE_ALL || sudo == com.kubo.model.users.Standing.Sudo.FREE_SOME
+                || sudo == com.kubo.model.users.Standing.Sudo.ASKS) {
+            return true;
+        }
+        for (com.kubo.model.users.Group group : report.groups()) {
+            com.kubo.model.users.Group.Kind kind = report.kindOf(group);
+            if (group.members().contains(account.name()) && (kind == com.kubo.model.users.Group.Kind.ROOT
+                    || kind == com.kubo.model.users.Group.Kind.ACCESS)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int hiddenServices() {
+        return allServices ? 0 : (int) report.services().stream().filter(account -> !worthALane(account)).count();
+    }
+
+    private String group(Account account) {
+        return report.service(account) ? "services" : "people";
     }
 
     // The pointer
@@ -246,6 +285,12 @@ final class UsersBoard extends Pane {
     private void clicked(MouseEvent event) {
         Hit hit = hitAt(event.getX(), event.getY());
         if (hit != null && event.getButton() == MouseButton.PRIMARY) {
+            if (hit.which == Switch.MORE_SERVICES) {
+                allServices = !allServices;
+                requestLayout();
+                paint();
+                return;
+            }
             onSwitch.accept(hit.which);
             return;
         }
@@ -294,9 +339,12 @@ final class UsersBoard extends Pane {
         gc.setStroke(FAINT);
         gc.setLineWidth(1);
         gc.strokeLine(LEFT, TOP_BLOCK - 0.5, w - LEFT, TOP_BLOCK - 0.5);
+        drawColumns(gc, w);
         double since = t - shownAt;
+        double end = TOP_BLOCK + HEAD;
         for (int i = 0; i < slots.size(); i++) {
             Slot slot = slots.get(i);
+            end = slot.top + LANE;
             double in = ease((since - Math.min(i, 12) * 0.05) / 0.35);
             if (in <= 0) {
                 continue;
@@ -306,11 +354,60 @@ final class UsersBoard extends Pane {
             }
             drawLane(gc, slot, w, in);
         }
+        drawMore(gc, w, end);
+    }
+
+    /** What each column of the lanes holds, once, above them. */
+    private void drawColumns(GraphicsContext gc, double w) {
+        double y = TOP_BLOCK + HEAD / 2 + 2;
+        double nameX = LEFT + 44;
+        double keysX = nameX + nameRoom(w);
+        double daysX = daysX(w);
+        gc.setGlobalAlpha(1);
+        gc.setFont(SMALL);
+        gc.setFill(MUTED);
+        gc.setTextAlign(TextAlignment.LEFT);
+        gc.fillText(t("account"), nameX, y);
+        String keys = com.kubo.i18n.Words.context("ssh", "keys");
+        if (keysX + width(keys, SMALL) + 12 < daysX) {
+            gc.fillText(keys, keysX, y);
+        }
+        gc.fillText(t("14 days"), daysX, y);
+        gc.setTextAlign(TextAlignment.RIGHT);
+        gc.fillText(t("last sign in"), w - LEFT, y);
+        gc.setTextAlign(TextAlignment.LEFT);
+    }
+
+    /** The line that holds the services left out, and shows them on a click. */
+    private void drawMore(GraphicsContext gc, double w, double after) {
+        int hidden = hiddenServices();
+        if (hidden == 0 && !allServices) {
+            return;
+        }
+        double y = after + MORE / 2;
+        String words = allServices ? t("only the services worth a look")
+                : hidden == 1 ? t("1 more service: no shell, no key, nothing running")
+                : t("{0} more services: no shell, no key, nothing running", hidden);
+        boolean pointed = hoveredSwitch == Switch.MORE_SERVICES;
+        gc.setGlobalAlpha(1);
+        gc.setFont(SMALL);
+        gc.setFill(pointed ? TEXT : MUTED);
+        gc.setTextAlign(TextAlignment.LEFT);
+        gc.fillText((allServices ? "−  " : "+  ") + words, LEFT + 44, y);
+        hits.add(new Hit(Switch.MORE_SERVICES, LEFT, y - 12, w - LEFT * 2, 24));
+    }
+
+    private double nameRoom(double w) {
+        return Math.max(150, Math.min(240, w * 0.25));
+    }
+
+    private double daysX(double w) {
+        return w - LEFT - LAST - DAYS * CELL - 14;
     }
 
     private void place() {
         slots.clear();
-        double y = TOP_BLOCK;
+        double y = TOP_BLOCK + HEAD;
         String last = null;
         for (Account account : ordered()) {
             String group = group(account);
@@ -337,9 +434,9 @@ final class UsersBoard extends Pane {
         if (!sshd.readable()) {
             gc.setFont(TEXT_FONT);
             gc.setFill(MUTED);
-            gc.fillText("its settings need root to be read", x, mid);
-            switchChip(gc, reading ? "reading…" : "read as root", x + width("its settings need root to be read",
-                    TEXT_FONT) + 16, mid, reading ? GREY : AMBER, reading ? null : Switch.READ_AS_ROOT);
+            gc.fillText(t("needs root"), x, mid);
+            switchChip(gc, reading ? t("reading…") : t("read as root"), x + width(t("needs root"), TEXT_FONT) + 16,
+                    mid, reading ? GREY : AMBER, reading ? null : Switch.READ_AS_ROOT);
             return;
         }
         gc.setFont(BIG);
@@ -347,17 +444,17 @@ final class UsersBoard extends Pane {
         gc.fillText(":" + sshd.port(), x, mid - 5);
         gc.setFont(SMALL);
         gc.setFill(MUTED);
-        gc.fillText("port", x, mid + 13);
-        x += Math.max(width(":" + sshd.port(), BIG), width("port", SMALL)) + 26;
+        gc.fillText(t("port"), x, mid + 13);
+        x += Math.max(width(":" + sshd.port(), BIG), width(t("port"), SMALL)) + 26;
         boolean passwords = sshd.passwordsAccepted();
-        x = switchChip(gc, passwords ? "passwords accepted" : "keys only", x, mid,
+        x = switchChip(gc, passwords ? t("passwords accepted") : t("keys only"), x, mid,
                 passwords ? AMBER : GREEN, Switch.PASSWORDS) + 10;
         // "yes" lets root use a password only where passwords are accepted at all.
         boolean rootPassword = sshd.rootLogin().equalsIgnoreCase("yes") && passwords;
         String root = switch (sshd.rootLogin().toLowerCase(Locale.ROOT)) {
-            case "yes" -> passwords ? "root with a password" : "root with a key";
-            case "no" -> "root cannot sign in";
-            case "prohibit-password", "without-password" -> "root with a key only";
+            case "yes" -> passwords ? t("root with a password") : t("root with a key");
+            case "no" -> t("root cannot sign in");
+            case "prohibit-password", "without-password" -> t("root with a key only");
             default -> "root: " + sshd.rootLogin();
         };
         switchChip(gc, root, x, mid, rootPassword ? AMBER : GREEN, Switch.ROOT);
@@ -388,19 +485,19 @@ final class UsersBoard extends Pane {
     /** How many tried to get in during the last day, hour by hour, and from where the most. */
     private void drawKnocks(GraphicsContext gc, double w) {
         double mid = 88;
-        key(gc, "tried", mid);
+        key(gc, t("tried"), mid);
         double x = columnsLeft();
         gc.setTextAlign(TextAlignment.LEFT);
         if (!report.failuresRead()) {
             gc.setFont(TEXT_FONT);
             gc.setFill(MUTED);
             if (report.asRoot()) {
-                gc.fillText("this server keeps no record of failed sign ins", x, mid);
+                gc.fillText(t("no record"), x, mid);
                 return;
             }
-            String said = "failed sign ins need root to be read";
+            String said = t("needs root");
             gc.fillText(said, x, mid);
-            switchChip(gc, reading ? "reading…" : "read as root", x + width(said, TEXT_FONT) + 16, mid,
+            switchChip(gc, reading ? t("reading…") : t("read as root"), x + width(said, TEXT_FONT) + 16, mid,
                     reading ? GREY : AMBER, reading ? null : Switch.READ_AS_ROOT);
             return;
         }
@@ -412,8 +509,8 @@ final class UsersBoard extends Pane {
         gc.fillText(count, x, mid - 5);
         gc.setFont(SMALL);
         gc.setFill(MUTED);
-        gc.fillText("failed in 24 h", x, mid + 13);
-        double bars = x + Math.max(width(count, BIG), width("failed in 24 h", SMALL)) + 26;
+        gc.fillText(t("failed in 24 h"), x, mid + 13);
+        double bars = x + Math.max(width(count, BIG), width(t("failed in 24 h"), SMALL)) + 26;
         int[] perHour = new int[24];
         int most = 1;
         for (Login login : report.failures()) {
@@ -440,7 +537,7 @@ final class UsersBoard extends Pane {
             }
         }
         String top = sources.entrySet().stream().max(Map.Entry.comparingByValue())
-                .map(entry -> "most from " + entry.getKey() + " (" + entry.getValue() + " this week)").orElse("");
+                .map(entry -> t("most from {0} ({1} this week)", entry.getKey(), entry.getValue())).orElse("");
         gc.setFont(SMALL);
         gc.setFill(MUTED);
         gc.fillText(clip(top, SMALL, w - LEFT - after), after, mid);
@@ -456,13 +553,14 @@ final class UsersBoard extends Pane {
 
     private void drawGroup(GraphicsContext gc, Slot slot, double w, double in) {
         double y = slot.top - GROUP / 2 + 3;
-        long count = report.accounts().stream().filter(account -> group(account).equals(slot.group)).count();
+        long count = slots.stream().filter(other -> other.group.equals(slot.group)).count();
         gc.setGlobalAlpha(in);
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setFont(KEY_FONT);
         gc.setFill(KEY);
-        gc.fillText(slot.group, LEFT, y);
-        double x = LEFT + width(slot.group, KEY_FONT) + 8;
+        String group = t(slot.group);
+        gc.fillText(group, LEFT, y);
+        double x = LEFT + width(group, KEY_FONT) + 8;
         gc.setFont(SMALL);
         gc.setFill(MUTED);
         String tally = String.valueOf(count);
@@ -470,10 +568,7 @@ final class UsersBoard extends Pane {
         x += width(tally, SMALL) + 12;
         gc.setStroke(FAINT);
         gc.setLineWidth(1);
-        for (double hx = x; hx < Math.min(x + 60, w - LEFT); hx += 5) {
-            gc.strokeLine(hx, y + 3, hx + 3, y - 3);
-        }
-        gc.strokeLine(Math.min(x + 66, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
+        gc.strokeLine(Math.min(x, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
     }
 
     /** The account's colour: red for root, amber for those who may become it, cyan for the rest. */
@@ -519,30 +614,64 @@ final class UsersBoard extends Pane {
         gc.setTextAlign(TextAlignment.CENTER);
         gc.fillText(account.name().substring(0, 1).toUpperCase(Locale.ROOT), x + 14, mid);
         double nameX = x + 40;
-        double nameRoom = Math.max(140, Math.min(260, w * 0.24));
+        double nameRoom = nameRoom(w);
         gc.setGlobalAlpha(in);
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setFont(NAME);
         gc.setFill(picked ? Color.WHITE : dim ? MUTED : TEXT);
-        String name = account.name() + (account.name().equals(report.login()) ? "  (you)" : "");
+        String name = account.name() + (account.name().equals(report.login()) ? "  " + t("(you)") : "");
         gc.fillText(clip(name, NAME, nameRoom - 10), nameX, mid - 8);
         List<String[]> marks = new ArrayList<>();
+        com.kubo.model.users.Standing standing = report.standing(account.name());
         if (account.root()) {
             marks.add(new String[]{"root", "red"});
-        } else if (account.sudo()) {
+        } else if (standing.sudo() == com.kubo.model.users.Standing.Sudo.FREE_ALL) {
+            marks.add(new String[]{t("sudo, no password"), "red"});
+        } else if (account.sudo() || standing.sudo() == com.kubo.model.users.Standing.Sudo.ASKS) {
             marks.add(new String[]{"sudo", "amber"});
         }
-        if (account.docker()) {
-            marks.add(new String[]{"docker", "cyan"});
+        if (standing.sudo() == com.kubo.model.users.Standing.Sudo.FREE_SOME) {
+            marks.add(new String[]{t("sudo: some commands"), "amber"});
         }
-        switch (account.password()) {
-            case EMPTY -> marks.add(new String[]{"no password", "red"});
-            case LOCKED -> marks.add(new String[]{"password locked", "grey"});
-            case SET -> marks.add(new String[]{"password", "grey"});
+        if (account.docker()) {
+            marks.add(new String[]{"docker", "red"});
+        }
+        switch (standing.expiry()) {
+            case EXPIRED -> marks.add(new String[]{t("expired"), "red"});
+            case ON -> marks.add(new String[]{t("ends {0}", AccountCard.SettingsDay.of(standing.expires())), "amber"});
             default -> { }
         }
-        if (dim) {
-            marks.add(new String[]{"no shell", "grey"});
+        boolean service = report.service(account);
+        switch (account.password()) {
+            case EMPTY -> marks.add(new String[]{t("empty password"), "red"});
+            case LOCKED -> {
+                if (!service) {
+                    marks.add(new String[]{t("password locked"), "grey"});
+                }
+            }
+            case SET -> marks.add(new String[]{t("password"), service ? "amber" : "grey"});
+            default -> { }
+        }
+        if (report.service(account)) {
+            if (report.openServices().contains(account)) {
+                marks.add(0, new String[]{t("open shell"), "red"});
+            } else if (account.canSignIn()) {
+                marks.add(0, new String[]{t("shell"), "amber"});
+            }
+        }
+        for (com.kubo.model.users.Group group : report.groups()) {
+            com.kubo.model.users.Group.Kind kind = report.kindOf(group);
+            if (group.members().contains(account.name()) && !group.sudoGroup() && !group.name().equals("docker")
+                    && (kind == com.kubo.model.users.Group.Kind.ROOT
+                    || kind == com.kubo.model.users.Group.Kind.ACCESS)) {
+                marks.add(new String[]{group.name(), kind == com.kubo.model.users.Group.Kind.ROOT ? "red" : "cyan"});
+            }
+        }
+        if (dim && !service) {
+            marks.add(new String[]{t("no shell"), "grey"});
+        }
+        if (service && marks.isEmpty()) {
+            marks.add(new String[]{"uid " + account.uid(), "grey"});
         }
         double mx = nameX;
         gc.setFont(SMALL);
@@ -562,10 +691,11 @@ final class UsersBoard extends Pane {
 
         // The keys that open it.
         double keysX = nameX + nameRoom;
-        double daysWidth = DAYS * 11;
-        double daysX = w - LEFT - 96 - daysWidth;
+        double daysX = daysX(w);
         double keysRoom = daysX - keysX - 20;
         drawKeys(gc, account, keysX, mid, keysRoom, in);
+
+
 
         // Two weeks of sign ins, a cell a day: full when it signed in, a red mark when someone failed as it.
         LocalDate today = LocalDate.ofInstant(report.now(), report.offset());
@@ -577,28 +707,51 @@ final class UsersBoard extends Pane {
         for (Login login : report.failures()) {
             dayCount(login, account, today, failed);
         }
-        for (int i = 0; i < DAYS; i++) {
-            double cx = daysX + i * 11;
+        boolean signsIn = account.canSignIn() || java.util.Arrays.stream(ok).sum() + java.util.Arrays.stream(failed).sum() > 0;
+        for (int i = 0; i < DAYS && signsIn; i++) {
+            double cx = daysX + i * CELL;
             gc.setGlobalAlpha(in);
             gc.setFill(WELL);
-            gc.fillRoundRect(cx, mid - 8, 9, 16, 2, 2);
+            gc.fillRect(cx, mid - 8, CELL - 2, 16);
             if (ok[i] > 0) {
                 gc.setGlobalAlpha(in * Math.min(1, 0.45 + ok[i] * 0.18));
                 gc.setFill(GREEN);
-                gc.fillRoundRect(cx, mid - 8, 9, 16, 2, 2);
+                gc.fillRect(cx, mid - 8, CELL - 2, 16);
             }
             if (failed[i] > 0) {
                 gc.setGlobalAlpha(in);
                 gc.setFill(RED);
-                gc.fillRect(cx, mid - 11, 9, 2);
+                gc.fillRect(cx, mid - 11, CELL - 2, 2);
             }
         }
         gc.setGlobalAlpha(in);
         gc.setTextAlign(TextAlignment.RIGHT);
         gc.setFont(TEXT_FONT);
         Instant last = Account.lastOf(account.name(), report.logins());
-        gc.setFill(last == null ? MUTED : DIM);
-        gc.fillText(last == null ? "no sign in" : ago(Duration.between(last, report.now())), w - LEFT, mid);
+        // Its last sign in, and under it what runs as it now.
+        String running;
+        if (!report.activityKnown(account)) {
+            running = t("needs root");
+        } else {
+            com.kubo.model.users.Activity activity = report.activity(account.name());
+            running = !activity.running() ? "" : (activity.processes() == 1 ? t("1 process")
+                    : t("{0} processes", activity.processes())) + "  ·  " + memory(activity.memoryKb());
+        }
+        boolean quiet = last == null && !signsIn;
+        if (!quiet) {
+            gc.setFill(last == null ? MUTED : DIM);
+            gc.fillText(last == null ? t("no sign in") : ago(Duration.between(last, report.now())), w - LEFT,
+                    running.isEmpty() ? mid : mid - 7);
+        }
+        if (!running.isEmpty()) {
+            gc.setFont(SMALL);
+            gc.setFill(MUTED);
+            gc.fillText(running, w - LEFT, quiet ? mid : mid + 9);
+        } else if (quiet) {
+            gc.setFont(SMALL);
+            gc.setFill(MUTED);
+            gc.fillText("—", w - LEFT, mid);
+        }
     }
 
     private void dayCount(Login login, Account account, LocalDate today, int[] cells) {
@@ -618,15 +771,19 @@ final class UsersBoard extends Pane {
         if (!account.keysReadable()) {
             gc.setGlobalAlpha(in);
             gc.setFill(MUTED);
-            gc.fillText(clip("root reads its keys", SMALL, room), x, mid);
+            gc.fillText(clip(t("keys need root"), SMALL, room), x, mid);
             return;
         }
         if (account.keys().isEmpty()) {
+            if (report.service(account)) {
+                return;
+            }
             gc.setGlobalAlpha(in);
-            boolean onlyPassword = account.canSignIn() && report.sshd().passwordsAccepted();
+            boolean onlyPassword = account.canSignIn() && report.sshd().passwordsAccepted()
+                    && (account.password() == Account.Password.SET || account.password() == Account.Password.EMPTY);
             gc.setFill(onlyPassword ? AMBER : MUTED);
-            String said = onlyPassword && room >= width("no key: a password only", SMALL) ? "no key: a password only"
-                    : "no key";
+            String said = onlyPassword && room >= width(t("no key: a password only"), SMALL)
+                    ? t("no key: a password only") : t("no key");
             gc.fillText(account.canSignIn() ? clip(said, SMALL, room) : "", x, mid);
             return;
         }
@@ -645,14 +802,14 @@ final class UsersBoard extends Pane {
             gc.strokeLine(x + 9, mid, x + 9, mid + 2.5);
             gc.setGlobalAlpha(in);
             gc.setFill(TEXT);
-            gc.fillText(clip(keys.size() + (keys.size() == 1 ? " key" : " keys"), SMALL, room - 16), x + 16, mid);
+            gc.fillText(clip(keys.size() == 1 ? t("1 key") : t("{0} keys", keys.size()), SMALL, room - 16), x + 16, mid);
             return;
         }
         for (int i = 0; i < keys.size(); i++) {
             AuthorizedKey key = keys.get(i);
             boolean session = account.name().equals(report.login()) && key.fingerprint().equals(report.sessionKey());
             String label = clip(key.label(), SMALL, 120);
-            double width = width(label, SMALL) + 26 + (session ? width("you", SMALL) + 8 : 0);
+            double width = width(label, SMALL) + 26 + (session ? width(t("you"), SMALL) + 8 : 0);
             String more = "+" + (keys.size() - i);
             if (cx + width > x + room - (i < keys.size() - 1 ? width(more, SMALL) + 8 : 0)) {
                 gc.setGlobalAlpha(in);
@@ -677,23 +834,52 @@ final class UsersBoard extends Pane {
             gc.fillText(label, cx + 21, mid);
             if (session) {
                 gc.setFill(CYAN);
-                gc.fillText("you", cx + 21 + width(label, SMALL) + 8, mid);
+                gc.fillText(t("you"), cx + 21 + width(label, SMALL) + 8, mid);
             }
             cx += width + 6;
         }
+    }
+
+    /** Memory the way the screen writes it: 340 MB, 1.2 GB, in the reader's units. */
+    static String memory(long kb) {
+        double size = Math.max(0, kb);
+        String[] units = {"kB", "MB", "GB", "TB"};
+        int unit = 0;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit++;
+        }
+        Locale locale = com.kubo.i18n.Words.french() ? Locale.FRENCH : Locale.ROOT;
+        String number = size >= 100 || unit == 0 ? String.format(locale, "%.0f", size)
+                : String.format(locale, "%.1f", size);
+        return number + " " + t(units[unit]);
+    }
+
+    /** How long something has run, in its two largest units. */
+    static String age(long seconds) {
+        if (seconds < 60) {
+            return t("{0} s", Math.max(0, seconds));
+        }
+        if (seconds < 3600) {
+            return t("{0} min", seconds / 60);
+        }
+        if (seconds < 86_400) {
+            return t("{0} h {1} min", seconds / 3600, seconds % 3600 / 60);
+        }
+        return t("{0} d {1} h", seconds / 86_400, seconds % 86_400 / 3600);
     }
 
     /** How long ago, the way a person says it. */
     static String ago(Duration duration) {
         long minutes = Math.max(0, duration.toMinutes());
         if (minutes < 60) {
-            return minutes + "m ago";
+            return t("{0} min ago", minutes);
         }
         long hours = minutes / 60;
         if (hours < 48) {
-            return hours + "h ago";
+            return t("{0} h ago", hours);
         }
-        return hours / 24 + "d ago";
+        return t("{0} d ago", hours / 24);
     }
 
     private static double ease(double value) {

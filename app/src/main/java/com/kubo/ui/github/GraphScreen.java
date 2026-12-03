@@ -1,5 +1,7 @@
 package com.kubo.ui.github;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.github.Git;
 import com.kubo.github.GitCommands;
 import com.kubo.github.GitGraph;
@@ -74,12 +76,12 @@ final class GraphScreen extends HBox {
     private final ObservableList<GitGraph.Row> rows = FXCollections.observableArrayList();
     private final ListView<GitGraph.Row> list = new ListView<>(rows);
     private final ToggleGroup scopeGroup = new ToggleGroup();
-    private final ToggleButton allView = scope("all branches", true);
-    private final ToggleButton headView = scope("this branch", false);
+    private final ToggleButton allView = scope(t("all branches"), true);
+    private final ToggleButton headView = scope(t("this branch"), false);
     private final TextField search = new TextField();
     private final Pulse working = new Pulse();
     private final Label count = new Label();
-    private final Label graphHead = new Label("graph");
+    private final Label graphHead = new Label(t("graph"));
     private final VBox detail = new VBox(9);
     private final Tile graphTile;
     private final Tile commitTile;
@@ -114,7 +116,7 @@ final class GraphScreen extends HBox {
         getStyleClass().addAll("home-body", "tiles");
 
         search.getStyleClass().add("kfind");
-        search.setPromptText("a message, an author or a hash");
+        search.setPromptText(t("filter"));
         search.setPrefColumnCount(22);
         search.setMinWidth(230);
         search.textProperty().addListener((observable, before, text) -> list.refresh());
@@ -123,15 +125,15 @@ final class GraphScreen extends HBox {
         count.setMinWidth(Region.USE_PREF_SIZE);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox tools = new HBox(10, GitHubScope.action("← repositories", null, back), allView, headView, gap, working,
+        HBox tools = new HBox(10, GitHubScope.action("← " + t("repositories"), null, back), allView, headView, gap, working,
                 count, search);
         tools.setAlignment(Pos.CENTER_LEFT);
 
         graphHead.getStyleClass().add("fetch-key");
-        Label message = columnHead("message");
+        Label message = columnHead(t("message"));
         HBox.setHgrow(message, Priority.ALWAYS);
         message.setMaxWidth(Double.MAX_VALUE);
-        HBox heads = new HBox(10, graphHead, message, columnHead("author", 150), columnHead("when", 92),
+        HBox heads = new HBox(10, graphHead, message, columnHead(t("author"), 150), columnHead(t("when"), 92),
                 columnHead("commit", 62));
         // The rows' own padding and the scroll bar beside them, so each title sits over its column.
         heads.setPadding(new Insets(0, 22, 0, 2));
@@ -140,7 +142,7 @@ final class GraphScreen extends HBox {
         list.getStyleClass().add("redis-list");
         list.setFixedCellSize(ROW);
         list.setCellFactory(view -> new GraphCell());
-        list.setPlaceholder(GitHubScope.muted("no commit to show"));
+        list.setPlaceholder(GitHubScope.muted(t("no commit")));
         list.getSelectionModel().selectedItemProperty().addListener((observable, before, chosen) -> {
             if (chosen != null && !chosen.commit().hash().equals(pickedHash)) {
                 pick(chosen.commit().hash());
@@ -181,7 +183,7 @@ final class GraphScreen extends HBox {
             drawDetail();
             return;
         }
-        graphTile.setTitle("graph  ·  " + name(repo.path()));
+        graphTile.setTitle(t("graph") + "  ·  " + name(repo.path()));
         if (git == null) {
             return;
         }
@@ -199,7 +201,7 @@ final class GraphScreen extends HBox {
                 Platform.runLater(() -> {
                     if (asked == generation) {
                         working.setRunning(false);
-                        count.setText("the history could not be read: " + failed.getMessage());
+                        count.setText("failed: " + failed.getMessage());
                     }
                 });
                 return;
@@ -243,8 +245,9 @@ final class GraphScreen extends HBox {
         inUpstream = GitGraph.reachable(commits, upstreamHash);
         rows.setAll(laid);
         int lanes = laid.stream().mapToInt(GitGraph.Row::width).max().orElse(0);
-        count.setText((commits.size() >= GitCommands.GRAPH_COMMITS ? "the last " : "") + commits.size()
-                + (commits.size() == 1 ? " commit" : " commits") + "  ·  " + lanes + (lanes == 1 ? " lane" : " lanes"));
+        count.setText((commits.size() >= GitCommands.GRAPH_COMMITS ? t("the last {0} commits", commits.size())
+                : commits.size() == 1 ? t("1 commit") : t("{0} commits", commits.size())) + "  ·  "
+                + (lanes == 1 ? t("1 line") : t("{0} lines", lanes)));
         String chosen = pickedHash != null ? pickedHash : headHash;
         for (int i = 0; i < laid.size(); i++) {
             if (laid.get(i).commit().hash().equals(chosen)) {
@@ -278,7 +281,7 @@ final class GraphScreen extends HBox {
             try {
                 read = git.commit(path, owner, hash);
                 if (read == null) {
-                    trouble = "git did not know this commit";
+                    trouble = t("unknown commit");
                 }
             } catch (RuntimeException failed) {
                 trouble = failed.getMessage();
@@ -337,8 +340,6 @@ final class GraphScreen extends HBox {
         detail.getChildren().clear();
         if (pickedHash == null) {
             commitTile.setTag("");
-            detail.getChildren().add(GitHubScope.muted(repo == null ? "pick a repository first"
-                    : "pick a commit in the graph"));
             return;
         }
         GitGraph.Row row = rowOf(pickedHash);
@@ -353,7 +354,7 @@ final class GraphScreen extends HBox {
         HBox head = new HBox(10, Glyph.of(Glyph.Kind.COMMIT, 16, colour), hash, gap, where);
         head.setAlignment(Pos.CENTER_LEFT);
         detail.getChildren().add(head);
-        commitTile.setTag(row != null && row.commit().merge() ? "merge" : "");
+        commitTile.setTag(row != null && row.commit().merge() ? t("merge") : "");
 
         if (row != null) {
             Label subject = new Label(row.commit().subject());
@@ -363,7 +364,7 @@ final class GraphScreen extends HBox {
             detail.getChildren().add(subject);
         }
         if (detailLoading) {
-            detail.getChildren().add(Pulse.waiting("reading the commit"));
+            detail.getChildren().add(Pulse.waiting(t("reading")));
             return;
         }
         if (detailProblem != null) {
@@ -372,8 +373,8 @@ final class GraphScreen extends HBox {
         }
         if (picked == null) {
             if (row != null) {
-                detail.getChildren().add(fact("author", authorBox(row.commit().author())));
-                detail.getChildren().add(GitHubScope.fact("when", when(row.commit().when()), null));
+                detail.getChildren().add(fact(t("author"), authorBox(row.commit().author())));
+                detail.getChildren().add(GitHubScope.fact(t("when"), when(row.commit().when()), null));
             }
             return;
         }
@@ -382,8 +383,8 @@ final class GraphScreen extends HBox {
             body.setMinHeight(Region.USE_PREF_SIZE);
             detail.getChildren().add(KuboCard.block(KuboCard.GREY, body));
         }
-        detail.getChildren().add(fact("author", authorBox(picked.author())));
-        detail.getChildren().add(GitHubScope.fact("when", when(picked.when()), null));
+        detail.getChildren().add(fact(t("author"), authorBox(picked.author())));
+        detail.getChildren().add(GitHubScope.fact(t("when"), when(picked.when()), null));
         if (!picked.parents().isEmpty()) {
             HBox parents = new HBox(8);
             parents.setAlignment(Pos.CENTER_LEFT);
@@ -391,19 +392,19 @@ final class GraphScreen extends HBox {
                 parents.getChildren().add(KuboCard.smallQuiet(parent.substring(0, Math.min(7, parent.length())),
                         () -> select(parent)));
             }
-            detail.getChildren().add(fact(picked.parents().size() > 1 ? "parents" : "parent", parents));
+            detail.getChildren().add(fact(picked.parents().size() > 1 ? t("parents") : t("parent"), parents));
         }
         if (row != null && !row.commit().refs().isEmpty()) {
             FlowPane names = new FlowPane(6, 6);
             row.commit().refs().forEach(ref -> names.getChildren().add(refPill(ref)));
-            detail.getChildren().add(fact("names", names));
+            detail.getChildren().add(fact(t("names"), names));
         }
 
         detail.getChildren().add(GitHubScope.rule());
         int added = picked.files().stream().filter(file -> !file.binary()).mapToInt(Git.FileStat::added).sum();
         int deleted = picked.files().stream().filter(file -> !file.binary()).mapToInt(Git.FileStat::deleted).sum();
-        Label filesHead = new Label(picked.files().size() + (picked.files().size() == 1 ? " file" : " files")
-                + " changed");
+        Label filesHead = new Label(picked.files().size() == 1 ? t("1 file changed")
+                : t("{0} files changed", picked.files().size()));
         filesHead.getStyleClass().add("ktile-title");
         Label plus = new Label("+" + added);
         plus.getStyleClass().add("mono");
@@ -424,23 +425,23 @@ final class GraphScreen extends HBox {
                 VBox box = new VBox(1);
                 box.setPadding(new Insets(8, 10, 8, 10));
                 box.setStyle("-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
-                box.getChildren().add(diffLoading || diffText == null ? Pulse.waiting("reading the difference")
+                box.getChildren().add(diffLoading || diffText == null ? Pulse.waiting(t("reading"))
                         : GitHubScope.diffLines(diffText));
                 detail.getChildren().add(box);
             }
         }
         if (picked.files().isEmpty()) {
-            detail.getChildren().add(GitHubScope.muted("no file changed"));
+            detail.getChildren().add(GitHubScope.muted(t("no file changed")));
         }
 
         detail.getChildren().add(GitHubScope.rule());
-        HBox actions = new HBox(14, GitHubScope.action("copy the hash", null, () -> {
+        HBox actions = new HBox(14, GitHubScope.action(t("copy the hash"), null, () -> {
             javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
             content.putString(picked.hash());
             javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
         }));
         if (repo != null && !repo.github().isEmpty()) {
-            actions.getChildren().add(GitHubScope.action("open on github", null, () ->
+            actions.getChildren().add(GitHubScope.action("github", null, () ->
                     browse.accept("https://github.com/" + repo.github() + "/commit/" + picked.hash())));
         }
         actions.setAlignment(Pos.CENTER_LEFT);
@@ -459,7 +460,7 @@ final class GraphScreen extends HBox {
         Label counts;
         if (file.binary()) {
             bar = new Region();
-            counts = new Label("binary");
+            counts = new Label(t("binary"));
         } else {
             double width = 56;
             double share = (file.added() + file.deleted()) / (double) most;
@@ -528,21 +529,21 @@ final class GraphScreen extends HBox {
     /** Where a commit stands for the server: checked out, still to pull, not pushed, or only elsewhere. */
     private String where(String hash) {
         if (hash.equals(headHash)) {
-            return hasUpstream && !inUpstream.contains(hash) ? "here, not pushed" : "here";
+            return hasUpstream && !inUpstream.contains(hash) ? t("here, not pushed") : t("here");
         }
         if (inHead.contains(hash)) {
-            return hasUpstream && !inUpstream.contains(hash) ? "not pushed" : "in this branch";
+            return hasUpstream && !inUpstream.contains(hash) ? t("not pushed") : t("in this branch");
         }
         if (inUpstream.contains(hash)) {
-            return "to pull";
+            return t("to pull");
         }
-        return "on another branch";
+        return t("on another branch");
     }
 
     private Color whereColour(String hash) {
         String said = where(hash);
-        return said.startsWith("here") ? KuboCard.GREEN : said.equals("not pushed") ? KuboCard.VIOLET
-                : said.equals("to pull") ? KuboCard.CYAN : KuboCard.GREY;
+        return said.startsWith(t("here")) ? KuboCard.GREEN : said.equals(t("not pushed")) ? KuboCard.VIOLET
+                : said.equals(t("to pull")) ? KuboCard.CYAN : KuboCard.GREY;
     }
 
     // Rows
@@ -717,7 +718,7 @@ final class GraphScreen extends HBox {
             case TAG -> KuboCard.AMBER;
             case HEAD -> KuboCard.RED;
         };
-        Label pill = KuboCard.pill(ref.kind() == Git.RefKind.HEAD ? "detached" : ref.name(), colour);
+        Label pill = KuboCard.pill(ref.kind() == Git.RefKind.HEAD ? t("detached") : ref.name(), colour);
         pill.setGraphic(Glyph.of(ref.kind() == Git.RefKind.TAG ? Glyph.Kind.PACKAGE : Glyph.Kind.BRANCH, 10,
                 colour));
         pill.setMinWidth(Region.USE_PREF_SIZE);
@@ -769,7 +770,7 @@ final class GraphScreen extends HBox {
     }
 
     private static String when(Instant when) {
-        return when == null ? "unknown" : Git.age(when, Instant.now()) + "  ·  " + DATE.format(when);
+        return when == null ? t("unknown") : Git.age(when, Instant.now()) + "  ·  " + DATE.format(when);
     }
 
     private static HBox fact(String key, Node value) {
@@ -785,11 +786,11 @@ final class GraphScreen extends HBox {
     /** What the dots say, along the bottom of the graph. */
     private static HBox legend() {
         HBox box = new HBox(18,
-                key(dot(true, false, false), "checked out"),
-                key(dot(false, false, false), "in this branch"),
-                key(dot(false, true, true), "to pull"),
-                key(dot(false, false, true), "not pushed"),
-                key(dot(false, true, false), "another branch"));
+                key(dot(true, false, false), t("checked out")),
+                key(dot(false, false, false), t("in this branch")),
+                key(dot(false, true, true), t("to pull")),
+                key(dot(false, false, true), t("not pushed")),
+                key(dot(false, true, false), t("on another branch")));
         box.setAlignment(Pos.CENTER_LEFT);
         return box;
     }
@@ -875,7 +876,7 @@ final class GraphScreen extends HBox {
     void showForPreview(Git.Repository repository, List<Git.GraphCommit> commits, String hash,
                         Git.CommitDetail commit, String file, String diff) {
         repo = repository;
-        graphTile.setTitle("graph  ·  " + name(repository.path()));
+        graphTile.setTitle(t("graph") + "  ·  " + name(repository.path()));
         pickedHash = hash;
         showCommits(commits);
         pickedHash = hash;

@@ -65,7 +65,7 @@ final class LocalGitHubCli {
             Thread.currentThread().interrupt();
             return result(start, logged, -1, "", "GitHub reading cancelled.");
         } catch (IOException exception) {
-            return result(start, logged, -1, "", "GitHub CLI is not on this computer.");
+            return result(start, logged, -1, "", "gh not installed");
         } catch (Exception exception) {
             return result(start, logged, -1, "", "GitHub CLI returned too much data or its response could not be read.");
         } finally {

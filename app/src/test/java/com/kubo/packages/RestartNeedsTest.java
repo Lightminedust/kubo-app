@@ -61,16 +61,16 @@ class RestartNeedsTest {
         RestartNeeds needs = RestartNeeds.parse("NEEDRESTART-VER: 3.6\nNEEDRESTART-KSTA: 1");
 
         assertTrue(needs.settled());
-        assertEquals("Nothing is running on anything that has been replaced.", needs.headline());
+        assertEquals("Nothing to restart.", needs.headline());
     }
 
     @Test
     void theHeadlineCountsWhatWasFound() {
         assertTrue(RestartNeeds.parse(AFTER_AN_UPGRADE).headline()
-                .startsWith("2 services are running on libraries that have been replaced"));
-        assertTrue(RestartNeeds.parse(AFTER_AN_UPGRADE).headline().contains("only a reboot will run it"));
+                .startsWith("2 services on old libraries"));
+        assertTrue(RestartNeeds.parse(AFTER_AN_UPGRADE).headline().contains("waits for a reboot"));
         assertTrue(RestartNeeds.parse("NEEDRESTART-SVC: cron.service").headline()
-                .startsWith("1 service is running"));
+                .startsWith("1 service on old libraries"));
     }
 
     @Test
@@ -80,7 +80,7 @@ class RestartNeedsTest {
         // Printing nothing and having nothing to report look identical, and one of them is a lie.
         assertFalse(absent.available());
         assertFalse(absent.settled());
-        assertTrue(absent.headline().contains("cannot tell"), absent.headline());
+        assertTrue(absent.headline().contains("needrestart"), absent.headline());
         assertFalse(RestartNeeds.parse("").available());
         assertFalse(RestartNeeds.parse(null).available());
         assertFalse(RestartNeeds.parse("some other program's output").available());

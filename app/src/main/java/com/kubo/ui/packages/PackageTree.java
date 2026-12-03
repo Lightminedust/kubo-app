@@ -654,7 +654,7 @@ final class PackageTree extends Pane {
             gc.setFont(HEADER_FONT);
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setTextBaseline(VPos.CENTER);
-            gc.fillText(loading ? t("reading the package database…") : t("nothing installed"), width / 2, height / 2);
+            gc.fillText(loading ? t("reading…") : t("nothing installed"), width / 2, height / 2);
             return;
         }
 
@@ -932,9 +932,6 @@ final class PackageTree extends Pane {
         gc.fillRect(0, height - 46, width, 46);
         gc.setFont(SMALL_FONT);
         gc.setTextBaseline(VPos.BOTTOM);
-        gc.setTextAlign(TextAlignment.LEFT);
-        gc.setFill(MUTED);
-        gc.fillText(t("click a row to open it  ·  drag to pan  ·  ctrl+wheel to zoom"), 18, height - 10);
         gc.setTextAlign(TextAlignment.RIGHT);
         gc.setFill(loading ? PackagePalette.SCAN : MUTED);
         gc.fillText(loading ? t("reading…") : t("{0}%", Math.round(camera.zoom * 100)), width - 18, height - 10);

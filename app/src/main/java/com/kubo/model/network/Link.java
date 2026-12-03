@@ -13,9 +13,11 @@ import java.util.Objects;
  *
  * @param state what the kernel calls the link: UP, DOWN, UNKNOWN. Loopback is always UNKNOWN, which is normal.
  * @param mac   empty when it could not be read, which is the case on loopback and on tunnels
- * @param mtu   {@link #UNKNOWN_MTU} when it could not be read
+ * @param mtu    {@link #UNKNOWN_MTU} when it could not be read
+ * @param master the bridge this link is plugged into, such as the Docker bridge a container's veth hangs off;
+ *               empty when it is plugged into none or when it was not read
  */
-public record Link(String name, String state, String mac, int mtu, List<Address> addresses) {
+public record Link(String name, String state, String mac, int mtu, List<Address> addresses, String master) {
 
     public static final int UNKNOWN_MTU = -1;
 
@@ -27,6 +29,12 @@ public record Link(String name, String state, String mac, int mtu, List<Address>
         state = state == null || state.isBlank() ? "UNKNOWN" : state.toUpperCase(java.util.Locale.ROOT);
         mac = mac == null ? "" : mac;
         addresses = List.copyOf(addresses == null ? List.of() : addresses);
+        master = master == null ? "" : master.strip();
+    }
+
+    /** A link plugged into no bridge, or read without saying. */
+    public Link(String name, String state, String mac, int mtu, List<Address> addresses) {
+        this(name, state, mac, mtu, addresses, "");
     }
 
     /**

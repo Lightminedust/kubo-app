@@ -4,23 +4,15 @@ import com.kubo.model.server.ListeningPort.Protocol;
 import com.kubo.network.GuardCommands;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
-import com.kubo.ui.LiveTimer;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
-import javafx.geometry.VPos;
-import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Pane;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.TextAlignment;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -68,7 +60,7 @@ final class PortCard extends KuboCard {
     private final List<String> sources = new ArrayList<>();
     private final FlowPane sourceChips = new FlowPane(8, 8);
     private final FlowPane suggestions = new FlowPane(8, 8);
-    private final Field addressField = Field.text(null, "an address or a network: 203.0.113.5, 10.0.0.0/8", "");
+    private final Field addressField = Field.text(null, "203.0.113.5 or 10.0.0.0/8", "");
     private final VBox whoSection;
     private final VBox howLongSection;
     private final Diagram diagram = new Diagram();
@@ -79,20 +71,19 @@ final class PortCard extends KuboCard {
      */
     PortCard(boolean open, int port, Protocol protocol, int sshPort, String service, String currentHost, Hands hands,
              Runnable onClose) {
-        super(Glyph.Kind.SHIELD, SAPPHIRE, "a port at the firewall", "who may reach it, and for how long", onClose);
+        super(Glyph.Kind.SHIELD, SAPPHIRE, "a port at the firewall", "", onClose);
         this.sshPort = sshPort;
         this.service = service == null ? "" : service;
         this.hands = hands;
 
-        add(diagram);
+        pin(diagram);
 
         modeChoice = new Choice<>(List.of(
                 new Option<>(Mode.OPEN, Glyph.Kind.GLOBE, "everyone", "the whole internet", AMBER),
                 new Option<>(Mode.TRUSTED, Glyph.Kind.SHIELD_CHECK, "trusted only", "the addresses you name", SAPPHIRE),
                 new Option<>(Mode.BLOCK, Glyph.Kind.CROSS, "block", "turned away", RED)),
                 open ? Mode.OPEN : Mode.BLOCK, mode -> refresh());
-        section("who gets in", "open lets the whole internet reach the port. trusted lets in only the addresses you "
-                + "name: your computer, your other servers. block turns them away.", modeChoice);
+        section("who gets in", modeChoice);
 
         portField = Field.text(null, "8080", port > 0 ? String.valueOf(port) : "");
         portField.setPrefWidth(120);
@@ -115,8 +106,7 @@ final class PortCard extends KuboCard {
         ((javafx.scene.control.TextField) addressField.input()).setOnAction(event -> addTyped());
         HBox typed = new HBox(10, addressField, add);
         typed.setAlignment(Pos.TOP_LEFT);
-        whoSection = section("which addresses", "an address, or a network written with its size: 10.0.0.0/8 is "
-                + "every address starting with 10. a name is turned into its address on this computer first.",
+        whoSection = section("which addresses",
                 new VBox(10, sourceChips, suggestions, typed));
         hands.clientAddress(address -> {
             if (!address.isEmpty()) {
@@ -131,8 +121,7 @@ final class PortCard extends KuboCard {
                 new Option<>(2, Glyph.Kind.CLOCK, "2 hours", "", SAPPHIRE),
                 new Option<>(8, Glyph.Kind.CLOCK, "8 hours", "", SAPPHIRE),
                 new Option<>(24, Glyph.Kind.CLOCK, "1 day", "", SAPPHIRE)), 0, value -> refresh());
-        howLongSection = section("how long", "for a time, systemd closes it by itself when the time is up. if the "
-                + "server restarts before, kubo closes it the next time it reads the firewall.", hoursChoice);
+        howLongSection = section("how long", hoursChoice);
 
         primary("open it", this::send);
         secondary("cancel", onClose);
@@ -163,7 +152,7 @@ final class PortCard extends KuboCard {
             String address = found;
             Platform.runLater(() -> {
                 if (address == null || !looksLikeAddress(address)) {
-                    addressField.say(typed + " is neither an address nor a name this computer can find", false);
+                    addressField.say("not found: " + typed, false);
                     return;
                 }
                 addressField.say("", true);
@@ -279,23 +268,22 @@ final class PortCard extends KuboCard {
         int port = number();
         int hours = timed ? hoursChoice.chosen() : 0;
         String which = (port > 0 ? String.valueOf(port) : "the port") + "/" + protocol();
-        String how = hours == 0 ? "" : " for " + (hours == 24 ? "a day" : hours + (hours == 1 ? " hour" : " hours"))
-                + ", then closes by itself";
+        String how = hours == 0 ? "" : "  ·  " + (hours == 24 ? "1 day" : hours + " h");
         String sentence;
         String button;
         switch (mode) {
             case OPEN -> {
-                sentence = which + " opens to the whole internet" + how;
+                sentence = which + "  ·  everyone" + how;
                 button = hours == 0 ? "open it" : "open for " + (hours == 24 ? "a day" : hours + " h");
             }
             case TRUSTED -> {
-                sentence = sources.isEmpty() ? "name at least one address" : which + " opens to "
-                        + (sources.size() == 1 ? sources.get(0) : sources.size() + " addresses") + " only" + how;
+                sentence = sources.isEmpty() ? "add an address" : which + "  ·  "
+                        + (sources.size() == 1 ? sources.get(0) : sources.size() + " addresses") + how;
                 button = hours == 0 ? "trust them" : "trust for " + (hours == 24 ? "a day" : hours + " h");
             }
             default -> {
-                sentence = (sources.isEmpty() ? "everyone" : sources.size() == 1 ? sources.get(0)
-                        : sources.size() + " addresses") + " turned away from " + which;
+                sentence = which + "  ·  blocked for " + (sources.isEmpty() ? "everyone" : sources.size() == 1
+                        ? sources.get(0) : sources.size() + " addresses");
                 button = "block it";
             }
         }
@@ -337,10 +325,10 @@ final class PortCard extends KuboCard {
             return "which port";
         }
         if (port < 1 || port > 65535) {
-            return "a port is a number from 1 to 65535";
+            return "port: 1 to 65535";
         }
         if (modeChoice.chosen() == Mode.BLOCK && port == sshPort && sources.isEmpty()) {
-            return port + " is the port this connection uses: blocked for everyone, the next connection is refused";
+            return port + " carries this connection";
         }
         return null;
     }
@@ -377,28 +365,16 @@ final class PortCard extends KuboCard {
      * The rule, drawn: the internet and the addresses on the left, the firewall in the middle, the port on the
      * right, and travellers going through where they are let through and stopping where they are not.
      */
-    private static final class Diagram extends Pane {
-        private static final double HEIGHT = 150;
-        private static final Font SMALL = Font.font("Consolas", 10.5);
-        private static final Font LABEL = Font.font("Consolas", FontWeight.BOLD, 12.5);
-        private final Canvas canvas = new Canvas();
-        private final LiveTimer timer;
+    private static final class Diagram extends com.kubo.ui.Flow {
         private Mode mode = Mode.OPEN;
         private int port;
         private String protocol = "tcp";
         private String service = "";
         private List<String> sources = List.of();
         private int hours;
-        private double frozen = -1;
 
         Diagram() {
-            canvas.setManaged(false);
-            getChildren().add(canvas);
-            setMinHeight(HEIGHT);
-            setPrefHeight(HEIGHT);
-            getStyleClass().add("kdiagram");
-            timer = new LiveTimer(this, LiveTimer.AMBIENT, seconds -> paint());
-            timer.start();
+            super(150);
         }
 
         void show(Mode mode, int port, String protocol, String service, List<String> sources, int hours) {
@@ -411,31 +387,12 @@ final class PortCard extends KuboCard {
             paint();
         }
 
-        void freeze(double seconds) {
-            frozen = seconds;
-            paint();
-        }
-
         @Override
-        protected void layoutChildren() {
-            canvas.setWidth(getWidth());
-            canvas.setHeight(getHeight());
-            paint();
-        }
-
-        private void paint() {
-            double w = canvas.getWidth();
-            double h = canvas.getHeight();
-            GraphicsContext gc = canvas.getGraphicsContext2D();
-            gc.clearRect(0, 0, w, h);
-            if (w < 300) {
-                return;
-            }
-            double t = frozen >= 0 ? frozen : System.nanoTime() / 1e9;
+        protected void paint(GraphicsContext gc, double w, double h, double t) {
             double wallX = w * 0.52;
             double portX = w - 118;
             double mid = h / 2;
-            Color world = mode == Mode.OPEN ? AMBER : Color.web("#6b6b80");
+            Color world = mode == Mode.OPEN ? AMBER : QUIET;
             Color wallColour = switch (mode) {
                 case OPEN -> AMBER;
                 case TRUSTED -> SAPPHIRE;
@@ -445,16 +402,12 @@ final class PortCard extends KuboCard {
             // The internet, and the addresses named.
             boolean listed = mode != Mode.OPEN && !sources.isEmpty();
             double worldY = listed ? 34 : mid;
-            Glyph.draw(gc, Glyph.Kind.GLOBE, 18, worldY - 13, 26, world);
-            gc.setFont(SMALL);
-            gc.setFill(Color.web("#8a8ca0"));
-            gc.setTextAlign(TextAlignment.LEFT);
-            gc.setTextBaseline(VPos.CENTER);
-            gc.fillText(mode == Mode.BLOCK && !sources.isEmpty() ? "everyone else" : "the internet", 52, worldY);
+            source(gc, Glyph.Kind.GLOBE, 18, worldY, world, mode == Mode.BLOCK && !sources.isEmpty()
+                    ? "everyone else" : "the internet");
             boolean worldPasses = mode == Mode.OPEN;
             path(gc, 140, worldY, wallX, worldY, world, worldPasses, t, 0);
             if (!worldPasses) {
-                stop(gc, wallX - 10, worldY, mode == Mode.BLOCK && sources.isEmpty() ? RED : Color.web("#6b6b80"));
+                stop(gc, wallX - 10, worldY, mode == Mode.BLOCK && sources.isEmpty() ? RED : QUIET);
             } else {
                 path(gc, wallX, worldY, portX, mid, world, true, t, 0.5);
             }
@@ -464,11 +417,8 @@ final class PortCard extends KuboCard {
                 for (int i = 0; i < shown; i++) {
                     double y = 70 + i * 26;
                     Color colour = mode == Mode.TRUSTED ? SAPPHIRE : RED;
-                    gc.setFill(colour);
-                    gc.fillOval(22, y - 3.5, 7, 7);
-                    gc.setFont(SMALL);
-                    gc.fillText(sources.get(i) + (i == 2 && sources.size() > 3 ? "  +" + (sources.size() - 3) : ""),
-                            36, y);
+                    dot(gc, 25, y, colour, sources.get(i) + (i == 2 && sources.size() > 3
+                            ? "  +" + (sources.size() - 3) : ""));
                     if (mode == Mode.TRUSTED) {
                         path(gc, 150, y, wallX, y, colour, true, t, i * 0.3);
                         path(gc, wallX, y, portX, mid, colour, true, t, i * 0.3 + 0.5);
@@ -480,72 +430,16 @@ final class PortCard extends KuboCard {
             }
 
             // The firewall.
-            gc.setFill(wallColour.deriveColor(0, 1, 1, 0.12));
-            gc.fillRoundRect(wallX - 7, 18, 14, h - 36, 7, 7);
-            gc.setStroke(wallColour);
-            gc.setLineWidth(1.4);
-            gc.strokeRoundRect(wallX - 7, 18, 14, h - 36, 7, 7);
-            Glyph.draw(gc, mode == Mode.TRUSTED ? Glyph.Kind.SHIELD_CHECK : Glyph.Kind.SHIELD, wallX - 10, 0, 20,
-                    wallColour);
+            wall(gc, wallX, 18, h - 18, wallColour, mode == Mode.TRUSTED ? Glyph.Kind.SHIELD_CHECK
+                    : Glyph.Kind.SHIELD, false);
 
             // The port.
-            Color portColour = mode == Mode.BLOCK ? Color.web("#6b6b80") : mode == Mode.OPEN ? AMBER : SAPPHIRE;
-            gc.setFill(Color.web("#08080d"));
-            gc.fillRoundRect(portX, mid - 24, 100, 48, 9, 9);
-            gc.setStroke(portColour);
-            gc.setLineWidth(1.4);
-            gc.strokeRoundRect(portX, mid - 24, 100, 48, 9, 9);
-            gc.setTextAlign(TextAlignment.CENTER);
-            gc.setFont(LABEL);
-            gc.setFill(Color.web("#f0f0f5"));
-            gc.fillText((port > 0 ? String.valueOf(port) : "?") + "/" + protocol, portX + 50, mid - 6);
-            gc.setFont(SMALL);
-            gc.setFill(Color.web("#8a8ca0"));
-            gc.fillText(service.isEmpty() ? "on this server" : service.length() > 14 ? service.substring(0, 13) + "…"
-                    : service, portX + 50, mid + 11);
+            Color portColour = mode == Mode.BLOCK ? QUIET : mode == Mode.OPEN ? AMBER : SAPPHIRE;
+            box(gc, portX, mid - 24, 100, 48, portColour, (port > 0 ? String.valueOf(port) : "?") + "/" + protocol,
+                    service.isEmpty() ? "on this server" : service);
             if (hours > 0) {
-                double bx = portX + 74;
-                double by = mid - 38;
-                gc.setFill(SAPPHIRE.deriveColor(0, 1, 1, 0.18));
-                gc.fillRoundRect(bx - 4, by - 9, 48, 18, 9, 9);
-                Glyph.draw(gc, Glyph.Kind.CLOCK, bx, by - 6, 12, SAPPHIRE);
-                gc.setFill(SAPPHIRE);
-                gc.setTextAlign(TextAlignment.LEFT);
-                gc.fillText(hours == 24 ? "1 d" : hours + " h", bx + 16, by);
+                tag(gc, portX + 74, mid - 38, SAPPHIRE, Glyph.Kind.CLOCK, hours == 24 ? "1 d" : hours + " h");
             }
-        }
-
-        /** A line, with travellers on it when it lets them through. */
-        private static void path(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
-                                 boolean flowing, double t, double offset) {
-            gc.setStroke(colour.deriveColor(0, 1, 1, flowing ? 0.45 : 0.25));
-            gc.setLineWidth(1.2);
-            double cx = (x1 + x2) / 2;
-            gc.beginPath();
-            gc.moveTo(x1, y1);
-            gc.bezierCurveTo(cx, y1, cx, y2, x2, y2);
-            gc.stroke();
-            if (!flowing) {
-                return;
-            }
-            for (int i = 0; i < 3; i++) {
-                double k = ((t * 0.35 + offset + i / 3.0) % 1 + 1) % 1;
-                double u = 1 - k;
-                double x = u * u * u * x1 + 3 * u * u * k * cx + 3 * u * k * k * cx + k * k * k * x2;
-                double y = u * u * u * y1 + 3 * u * u * k * y1 + 3 * u * k * k * y2 + k * k * k * y2;
-                gc.setFill(colour.deriveColor(0, 1, 1, 0.25));
-                gc.fillOval(x - 5, y - 5, 10, 10);
-                gc.setFill(colour);
-                gc.fillOval(x - 2.2, y - 2.2, 4.4, 4.4);
-            }
-        }
-
-        /** Where a line is stopped: a cross against the firewall. */
-        private static void stop(GraphicsContext gc, double x, double y, Color colour) {
-            gc.setStroke(colour);
-            gc.setLineWidth(1.8);
-            gc.strokeLine(x - 5, y - 5, x + 5, y + 5);
-            gc.strokeLine(x - 5, y + 5, x + 5, y - 5);
         }
     }
 }

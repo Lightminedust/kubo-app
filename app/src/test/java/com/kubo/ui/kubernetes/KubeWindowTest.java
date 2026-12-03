@@ -10,8 +10,8 @@ class KubeWindowTest {
 
     @Test
     void theJournalNamesEachRead() {
-        assertEquals("kubectl, k3s or microk8s", KubeWindow.words(KubeCommands.DETECT));
-        assertEquals("nodes, workloads, pods, services, what they use", KubeWindow.words(KubeCommands.read()));
+        assertEquals("kubectl", KubeWindow.words(KubeCommands.DETECT));
+        assertEquals("cluster", KubeWindow.words(KubeCommands.read()));
         assertEquals("a pod's logs", KubeWindow.words(KubeCommands.logs("default", "web-1")));
         assertNull(KubeWindow.words("uptime"));
     }

@@ -13,9 +13,10 @@ import java.util.Objects;
  * @param keys         its authorized keys, empty when it has none or they could not be read
  * @param keysReadable false when the file is there but closed to this account: root reads it
  * @param keyFile      the authorized_keys file as it was read, so a change can be checked against it
+ * @param gid          its primary group's number, from passwd; -1 when it was not read
  */
 public record Account(String name, int uid, String home, String shell, boolean sudo, boolean docker,
-                      Password password, List<AuthorizedKey> keys, boolean keysReadable, String keyFile) {
+                      Password password, List<AuthorizedKey> keys, boolean keysReadable, String keyFile, int gid) {
 
     public enum Password {
         /** A password is set: it can sign in with it where the SSH server allows passwords. */
@@ -37,14 +38,22 @@ public record Account(String name, int uid, String home, String shell, boolean s
         keyFile = keyFile == null ? "" : keyFile;
     }
 
+    public Account(String name, int uid, String home, String shell, boolean sudo, boolean docker, Password password,
+                   List<AuthorizedKey> keys, boolean keysReadable, String keyFile) {
+        this(name, uid, home, shell, sudo, docker, password, keys, keysReadable, keyFile, -1);
+    }
+
     public boolean root() {
         return uid == 0;
     }
 
-    /** False when its shell refuses every sign in. An empty shell is /bin/sh: see passwd(5). */
+    /** Shells that open no session: they refuse, or run one thing and leave, as Debian's sync account does. */
+    private static final java.util.Set<String> NO_SESSION = java.util.Set.of("nologin", "false", "true", "sync",
+            "halt", "shutdown");
+
+    /** False when its shell opens no session. An empty shell is /bin/sh: see passwd(5). */
     public boolean canSignIn() {
-        String base = shell.substring(shell.lastIndexOf('/') + 1);
-        return !base.equals("nologin") && !base.equals("false");
+        return !NO_SESSION.contains(shell.substring(shell.lastIndexOf('/') + 1));
     }
 
     /** The shell it gets: the one written, or /bin/sh when none is. */

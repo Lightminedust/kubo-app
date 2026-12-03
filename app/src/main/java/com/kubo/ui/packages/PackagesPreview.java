@@ -42,7 +42,6 @@ public final class PackagesPreview {
                 render(output, "packages-open", sample(true), PackageRole.SERVICES, "web");
                 render(output, "packages-crowded", sample(true), PackageRole.APPLICATIONS, "utils");
                 render(output, "packages-close", sample(true), PackageRole.SERVICES, "web");
-                render(output, "packages-legend", sample(true), PackageRole.SERVICES, "web");
                 // The upgrade card: what is waiting, and the same card partway through the download.
                 render(output, "packages-upgrade", sample(true), null, null);
                 render(output, "packages-upgrading", sample(true), null, null);
@@ -81,9 +80,6 @@ public final class PackagesPreview {
         }
         if (name.endsWith("-close")) {
             view.tree().zoomForPreview(5);
-        }
-        if (name.endsWith("-legend")) {
-            view.showLegendForPreview();
         }
         if (name.endsWith("-install")) {
             view.showInstallForPreview();
@@ -142,7 +138,7 @@ public final class PackagesPreview {
                     "NEEDRESTART-SVC: postfix@-.service",
                     "NEEDRESTART-SVC: cron.service",
                     "NEEDRESTART-SVC: fail2ban.service",
-                    "NEEDRESTART-SVC: pm2-xana.service",
+                    "NEEDRESTART-SVC: pm2-alex.service",
                     "NEEDRESTART-SVC: docker.service",
                     "NEEDRESTART-SVC: redis-server.service",
                     "NEEDRESTART-SVC: containerd.service",
@@ -232,7 +228,6 @@ public final class PackagesPreview {
         }
         AptStatus status = new AptStatus(AptStatus.Availability.USABLE, "2.6.1", updates);
         return new PackageInventory(status, packages,
-                updates ? List.of(t("An update has asked for a restart: the running kernel or libraries are not the "
-                        + "installed ones any more.")) : List.of());
+                updates ? List.of(t("A restart is waiting.")) : List.of());
     }
 }

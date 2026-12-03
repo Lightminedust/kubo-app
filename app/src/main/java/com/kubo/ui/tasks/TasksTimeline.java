@@ -276,12 +276,12 @@ final class TasksTimeline extends Pane {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setFont(KEY_FONT);
         gc.setFill(KEY);
-        gc.fillText(span == TasksBoard.Span.DAY ? "the last 18 hours and the next 6" : "the last 6 days and the next",
+        gc.fillText(span == TasksBoard.Span.DAY ? "-18 h  ·  +6 h" : "-6 days  ·  +1 day",
                 LEFT, 20);
         if (tasks.isEmpty()) {
             gc.setFill(DIM);
             gc.setFont(TEXT_FONT);
-            gc.fillText("nothing runs on a schedule here", LEFT, 50);
+            gc.fillText("nothing scheduled", LEFT, 50);
             return;
         }
         double axis = LEFT + 64;
@@ -311,7 +311,7 @@ final class TasksTimeline extends Pane {
         double y = 48;
         gc.setFont(SMALL);
         gc.setFill(MUTED);
-        gc.fillText("every few minutes, said once", LEFT, y);
+        gc.fillText("frequent", LEFT, y);
         y += 22;
         for (Task task : routine) {
             long ran = task.ran().stream().filter(this::inside).count();
@@ -348,10 +348,7 @@ final class TasksTimeline extends Pane {
         double x = LEFT + width(words, KEY_FONT) + 12;
         gc.setStroke(FAINT);
         gc.setLineWidth(1);
-        for (double hx = x; hx < Math.min(x + 60, w - LEFT); hx += 5) {
-            gc.strokeLine(hx, y + 3, hx + 3, y - 3);
-        }
-        gc.strokeLine(Math.min(x + 66, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
+        gc.strokeLine(Math.min(x, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
     }
 
     private void drawNow(GraphicsContext gc, Row row, double w, double axis) {
@@ -374,7 +371,7 @@ final class TasksTimeline extends Pane {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setFont(SMALL);
         gc.setFill(DIM);
-        gc.fillText("now, on the server's clock", axis + width / 2 + 12, y);
+        gc.fillText("now", axis + width / 2 + 12, y);
     }
 
     private void drawEvent(GraphicsContext gc, Row row, double w, double axis) {
@@ -435,7 +432,7 @@ final class TasksTimeline extends Pane {
             case RAN -> "ran";
             case FAILED -> "failed" + (task.timer() != null && task.timer().exitStatus() != 0
                     ? " · exit " + task.timer().exitStatus() : "");
-            case MISSED -> "should have run: not in the log";
+            case MISSED -> "missed";
             case NEXT -> "runs";
         };
         gc.setFont(TEXT_FONT);

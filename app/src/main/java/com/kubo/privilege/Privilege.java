@@ -23,6 +23,8 @@ public final class Privilege {
 
     private final RootAccess access;
     private char[] password;
+    /** Sudo said no to this account with the right password: it is not in the sudoers. */
+    private boolean refused;
 
     public Privilege(RootAccess access) {
         this.access = Objects.requireNonNull(access, "access");
@@ -33,7 +35,21 @@ public final class Privilege {
     }
 
     public boolean available() {
-        return access.available();
+        return access.available() && !refused;
+    }
+
+    /**
+     * Sudo refused this account although the password was right. Root stops being offered for the session: asking
+     * again would only get the same answer.
+     */
+    public void refuse() {
+        refused = true;
+        wipe();
+        RootSession.noteRefused();
+    }
+
+    public boolean refused() {
+        return refused;
     }
 
     /**
@@ -122,7 +138,8 @@ public final class Privilege {
         if (!hasPassword()) {
             throw new IllegalStateException("The sudo password is needed first");
         }
-        return new Command("sudo -S -p '' -k -- true", passwordBytes());
+        // In the C locale sudo answers in English whatever the server's language, so its words can be read.
+        return new Command("LC_ALL=C sudo -S -p '' -k -- true", passwordBytes());
     }
 
     private byte[] passwordBytes() {

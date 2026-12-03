@@ -117,7 +117,7 @@ class BlockedAddressTest {
     void aMachineThatCannotBeAskedSaysSoRatherThanLookingEmpty() {
         assertEquals(List.of(), GuardCommands.parseHistory("@@nosqlite"));
         assertTrue(GuardCommands.historyProblem("@@nosqlite").contains("sqlite3 is not installed"));
-        assertTrue(GuardCommands.historyProblem("@@nodb").contains("turn on ROOT"));
+        assertTrue(GuardCommands.historyProblem("@@nodb").contains("ROOT"));
         assertEquals("", GuardCommands.historyProblem(REAL));
         assertEquals(List.of(), GuardCommands.parseHistory(null));
         assertEquals(List.of(), GuardCommands.parseHistory("nonsense" + NEWLINE + "a|b"));

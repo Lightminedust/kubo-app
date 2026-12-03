@@ -14,7 +14,6 @@ import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
 import javafx.scene.image.WritableImage;
-import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 
 import javax.imageio.ImageIO;
@@ -42,11 +41,12 @@ public final class RedisPreview {
         CountDownLatch done = new CountDownLatch(1);
         Platform.startup(() -> {
             try {
+                com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.FRENCH);
+                renderFlush(output);
                 renderString(output);
                 renderHash(output);
                 renderMulti(output);
                 renderCrowded(output);
-                renderHelp(output);
                 renderSmall(output);
             } catch (IOException e) {
                 e.printStackTrace();
@@ -56,6 +56,15 @@ public final class RedisPreview {
         });
         done.await();
         Platform.exit();
+    }
+
+    private static void renderFlush(Path output) throws IOException {
+        RedisScope scope = scope();
+        Scene scene = scene(scope);
+        scope.showForPreview(info(), keys(), null, null);
+        scope.confirmFlushForPreview();
+        write(scene, output, "redis-flush");
+        scope.shutdown();
     }
 
     private static void renderString(Path output) throws IOException {
@@ -73,8 +82,8 @@ public final class RedisPreview {
         Scene scene = scene(scope);
         RedisKey profile = new RedisKey("user:420", RedisType.HASH, RedisKey.PERSISTENT);
         scope.showForPreview(info(), keys(), profile, RedisValue.collection(RedisType.HASH, List.of(
-                new RedisValue.Entry("name", "Gemmie"),
-                new RedisValue.Entry("email", "gemmie@kubo.dev"),
+                new RedisValue.Entry("name", "Shop"),
+                new RedisValue.Entry("email", "shop@kubo.dev"),
                 new RedisValue.Entry("role", "admin"),
                 new RedisValue.Entry("created", "2026-09-12"),
                 new RedisValue.Entry("logins", "1284")), false));
@@ -82,19 +91,8 @@ public final class RedisPreview {
         scope.shutdown();
     }
 
-    private static void renderHelp(Path output) throws IOException {
-        RedisScope scope = scope();
-        StackPane holder = new StackPane(scope, new RedisHelp(() -> {
-        }));
-        Scene scene = new Scene(holder, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.showForPreview(info(), keys(), null, null);
-        write(scene, output, "redis-help");
-        scope.shutdown();
-    }
-
     private static void renderMulti(Path output) throws IOException {
-        RedisStatus first = new RedisStatus(Availability.USABLE, Location.DOCKER, "gemmie-cache", "7.2.4");
+        RedisStatus first = new RedisStatus(Availability.USABLE, Location.DOCKER, "shop-cache", "7.2.4");
         RedisStatus second = new RedisStatus(Availability.USABLE, Location.DOCKER, "jobs-redis", "7.4.7");
         RedisScope scope = new RedisScope(List.of(
                 new RedisService.Detected(null, first), new RedisService.Detected(null, second)),
@@ -108,22 +106,22 @@ public final class RedisPreview {
     /** The smallest window the screen allows, where the frames have the least room. */
     private static void renderSmall(Path output) throws IOException {
         RedisScope scope = scope();
-        Scene scene = new Scene(scope, 1000, 620, Color.web("#050508"));
+        Scene scene = new Scene(scope, 1100, 640, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         RedisKey profile = new RedisKey("user:420", RedisType.HASH, RedisKey.PERSISTENT);
         scope.showForPreview(info(), keys(), profile, RedisValue.collection(RedisType.HASH, List.of(
-                new RedisValue.Entry("name", "Gemmie"),
+                new RedisValue.Entry("name", "Shop"),
                 new RedisValue.Entry("role", "admin")), false));
         write(scene, output, "redis-small");
         scope.shutdown();
     }
 
     private static RedisScope scope() {
-        return new RedisScope(new RedisStatus(Availability.USABLE, Location.DOCKER, "gemmie-cache", "7.2.4"));
+        return new RedisScope(new RedisStatus(Availability.USABLE, Location.DOCKER, "shop-cache", "7.2.4"));
     }
 
     private static Scene scene(RedisScope scope) {
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
+        Scene scene = new Scene(scope, 1365, 735, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         scope.applyCss();
         scope.layout();
@@ -141,7 +139,9 @@ public final class RedisPreview {
 
     private static RedisInfo info() {
         return new RedisInfo("7.2.4", 259200, "32.7M", "48.1M", 12, 1450,
-                List.of(new RedisInfo.Db(0, 1420, 340), new RedisInfo.Db(1, 12, 3)));
+                List.of(new RedisInfo.Db(0, 1420, 340), new RedisInfo.Db(1, 12, 3)),
+                new RedisInfo.Health(205L << 20, 231L << 20, 256L << 20, 3900L << 20, "noeviction", 18_420, 1_610, 0,
+                        java.time.Instant.now().getEpochSecond() - 260, 1_284, false, false, "master", 0));
     }
 
     /**

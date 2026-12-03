@@ -39,17 +39,22 @@ public final class GitHubPreview {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Platform.startup(() -> {
             try {
-                render(output, "github", 1400, 860, scope -> scope.previewServer("2.43.0", found(), repository(),
+                com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.FRENCH);
+                render(output, "github-many", 1365, 735, scope -> scope.previewServer("2.43.0", found(), many(),
+                        "CHANGES", null, null, null));
+                render(output, "github-small", 1100, 640, scope -> scope.previewServer("2.43.0", found(), many(),
+                        "CHANGES", null, null, null));
+                render(output, "github", 1365, 735, scope -> scope.previewServer("2.43.0", found(), repository(),
                         "CHANGES", "src/server.js", DIFF, null));
-                render(output, "github-history", 1400, 860, scope -> scope.previewServer("2.43.0", found(),
+                render(output, "github-history", 1365, 735, scope -> scope.previewServer("2.43.0", found(),
                         repository(), "HISTORY", null, null, null));
-                render(output, "github-pulling", 1400, 860, scope -> {
+                render(output, "github-pulling", 1365, 735, scope -> {
                     scope.previewServer("2.43.0", found(), repository(), "BRANCHES", null, null, null);
                     scope.previewActing("pulling 3 commits", List.of("From github.com:acme/shop-api",
                             "   4c1d2e9..9ab31f0  main       -> origin/main", "Updating 4c1d2e9..9ab31f0",
                             "Fast-forward"));
                 });
-                render(output, "github-activity", 1400, 860, scope -> scope.previewServer("2.43.0", found(),
+                render(output, "github-activity", 1365, 735, scope -> scope.previewServer("2.43.0", found(),
                         repository(), "GITHUB", null, null, new GitHubService.Listing(List.of(
                         new GitHubService.Item("48", "Pay with a saved card", "OPEN", "feature/saved-cards",
                                 "https://github.com/acme/shop-api/pull/48", "nadia", NOW.minusSeconds(3600 * 5)),
@@ -71,19 +76,19 @@ public final class GitHubPreview {
                         "src/routes/checkout.js", CHECKOUT_DIFF));
                 render(output, "github-empty", 1100, 720, scope -> scope.previewServer("", List.of(), null,
                         "CHANGES", null, null, null));
-                render(output, "github-account", 1400, 860, scope -> {
+                render(output, "github-account", 1365, 735, scope -> {
                     scope.previewServer("2.43.0", found(), null, "CHANGES", null, null, null);
                     scope.previewAccount(page(), null, null);
                 });
                 render(output, "github-account-nogh", 1100, 720, scope -> scope.previewAccount(null,
-                        "GitHub CLI is not on this computer.", null));
-                render(output, "github-clone", 1400, 860, scope -> {
+                        "gh not installed", null));
+                render(output, "github-clone", 1365, 735, scope -> {
                     scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
                     scope.previewClone("acme/shop-web", "/var/www/", List.of("Cloning into '/var/www/shop-web'...",
                             "remote: Enumerating objects: 1824, done.", "Receiving objects:  64% (1168/1824)"),
                             null);
                 });
-                render(output, "github-clone-key", 1400, 860, scope -> {
+                render(output, "github-clone-key", 1365, 735, scope -> {
                     scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
                     scope.previewClone("acme/billing", "/srv/", null,
                             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk3d9bQ2mF0Wq8rL1cZ7yVtP4sN6eXa2uJ0kR5oG3hD kubo acme/billing");
@@ -158,7 +163,7 @@ public final class GitHubPreview {
             }
 
             @Override
-            public BiConsumer<Privilege.Command, Consumer<Boolean>> verify() {
+            public BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verify() {
                 return com.kubo.ui.RootButton.noVerification();
             }
         };
@@ -183,6 +188,28 @@ public final class GitHubPreview {
                 new Git.Summary("/srv/legacy", "deploy", "main", "origin/main", 0, 0, 1, 1,
                         "git@github.com:acme/legacy.git", "acme/legacy", NOW.minusSeconds(86_400 * 90),
                         "Merge branch 'old'", NOW.minusSeconds(86_400 * 30)));
+    }
+
+    /** The same, with a hundred changes in a few folders. */
+    private static Git.Repository many() {
+        Git.Repository base = repository();
+        List<Git.Change> changes = new java.util.ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            changes.add(new Git.Change("backend/db/suggestions-" + i + ".db", Git.Kind.DELETED, true));
+        }
+        for (int i = 0; i < 26; i++) {
+            changes.add(new Git.Change("backend/System/notifications/tracker-" + i + ".db-wal", Git.Kind.MODIFIED,
+                    false));
+        }
+        for (int i = 0; i < 9; i++) {
+            changes.add(new Git.Change("frontend/src/pages/page-" + i + ".tsx", Git.Kind.MODIFIED, false));
+        }
+        changes.add(new Git.Change(".env", Git.Kind.MODIFIED, false));
+        changes.add(new Git.Change("uploads/avatar-3.png", Git.Kind.UNTRACKED, false));
+        return new Git.Repository("/home/deploy/shop", "alex", "shopContainer", "8a82073",
+                "origin/shopContainer", 0, 0, false, changes, base.history(), List.of(), List.of(), base.branches(),
+                "git@github.com:acme/shop.git", "acme/shop", 2, NOW.minusSeconds(40),
+                "", "");
     }
 
     private static Git.Repository repository() {

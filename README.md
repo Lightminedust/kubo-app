@@ -1,44 +1,58 @@
-# Kubo
+# Kubo: visual Linux server management over SSH
 
-**Kubo is a desktop app that manages a Linux server for you, visually, over SSH.**
+**Kubo is a desktop app for Windows, macOS and Linux that manages a Linux server over SSH and draws it, with
+nothing installed on the server.**
 
-You type your server's address once. Kubo connects, reads the machine, and lays it out on screen: how hard it is
-working, which ports are open to the internet, what files are on it, which services will survive a reboot, what
-Docker is running, what needs updating. Everything you would normally find by typing a dozen commands and
-remembering what each one means.
+Open ports, firewall rules, live connections, SSH access, sudo rights, Docker networks, services and websites
+become diagrams. What is wrong shows in red: a database open to the internet, a program listening on a backdoor
+port, a sudo rule that hands out a root shell. Other tools list the server in tables; Kubo shows how it is
+connected.
 
-It runs on your own computer, Windows, macOS or Linux. The server gets nothing installed on it.
+No agent, no web panel, no account, no cloud, no telemetry. What Kubo keeps stays on your computer, encrypted.
 
 **[⬇ Download Kubo](https://github.com/Lightminedust/Kubo/releases/latest)** · [kubo.gemmi-e.com](https://kubo.gemmi-e.com)
-· [Built by Gemmie](https://gemmi-e.com/contact)
+· [Built by Gemmie](https://gemmi-e.com/contact) · English and French
 
-![The network screen: which ports are really reachable from the internet](docs/images/network.png)
-
-*The network screen. The internet on the left, the server on the right, the firewall between them. Each port is
-sorted by how far it can really be reached, not by whether something is listening on it.*
+![Kubo network map: an exposed MongoDB and a process named kdevtmpfsi on port 4444 flagged in red](docs/images/network-port-map.png)
 
 > **If you only read one thing:** Kubo has no account, no cloud backend and no telemetry. It connects to your
 > server over SSH and checks GitHub for app updates at startup. Downloads and installation require your approval;
-> the startup check can be disabled. Saved servers, credentials and logs stay on your computer.
+> the startup check can be disabled. Saved servers, credentials and logs stay on your computer, sealed.
 > [How you can check that for yourself](#how-you-can-check-this-yourself) is further down.
 
 ---
 
 ## Who this is for
 
-You have a server somewhere. A VPS, a machine in an office, a Raspberry Pi. You can already log into it with SSH
-and you get by. But:
+- **People who run their own server without being sysadmins.** A VPS, a Raspberry Pi, a machine in an office.
+  You can log in with SSH, but you are never sure which ports the internet really reaches, whether a service
+  will come back after a reboot, or what a firewall rule means. Kubo shows it, simulates changes and asks first.
+- **Developers who deploy their own apps.** Nginx sites, pm2 apps, systemd units, Docker Compose stacks, cron jobs
+  and Git repositories on the server, in one window.
+- **DevOps and sysadmins.** A fast read of an unknown server: what listens, what is exposed, who has root and how,
+  what talks to what. Every command Kubo sends is logged.
 
-- you are never quite sure which ports are **actually** reachable from the internet, as opposed to merely listening
-- a service works today and you have no idea whether it will come back after a reboot
-- you edit a config with `nano` through a terminal that scrolls away
-- you have never read a firewall rule out loud and been certain you understood it
-- `df`, `ss`, `systemctl`, `journalctl`, `apt`, `docker stats` are all things you look up every time
+Kubo runs `ss`, `ufw`, `systemctl`, `docker`, `journalctl` and the rest for you and draws the answer. A terminal is
+built in, and it logs what it sends.
 
-Kubo runs those commands for you and draws the answer. You do not have to stop using the terminal. There is one
-built into the app, and it logs what it sends.
+---
 
-**You do not need to be a Linux expert.** You do need a server you are allowed to administer.
+## What Kubo shows that a table does not
+
+| Question | Kubo's answer |
+| --- | --- |
+| What can the internet really reach? | Each listening port sorted by reach (exposed, open, trusted, shielded, local), checked against the firewall and Docker |
+| Who talks to the server, and to whom does it talk? | Live connections per port and program, each address with its country, owner and a ban button |
+| Who can sign in, and how do they get root? | Each account's keys and password through SSH, then every path to root: sudo, the docker group, the disk group |
+| Is something there that should not be? | Known malware names (kinsing, kdevtmpfsi, xmrig…) and backdoor ports (4444, 31337…) flagged with exposed databases |
+| Why does the site not answer? | The route of a request from domain to program, the failing step in red |
+| How are the containers wired? | Docker networks, published ports, mounts and volumes |
+
+![Kubo connections: addresses calling each port, with country, owner and ban status](docs/images/network-connections.png)
+
+![Kubo SSH access map: keys and password into an account, then its paths to root](docs/images/ssh-access-map.png)
+
+![Kubo sudo editor: a sudo rule on vim flagged as a root shell](docs/images/sudo-root-shell.png)
 
 ---
 
@@ -110,9 +124,9 @@ You do not have to take any of the above on faith.
    and of that jar in `SHA256SUMS-*.txt`. To compare:
 
    ```bash
-   git checkout v1.6.0
-   ./gradlew jar -PappVersion=1.6.0
-   sha256sum app/build/libs/app-1.6.0.jar
+   git checkout v1.7.0
+   ./gradlew jar -PappVersion=1.7.0
+   sha256sum app/build/libs/app-1.7.0.jar
    ```
 
    The jar inside an installed Kubo is in its `app` folder (`lib/app` on Linux, `Contents/app` on macOS). Build
@@ -240,9 +254,12 @@ The installer is not code-signed yet, so Windows may call the publisher unknown.
 
 | | |
 | --- | --- |
-| **Debian, Ubuntu, Mint** | `sudo apt install ./kubo_1.5.0_amd64.deb` |
-| **Fedora, RHEL, Rocky, Alma, openSUSE** | `sudo dnf install ./kubo-1.5.0-1.x86_64.rpm` |
+| **Debian, Ubuntu, Mint** | `sudo apt install ./kubo_x.y.z_amd64.deb` |
+| **Fedora, RHEL, Rocky, Alma, openSUSE** | `sudo dnf install ./kubo-x.y.z-1.x86_64.rpm` |
 | **Anything else** | `tar -xzf Kubo-linux-x86_64.tar.gz && ./Kubo/bin/Kubo` |
+
+**macOS.** `Kubo-macos-aarch64.dmg` for Apple Silicon, `Kubo-macos-x86_64.dmg` for Intel. Not signed or notarized
+yet: open it with right click → **Open** the first time.
 
 Note that Kubo *manages* Linux servers. It does not run on one as a server; it is a desktop app.
 
@@ -270,9 +287,16 @@ Saved servers and logs under `.kubo` are preserved. Downloaded packages and `ins
 
 ## What you can do with it
 
+### Health
+
+![Kubo health board: every check with what it measured and its fix](docs/images/health-check.png)
+
+The first screen after connecting. Disks, services, apps, scheduled tasks, who can sign in, what is exposed and the
+updates waiting, each on one line with what it measured, what it found and the button that fixes it.
+
 ### The machine
 
-![The machine: processor, memory, disks and what is running](docs/images/scope-busy.png)
+![The machine: processor, memory, disks and what is running](docs/images/server-overview.png)
 
 Operating system, kernel, processor, memory, swap, load, disks, and what is running. It updates while you watch.
 The console along the bottom is in every screen: it shows the commands that screen is sending, as it sends them.
@@ -291,7 +315,7 @@ lose the server.
 
 ### Files
 
-![The file manager](docs/images/files-home.png)
+![The file manager](docs/images/file-manager.png)
 
 Browse the whole filesystem. Open and edit a text file, rename, copy, move, change permissions with the words
 spelled out, download, delete. Drag files from your computer to upload them. A **ROOT** button unlocks the folders
@@ -322,7 +346,10 @@ they were for:
 | **Connection** | Add a server with a password or a private key (OpenSSH, PEM or PuTTY `.ppk`). The first time, Kubo shows the server's fingerprint and asks whether you trust it. |
 | **Network** | Which ports are listening, and for each one whether it is really reachable from the internet, blocked, or local only. Kubo reads your firewall (UFW, firewalld, nftables or iptables) and compares. It names the program, PM2 app or Docker container behind each port. Open and close ports, switch the firewall on and off. Nginx has its own screen that draws how a request reaches each site and turns red at the step that breaks. A separate screen lists every address fail2ban and the firewall have shut out. |
 | **Packages** | What is installed and what is waiting to be updated, security updates first. Every install and removal is simulated first and shows what would really change, including anything it would drag out with it. |
-| **Docker** | Containers, their state, processor and memory use, ports, volumes. Start, stop, restart, delete, read logs, open a terminal inside a container, browse its filesystem. |
+| **Users** | Accounts, SSH keys, sudo rules, groups, sign-in history and failed attempts, sshd settings. Each account is drawn with the ways in and the ways to root. |
+| **Docker** | Containers, networks, images, volumes and Compose stacks: state, processor and memory use, ports, mounts. Start, stop, restart, delete, read logs, open a terminal inside a container, browse its filesystem. |
+| **Apps**, **Tasks** | pm2 and supervisor apps with their logs and ports; cron jobs and systemd timers on a timeline, with missed and failed runs. |
+| **GitHub** | Git repositories on the server: fetch, pull, branches, a commit graph, clone with a deploy key. |
 | **Redis** | Keys by type, editing a hash or list or set as JSON, memory use, slow queries, a live monitor and a Redis console. It never runs `KEYS *` on your database. |
 | **Databases** | PostgreSQL and MySQL or MariaDB, on the host or in Docker: size of each database and table, who is connected and what they run, the slowest queries. Kubo asks the database as its own administrator through root, so no database password is ever typed or saved. |
 | **Kubernetes** | Nodes, workloads, pods and services of the cluster `kubectl`, `k3s` or `microk8s` reaches, with what each uses. Restart or scale a workload, delete a pod, read its logs. |
@@ -370,7 +397,7 @@ That has three consequences worth knowing:
 
 | | |
 | --- | --- |
-| **Your computer** | Windows 10 or 11, or an x86-64 Linux desktop with GTK 3. The packaged app brings its own Java. Building from source needs JDK 21. |
+| **Your computer** | Windows 10 or 11, macOS (Apple Silicon or Intel), or an x86-64 Linux desktop with GTK 3. The packaged app brings its own Java. Building from source needs JDK 21. |
 | **The server** | Any mainstream Linux: Debian, Ubuntu, RHEL, Rocky, Alma, Fedora, Arch, openSUSE. The **Packages** screen needs apt and dpkg, so it is Debian family only; every other screen works anywhere. |
 | **Access** | An SSH account, with a password or a private key. |
 
@@ -415,9 +442,10 @@ both on a tag. Add `-PappVersion=1.4.0` to stamp a version.
 The integration tests are not mocks. They start an Apache MINA SSHD server in the test process and talk to it over
 a real SSH connection.
 
-The screens are checked by rendering them. `previewScope`, `previewFiles`, `previewNetwork`, `previewServices`,
-`previewDocker`, `previewRedis`, `previewPackages`, `previewShell` and `previewConnection` draw every state with
-sample data and no server, into `app/build/previews`. The pictures in this file came out of those tasks.
+The screens are checked by rendering them. Each `preview…` task (`previewScope`, `previewNetwork`, `previewUsers`,
+`previewDocker`, `previewHealth` and the others) draws every state with sample data and no server, into the folder
+given as argument. The pictures in this file came out of those tasks, rendered in English with
+`KUBO_PREVIEW_LANG=en`, on a sample server with planted problems.
 
 ### Where things are
 
@@ -438,6 +466,32 @@ sample data and no server, into `app/build/previews`. The pictures in this file 
 | `ui.*` | The JavaFX screens. Drawing is on canvases and kept apart from state. |
 
 Continuous integration runs `check` on both Windows and Linux for every push, and builds the packages on a tag.
+
+---
+
+## FAQ
+
+**Does Kubo install anything on the server?** No. No agent, no web panel, no package, no open port. It sends shell
+commands over SSH.
+
+**How is it different from Cockpit, Webmin or Portainer?** Those run on the server: Cockpit and Webmin serve a web
+interface on a port of their own, Portainer runs as a container. Kubo runs on your computer and uses the SSH access
+you already have, and it draws the server where those tools mostly list it.
+
+**How is it different from PuTTY, Termius or MobaXterm?** Those are SSH clients: a terminal. Kubo shows the state of
+the server as diagrams, with a terminal included.
+
+**Do I need root?** No. Kubo reads what your account can read and marks what it could not ("needs root"). The root
+button asks for your sudo password for one session.
+
+**Can it tell if a server is compromised?** It shows the signs it can read: unknown listeners, known malware names,
+backdoor ports, exposed databases, unexpected connections, accounts without a password, sudo rules that give a
+root shell. It is not an antivirus and does not scan files.
+
+**Is it free?** Free to use. The source is published so its claims can be checked; the licence is proprietary.
+
+**Is this IPFS Kubo?** No. This Kubo is a desktop app for Linux server management by Gemmie, unrelated to the IPFS
+implementation named Kubo (formerly go-ipfs).
 
 ---
 

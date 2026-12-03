@@ -65,7 +65,7 @@ public final class FilesPreview {
                 renderEditor(output, "editor-readonly", true);
                 renderView(output, "editor-view-json", "/srv/shop/package.json", PACKAGE_JSON);
                 renderView(output, "editor-view-yaml", "/srv/k8s/shop-api.yaml", MANIFEST);
-                renderView(output, "editor-view-invalid", "/home/xana/docker/compose.yml", composeFile());
+                renderView(output, "editor-view-invalid", "/home/alex/docker/compose.yml", composeFile());
                 renderView(output, "editor-view-csv", "/srv/shop/exports/orders.csv", ORDERS_CSV);
                 renderView(output, "editor-view-env", "/srv/shop/.env", SHOP_ENV);
             } catch (IOException e) {
@@ -79,16 +79,16 @@ public final class FilesPreview {
     }
 
     /**
-     * Opens the way from the server root to /home/xana, as the real window does on start.
+     * Opens the way from the server root to /home/alex, as the real window does on start.
      */
     private static void openHome(BranchCanvas canvas) {
-        canvas.setHome("/home/xana");
+        canvas.setHome("/home/alex");
         canvas.simulate(0, 0.3);
         canvas.setListing(listing("/", root()));
         canvas.simulate(0.3, 0.7);
         canvas.setListing(listing("/home", homes()));
         canvas.simulate(0.7, 1.1);
-        canvas.setListing(listing("/home/xana", home()));
+        canvas.setListing(listing("/home/alex", home()));
         canvas.simulate(1.1, 2.4);
     }
 
@@ -99,13 +99,13 @@ public final class FilesPreview {
             openHome(view.canvas());
             view.canvas().simulate(2.4, 3.4);
             CommandPrompt prompt = view.prompt();
-            prompt.appendSystem(new CommandEntry(Instant.now(), "printf '%s' \"$HOME\"", false, 0, "/home/xana", "",
+            prompt.appendSystem(new CommandEntry(Instant.now(), "printf '%s' \"$HOME\"", false, 0, "/home/alex", "",
                     Duration.ofMillis(31)));
             prompt.appendSystem(new CommandEntry(Instant.now(), com.kubo.files.ListingParser.command("/"), false, 0,
                     "", "", Duration.ofMillis(88)));
             prompt.appendSystem(new CommandEntry(Instant.now(), com.kubo.files.ListingParser.command("/home"), false,
                     0, "", "", Duration.ofMillis(47)));
-            prompt.appendSystem(new CommandEntry(Instant.now(), com.kubo.files.ListingParser.command("/home/xana"),
+            prompt.appendSystem(new CommandEntry(Instant.now(), com.kubo.files.ListingParser.command("/home/alex"),
                     false, 0, "", "", Duration.ofMillis(52)));
         });
     }
@@ -130,21 +130,21 @@ public final class FilesPreview {
             view.choose(true);
             openHome(canvas);
 
-            canvas.open(3, "/home/xana/projects");
+            canvas.open(3, "/home/alex/projects");
             canvas.simulate(2.4, 2.8);
-            canvas.setListing(listing("/home/xana/projects", projects()));
+            canvas.setListing(listing("/home/alex/projects", projects()));
             canvas.simulate(2.8, 4.0);
 
-            canvas.open(4, "/home/xana/projects/kubo");
+            canvas.open(4, "/home/alex/projects/kubo");
             canvas.simulate(4.0, 4.4);
-            canvas.setListing(listing("/home/xana/projects/kubo", kubo()));
+            canvas.setListing(listing("/home/alex/projects/kubo", kubo()));
             canvas.simulate(4.4, 5.6);
 
             if (endLoading) {
-                canvas.open(5, "/home/xana/projects/kubo/app");
+                canvas.open(5, "/home/alex/projects/kubo/app");
                 canvas.simulate(5.6, 6.7);
             } else {
-                canvas.selectPath(5, "/home/xana/projects/kubo/README.md");
+                canvas.selectPath(5, "/home/alex/projects/kubo/README.md");
                 canvas.simulate(5.6, 6.7);
             }
 
@@ -164,20 +164,20 @@ public final class FilesPreview {
             view.choose(true);
             openHome(canvas);
 
-            canvas.open(3, "/home/xana/projects");
-            canvas.setListing(listing("/home/xana/projects", projects()));
+            canvas.open(3, "/home/alex/projects");
+            canvas.setListing(listing("/home/alex/projects", projects()));
             canvas.simulate(2.4, 3.2);
             canvas.sort(4, BranchTree.SortKey.SIZE);
             canvas.simulate(3.2, 4.0);
 
-            canvas.open(4, "/home/xana/projects/gemmie");
-            canvas.setListing(listing("/home/xana/projects/gemmie", gemmie()));
+            canvas.open(4, "/home/alex/projects/shop");
+            canvas.setListing(listing("/home/alex/projects/shop", shop()));
             canvas.simulate(4.0, 5.0);
 
-            canvas.open(5, "/home/xana/projects/gemmie/node_modules");
-            canvas.setListing(listing("/home/xana/projects/gemmie/node_modules", nodeModules()));
+            canvas.open(5, "/home/alex/projects/shop/node_modules");
+            canvas.setListing(listing("/home/alex/projects/shop/node_modules", nodeModules()));
             canvas.simulate(5.0, 6.5);
-            canvas.selectPath(6, "/home/xana/projects/gemmie/node_modules/express");
+            canvas.selectPath(6, "/home/alex/projects/shop/node_modules/express");
             if (fit) {
                 canvas.fit();
             }
@@ -185,11 +185,11 @@ public final class FilesPreview {
         });
     }
 
-    private static final Account XANA = new Account(1000, "xana", Set.of("xana", "sudo", "docker"), "/home/xana");
+    private static final Account ALEX = new Account(1000, "alex", Set.of("alex", "sudo", "docker"), "/home/alex");
 
     private static FilesView homeView() {
         FilesView view = new FilesView(null);
-        view.setAccount(XANA);
+        view.setAccount(ALEX);
         return view;
     }
 
@@ -203,7 +203,7 @@ public final class FilesPreview {
         write(view, output, "files-menu", () -> {
             view.choose(true);
             openHome(view.canvas());
-            view.showCard(view.canvas().menuFor("/home/xana/notes.md").orElseThrow());
+            view.showCard(view.canvas().menuFor("/home/alex/notes.md").orElseThrow());
             view.canvas().simulate(2.4, 3.0);
             view.applyCss();
             view.layout();
@@ -216,10 +216,10 @@ public final class FilesPreview {
         write(view, output, "files-space", () -> {
             view.choose(true);
             openHome(view.canvas());
-            view.canvas().open(3, "/home/xana/projects");
-            view.canvas().setListing(listing("/home/xana/projects", projects()));
+            view.canvas().open(3, "/home/alex/projects");
+            view.canvas().setListing(listing("/home/alex/projects", projects()));
             view.canvas().simulate(2.4, 3.6);
-            view.showCard(view.canvas().spaceMenuFor("/home/xana/projects").orElseThrow());
+            view.showCard(view.canvas().spaceMenuFor("/home/alex/projects").orElseThrow());
             view.canvas().simulate(3.6, 4.2);
             view.applyCss();
             view.layout();
@@ -232,7 +232,7 @@ public final class FilesPreview {
         write(view, output, "files-permissions", () -> {
             view.choose(true);
             openHome(view.canvas());
-            var request = view.canvas().menuFor("/home/xana/server-setup.sh").orElseThrow();
+            var request = view.canvas().menuFor("/home/alex/server-setup.sh").orElseThrow();
             view.showCard(request);
             view.card().showPermissions(request.entry());
             view.canvas().simulate(2.4, 3.0);
@@ -247,7 +247,7 @@ public final class FilesPreview {
         write(view, output, "files-delete", () -> {
             view.choose(true);
             openHome(view.canvas());
-            view.showCard(view.canvas().menuFor("/home/xana/backups").orElseThrow());
+            view.showCard(view.canvas().menuFor("/home/alex/backups").orElseThrow());
             view.card().showDelete();
             view.canvas().simulate(2.4, 3.0);
             view.applyCss();
@@ -265,12 +265,12 @@ public final class FilesPreview {
             BranchCanvas canvas = view.canvas();
             view.choose(true);
             openHome(canvas);
-            canvas.refresh("/home/xana", "/home/xana/todo.md");
+            canvas.refresh("/home/alex", "/home/alex/todo.md");
             canvas.simulate(2.4, 2.6);
             List<RemoteEntry> changed = new ArrayList<>(home().stream()
                     .filter(entry -> !entry.name().equals("notes.md") && !entry.name().equals("wallpaper.png")).toList());
             changed.add(file("todo.md", 640));
-            canvas.setListing(listing("/home/xana", changed));
+            canvas.setListing(listing("/home/alex", changed));
             canvas.simulate(2.6, 2.95);
         });
     }
@@ -281,7 +281,7 @@ public final class FilesPreview {
             BranchCanvas canvas = view.canvas();
             view.choose(true);
             openHome(canvas);
-            var request = canvas.menuFor("/home/xana/notes.md").orElseThrow();
+            var request = canvas.menuFor("/home/alex/notes.md").orElseThrow();
             view.transfer(request.entry(), request.folder(), true);
             view.applyCss();
             view.layout();
@@ -292,14 +292,14 @@ public final class FilesPreview {
             tree.simulate(0.3, 0.7);
             tree.setListing(listing("/home", homes()));
             tree.simulate(0.7, 1.1);
-            tree.setListing(listing("/home/xana", home()));
+            tree.setListing(listing("/home/alex", home()));
             tree.simulate(1.1, 1.8);
-            tree.open(3, "/home/xana/backups");
+            tree.open(3, "/home/alex/backups");
             tree.simulate(1.8, 2.2);
-            tree.setListing(listing("/home/xana/backups", List.of(folder("2026-08", 12), folder("2026-09", 7),
+            tree.setListing(listing("/home/alex/backups", List.of(folder("2026-08", 12), folder("2026-09", 7),
                     folder("postgres", 31), file("restore.md", 2_100))));
             tree.simulate(2.2, 3.4);
-            tree.selectPath(4, "/home/xana/backups/2026-09");
+            tree.selectPath(4, "/home/alex/backups/2026-09");
             tree.simulate(3.4, 3.8);
             settle(view.picker().getParent());
         });
@@ -314,12 +314,12 @@ public final class FilesPreview {
             BranchCanvas canvas = view.canvas();
             view.choose(true);
             openHome(canvas);
-            canvas.open(3, "/home/xana/projects");
-            canvas.setListing(listing("/home/xana/projects", projects()));
+            canvas.open(3, "/home/alex/projects");
+            canvas.setListing(listing("/home/alex/projects", projects()));
             canvas.simulate(2.4, 3.6);
 
             view.toggleLocal();
-            Path documents = Path.of("C:\\Users\\xana\\Documents\\gemmie-release");
+            Path documents = Path.of("C:\\Users\\alex\\Documents\\shop-release");
             Instant date = Instant.parse("2026-09-14T16:00:00Z");
             List<LocalCard.LocalEntry> local = List.of(
                     new LocalCard.LocalEntry(documents.resolve("assets"), "assets", true, 0, date),
@@ -327,29 +327,29 @@ public final class FilesPreview {
                     new LocalCard.LocalEntry(documents.resolve("screenshots"), "screenshots", true, 0, date),
                     new LocalCard.LocalEntry(documents.resolve("CHANGELOG.md"), "CHANGELOG.md", false, 12_400, date),
                     new LocalCard.LocalEntry(documents.resolve("docker-compose.prod.yml"), "docker-compose.prod.yml", false, 2_300, date),
-                    new LocalCard.LocalEntry(documents.resolve("gemmie-2.1.0.tar.gz"), "gemmie-2.1.0.tar.gz", false, 184_000_000, date),
+                    new LocalCard.LocalEntry(documents.resolve("shop-2.1.0.tar.gz"), "shop-2.1.0.tar.gz", false, 184_000_000, date),
                     new LocalCard.LocalEntry(documents.resolve("nginx.conf"), "nginx.conf", false, 4_100, date),
                     new LocalCard.LocalEntry(documents.resolve("promo-video.mp4"), "promo-video.mp4", false, 48_000_000, date),
                     new LocalCard.LocalEntry(documents.resolve("release-notes.pdf"), "release-notes.pdf", false, 910_000, date),
                     new LocalCard.LocalEntry(documents.resolve("seed.sql"), "seed.sql", false, 6_700_000, date));
             view.applyCss();
             view.layout();
-            view.localCard().showSample(documents, local, Set.of("dist", "nginx.conf", "gemmie-2.1.0.tar.gz"));
-            view.localCard().setDestination(RemoteEntry.folder("/home/xana/projects"));
+            view.localCard().showSample(documents, local, Set.of("dist", "nginx.conf", "shop-2.1.0.tar.gz"));
+            view.localCard().setDestination(RemoteEntry.folder("/home/alex/projects"));
             settle(view.localCard());
 
-            RemoteEntry projects = canvas.menuFor("/home/xana/projects").orElseThrow().entry();
-            canvas.setDropTarget(RemoteEntry.folder("/home/xana/projects/gemmie"), null);
+            RemoteEntry projects = canvas.menuFor("/home/alex/projects").orElseThrow().entry();
+            canvas.setDropTarget(RemoteEntry.folder("/home/alex/projects/shop"), null);
             TransferPanel transfers = view.transfers();
-            transfers.addSample(false, "gemmie-2.1.0.tar.gz", documents, projects, Transfer.State.SENDING,
+            transfers.addSample(false, "shop-2.1.0.tar.gz", documents, projects, Transfer.State.SENDING,
                     71_000_000, 184_000_000, 9_400_000, "");
             transfers.addSample(false, "dist", documents, projects, Transfer.State.WAITING, 0, 3_900_000, 0, "");
             transfers.addSample(false, "nginx.conf", documents, projects, Transfer.State.CONFLICT, 0, 4_100, 0,
-                    "SOMETHING NAMED nginx.conf IS ALREADY IN /home/xana/projects");
+                    "SOMETHING NAMED nginx.conf IS ALREADY IN /home/alex/projects");
             transfers.addSample(false, "CHANGELOG.md", documents, projects, Transfer.State.DONE, 12_400, 12_400,
-                    0, "SENT TO /home/xana/projects/CHANGELOG.md");
-            canvas.open(4, "/home/xana/projects/gemmie");
-            canvas.setListing(listing("/home/xana/projects/gemmie", gemmie()));
+                    0, "SENT TO /home/alex/projects/CHANGELOG.md");
+            canvas.open(4, "/home/alex/projects/shop");
+            canvas.setListing(listing("/home/alex/projects/shop", shop()));
             canvas.simulate(3.6, 4.9);
             view.applyCss();
             view.layout();
@@ -367,7 +367,7 @@ public final class FilesPreview {
             view.choose(true);
             openHome(canvas);
             view.toggleLocal();
-            Path downloads = Path.of("C:\\Users\\xana\\Downloads");
+            Path downloads = Path.of("C:\\Users\\alex\\Downloads");
             Instant date = Instant.parse("2026-09-14T16:00:00Z");
             view.applyCss();
             view.layout();
@@ -381,13 +381,13 @@ public final class FilesPreview {
             view.localCard().setDropRow(0);
             settle(view.localCard());
 
-            RemoteEntry dump = canvas.menuFor("/home/xana/dump-2026-09.sql.gz").orElseThrow().entry();
-            RemoteEntry notes = canvas.menuFor("/home/xana/notes.md").orElseThrow().entry();
+            RemoteEntry dump = canvas.menuFor("/home/alex/dump-2026-09.sql.gz").orElseThrow().entry();
+            RemoteEntry notes = canvas.menuFor("/home/alex/notes.md").orElseThrow().entry();
             TransferPanel transfers = view.transfers();
             transfers.addSample(true, "dump-2026-09.sql.gz", downloads, dump, Transfer.State.SENDING, 312_000_000,
                     812_000_000, 11_200_000, "");
             transfers.addSample(true, "server-setup.sh", downloads, notes, Transfer.State.DONE, 2_204, 2_204, 0,
-                    "SAVED TO C:\\Users\\xana\\Downloads\\server-setup.sh");
+                    "SAVED TO C:\\Users\\alex\\Downloads\\server-setup.sh");
             canvas.simulate(2.4, 3.3);
             view.applyCss();
             view.layout();
@@ -400,7 +400,7 @@ public final class FilesPreview {
         write(view, output, "files-download-card", () -> {
             view.choose(true);
             openHome(view.canvas());
-            var request = view.canvas().menuFor("/home/xana/backups").orElseThrow();
+            var request = view.canvas().menuFor("/home/alex/backups").orElseThrow();
             view.showCard(request);
             view.card().showDownload(request.entry());
             view.canvas().simulate(2.4, 3.0);
@@ -416,7 +416,7 @@ public final class FilesPreview {
             view.choose(true);
             openHome(view.canvas());
             view.prompt().setExpanded(true);
-            view.prompt().appendSystem(new CommandEntry(Instant.now(), com.kubo.files.ListingParser.command("/home/xana"),
+            view.prompt().appendSystem(new CommandEntry(Instant.now(), com.kubo.files.ListingParser.command("/home/alex"),
                     false, 0, "", "", Duration.ofMillis(52)));
             view.prompt().appendResult("df -h /", new CommandEntry(Instant.now(), "df -h /", false, 0,
                     "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        96G   31G   61G  34% /", "",
@@ -426,7 +426,7 @@ public final class FilesPreview {
     }
 
     private static void renderEditor(Path output, String name, boolean readOnly) throws IOException {
-        String path = "/home/xana/docker/compose.yml";
+        String path = "/home/alex/docker/compose.yml";
         FileEditor editor = new FileEditor(null, path);
         Scene scene = new Scene(editor, 1180, 820, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
@@ -598,14 +598,14 @@ public final class FilesPreview {
     }
 
     private static List<RemoteEntry> homes() {
-        return List.of(folder("xana", 14), lockedFolder("deploy"), lockedFolder("postgres"),
+        return List.of(folder("alex", 14), lockedFolder("deploy"), lockedFolder("postgres"),
                 file("welcome.txt", 1_200), file("shared-notes.md", 8_400));
     }
 
-    private static List<RemoteEntry> gemmie() {
+    private static List<RemoteEntry> shop() {
         return List.of(folder("node_modules", 526), folder("src", 48), folder("public", 31), folder("scripts", 6),
                 folder(".git", 14), file("package.json", 2_300), file("package-lock.json", 412_000),
-                file("vite.config.ts", 900), file("README.md", 3_100), file("gemmie_prod.zip", 88_000_000));
+                file("vite.config.ts", 900), file("README.md", 3_100), file("shop_prod.zip", 88_000_000));
     }
 
     private static List<RemoteEntry> nodeModules() {
@@ -663,7 +663,7 @@ public final class FilesPreview {
     }
 
     private static List<RemoteEntry> projects() {
-        return List.of(folder("kubo", 11), folder("mbaliscope", 14), folder("site", 32), folder("gemmie", 58),
+        return List.of(folder("kubo", 11), folder("blog", 14), folder("site", 32), folder("shop", 58),
                 folder("teyalink", 21), folder("sandbox", 3), folder("archive", 204), folder("api-gateway", 16),
                 file("ideas.txt", 1_020));
     }
@@ -682,7 +682,7 @@ public final class FilesPreview {
     }
 
     private static RemoteEntry folder(String name, int children) {
-        return new RemoteEntry(name, "/" + name, Type.DIRECTORY, 4096, MODIFIED, "drwxr-xr-x", "xana", "xana", "",
+        return new RemoteEntry(name, "/" + name, Type.DIRECTORY, 4096, MODIFIED, "drwxr-xr-x", "alex", "alex", "",
                 children, true);
     }
 
@@ -692,12 +692,12 @@ public final class FilesPreview {
     }
 
     private static RemoteEntry file(String name, long size) {
-        return new RemoteEntry(name, "/" + name, Type.FILE, size, MODIFIED, "-rw-r--r--", "xana", "xana", "",
+        return new RemoteEntry(name, "/" + name, Type.FILE, size, MODIFIED, "-rw-r--r--", "alex", "alex", "",
                 RemoteEntry.UNKNOWN, true);
     }
 
     private static RemoteEntry link(String name, String target) {
-        return new RemoteEntry(name, "/" + name, Type.LINK, 13, MODIFIED, "lrwxrwxrwx", "xana", "xana", target,
+        return new RemoteEntry(name, "/" + name, Type.LINK, 13, MODIFIED, "lrwxrwxrwx", "alex", "alex", target,
                 RemoteEntry.UNKNOWN, true);
     }
 }

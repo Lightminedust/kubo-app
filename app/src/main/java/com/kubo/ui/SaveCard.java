@@ -36,8 +36,7 @@ public final class SaveCard extends KuboCard {
      */
     public SaveCard(String what, Path file, Writing writing, java.util.concurrent.Executor worker,
                     Runnable onClose) {
-        super(Glyph.Kind.DOWNLOAD, CYAN, "saving " + what.toLowerCase(java.util.Locale.ROOT), "on this computer",
-                onClose);
+        super(Glyph.Kind.DOWNLOAD, CYAN, "saving " + what.toLowerCase(java.util.Locale.ROOT), "", onClose);
         setPrefWidth(520);
         where = mono(file.toString());
         where.setWrapText(true);
@@ -63,15 +62,15 @@ public final class SaveCard extends KuboCard {
 
     private void finish(Path file, String trouble, long size, Runnable onClose) {
         if (trouble != null) {
-            say(Tone.PROBLEM, "it could not be written: " + trouble);
+            say(Tone.PROBLEM, "not written: " + trouble);
             return;
         }
         say(Tone.DONE, "saved  ·  " + bytes(size));
-        secondary("show me the file", () -> {
+        secondary("show", () -> {
             try {
                 com.kubo.platform.Host.reveal(file);
             } catch (java.io.IOException cannot) {
-                say(Tone.PROBLEM, "saved, but no file manager would open: " + cannot.getMessage());
+                say(Tone.PROBLEM, cannot.getMessage());
             }
         });
         primary("done", onClose);

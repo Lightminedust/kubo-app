@@ -1,5 +1,7 @@
 package com.kubo.model.services;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,19 +30,13 @@ public final class Removal {
      */
     public static String refusal(String unit, String filePath) {
         if (Lifeline.carriesTheConnection(unit)) {
-            return "Deleting " + unit + " would leave this server with no way back in. Kubo will not do it "
-                    + "from here. If you really mean to, do it from the provider's console, where you still "
-                    + "have a way in.";
+            return t("no way back in without {0}", unit);
         }
         if (filePath == null || filePath.isBlank()) {
-            return "systemd has no file for " + unit + ", so there is nothing here to delete. A unit with no "
-                    + "file is usually one whose file has already gone without a daemon-reload after it.";
+            return t("no file for {0}", unit);
         }
         if (!filePath.equals(LOCAL + unit)) {
-            return unit + " is not Kubo's to delete: systemd reads it from " + filePath + ". Only units in "
-                    + LOCAL + " were put there by hand. A file under /usr/lib or /lib belongs to the package "
-                    + "that installed it, and removing it would leave that package broken. Disable the "
-                    + "service instead, or remove the package.";
+            return t("{0} comes from {1}", unit, filePath);
         }
         return null;
     }

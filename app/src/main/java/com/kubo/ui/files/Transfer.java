@@ -112,7 +112,7 @@ final class Transfer {
 
     String statusText() {
         return switch (state) {
-            case READING -> download ? t("measuring it on the server…") : t("reading it on this computer…");
+            case READING -> download ? t("measuring…") : t("reading…");
             case WAITING -> t("waiting  ·  {0}", where());
             case SENDING -> {
                 String approx = estimated ? "~" : "";

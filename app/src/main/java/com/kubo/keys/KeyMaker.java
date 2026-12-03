@@ -60,6 +60,22 @@ public final class KeyMaker {
                        boolean encrypted) {
     }
 
+    /**
+     * A pair made in memory and not written anywhere yet: what decides where its private half goes comes after.
+     *
+     * @param publicBlob the public key as SSH sends it
+     * @param publicLine the line authorized_keys holds
+     */
+    public record Pair(Type type, KeyPair keys, byte[] publicBlob, String publicLine, String fingerprint,
+                       String comment) {
+    }
+
+    /** How a private half is written: OpenSSH's own format, or PuTTY's .ppk. */
+    public enum Format {
+        OPENSSH,
+        PPK
+    }
+
     /** A file name Kubo writes a key under: letters, digits, dot, dash, underscore. */
     private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$");
     private static final Pattern COMMENT = Pattern.compile("^[A-Za-z0-9@._ -]{0,80}$");
@@ -91,35 +107,80 @@ public final class KeyMaker {
      */
     public static Made generate(Type type, String comment, char[] passphrase, Path privateFile)
             throws IOException, GeneralSecurityException {
-        if (!validName(privateFile.getFileName().toString())) {
-            throw new IllegalArgumentException("A key file name is letters, digits, dots, dashes and underscores");
+        if (!validComment(comment)) {
+            if (passphrase != null) {
+                Arrays.fill(passphrase, '\0');
+            }
+            throw new IllegalArgumentException("A key comment is letters, digits, spaces and @ . _ - only");
         }
+        return write(make(type, comment), privateFile, Format.OPENSSH, passphrase);
+    }
+
+    /** Makes a pair in memory, written nowhere. */
+    public static Pair make(Type type, String comment) throws GeneralSecurityException {
         if (!validComment(comment)) {
             throw new IllegalArgumentException("A key comment is letters, digits, spaces and @ . _ - only");
         }
-        Path publicFile = privateFile.resolveSibling(privateFile.getFileName() + ".pub");
-        if (Files.exists(privateFile) || Files.exists(publicFile)) {
-            throw new FileAlreadyExistsException(Files.exists(privateFile) ? privateFile.toString()
-                    : publicFile.toString());
-        }
+        KeyPair pair = keyPair(type);
+        byte[] publicBlob = publicBlob(type, pair);
+        String encoded = Base64.getEncoder().encodeToString(publicBlob);
+        String publicLine = type.sshName() + " " + encoded + (comment.isBlank() ? "" : " " + comment.strip());
+        return new Pair(type, pair, publicBlob, publicLine, AuthorizedKey.fingerprint(encoded), comment.strip());
+    }
+
+    /**
+     * The private half as text, in a format, locked with the passphrase when one is given.
+     *
+     * @param passphrase left as it is: the caller wipes it
+     */
+    public static String privateText(Pair pair, Format format, char[] passphrase) throws GeneralSecurityException {
         byte[] secret = passphrase == null ? new byte[0] : utf8(passphrase);
         try {
-            KeyPair pair = keyPair(type);
-            byte[] publicBlob = publicBlob(type, pair);
-            String text = openssh(type, pair, publicBlob, comment, secret);
-            String publicLine = type.sshName() + " " + Base64.getEncoder().encodeToString(publicBlob)
-                    + (comment.isBlank() ? "" : " " + comment.strip());
-            Files.createDirectories(privateFile.getParent());
-            writeOwnerOnly(privateFile, text);
-            Files.writeString(publicFile, publicLine + "\n", StandardCharsets.US_ASCII);
-            return new Made(privateFile, publicFile, publicLine,
-                    AuthorizedKey.fingerprint(Base64.getEncoder().encodeToString(publicBlob)), type, secret.length > 0);
+            return format == Format.PPK ? PuttyKey.write(pair, secret)
+                    : openssh(pair.type(), pair.keys(), pair.publicBlob(), pair.comment(), secret);
         } finally {
             Arrays.fill(secret, (byte) 0);
+        }
+    }
+
+    /**
+     * Writes a pair made in memory: the private half in the format asked, readable by its owner only where the
+     * system has such a notion, and the public half beside it, as {@code name.pub}.
+     *
+     * @param passphrase wiped once used; empty for a file without one
+     * @throws FileAlreadyExistsException when either file is already there: a key is never overwritten
+     */
+    public static Made write(Pair pair, Path privateFile, Format format, char[] passphrase)
+            throws IOException, GeneralSecurityException {
+        try {
+            String fileName = privateFile.getFileName().toString();
+            if (!validName(fileName)) {
+                throw new IllegalArgumentException(
+                        "A key file name is letters, digits, dots, dashes and underscores");
+            }
+            Path publicFile = publicFileOf(privateFile);
+            if (Files.exists(privateFile) || Files.exists(publicFile)) {
+                throw new FileAlreadyExistsException(Files.exists(privateFile) ? privateFile.toString()
+                        : publicFile.toString());
+            }
+            String text = privateText(pair, format, passphrase);
+            Files.createDirectories(privateFile.toAbsolutePath().getParent());
+            writeOwnerOnly(privateFile.toAbsolutePath(), text);
+            Files.writeString(publicFile, pair.publicLine() + "\n", StandardCharsets.US_ASCII);
+            return new Made(privateFile, publicFile, pair.publicLine(), pair.fingerprint(), pair.type(),
+                    passphrase != null && passphrase.length > 0);
+        } finally {
             if (passphrase != null) {
                 Arrays.fill(passphrase, '\0');
             }
         }
+    }
+
+    /** Where the public half of a private file goes: {@code name.pub}, for a .ppk as for an OpenSSH key. */
+    public static Path publicFileOf(Path privateFile) {
+        String name = privateFile.getFileName().toString();
+        String base = name.endsWith(".ppk") ? name.substring(0, name.length() - 4) : name;
+        return privateFile.resolveSibling(base + ".pub");
     }
 
     private static KeyPair keyPair(Type type) throws GeneralSecurityException {

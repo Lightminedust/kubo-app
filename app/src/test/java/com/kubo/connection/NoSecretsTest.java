@@ -40,7 +40,7 @@ class NoSecretsTest {
         String explanation = secrets.explanation();
 
         assertFalse(explanation.isBlank());
-        assertTrue(explanation.contains("Key files"), "key paths are still remembered, and that matters here");
+        assertTrue(explanation.contains("Passwords"), explanation);
         assertFalse(explanation.contains("DPAPI"), "that is the Windows answer, not this one");
     }
 }

@@ -198,7 +198,7 @@ public record Anatomy(List<Part> parts, int own) {
             CronJob job = task.cron();
             if (job.source().kind() == CronSource.Kind.USER) {
                 parts.add(new Part(Role.WRITTEN_IN, "", "crontab of " + job.source().name(),
-                        "kubo changes it through crontab", Seen.UNKNOWN, false, 0));
+                        "crontab", Seen.UNKNOWN, false, 0));
             } else {
                 parts.add(new Part(Role.WRITTEN_IN, job.source().name(), "", "line " + (job.line() + 1),
                         Seen.UNKNOWN, false, 0));
@@ -282,7 +282,7 @@ public record Anatomy(List<Part> parts, int own) {
                 for (int j = i + 1; j < words.length; j++) {
                     String target = clean(words[j]);
                     if (target.startsWith("/")) {
-                        parts.add(new Part(Role.RUNS, target, "every script in the folder, one after the other"));
+                        parts.add(new Part(Role.RUNS, target, "run-parts"));
                         break;
                     }
                 }

@@ -77,11 +77,10 @@ public enum MediaKind {
         }
         String suffix = suffix(name);
         if (suffix.isEmpty()) {
-            return Optional.of("THIS FILE HAS NO EXTENSION, SO KUBO CANNOT TELL WHAT IT IS");
+            return Optional.of("NO EXTENSION");
         }
         return of(name).isPresent()
-                ? Optional.of("KUBO HAS NO DECODER FOR ." + suffix.toUpperCase(Locale.ROOT)
-                        + ". DOWNLOAD IT AND OPEN IT ON YOUR COMPUTER.")
+                ? Optional.of("NO DECODER FOR ." + suffix.toUpperCase(Locale.ROOT))
                 : Optional.of("." + suffix.toUpperCase(Locale.ROOT) + " IS NOT A PICTURE, A SOUND OR A FILM");
     }
 

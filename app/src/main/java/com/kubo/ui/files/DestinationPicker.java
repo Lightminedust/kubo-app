@@ -17,7 +17,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
-import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -55,10 +54,7 @@ final class DestinationPicker extends VBox {
         String verb = move ? t("move to…") : t("copy to…");
         Label kicker = label(verb, "series");
         Label title = label(t("Where should {0} go?", ActionCard.displayName(source)), "files-title");
-        Label hint = label(t("the tree opens where {0} is  ·  double-click a folder to go forward  ·  back or backspace to go back  ·  "
-                + "click a folder to choose it  ·  drag, wheel and ctrl+wheel as in the main tree", ActionCard.displayName(source)), "lede");
-        hint.setWrapText(true);
-        VBox heading = new VBox(4, kicker, title, hint);
+        VBox heading = new VBox(4, kicker, title);
         HBox.setHgrow(heading, Priority.ALWAYS);
 
         Button back = ghost(t("← back"), () -> tree.back());
@@ -136,7 +132,7 @@ final class DestinationPicker extends VBox {
             destinationLabel.setText(folder.path());
             resultLabel.setText("");
             setStatus(folder.type() == RemoteEntry.Type.LINK
-                    ? t("this is a link: open the folder it points to instead") : t("choose a folder"), true);
+                    ? t("link") : t("choose a folder"), true);
             confirm.setDisable(true);
             return;
         }
@@ -151,13 +147,13 @@ final class DestinationPicker extends VBox {
         boolean gated = account != null && !view.elevated();
         Optional<String> problem = FileCommands.destinationProblem(source.path(), folder.path(), move)
                 .or(() -> !view.elevated() && !folder.readable()
-                        ? Optional.of(t("No permission to enter this folder")) : Optional.empty())
+                        ? Optional.of(t("no access")) : Optional.empty())
                 .or(() -> gated && !account.canCreateIn(folder)
                         ? Optional.of(t("No write permission in {0}", ActionCard.displayName(folder))) : Optional.empty());
         if (problem.isPresent()) {
             setStatus(problem.get(), true);
         } else if (folder.path().equals(sourceFolder.path())) {
-            setStatus(t("a copy next to the original, under a new name"), false);
+            setStatus(t("copy with a new name"), false);
         } else {
             setStatus("", false);
         }

@@ -100,8 +100,7 @@ public final class ToolService {
      */
     public CommandEntry install(Tool tool, PackageManager manager, java.util.function.Consumer<String> onLine) {
         if (!canInstall()) {
-            throw new IllegalStateException("Installing writes to the system, so it needs root. Turn on ROOT in "
-                    + "the header first.");
+            throw new IllegalStateException("Needs ROOT.");
         }
         String command = ToolCommands.install(tool, manager);
         Privilege.Command wrapped = privilege.asRoot(AdminPath.with(command));

@@ -37,7 +37,7 @@ class LocalGitHubCliTest {
     void unavailableExecutableGivesSetupInstructions() {
         var result = LocalGitHubCli.execute(List.of("kubo-nonexistent-gh-test-executable"), Duration.ofSeconds(1));
         assertFalse(result.ran());
-        assertTrue(result.error().contains("not on this computer"));
+        assertTrue(result.error().contains("not installed"));
     }
 
     @Test

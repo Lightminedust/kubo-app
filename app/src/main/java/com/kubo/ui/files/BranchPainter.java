@@ -150,7 +150,7 @@ final class BranchPainter {
         String dropCaption = dropTarget == null ? "" : dropProblem != null ? "·  " + dropProblem
                 : t("·  drop to send here");
         boolean space = dropTarget == null && shownSpace >= 1 && shownSpace < columns.size() && spaceAlpha > 0.01;
-        String spaceCaption = t("·  click: new file  ·  new folder  ·  permissions");
+        String spaceCaption = "";
         if (space) {
             drawSpace(gc, shownSpace, width, true, FOLDER, spaceAlpha, spaceCaption);
         }
@@ -385,7 +385,7 @@ final class BranchPainter {
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setTextBaseline(VPos.CENTER);
             String message = failed ? column.error
-                    : column.entries.isEmpty() ? t("empty folder") : t("nothing to show with this filter");
+                    : column.entries.isEmpty() ? t("empty folder") : t("no match");
             gc.fillText(message, cx + 12, py);
             return;
         }

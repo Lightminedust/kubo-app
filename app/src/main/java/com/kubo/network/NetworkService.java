@@ -164,14 +164,23 @@ public final class NetworkService {
         Map<String, Counter.Rate> rates = readRates(machine);
         List<Jail> jails = readJails(notes);
         if (connections.isEmpty() && !sockets.isEmpty()) {
-            notes.add("No open connection was read, on a server that is listening on "
-                    + sockets.size() + " ports. If that is wrong, the ss state filter is the thing to check.");
+            notes.add("No open connection read.");
         }
 
         // Certificates are not read here. They change once every few months, and this runs every twelve
         // seconds. The edge card asks for them when it opens.
+        // Which containers are on which network is read once a session; which of them run is read every time, so
+        // a container stopped since is not drawn plugged in.
+        java.util.Set<String> running = docker == null || docker.hiddenWithoutRoot() ? null
+                : containers.stream().filter(container -> container.state().isRunning())
+                        .map(DockerContainer::name).collect(java.util.stream.Collectors.toSet());
+        Map<String, List<PortMapping>> ports = new java.util.LinkedHashMap<>();
+        if (running != null) {
+            containers.stream().filter(container -> container.state().isRunning())
+                    .forEach(container -> ports.put(container.name(), container.ports()));
+        }
         return new NetworkMap(firewall, vhosts, endpoints, pm2, risks, notes, identity, connections, rates,
-                jails, List.of(), Naming.of(identity, dockerNetworks()));
+                jails, List.of(), Naming.of(identity, dockerNetworks(), running, ports));
     }
 
     /**
@@ -394,8 +403,7 @@ public final class NetworkService {
             return firewall;
         }
         if (!usesSudo()) {
-            notes.add(expired.size() + (expired.size() == 1 ? " rule" : " rules") + " opened for a time should have "
-                    + "closed. Turn on root and Kubo closes them.");
+            notes.add(expired.size() + (expired.size() == 1 ? " timed rule" : " timed rules") + " to close: needs root.");
             return firewall;
         }
         CommandEntry deleted = runAsRoot(NetworkCommands.ufwDeleteRules(expired.stream()
@@ -534,8 +542,7 @@ public final class NetworkService {
             nginxUpstreams = NetworkCommands.parseUpstreams(files);
         }
         if (vhosts.isEmpty()) {
-            nginxProblem = "Nginx is installed but only root may read its configuration. Turn on ROOT in the header "
-                    + "and refresh to see which domains it serves and where it sends them.";
+            nginxProblem = "Nginx configuration needs ROOT.";
         }
         nginxSites = vhosts;
     }
@@ -567,7 +574,7 @@ public final class NetworkService {
                     .filter(vhost -> vhost.proxyTargets().stream()
                             .anyMatch(target -> target.port() == socket.port() && target.isLocalPort()))
                     .toList();
-            endpoints.add(new Endpoint(socket, owner, servedBy, Endpoint.reachOf(socket, firewall)));
+            endpoints.add(new Endpoint(socket, owner, servedBy, Endpoint.reachOf(socket, owner, firewall)));
         }
         endpoints.sort(Comparator.comparingInt(Endpoint::port)
                 .thenComparing(endpoint -> endpoint.socket().bindAddress()));

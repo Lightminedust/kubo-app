@@ -62,7 +62,7 @@ public record SiteDraft(List<String> serverNames, Target target, int port, Strin
          */
         PLAIN("HTTP, PORT 80", "plain HTTP on port 80"),
         /** Port 443 with the certificate files named here, and port 80 sending visitors to it. */
-        HTTPS("HTTPS", "HTTPS, with a certificate this server already has");
+        HTTPS("HTTPS", "HTTPS");
 
         private final String pill;
         private final String label;
@@ -90,10 +90,10 @@ public record SiteDraft(List<String> serverNames, Target target, int port, Strin
      * built out of anything typed.
      */
     public enum RateLimit {
-        NONE("NO LIMIT", "", 0, "Anybody may ask as often as they like."),
-        GENTLE("30 / SECOND", "kubo_gentle", 30, "30 requests a second per address, with 20 allowed to bunch up."),
-        STRICT("10 / SECOND", "kubo_strict", 10, "10 requests a second per address, with 20 allowed to bunch up."),
-        TIGHT("2 / SECOND", "kubo_tight", 2, "2 requests a second per address. For a login page.");
+        NONE("NO LIMIT", "", 0, "No limit."),
+        GENTLE("30 / SECOND", "kubo_gentle", 30, "30 per second per address."),
+        STRICT("10 / SECOND", "kubo_strict", 10, "10 per second per address."),
+        TIGHT("2 / SECOND", "kubo_tight", 2, "2 per second per address.");
 
         private final String pill;
         private final String zone;
@@ -168,15 +168,10 @@ public record SiteDraft(List<String> serverNames, Target target, int port, Strin
      * questions, and every answer stays visible and changeable underneath, so nothing is hidden behind a name.
      */
     public enum Preset {
-        NODE("NODE OR REACT APP",
-                "A program on a port, with the two headers a websocket needs to survive the proxy."),
-        SPA("SINGLE PAGE APP",
-                "Files on disk, with every unknown path handed back to index.html. Without that, a refresh on "
-                        + "any route but the first gives a 404."),
-        STATIC("PLAIN STATIC SITE",
-                "Files on disk, with an unknown path answered as not found."),
-        PHP("PHP OR WORDPRESS",
-                "Files on disk, with .php handed to PHP-FPM over its socket.");
+        NODE("NODE OR REACT APP", "A program on a port, with websocket headers."),
+        SPA("SINGLE PAGE APP", "Files, unknown paths to index.html."),
+        STATIC("PLAIN STATIC SITE", "Files."),
+        PHP("PHP OR WORDPRESS", "Files and PHP-FPM.");
 
         private final String title;
         private final String why;
@@ -225,26 +220,25 @@ public record SiteDraft(List<String> serverNames, Target target, int port, Strin
     public List<String> problems() {
         List<String> problems = new ArrayList<>();
         if (serverNames.isEmpty()) {
-            problems.add("A domain is needed. It is what a visitor types.");
+            problems.add("A domain is needed.");
         }
         for (String name : serverNames) {
             if (!DOMAIN.matcher(name).matches()) {
                 problems.add("Not a domain: " + name);
             }
             if (name.length() > 253) {
-                problems.add("That domain is longer than a domain can be: " + name);
+                problems.add("Domain too long: " + name);
             }
         }
         switch (target) {
             case PORT -> {
                 if (port < 1 || port > 65535) {
-                    problems.add("A port is a number between 1 and 65535.");
+                    problems.add("Port: 1 to 65535.");
                 }
             }
             case FILES -> {
                 if (!PATH.matcher(root).matches()) {
-                    problems.add("The directory has to be an absolute path, with no spaces or punctuation: "
-                            + (root.isEmpty() ? "nothing given" : root));
+                    problems.add("Not an absolute path: " + (root.isEmpty() ? "nothing given" : root));
                 }
             }
             case UPSTREAM -> {
@@ -254,27 +248,26 @@ public record SiteDraft(List<String> serverNames, Target target, int port, Strin
             }
             case PHP -> {
                 if (!PATH.matcher(root).matches()) {
-                    problems.add("PHP files need a directory: an absolute path, with no spaces or punctuation.");
+                    problems.add("PHP needs an absolute directory.");
                 }
                 if (!PATH.matcher(socket).matches()) {
-                    problems.add("The PHP-FPM socket has to be an absolute path, such as "
-                            + DEFAULT_PHP_SOCKET + ". Its version number changes with the distribution.");
+                    problems.add("PHP-FPM socket: an absolute path, such as " + DEFAULT_PHP_SOCKET + ".");
                 }
             }
         }
         if (security == Security.HTTPS) {
             if (!PATH.matcher(certificate).matches()) {
-                problems.add("The certificate has to be an absolute path to a file this server already has.");
+                problems.add("Certificate: an absolute path.");
             }
             if (!PATH.matcher(certificateKey).matches()) {
-                problems.add("The private key has to be an absolute path to a file this server already has.");
+                problems.add("Private key: an absolute path.");
             }
         }
         if (websocket && (target == Target.FILES || target == Target.PHP)) {
-            problems.add("Files on disk have no websocket to carry.");
+            problems.add("No websocket for files.");
         }
         if (singlePage && target != Target.FILES) {
-            problems.add("Handing unknown paths back to index.html is for a site served off disk.");
+            problems.add("The index.html fallback needs files.");
         }
         return List.copyOf(problems);
     }

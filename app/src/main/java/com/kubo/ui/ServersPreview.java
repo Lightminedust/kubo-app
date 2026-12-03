@@ -44,8 +44,8 @@ public final class ServersPreview {
                 none.showEmptyForPreview();
                 snap(output, "databases-empty", none);
                 DatabaseScope opening = new DatabaseScope(null, () -> { }, "deploy@production");
-                opening.journalForPreview("deploy@production", "the postgres and mysql servers, their sizes, "
-                        + "who is connected", com.kubo.ui.databases.DatabasesWindow::words, List.of(
+                opening.journalForPreview("deploy@production", com.kubo.ui.databases.DatabasesWindow::words,
+                        List.of(
                         new com.kubo.command.CommandEntry(java.time.Instant.now(), com.kubo.databases.DbCommands.DETECT,
                                 false, 0, "", "", java.time.Duration.ofMillis(184))));
                 snap(output, "databases-opening", opening);

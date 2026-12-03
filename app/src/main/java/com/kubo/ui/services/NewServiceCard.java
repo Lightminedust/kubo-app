@@ -1,20 +1,18 @@
 package com.kubo.ui.services;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.files.PathKind;
 import com.kubo.model.services.UnitDraft;
-import javafx.geometry.Insets;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.KuboCard;
+import com.kubo.ui.Parts;
 import javafx.geometry.Pos;
-import javafx.geometry.VPos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
-import javafx.scene.control.TextField;
-import javafx.scene.input.KeyCode;
-import javafx.scene.layout.FlowPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
@@ -23,13 +21,11 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * Making something on the server into a service, as a card over the screen.
- *
- * <p>On the left what a person decides: the name, what it runs and where, who it runs as, what happens when it
- * dies, and whether it starts at boot and now. Each path can be typed or walked to. On the right the file that
- * will be written, kept in step with the choices, and editable: what is on the card is what is sent.
+ * Making something on the server into a service. On top its life, drawn as the choices make it: what starts it, the
+ * program, and what happens when it ends. Under it what a person decides; the file that will be written is behind
+ * one word, kept in step with the choices and editable: what is on the card is what is sent.
  */
-final class NewServiceCard extends VBox {
+final class NewServiceCard extends KuboCard {
 
     /** Opens a picker on the server and hands back what was chosen. */
     interface Picker {
@@ -41,29 +37,23 @@ final class NewServiceCard extends VBox {
         void create(UnitDraft draft, String text, boolean startNow, Consumer<String> done);
     }
 
-    private static final int[] WAITS = {1, 5, 10, 30};
-    private static final String[][] POLICIES = {{"no", "stay down"}, {"on-failure", "on failure"},
-        {"always", "always"}};
+    private enum Start { BOOT, NOW }
 
-    private final TextField name = new TextField();
-    private final TextField description = new TextField();
-    private final TextField command = new TextField();
-    private final TextField arguments = new TextField();
-    private final TextField directory = new TextField();
-    private final TextField user = new TextField();
+    private static final String OTHER = "\u0000other";
+
+    private final RestartFlow flow = new RestartFlow();
+    private final Field command = Field.text(t("program"), "/opt/backup/run.sh", "");
+    private final Field arguments = Field.text(t("arguments"), "--full", "");
+    private final Field directory = Field.text(t("folder"), "/opt/backup", "");
+    private final Field name = Field.text(t("name"), "backup", "");
+    private final Field description = Field.text(t("what for"), "", "");
+    private final Field user = Field.text(null, "www-data", "");
     private final TextArea file = new TextArea();
-    private final Label fileKey = new Label();
-    private final Label problem = new Label();
-    private final Label interpreterHint = new Label();
+    private final VBox fileBox;
     private final Button interpreter = ServicesScope.action("", null);
-    private final Button rebuild = ServicesScope.action("build it from the choices again", null);
-    private final Button create = new Button("create it");
-    private final List<Button> policyChips = new ArrayList<>();
-    private final List<Button> waitChips = new ArrayList<>();
-    private final List<Button> userChips = new ArrayList<>();
-    private final Button bootChip = chip("start it at every boot");
-    private final Button nowChip = chip("start it now");
-    private final FlowPane waitRow = new FlowPane(8, 6);
+    private final Button regenerate = ServicesScope.action(t("write it again"), null);
+    private final VBox waitSection;
+    private String account = "";
     private String policy = "on-failure";
     private int wait = 5;
     private boolean atBoot = true;
@@ -71,244 +61,177 @@ final class NewServiceCard extends VBox {
     /** True once the file was edited by hand: the choices no longer write over it. */
     private boolean edited;
     private boolean writing;
+    private String guessed = "";
 
-    NewServiceCard(String account, Picker picker, Runnable onClose, Creator creator) {
-        getStyleClass().addAll("float-card", "redis-help");
-        setSpacing(16);
-        setPadding(new Insets(22, 28, 20, 26));
-        setPrefWidth(1040);
-        setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+    NewServiceCard(String login, Picker picker, Runnable onClose, Creator creator) {
+        super(Glyph.Kind.PULSE, CYAN, t("new service"), "", onClose);
+        setPrefWidth(760);
+        pin(flow);
 
-        Label title = new Label("new service");
-        title.getStyleClass().add("fetch-host");
-        Label under = new Label("systemd starts it, starts it again when it falls, and after every reboot");
-        under.getStyleClass().add("home-muted");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = ServicesScope.action("close", event -> onClose.run());
-        HBox top = new HBox(14, title, under, spacer, close);
-        top.setAlignment(Pos.BASELINE_LEFT);
-
-        for (TextField field : List.of(name, description, command, arguments, directory, user)) {
-            field.getStyleClass().add("card-field");
-            field.textProperty().addListener((observable, before, now) -> update());
+        for (Field field : List.of(command, arguments, directory, name, description, user)) {
+            field.input().textProperty().addListener((observable, before, now) -> update());
         }
-        name.setPromptText("backup");
-        description.setPromptText("what it is for, in a line");
-        command.setPromptText("/opt/backup/run.sh");
-        arguments.setPromptText("its arguments, if any");
-        directory.setPromptText("/opt/backup, or empty");
-        user.setPromptText("other user");
-        user.setPrefColumnCount(10);
-        command.textProperty().addListener((observable, before, now) -> {
-            if (name.getText().isBlank() || name.getText().equals(guessName(before))) {
-                name.setText(guessName(now));
+        command.input().textProperty().addListener((observable, before, now) -> {
+            if (name.text().isBlank() || name.text().equals(guessed)) {
+                guessed = guessName(now);
+                name.input().setText(guessed);
             }
         });
-
-        Button browseCommand = ServicesScope.action("browse", event -> {
-            if (picker != null) {
-                picker.pick(PathKind.PROGRAM, folderOf(command.getText()), chosen -> {
-                    command.setText(chosen);
-                    if (directory.getText().isBlank()) {
-                        directory.setText(folderOf(chosen));
-                    }
-                });
-            }
-        });
-        Button browseFolder = ServicesScope.action("browse", event -> {
-            if (picker != null) {
-                picker.pick(PathKind.FOLDER, directory.getText().isBlank() ? folderOf(command.getText())
-                        : directory.getText().strip(), directory::setText);
-            }
-        });
-        browseCommand.setDisable(picker == null);
-        browseFolder.setDisable(picker == null);
-
         interpreter.getStyleClass().add("apps-lit");
         interpreter.setOnAction(event -> splitInterpreter());
-        interpreterHint.getStyleClass().add("home-muted");
-        interpreterHint.setWrapText(true);
-        interpreterHint.setMinHeight(Region.USE_PREF_SIZE);
-        HBox interpreterRow = new HBox(10, interpreterHint, interpreter);
-        interpreterRow.setAlignment(Pos.CENTER_LEFT);
-        interpreterRow.managedProperty().bind(interpreterRow.visibleProperty());
-        interpreterRow.visibleProperty().bind(interpreter.visibleProperty());
+        Button browseProgram = smallQuiet(t("browse"), () -> picker.pick(PathKind.PROGRAM, folderOf(command.text()),
+                chosen -> {
+                    command.input().setText(chosen);
+                    if (directory.text().isBlank()) {
+                        directory.input().setText(folderOf(chosen));
+                    }
+                }));
+        Button browseFolder = smallQuiet(t("browse"), () -> picker.pick(PathKind.FOLDER, directory.text().isBlank()
+                ? folderOf(command.text()) : directory.text().strip(), directory.input()::setText));
+        browseProgram.setDisable(picker == null);
+        browseFolder.setDisable(picker == null);
+        browseProgram.setMinHeight(35);
+        browseFolder.setMinHeight(35);
+        section(t("what it runs"), new VBox(10, pair(withButton(command, browseProgram), arguments), interpreter,
+                pair(withButton(directory, browseFolder), name), description));
 
-        FlowPane userRow = new FlowPane(8, 6);
-        userRow.setAlignment(Pos.CENTER_LEFT);
-        userRow.getChildren().add(userChip("root", ""));
-        if (account != null && !account.isBlank() && !account.equals("root")) {
-            userRow.getChildren().add(userChip(account, account));
+        List<Option<String>> accounts = new ArrayList<>();
+        accounts.add(new Option<>("", Glyph.Kind.SHIELD, "root", null, AMBER));
+        if (login != null && !login.isBlank() && !login.equals("root")) {
+            accounts.add(new Option<>(login, Glyph.Kind.USER, login, null, CYAN));
         }
-        userRow.getChildren().add(user);
-
-        FlowPane policyRow = new FlowPane(8, 6);
-        for (String[] choice : POLICIES) {
-            Button chip = chip(choice[1]);
-            chip.setUserData(choice[0]);
-            chip.setOnAction(event -> {
-                policy = choice[0];
-                update();
-            });
-            policyChips.add(chip);
-            policyRow.getChildren().add(chip);
-        }
-        Label after = new Label("after");
-        after.getStyleClass().add("home-muted");
-        waitRow.getChildren().add(after);
-        for (int seconds : WAITS) {
-            Button chip = chip(seconds + "s");
-            chip.setUserData(seconds);
-            chip.setOnAction(event -> {
-                wait = seconds;
-                update();
-            });
-            waitChips.add(chip);
-            waitRow.getChildren().add(chip);
-        }
-        bootChip.setOnAction(event -> {
-            atBoot = !atBoot;
-            update();
-        });
-        nowChip.setOnAction(event -> {
-            startNow = !startNow;
-            update();
-        });
-
-        HBox.setHgrow(command, Priority.ALWAYS);
-        HBox commandRow = new HBox(14, command, browseCommand);
-        commandRow.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(directory, Priority.ALWAYS);
-        HBox folderRow = new HBox(14, directory, browseFolder);
-        folderRow.setAlignment(Pos.CENTER_LEFT);
-
-        GridPane form = new GridPane();
-        form.setHgap(18);
-        form.setVgap(12);
-        form.addRow(0, key("name"), new VBox(4, name, hint(".service is added to it")));
-        form.addRow(1, key("for"), description);
-        form.addRow(2, key("runs"), new VBox(6, commandRow, interpreterRow));
-        form.addRow(3, key("with"), arguments);
-        form.addRow(4, key("in"), folderRow);
-        form.addRow(5, key("as"), new VBox(4, userRow, hint("root when nothing is chosen")));
-        form.addRow(6, key("dies"), new VBox(6, policyRow, waitRow));
-        form.addRow(7, key("starts"), new HBox(8, bootChip, nowChip));
-        form.getChildren().forEach(node -> {
-            if (GridPane.getColumnIndex(node) == 0) {
-                GridPane.setValignment(node, VPos.TOP);
+        accounts.add(new Option<>(OTHER, Glyph.Kind.PLUS, t("another"), null, GREY));
+        user.setMaxWidth(220);
+        Parts.show(user, false);
+        Choice<String> who = new Choice<>(accounts, "", value -> {
+            account = value;
+            Parts.show(user, value.equals(OTHER));
+            if (value.equals(OTHER)) {
+                user.input().requestFocus();
             }
-            GridPane.setHgrow(node, GridPane.getColumnIndex(node) == 1 ? Priority.ALWAYS : Priority.NEVER);
+            update();
         });
-        form.setPrefWidth(500);
-        form.setMinWidth(440);
+        who.setPrefWrapLength(360);
+        VBox asWho = section(t("as"), new VBox(8, who, user));
 
-        fileKey.getStyleClass().add("fetch-key");
-        file.getStyleClass().add("redis-diagnostic-output");
+        Toggles<Start> starts = new Toggles<>(List.of(
+                new Option<>(Start.BOOT, Glyph.Kind.RESTART, t("at boot"), null, GREEN),
+                new Option<>(Start.NOW, Glyph.Kind.PULSE, t("now"), null, GREEN)), List.of(Start.BOOT, Start.NOW),
+                (start, on) -> {
+                    if (start == Start.BOOT) {
+                        atBoot = on;
+                    } else {
+                        startNow = on;
+                    }
+                    update();
+                });
+        starts.setPrefWrapLength(300);
+        VBox whenItStarts = section(t("it starts"), starts);
+        body().getChildren().removeAll(asWho, whenItStarts);
+        add(new HBox(28, asWho, whenItStarts));
+        section(t("if it dies"), new Choice<>(SettingsCard.policyOptions(), policy, value -> {
+            policy = value;
+            update();
+        }));
+        waitSection = section(t("wait before it comes back"), new Choice<>(SettingsCard.waitOptions(), wait, value -> {
+            wait = value;
+            update();
+        }));
+
+        file.getStyleClass().add("kfield");
         file.setWrapText(false);
-        file.setPrefRowCount(19);
-        file.setPrefColumnCount(46);
+        file.setPrefRowCount(16);
         file.setOnKeyTyped(event -> {
             if (!writing) {
                 edited = true;
-                rebuild.setVisible(true);
+                Parts.show(regenerate, true);
                 update();
             }
         });
-        rebuild.setVisible(false);
-        rebuild.managedProperty().bind(rebuild.visibleProperty());
-        rebuild.setOnAction(event -> {
+        Parts.show(regenerate, false);
+        regenerate.setOnAction(event -> {
             edited = false;
-            rebuild.setVisible(false);
+            Parts.show(regenerate, false);
             update();
         });
-        VBox.setVgrow(file, Priority.ALWAYS);
-        Label sent = hint("this text is what is written, as it is");
-        VBox right = new VBox(8, fileKey, file, new HBox(14, sent, rebuild));
-        HBox.setHgrow(right, Priority.ALWAYS);
+        fileBox = new VBox(8, file, regenerate);
+        Parts.show(fileBox, false);
+        Button show = ServicesScope.action(t("show the file"), null);
+        show.setOnAction(event -> {
+            boolean shown = !fileBox.isVisible();
+            Parts.show(fileBox, shown);
+            show.setText(shown ? t("hide the file") : t("show the file"));
+        });
+        add(new VBox(10, show, fileBox));
 
-        HBox body = new HBox(28, form, right);
-
-        problem.getStyleClass().add("card-problem");
-        problem.setWrapText(true);
-        problem.setMinHeight(Region.USE_PREF_SIZE);
-        problem.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(problem, Priority.ALWAYS);
-        create.getStyleClass().addAll("primary-button", "compact-button");
-        create.setMinWidth(Region.USE_PREF_SIZE);
-        create.setOnAction(event -> {
+        secondary(t("cancel"), onClose);
+        primary(t("create"), () -> {
             UnitDraft draft = draft();
             if (!draft.ready() || creator == null) {
                 return;
             }
-            create.setDisable(true);
-            create.setText("writing…");
+            say(Tone.WORKING, t("creating"));
             creator.create(draft, file.getText(), startNow, trouble -> {
-                create.setText("create it");
-                create.setDisable(false);
                 if (trouble != null) {
-                    problem.setText(trouble);
+                    say(Tone.PROBLEM, trouble);
+                } else {
+                    say(Tone.DONE, t("done"));
                 }
             });
         });
-        Button cancel = ServicesScope.action("cancel", event -> onClose.run());
-        HBox buttons = new HBox(16, problem, cancel, create);
-        buttons.setAlignment(Pos.CENTER_RIGHT);
-
-        setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ESCAPE) {
-                onClose.run();
-                event.consume();
-            }
-        });
-        getChildren().addAll(top, body, buttons);
         update();
+    }
+
+    private static HBox pair(Node left, Node right) {
+        HBox row = new HBox(12, left, right);
+        HBox.setHgrow(left, Priority.ALWAYS);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        ((javafx.scene.layout.Region) left).setPrefWidth(340);
+        ((javafx.scene.layout.Region) right).setPrefWidth(340);
+        return row;
+    }
+
+    private static HBox withButton(Field field, Button button) {
+        HBox.setHgrow(field, Priority.ALWAYS);
+        HBox row = new HBox(8, field, button);
+        row.setAlignment(Pos.BOTTOM_LEFT);
+        return row;
     }
 
     /** Only for the previews: the card as somebody filled it. */
     void fillForPreview(String path, String folder) {
-        command.setText(path);
-        directory.setText(folder);
-        description.setText("nightly copy of the database to the backup disk");
+        command.input().setText(path);
+        directory.input().setText(folder);
         update();
     }
 
     private UnitDraft draft() {
-        return new UnitDraft(name.getText(), description.getText(), command.getText(), arguments.getText(),
-                directory.getText(), user.getText(), policy, wait, atBoot);
+        return new UnitDraft(name.text(), description.text(), command.text(), arguments.text(), directory.text(),
+                account.equals(OTHER) ? user.text() : account, policy, wait, atBoot);
     }
 
-    /** Everything that follows from the choices: the chips lit, the file written, what is still missing. */
+    /** Everything that follows from the choices: the drawing, the file, what is still missing. */
     private void update() {
         UnitDraft draft = draft();
-        for (Button chip : policyChips) {
-            light(chip, chip.getUserData().equals(policy));
-        }
-        for (Button chip : waitChips) {
-            light(chip, chip.getUserData().equals(wait));
-        }
-        for (Button chip : userChips) {
-            light(chip, chip.getUserData().equals(user.getText().strip()));
-        }
-        waitRow.setVisible(!policy.equals("no"));
-        waitRow.setManaged(!policy.equals("no"));
-        light(bootChip, atBoot);
-        light(nowChip, startNow);
-        fileKey.setText("writes /etc/systemd/system/" + (draft.name().isEmpty() ? "…" : draft.unitName()));
+        Parts.show(waitSection, !policy.equals("no"));
         if (!edited) {
             writing = true;
             file.setText(draft.text());
             writing = false;
         }
-        String[] guess = interpreterFor(command.getText().strip());
-        interpreter.setVisible(guess != null);
+        String[] guess = interpreterFor(command.text().strip());
+        Parts.show(interpreter, guess != null);
         if (guess != null) {
-            interpreter.setText("run it with " + guess[0]);
-            interpreterHint.setText("a script runs on its own only with its #! line and the x right.");
+            interpreter.setText(t("run it with {0}", guess[0]));
         }
+        String who = draft.user().isEmpty() ? "root" : draft.user();
+        flow.show(draft.name(), draft.workingDirectory().isEmpty() ? who : who + "  ·  " + draft.workingDirectory(),
+                atBoot, startNow, policy, wait);
         List<String> problems = draft.problems();
-        problem.setText(problems.isEmpty() ? "" : problems.get(0));
-        create.setDisable(!problems.isEmpty());
+        if (primaryButton() != null) {
+            primaryButton().setDisable(!problems.isEmpty() || (account.equals(OTHER) && user.text().isBlank()));
+        }
+        say(Tone.NOTE, problems.isEmpty() ? "" : t("missing: {0}", problems.get(0)));
     }
 
     /**
@@ -316,14 +239,16 @@ final class NewServiceCard extends VBox {
      * where Node or Python is on this server, so the usual place is offered and shown, never hidden.
      */
     private void splitInterpreter() {
-        String script = command.getText().strip();
+        String script = command.text().strip();
         String[] guess = interpreterFor(script);
         if (guess == null) {
             return;
         }
-        String rest = arguments.getText().strip();
-        arguments.setText(script + (rest.isEmpty() ? "" : " " + rest));
-        command.setText(guess[1]);
+        String rest = arguments.text().strip();
+        arguments.input().setText(script + (rest.isEmpty() ? "" : " " + rest));
+        String kept = name.text();
+        command.input().setText(guess[1]);
+        name.input().setText(kept);
     }
 
     /** The program a script of this ending is run with, and where it usually is; null for anything else. */
@@ -354,6 +279,9 @@ final class NewServiceCard extends VBox {
             return "";
         }
         String[] parts = trimmed.split("/");
+        if (parts.length == 0) {
+            return "";
+        }
         String last = parts[parts.length - 1];
         int dot = last.lastIndexOf('.');
         String base = dot > 0 ? last.substring(0, dot) : last;
@@ -369,44 +297,5 @@ final class NewServiceCard extends VBox {
         String trimmed = path == null ? "" : path.strip();
         int slash = trimmed.lastIndexOf('/');
         return trimmed.startsWith("/") && slash > 0 ? trimmed.substring(0, slash) : null;
-    }
-
-    private Button userChip(String text, String value) {
-        Button chip = chip(text);
-        chip.setUserData(value);
-        chip.setOnAction(event -> user.setText(value));
-        userChips.add(chip);
-        return chip;
-    }
-
-    private static void light(Button chip, boolean on) {
-        chip.getStyleClass().remove("service-chip-active");
-        if (on) {
-            chip.getStyleClass().add("service-chip-active");
-        }
-    }
-
-    private static Button chip(String text) {
-        Button chip = new Button(text);
-        chip.getStyleClass().add("service-chip");
-        chip.setFocusTraversable(false);
-        chip.setMinWidth(Region.USE_PREF_SIZE);
-        return chip;
-    }
-
-    private static Label hint(String text) {
-        Label hint = new Label(text);
-        hint.getStyleClass().add("home-muted");
-        hint.setWrapText(true);
-        hint.setMinHeight(Region.USE_PREF_SIZE);
-        return hint;
-    }
-
-    private static Label key(String text) {
-        Label key = new Label(text);
-        key.getStyleClass().add("fetch-key");
-        key.setMinWidth(54);
-        key.setPadding(new Insets(5, 0, 0, 0));
-        return key;
     }
 }

@@ -1,5 +1,7 @@
 package com.kubo.ui.redis;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.redis.RedisKey;
 import com.kubo.model.redis.RedisType;
 import javafx.collections.FXCollections;
@@ -41,7 +43,7 @@ final class RedisKeyList extends VBox {
     private final TextField filterField = new TextField();
     private final ListView<RedisKey> list = new ListView<>();
     private final ObservableList<RedisKey> shown = FXCollections.observableArrayList();
-    private final Label empty = label("no key of this kind matches", "home-muted");
+    private final Label empty = label(t("no key of this kind matches"), "home-muted");
 
     private List<RedisKey> source = List.of();
     private RedisType type = RedisType.STRING;
@@ -64,7 +66,7 @@ final class RedisKeyList extends VBox {
         head.setAlignment(Pos.CENTER_LEFT);
 
         filterField.getStyleClass().add("card-field");
-        filterField.setPromptText("filter these keys");
+        filterField.setPromptText(t("filter these keys"));
         filterField.textProperty().addListener((observable, before, value) -> refilter());
 
         list.setItems(shown);
@@ -101,7 +103,7 @@ final class RedisKeyList extends VBox {
     void show(RedisType type, List<RedisKey> keys) {
         this.type = type;
         this.source = List.copyOf(keys);
-        heading.setText(type == null ? "all" : RedisTrack.title(type, keys));
+        heading.setText(type == null ? t("all") : RedisTrack.title(type, keys));
         heading.setStyle(type == null ? "" : "-fx-text-fill: " + RedisPalette.web(RedisPalette.color(type)) + ";");
         refilter();
     }

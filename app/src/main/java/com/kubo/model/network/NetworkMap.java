@@ -48,6 +48,20 @@ public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> e
         return new NetworkMap(Firewall.absent(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
+    /**
+     * What the server listens on, counted the one way every part of the screen counts it: a port, its protocol and
+     * the program holding it, at one reach. IPv4 and IPv6 of the same socket are one; TCP and UDP on 53 are two, and
+     * so is a port bound to loopback and to a Docker bridge, because those are two different ways in.
+     */
+    public List<Endpoint> listening() {
+        java.util.Map<String, Endpoint> ways = new java.util.LinkedHashMap<>();
+        for (Endpoint endpoint : endpoints) {
+            ways.putIfAbsent(endpoint.reach() + "|" + endpoint.port() + "|" + endpoint.socket().protocol() + "|"
+                    + endpoint.owner().label(), endpoint);
+        }
+        return List.copyOf(ways.values());
+    }
+
     /** Connections that came off the internet, which is the list worth reading first during an incident. */
     public List<Connection> fromTheInternet() {
         return connections.stream().filter(Connection::fromTheInternet).toList();

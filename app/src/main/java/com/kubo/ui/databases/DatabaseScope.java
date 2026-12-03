@@ -105,12 +105,8 @@ public final class DatabaseScope extends ScreenFrame {
 
         tabs.setAlignment(Pos.CENTER_LEFT);
         Button reread = action("re-read", this::start);
-        Button help = action("?", () -> showOverlay(help()));
-        addActions(tabs, separator(), reread, help);
+        addActions(tabs, separator(), reread);
 
-        connectionsStat.setTip("every connection to this server: click to show them all");
-        activeStat.setTip("connections running a query right now");
-        stuckStat.setTip("connections holding a transaction open while doing nothing: they block other writes");
         stats = new HBox(10, databasesStat, diskStat, connectionsStat, activeStat, stuckStat);
 
         showSystem.getStyleClass().add("kfilter");
@@ -157,7 +153,7 @@ public final class DatabaseScope extends ScreenFrame {
             } catch (RuntimeException failed) {
                 Platform.runLater(() -> {
                     end();
-                    notice("the search did not work: " + failed.getMessage(), true);
+                    notice("search failed: " + failed.getMessage(), true);
                 });
                 return;
             }
@@ -169,9 +165,13 @@ public final class DatabaseScope extends ScreenFrame {
                 searched = true;
                 instances = found.instances();
                 dockerHidden = found.dockerHidden();
-                Db.Instance keep = instance != null && instances.contains(instance) ? instance
+                Db.Instance wantedOne = instances.stream().filter(one -> one.container().equals(wanted)).findFirst()
+                        .orElse(null);
+                Db.Instance keep = wantedOne != null ? wantedOne
+                        : instance != null && instances.contains(instance) ? instance
                         : instances.isEmpty() ? null
                         : instances.get(0);
+                wanted = "";
                 drawTabs();
                 pick(keep);
                 if (!poll.getStatus().equals(javafx.animation.Animation.Status.RUNNING)) {
@@ -180,6 +180,19 @@ public final class DatabaseScope extends ScreenFrame {
             });
         });
     }
+
+    /** The database in this container is the one to show, now if it was found already, else once it is. */
+    public void prefer(String container) {
+        Db.Instance found = instances.stream().filter(one -> one.container().equals(container)).findFirst()
+                .orElse(null);
+        if (found != null) {
+            pick(found);
+        } else {
+            wanted = container;
+        }
+    }
+
+    private String wanted = "";
 
     /** Root changed: what can be read changed with it. */
     public void rootChanged() {
@@ -297,8 +310,7 @@ public final class DatabaseScope extends ScreenFrame {
 
     private void endSession(Db.Session session) {
         ConfirmCard card = new ConfirmCard("end connection " + session.id() + "?",
-                "what it has not committed is rolled back, and " + (session.user().isEmpty() ? "its program"
-                        : session.user()) + " has to connect again.", null, "end it", true, done ->
+                "uncommitted work is rolled back", null, "end it", true, done ->
                 worker.execute(() -> {
                     String trouble;
                     try {
@@ -344,22 +356,18 @@ public final class DatabaseScope extends ScreenFrame {
         Parts.show(tiles, !nothing && !locked && !failed);
         Parts.show(stats, !nothing && !locked && !failed);
         if (nothing) {
-            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.BOX, KuboCard.CYAN, "no database found",
-                    "kubo looked for postgresql and mysql or mariadb running on the host and in docker containers.",
+            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.BOX, KuboCard.CYAN, "no database found", "",
                     KuboCard.small("add one", hands::software)));
         } else if (locked) {
-            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.LOCK, KuboCard.AMBER, "reading "
-                            + instance.engine().word() + " needs root",
-                    instance.docker() ? "docker answers to root only on this server. turn root on with the button "
-                            + "at the top right." : "kubo asks it as its own administrator, which takes root. turn "
-                            + "root on with the button at the top right: no database password is ever asked for."));
+            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.LOCK, KuboCard.AMBER, instance.engine().word()
+                    + " needs root", "", askRoot()));
         } else if (failed) {
             emptyBox.getChildren().add(Parts.empty(Glyph.Kind.CROSS, KuboCard.RED, instance.label()
                     + " did not answer", Parts.lower(problem)));
         }
         if (dockerHidden && !locked) {
-            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.LOCK, KuboCard.GREY, "containers not searched",
-                    "docker answers to root only here: with root on, kubo looks inside docker too."));
+            emptyBox.getChildren().add(Parts.empty(Glyph.Kind.LOCK, KuboCard.GREY, "containers need root", "",
+                    askRoot()));
         }
         drawStats();
         drawDatabases();
@@ -443,7 +451,7 @@ public final class DatabaseScope extends ScreenFrame {
             databasesBox.getChildren().add(row);
         }
         if (shown.isEmpty()) {
-            databasesBox.getChildren().add(Parts.muted("only the server's own databases are here"));
+            databasesBox.getChildren().add(Parts.muted("none"));
         }
     }
 
@@ -452,7 +460,6 @@ public final class DatabaseScope extends ScreenFrame {
         tablesTile.setTitle(database == null ? "tables" : "tables  ·  " + database);
         if (database == null) {
             tablesTile.setTag("");
-            tablesBox.getChildren().add(Parts.muted("pick a database to see what takes its room"));
             return;
         }
         if (tablesLoading) {
@@ -546,12 +553,8 @@ public final class DatabaseScope extends ScreenFrame {
         if (!overview.slowAvailable()) {
             slowTile.setTag("off");
             boolean postgres = instance.engine() == Db.Engine.POSTGRES;
-            slowBox.getChildren().add(Parts.headline(Glyph.Kind.EYE, KuboCard.GREY, "the server keeps no statistics "
-                    + "on its queries"));
-            slowBox.getChildren().add(KuboCard.line(postgres
-                    ? "turn pg_stat_statements on: add it to shared_preload_libraries in postgresql.conf, restart "
-                    + "postgres, then run create extension pg_stat_statements in the postgres database."
-                    : "turn performance_schema on in the server's settings and restart it."));
+            slowBox.getChildren().add(Parts.headline(Glyph.Kind.EYE, KuboCard.GREY, "no query statistics"));
+            slowBox.getChildren().add(KuboCard.mono(postgres ? "pg_stat_statements" : "performance_schema"));
             slowBox.getChildren().add(slowRunning());
             return;
         }
@@ -591,7 +594,7 @@ public final class DatabaseScope extends ScreenFrame {
             return box;
         }
         box.getChildren().add(Parts.rule());
-        box.getChildren().add(Parts.quiet("running the longest right now"));
+        box.getChildren().add(Parts.quiet("longest running"));
         for (Db.Session session : running) {
             Label query = new Label(session.query());
             query.getStyleClass().add("mono");
@@ -659,24 +662,6 @@ public final class DatabaseScope extends ScreenFrame {
     private static String millis(long ms) {
         return ms >= 60_000 ? Parts.duration(ms / 1000) : ms >= 1000 ? String.format(Locale.ROOT, "%.1f s",
                 ms / 1000.0) : ms + " ms";
-    }
-
-    private KuboCard help() {
-        KuboCard card = new KuboCard(Glyph.Kind.BOX, KuboCard.CYAN, "reading the databases",
-                "what kubo asks, and how", this::hideOverlay);
-        card.setPrefWidth(600);
-        card.section("how kubo gets in", null, KuboCard.line("on the host, postgres is asked as its own postgres "
-                + "account and mysql as root over its socket: both need root on, and no database password is ever "
-                + "asked for. in a container, kubo uses the container's own settings, and the password never leaves "
-                + "it."));
-        card.section("what it reads", "every question is a fixed script, sent on standard input: it is not in the "
-                + "log.", KuboCard.line("the size of each database and its 40 largest tables, every connection "
-                + "and what it runs, and the queries the server spent the most time on. it changes nothing, except "
-                + "ending a connection when you ask."));
-        card.section("the colours", null, KuboCard.line("cyan runs a query now, amber holds a transaction open "
-                + "while doing nothing, grey waits for its program."));
-        card.primary("close", this::hideOverlay);
-        return card;
     }
 
     // Previews

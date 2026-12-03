@@ -268,13 +268,11 @@ public final class MediaPanel extends VBox {
         waiting(true);
 
         if (file.sizeBytes() > REFUSE_ABOVE) {
-            failed(file.name() + " is " + Format.bytes(file.sizeBytes())
-                    + ". It has to be copied here before it can be played, and that is too much to copy.");
+            failed(file.name() + "  ·  " + Format.bytes(file.sizeBytes()) + "  ·  too large");
             return;
         }
         if (file.sizeBytes() > ASK_ABOVE) {
-            state.setText(file.name() + " is " + Format.bytes(file.sizeBytes())
-                    + ". It has to be copied to this computer before it can be played.");
+            state.setText(file.name() + "  ·  " + Format.bytes(file.sizeBytes()));
             progress.setVisible(false);
             progressText.setText("");
             cancel.setVisible(false);
@@ -315,7 +313,7 @@ public final class MediaPanel extends VBox {
                     return;
                 }
                 if (done.saved() == null) {
-                    failed(done.problem() == null ? "The file could not be copied." : done.problem());
+                    failed(done.problem() == null ? "Copy failed." : done.problem());
                     return;
                 }
                 fetched = done.saved();
@@ -339,7 +337,7 @@ public final class MediaPanel extends VBox {
         if (kind == MediaKind.IMAGE) {
             Image image = new Image(local.toUri().toString(), false);
             if (image.isError()) {
-                failed("This file is named like a picture but is not one Kubo can read.");
+                failed("Unreadable picture.");
                 return;
             }
             picture.setImage(image);
@@ -424,9 +422,7 @@ public final class MediaPanel extends VBox {
      * almost certainly plays this one.
      */
     private void cannotDecode() {
-        failed("This file arrived whole, and Kubo cannot decode what is inside it. Kubo plays H.264 in MP4, "
-                + "AAC, MP3, WAV and AIFF, which is all JavaFX carries a decoder for. Your computer very "
-                + "likely plays this file already.");
+        failed("Format not supported here.");
         if (fetched != null) {
             outside.setVisible(true);
             outside.setManaged(true);
@@ -451,10 +447,10 @@ public final class MediaPanel extends VBox {
                     : Path.of(System.getProperty("user.home"));
             Path kept = folder.resolve(name.getText());
             Files.copy(copy, kept, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            state.setText("Saved to " + kept + " and handed to this computer's own player.");
+            state.setText("Saved to " + kept);
             java.awt.Desktop.getDesktop().open(kept.toFile());
         } catch (IOException | RuntimeException cannot) {
-            state.setText("Kubo could not hand the file over: " + cannot.getMessage());
+            state.setText("Failed: " + cannot.getMessage());
             outside.setDisable(false);
         }
     }

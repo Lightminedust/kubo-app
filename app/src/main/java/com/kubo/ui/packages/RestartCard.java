@@ -48,7 +48,7 @@ final class RestartCard extends KuboCard {
 
         /** Reboots the whole machine, which is the only thing that changes a running kernel. */
         default void reboot(Consumer<String> done) {
-            done.accept(t("this screen was opened without a way to reboot"));
+            done.accept(t("not available"));
         }
     }
 
@@ -67,12 +67,9 @@ final class RestartCard extends KuboCard {
         setPrefWidth(720);
 
         if (!needs.available()) {
-            add(new VBox(10, locked(t("needrestart is not here"), t("needrestart is what answers this. without it kubo can "
-                    + "only repeat what the system says, which is that a restart is due somewhere.")),
-                    line(t("the tools card can add it, or: apt-get install needrestart"))));
+            add(new VBox(10, locked(t("no needrestart"), null), mono("apt-get install needrestart")));
         } else if (needs.settled()) {
-            add(new HBox(10, Glyph.of(Glyph.Kind.CHECK, 16, GREEN), line(t("nothing runs on anything that was "
-                    + "replaced"))));
+            add(new HBox(10, Glyph.of(Glyph.Kind.CHECK, 16, GREEN), line(t("nothing to restart"))));
         }
 
         if (!needs.kernelNote().isEmpty()) {
@@ -87,13 +84,10 @@ final class RestartCard extends KuboCard {
             for (String unit : careful) {
                 list.getChildren().add(keep(new Row(unit)));
             }
-            section(t("one at a time  {0}", careful.size()), t("the machine, or your way into it, stands on each of these. "
-                    + "they are asked about one by one and never part of restart all."), list);
+            section(t("one at a time  {0}", careful.size()), list);
         }
         if (!ordinary.isEmpty()) {
-            section(t("restart these  {0}", ordinary.size()), t("each takes about a second and drops whatever that service "
-                    + "was doing at that instant. a library replaced on disk is still the old one in memory until "
-                    + "then."), grid(ordinary));
+            section(t("restart these  {0}", ordinary.size()), grid(ordinary));
             batch = primary(t("restart all {0}", ordinary.size()), () -> runBatch(ordinary));
         }
         if (!needs.sessions().isEmpty()) {
@@ -101,8 +95,7 @@ final class RestartCard extends KuboCard {
             for (String session : needs.sessions()) {
                 sessions.getChildren().add(pill(session, GREY));
             }
-            section(t("signed in sessions"), t("people's own sessions, in the same position. only they can end them; "
-                    + "yours is one of them if you read this over ssh."), sessions);
+            section(t("signed in sessions"), sessions);
         }
         countDown(0);
     }
@@ -119,8 +112,7 @@ final class RestartCard extends KuboCard {
             to.setStyle("-fx-text-fill: " + hex(GREEN) + ";");
             head.getChildren().addAll(mono(needs.running()), line("→"), to);
         }
-        VBox block = block(colour, head, line(needs.needsReboot() ? t("only a reboot runs the new one: no service "
-                + "restart can") : t("their interfaces match: a reboot can wait for a moment that suits you")));
+        VBox block = block(colour, head, line(needs.needsReboot() ? t("reboot needed") : t("no reboot needed")));
         if (needs.needsReboot()) {
             Button reboot = smallDanger(t("reboot the server"), this::askToReboot);
             rebootBox.setVisible(false);
@@ -138,7 +130,7 @@ final class RestartCard extends KuboCard {
         Button go = smallDanger(t("reboot it"), () -> {
             rebootBox.setVisible(false);
             rebootBox.setManaged(false);
-            say(Tone.WORKING, t("asking the server to reboot: the connection drops, that is what is meant to happen"));
+            say(Tone.WORKING, t("rebooting"));
             hands.reboot(trouble -> {
                 if (trouble != null) {
                     say(Tone.PROBLEM, trouble);
@@ -147,8 +139,7 @@ final class RestartCard extends KuboCard {
         });
         HBox row = new HBox(10, typedGuard(t("reboot"), go), go);
         row.setAlignment(Pos.BOTTOM_LEFT);
-        rebootBox.getChildren().setAll(line(t("every session ends, this one too, and whatever it serves stops until "
-                + "it is back")), row);
+        rebootBox.getChildren().setAll(line(t("every session ends")), row);
         rebootBox.getStyleClass().setAll("kdanger");
         rebootBox.setVisible(true);
         rebootBox.setManaged(true);
@@ -182,7 +173,7 @@ final class RestartCard extends KuboCard {
     private void runBatch(List<String> units) {
         batch.setDisable(true);
         Deque<String> queue = new ArrayDeque<>(units);
-        say(Tone.WORKING, t("restarting {0}, one after another", units.size()));
+        say(Tone.WORKING, t("restarting {0}", units.size()));
         next(queue, units.size(), 0);
     }
 
@@ -192,7 +183,7 @@ final class RestartCard extends KuboCard {
             if (failed == 0) {
                 say(Tone.DONE, t("all {0} restarted", total));
             } else {
-                say(Tone.PROBLEM, t("{0} restarted, {1} refused: their rows say which", total - failed, failed));
+                say(Tone.PROBLEM, t("{0} restarted, {1} failed", total - failed, failed));
             }
             batch.setDisable(false);
             return;
@@ -219,12 +210,11 @@ final class RestartCard extends KuboCard {
             parts.add(left == 0 ? t("all restarted") : (left == 1 ? t("1 service left") : t("{0} services left", left)));
         }
         if (needs.needsReboot()) {
-            parts.add(t("a new kernel waits for a reboot"));
+            parts.add(t("new kernel"));
         }
         if (!needs.available()) {
-            parts.add(t("needrestart would say which services"));
         }
-        setSubtitle(parts.isEmpty() ? t("nothing waits for a restart") : String.join("  ·  ", parts));
+        setSubtitle(String.join("  ·  ", parts));
     }
 
     /** One service, its risk, and its button. */

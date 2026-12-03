@@ -41,9 +41,8 @@ public final class NetworkWindow {
         // The same journal the screen shows once it is up, from the first instant, so the wait never changes
         // its look half way through.
         com.kubo.ui.Journal opening = new com.kubo.ui.Journal(command -> null);
-        opening.waitingFor("finding out how this account becomes root");
-        opening.start("reading", connection.target().username() + "@" + connection.target().host(),
-                "what listens, what the firewall allows, where nginx sends traffic");
+        opening.waitingFor("sudo");
+        opening.start("reading", connection.target().username() + "@" + connection.target().host());
         root.getChildren().add(opening);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();

@@ -41,6 +41,9 @@ public class KuboCard extends VBox {
     public enum Tone { WORKING, DONE, PROBLEM, NOTE }
 
     private final VBox body = new VBox(18);
+    /** A drawing held above the scrolling body, so it stays in sight while the questions under it scroll. */
+    private final VBox pinned = new VBox();
+    private final ScrollPane scroll;
     private final HBox footer = new HBox(14);
     private final HBox statusBox = new HBox(8);
     private final Pulse pulse = new Pulse();
@@ -102,12 +105,14 @@ public class KuboCard extends VBox {
         paintRule();
 
         body.setPadding(new Insets(18, 24, 8, 24));
-        ScrollPane scroll = new ScrollPane(body) {
+        scroll = new ScrollPane(body) {
             @Override
             protected double computePrefHeight(double width) {
                 double inner = getViewportBounds().getWidth();
                 double wanted = inner > 0 ? body.prefHeight(inner) : body.prefHeight(-1);
-                return Math.min(Math.ceil(wanted) + 2, 560);
+                // A pinned drawing takes its height from the scrolling part, so the card stays the same size.
+                double held = pinned.isManaged() ? pinned.prefHeight(-1) : 0;
+                return Math.min(Math.ceil(wanted) + 2, Math.max(240, 560 - held));
             }
         };
         scroll.setFitToWidth(true);
@@ -129,7 +134,11 @@ public class KuboCard extends VBox {
         footer.setPadding(new Insets(14, 22, 18, 24));
         footer.getStyleClass().add("kcard-footer");
 
-        getChildren().addAll(head, rule, scroll, footer);
+        pinned.setPadding(new Insets(18, 24, 0, 24));
+        pinned.setVisible(false);
+        pinned.setManaged(false);
+
+        getChildren().addAll(head, rule, pinned, scroll, footer);
         footer.getChildren().addListener((javafx.collections.ListChangeListener<Node>) change -> showFooter());
         showFooter();
         setOnKeyPressed(event -> {
@@ -204,6 +213,8 @@ public class KuboCard extends VBox {
             case DOWNLOAD -> "get";
             case BRANCH -> "git";
             case COMMIT -> "commit";
+            case MAIL -> "mail";
+            case POWER -> "boot";
         });
     }
 
@@ -259,22 +270,15 @@ public class KuboCard extends VBox {
 
     // Content
 
-    /** A section: a title of a few words, an i for what more there is to say, and what it asks. */
-    public VBox section(String name, String more, Node content) {
+    /** A section: a title of a few words, and what it asks. */
+    public VBox section(String name, Node content) {
         Label title = new Label(name);
         title.getStyleClass().add("ksection-title");
         HBox head = new HBox(8, title);
         head.setAlignment(Pos.CENTER_LEFT);
-        if (more != null && !more.isBlank()) {
-            head.getChildren().add(info(more));
-        }
         VBox section = new VBox(9, head, content);
         body.getChildren().add(section);
         return section;
-    }
-
-    public VBox section(String name, Node content) {
-        return section(name, null, content);
     }
 
     /** Anything else in the body, as it is. */
@@ -284,6 +288,33 @@ public class KuboCard extends VBox {
 
     public VBox body() {
         return body;
+    }
+
+    /**
+     * A drawing above every section: what the card is about, shown. It is pinned, not scrolled: a picture of what
+     * the answers below will do is no use once it has scrolled out of sight.
+     */
+    public void picture(Node picture) {
+        pin(picture);
+        setPrefWidth(Math.max(getPrefWidth(), 560));
+    }
+
+    /** The drawing held above the body, or null. */
+    public Node pinnedPicture() {
+        return pinned.getChildren().isEmpty() ? null : pinned.getChildren().get(0);
+    }
+
+    /** Holds a drawing above the scrolling body, in sight whatever is scrolled under it. */
+    public void pin(Node picture) {
+        pinned.getChildren().setAll(picture);
+        pinned.setVisible(true);
+        pinned.setManaged(true);
+    }
+
+    /** Takes the scrolling part away, for a card that is all in what it pins, or gives it back. */
+    public void showBody(boolean shown) {
+        scroll.setVisible(shown);
+        scroll.setManaged(shown);
     }
 
     /** Replaces everything in the body: for a card that turns into its next step. */
@@ -354,18 +385,6 @@ public class KuboCard extends VBox {
     }
 
     // Pieces
-
-    /** The little i: what more there is to say, under the pointer. */
-    public static Node info(String text) {
-        Label i = new Label("i");
-        i.getStyleClass().add("kinfo");
-        Tooltip tip = new Tooltip(text);
-        tip.setWrapText(true);
-        tip.setMaxWidth(360);
-        tip.setShowDelay(javafx.util.Duration.millis(150));
-        Tooltip.install(i, tip);
-        return i;
-    }
 
     /** Something that cannot be done here, said in two words with a lock; the reason under the pointer. */
     public static Node locked(String words, String reason) {

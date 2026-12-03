@@ -22,18 +22,30 @@ public final class ConfirmCard extends KuboCard {
      */
     public ConfirmCard(String question, String consequence, String expected, String goLabel, boolean danger,
                        Consumer<Consumer<String>> onGo, Runnable onCancel) {
-        super(danger ? Glyph.Kind.TRASH : Glyph.Kind.CHECK, danger ? RED : CYAN, lower(question), "", onCancel);
+        this(danger ? Glyph.Kind.TRASH : Glyph.Kind.CHECK, question, consequence, expected, goLabel, danger, onGo,
+                onCancel);
+    }
+
+    /**
+     * The same, with the sign that says what it is about: a lock for what closes a door, a shield for sudo. The
+     * bin is for what deletes.
+     */
+    public ConfirmCard(Glyph.Kind sign, String question, String consequence, String expected, String goLabel,
+                       boolean danger, Consumer<Consumer<String>> onGo, Runnable onCancel) {
+        super(sign, danger ? RED : CYAN, lower(question), "", onCancel);
         setPrefWidth(500);
-        Label words = line(lower(consequence));
-        if (danger) {
-            VBox box = new VBox(words);
-            box.getStyleClass().add("kdanger");
-            words.setStyle("-fx-text-fill: #e8b4be;");
-            add(box);
-        } else {
-            add(words);
+        if (consequence != null && !consequence.isBlank()) {
+            Label words = line(lower(consequence));
+            if (danger) {
+                VBox box = new VBox(words);
+                box.getStyleClass().add("kdanger");
+                words.setStyle("-fx-text-fill: #e8b4be;");
+                add(box);
+            } else {
+                add(words);
+            }
         }
-        secondary("cancel", onCancel);
+        secondary(com.kubo.i18n.Words.t("cancel"), onCancel);
         Button go = primary(lower(goLabel), () -> { });
         Field typed = null;
         if (expected != null) {
@@ -46,7 +58,7 @@ public final class ConfirmCard extends KuboCard {
             if (field != null) {
                 field.input().setDisable(true);
             }
-            say(Tone.WORKING, "sending it");
+            say(Tone.WORKING, com.kubo.i18n.Words.t("sending"));
             onGo.accept(trouble -> {
                 if (trouble != null) {
                     go.setDisable(false);
@@ -55,7 +67,7 @@ public final class ConfirmCard extends KuboCard {
                     }
                     say(Tone.PROBLEM, lower(trouble));
                 } else {
-                    say(Tone.DONE, "done");
+                    say(Tone.DONE, com.kubo.i18n.Words.t("done"));
                 }
             });
         });
@@ -71,7 +83,7 @@ public final class ConfirmCard extends KuboCard {
         KuboCard card = new KuboCard(Glyph.Kind.LOCK, AMBER, lower(title), "", onClose);
         card.setPrefWidth(480);
         card.add(line(lower(reason)));
-        card.primary("close", onClose);
+        card.primary(com.kubo.i18n.Words.t("close"), onClose);
         return card;
     }
 

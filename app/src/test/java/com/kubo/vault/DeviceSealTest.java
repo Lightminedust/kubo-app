@@ -59,12 +59,12 @@ class DeviceSealTest {
         DeviceSeal seal = seal(guard);
         Path file = home.resolve("sessions.json");
 
-        seal.write(file, "{\"host\": \"173.212.254.237\"}".getBytes(StandardCharsets.UTF_8));
+        seal.write(file, "{\"host\": \"203.0.113.10\"}".getBytes(StandardCharsets.UTF_8));
 
         assertTrue(Files.readString(home.resolve("device.key")).startsWith("guarded:"));
         assertTrue(sealedOnDisk(file));
         assertFalse(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1).contains("173.212"));
-        assertEquals("{\"host\": \"173.212.254.237\"}", new String(seal.read(file), StandardCharsets.UTF_8));
+        assertEquals("{\"host\": \"203.0.113.10\"}", new String(seal.read(file), StandardCharsets.UTF_8));
         assertNull(seal.read(home.resolve("missing.json")));
     }
 

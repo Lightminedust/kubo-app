@@ -39,8 +39,8 @@ class FirewallSwitchTest {
         Firewall.Lockout warning = on.ifSwitchedOff();
 
         assertTrue(warning.risky());
-        assertTrue(warning.reason().contains("Every port"), warning.reason());
-        assertTrue(warning.reason().contains("2 rules stay written down"), warning.reason());
+        assertTrue(warning.reason().contains("Every listening port"), warning.reason());
+        assertTrue(warning.reason().contains("2 rules kept"), warning.reason());
     }
 
     @Test
@@ -93,7 +93,7 @@ class FirewallSwitchTest {
         Firewall.Lockout warning = firewall(Firewall.State.INACTIVE, DENY_IN).ifSwitchedOn(22);
 
         assertTrue(warning.risky());
-        assertTrue(warning.reason().contains("cannot read the rules"), warning.reason());
+        assertTrue(warning.reason().contains("unreadable"), warning.reason());
     }
 
     @Test

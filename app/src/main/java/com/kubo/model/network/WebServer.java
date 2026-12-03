@@ -32,28 +32,23 @@ public record WebServer(Kind kind, boolean running) {
     public enum Kind {
 
         NGINX("Nginx", "/etc/nginx", "nginx -t",
-                "Kubo reads its sites, its rules and its logs, and can write new ones.",
+                "managed by Kubo",
                 "nginx"),
 
         APACHE("Apache", "/etc/apache2 or /etc/httpd", "apachectl configtest",
-                "The classic, and still what most existing production servers run. Its virtual hosts sit in "
-                        + "sites-available and are switched on with a2ensite, much as Nginx does it.",
+                "virtual hosts in sites-available",
                 "apache2", "httpd"),
 
         CADDY("Caddy", "/etc/caddy/Caddyfile", "caddy validate --config /etc/caddy/Caddyfile",
-                "Gets and renews its own HTTPS certificates, with no Certbot and no cron job behind it. One "
-                        + "Caddyfile holds every site rather than one file each.",
+                "automatic HTTPS",
                 "caddy"),
 
         TRAEFIK("Traefik", "/etc/traefik", "traefik healthcheck",
-                "Takes its routes from running containers rather than from a file, so a route appears when a "
-                        + "container starts. What it is doing right now is in DOCKER.SCOPE, on the containers "
-                        + "themselves.",
+                "routes from containers",
                 "traefik"),
 
         HAPROXY("HAProxy", "/etc/haproxy/haproxy.cfg", "haproxy -c -f /etc/haproxy/haproxy.cfg",
-                "A load balancer before it is a proxy: it spreads traffic over several machines and watches "
-                        + "which of them are still answering.",
+                "load balancer",
                 "haproxy");
 
         private final String label;
@@ -191,7 +186,6 @@ public record WebServer(Kind kind, boolean running) {
         List<String> names = servers.stream().map(WebServer::label).toList();
         String list = names.size() == 1 ? names.get(0)
                 : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
-        return "This machine serves the web with " + list + ", not Nginx. Kubo reads Nginx in full and only "
-                + "names the others, so it cannot show you these sites. Nothing here is broken.";
+        return "Served by " + list + ", not Nginx.";
     }
 }

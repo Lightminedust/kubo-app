@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://kubo.gemmi-e.com/</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/?lang=fr"/>
+  </url>
+  <url>
+    <loc>https://kubo.gemmi-e.com/llms.txt</loc>
+    <lastmod>2026-12-03</lastmod>
+  </url>
+</urlset>

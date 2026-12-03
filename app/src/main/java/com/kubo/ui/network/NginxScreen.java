@@ -211,12 +211,12 @@ final class NginxScreen extends BorderPane {
         Button test = bar("test", event -> {
             working.setText("nginx -t");
             working.setRunning(true);
-            hands.test(trouble -> report(trouble, "the configuration is valid, nothing was changed"));
+            hands.test(trouble -> report(trouble, "valid"));
         });
         Button reload = bar("test & reload", event -> {
             working.setText("nginx -t && systemctl reload nginx");
             working.setRunning(true);
-            hands.reload(trouble -> report(trouble, "valid, and nginx reloaded it without dropping a request"));
+            hands.reload(trouble -> report(trouble, "reloaded"));
         });
         // Every one of these sends nginx something. On a machine without it they would fail with a message
         // about a command that is not there, which explains nothing to the person reading it.
@@ -417,8 +417,7 @@ final class NginxScreen extends BorderPane {
             route.clear();
             routeTile.setTag("");
             routeEmpty.setText(order().isEmpty() && !servers.isEmpty() && !WebServer.hasNginx(servers)
-                    ? "nginx is not on this machine, so there is no route to draw"
-                    : "no site was read. reading /etc/nginx may need root: turn root on in the bar");
+                    ? "no nginx" : "no site read");
             routeEmpty.setVisible(true);
             return;
         }
@@ -464,8 +463,7 @@ final class NginxScreen extends BorderPane {
             }
         }
         String note = blocks.isEmpty()
-                ? "no server block was read from this file. with root on, kubo reads it the way nginx does"
-                : "every request is sent on to the secure address";
+                ? "no server block read" : "redirects to https";
         route.show(graph.build(on, broken, note));
     }
 
@@ -542,7 +540,7 @@ final class NginxScreen extends BorderPane {
         if (!block.root().isEmpty()) {
             return folder(graph, from, block.root());
         }
-        return end(graph, from, SiteRoute.Kind.ANSWER, "nothing named", "the block sends it nowhere");
+        return end(graph, from, SiteRoute.Kind.ANSWER, "nothing named", "");
     }
 
     /** One location, followed as far as Kubo can follow it. */
@@ -894,7 +892,7 @@ final class NginxScreen extends BorderPane {
     private void showLog(String text) {
         logLines.getChildren().clear();
         if (text == null || text.isBlank()) {
-            logLines.getChildren().add(muted("nothing yet, or the log needs root"));
+            logLines.getChildren().add(muted("empty or needs root"));
             return;
         }
         String[] raw = text.split("\\R");
@@ -917,7 +915,7 @@ final class NginxScreen extends BorderPane {
             logLines.getChildren().add(row);
         }
         if (logLines.getChildren().isEmpty()) {
-            logLines.getChildren().add(muted("the log is there and empty"));
+            logLines.getChildren().add(muted("empty"));
         }
     }
 

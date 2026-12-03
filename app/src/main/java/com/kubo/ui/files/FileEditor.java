@@ -32,7 +32,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
@@ -157,7 +156,7 @@ public final class FileEditor extends StackPane {
         HBox bar = new HBox(22, positionLabel, linesLabel);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        bar.getChildren().addAll(spacer, label(t("ctrl+s save  ·  ctrl+f find  ·  f3 next  ·  tab inserts a tab"),
+        bar.getChildren().addAll(spacer, label(t("ctrl+s save  ·  ctrl+f find"),
                 "editor-status"));
         bar.getStyleClass().add("editor-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -270,7 +269,7 @@ public final class FileEditor extends StackPane {
             hideDialog();
             onClose.run();
         });
-        showDialog(t("unsaved changes"), t("{0} has changes that are not on the server yet.", name), save, discard);
+        showDialog(t("unsaved changes"), name, save, discard);
     }
 
     public void shutdown() {
@@ -305,7 +304,7 @@ public final class FileEditor extends StackPane {
         area.setScrollTop(0);
         area.setEditable(!text.readOnly());
         if (binary) {
-            showMessage(t("binary file"), t("kubo only edits text. this file is shown in the tree but not opened here."));
+            showMessage(t("binary file"), "");
         } else {
             messageCard.setVisible(false);
         }
@@ -423,9 +422,9 @@ public final class FileEditor extends StackPane {
         boolean showsDirty = statusLabel.getStyleClass().contains("editor-status-dirty");
         boolean showsError = statusLabel.getStyleClass().contains("editor-status-error");
         if (dirty && !saving && !showsDirty && !showsError) {
-            setStatus(t("● modified  ·  ctrl+s to save"), "editor-status-dirty");
+            setStatus(t("● modified"), "editor-status-dirty");
         } else if (!dirty && showsDirty) {
-            setStatus(t("no unsaved change"), "editor-status");
+            setStatus(com.kubo.i18n.Words.context("editor", "saved"), "editor-status");
         }
         onTitle.accept((dirty ? "● " : "") + name);
     }
@@ -802,8 +801,6 @@ public final class FileEditor extends StackPane {
             textMode.setSelected(true);
             viewMode.setOnAction(event -> setViewing(true));
             textMode.setOnAction(event -> setViewing(false));
-            javafx.scene.control.Tooltip.install(viewMode, new javafx.scene.control.Tooltip(
-                    t("the file shown as {0}: what it holds, folded and coloured", format.get().word())));
             HBox modes = new HBox(4, viewMode, textMode);
             modes.setAlignment(Pos.CENTER_LEFT);
             header.getChildren().add(header.getChildren().indexOf(findField), modes);
@@ -826,8 +823,7 @@ public final class FileEditor extends StackPane {
     }
 
     private HBox buildConflictBar() {
-        Label text = label(t("the file changed on the server since you opened it. saving now would erase those changes."),
-                "card-problem");
+        Label text = label(t("changed on the server since opened"), "card-problem");
         text.setWrapText(true);
         HBox.setHgrow(text, Priority.ALWAYS);
         Button overwrite = danger(t("overwrite with mine"), () -> save(true));

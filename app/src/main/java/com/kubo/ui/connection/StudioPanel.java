@@ -32,7 +32,7 @@ final class StudioPanel extends VBox {
 
     private final Label note = new Label();
     private final PauseTransition feedback = new PauseTransition(Duration.seconds(5));
-    private final Button updates = link(t("check now"), t("Asks GitHub whether a newer Kubo has been released"));
+    private final Button updates = link(t("check now"), "");
     private Runnable onLanguage = () -> { };
     private int row;
 
@@ -64,13 +64,9 @@ final class StudioPanel extends VBox {
         facts.getColumnConstraints().addAll(keys, values);
 
         fact(facts, "kubo", text(version()));
-        fact(facts, "studio", text("gemmie/ · kigali"));
         fact(facts, "site", open("kubo.gemmi-e.com", "https://kubo.gemmi-e.com"));
-        fact(facts, "portfolio", open("gemmi-e.com/contact", "https://gemmi-e.com/contact"));
         fact(facts, "source", open("github.com/Lightminedust/kubo-app", "https://github.com/Lightminedust/kubo-app"));
-        fact(facts, t("issues"), new HBox(14,
-                open(t("report a bug"), "https://github.com/Lightminedust/kubo-app/issues/new"),
-                open(t("ask for something"), "https://github.com/Lightminedust/kubo-app/issues/new")));
+        fact(facts, t("issues"), open(t("report a bug"), "https://github.com/Lightminedust/kubo-app/issues/new"));
         fact(facts, "mail", mail());
         updates.setDisable(true);
         fact(facts, t("updates"), updates);
@@ -80,16 +76,6 @@ final class StudioPanel extends VBox {
         HBox block = new HBox(22, mark, facts);
         block.setAlignment(Pos.TOP_LEFT);
 
-        // The eight blocks every fetch ends on. Here they are Kubo's own colours, so it doubles as the legend.
-        HBox palette = new HBox(0);
-        for (String colour : new String[]{"#ff2d55", "#9d4dff", "#3b3bff", "#35e8ff", "#35e0a1", "#e8c35a",
-                "#a8a8b6", "#2a2a36"}) {
-            Region swatch = new Region();
-            swatch.setMinSize(22, 10);
-            swatch.setStyle("-fx-background-color: " + colour + ";");
-            palette.getChildren().add(swatch);
-        }
-
         note.getStyleClass().add("fetch-note");
         note.setWrapText(true);
         note.setVisible(false);
@@ -98,7 +84,7 @@ final class StudioPanel extends VBox {
             note.setVisible(false);
             note.setManaged(false);
         });
-        getChildren().addAll(block, palette, note);
+        getChildren().addAll(block, note);
     }
 
     private static String version() {
@@ -130,7 +116,7 @@ final class StudioPanel extends VBox {
             try {
                 Host.openLink(url);
             } catch (java.io.IOException | RuntimeException unavailable) {
-                copy(url, t("no browser answered, the link is on the clipboard"));
+                copy(url, t("link copied"));
             }
         });
         return button;
@@ -142,7 +128,7 @@ final class StudioPanel extends VBox {
             try {
                 java.awt.Desktop.getDesktop().mail(java.net.URI.create("mailto:" + EMAIL));
             } catch (java.io.IOException | RuntimeException unavailable) {
-                copy(EMAIL, t("no mail program answered, the address is on the clipboard"));
+                copy(EMAIL, t("address copied"));
             }
         });
         return button;
@@ -173,7 +159,9 @@ final class StudioPanel extends VBox {
         Button button = new Button(text);
         button.getStyleClass().add("fetch-link");
         button.setFocusTraversable(false);
-        button.setTooltip(new Tooltip(destination));
+        if (!destination.isBlank()) {
+            button.setTooltip(new Tooltip(destination));
+        }
         button.setAccessibleText(text + ", " + destination);
         return button;
     }

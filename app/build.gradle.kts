@@ -20,6 +20,8 @@ dependencies {
     // Reads YAML into the same tree as JSON, for the structured view of compose files and manifests.
     implementation(libs.jackson.yaml)
     implementation(libs.commons.compress)
+    // Argon2id and HMAC for PuTTY .ppk files; the same jar sshj already brings.
+    implementation(libs.bcprov)
     runtimeOnly(libs.slf4j.simple)
 }
 

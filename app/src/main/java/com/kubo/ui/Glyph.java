@@ -16,7 +16,7 @@ public final class Glyph {
     public enum Kind {
         KEY, USER, SHIELD, SHIELD_CHECK, GLOBE, CLOCK, LOCK, CHECK, CROSS, TERMINAL, PORT, PULSE, WRENCH, LINK,
         TRASH, PLUS, PACKAGE, FOLDER, FILE, PEOPLE, BOX, LOG, EYE, ARROWS, SERVER, LAPTOP, RESTART, DOWNLOAD,
-        BRANCH, COMMIT
+        BRANCH, COMMIT, MAIL, POWER
     }
 
     private Glyph() {
@@ -45,11 +45,21 @@ public final class Glyph {
 
     /** Draws a sign in the square at x, y of this size. */
     public static void draw(GraphicsContext gc, Kind kind, double x, double y, double s, Color colour) {
+        draw(gc, kind, x, y, s, colour, Math.max(1.2, s / 11));
+    }
+
+    /** The same sign in a hairline, for the drawings, where a heavy sign outweighs the lines around it. */
+    public static void drawThin(GraphicsContext gc, Kind kind, double x, double y, double s, Color colour) {
+        draw(gc, kind, x, y, s, colour, 1);
+    }
+
+    private static void draw(GraphicsContext gc, Kind kind, double x, double y, double s, Color colour,
+                             double width) {
         gc.save();
         gc.translate(x, y);
         gc.setStroke(colour);
         gc.setFill(colour);
-        gc.setLineWidth(Math.max(1.2, s / 11));
+        gc.setLineWidth(width);
         gc.setLineCap(StrokeLineCap.ROUND);
         gc.setLineJoin(StrokeLineJoin.ROUND);
         double c = s / 2;
@@ -170,6 +180,15 @@ public final class Glyph {
                 gc.strokeArc(s * 0.12, s * 0.12, s * 0.76, s * 0.76, 110, 290, javafx.scene.shape.ArcType.OPEN);
                 gc.strokeLine(s * 0.36, s * 0.06, s * 0.38, s * 0.24);
                 gc.strokeLine(s * 0.38, s * 0.24, s * 0.2, s * 0.28);
+            }
+            case MAIL -> {
+                gc.strokeRect(s * 0.1, s * 0.22, s * 0.8, s * 0.56);
+                gc.strokeLine(s * 0.1, s * 0.24, c, s * 0.56);
+                gc.strokeLine(c, s * 0.56, s * 0.9, s * 0.24);
+            }
+            case POWER -> {
+                gc.strokeArc(s * 0.16, s * 0.2, s * 0.68, s * 0.68, 130, 280, javafx.scene.shape.ArcType.OPEN);
+                gc.strokeLine(c, s * 0.06, c, s * 0.48);
             }
             case DOWNLOAD -> {
                 gc.strokeLine(c, s * 0.1, c, s * 0.62);

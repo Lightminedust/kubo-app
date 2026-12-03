@@ -73,8 +73,29 @@ public final class FilesWindow {
         if (root != null) {
             view.setRootSession(root);
         }
-        view.setGitHub(path -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, root, path, null),
+        // A repository or a compose folder is looked at where it was found; their own screens are a click further.
+        com.kubo.github.GitService git = new com.kubo.github.GitService(connection, commands, root);
+        view.setGitHub(path -> view.showCard(new com.kubo.ui.github.RepoGlance(git, path,
+                        () -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, root, path, null), null,
+                        view::hideCard)),
                 folder -> com.kubo.ui.github.GitHubWindow.cloneInto(connection, commands, root, folder));
+        com.kubo.privilege.Privilege privilege = root != null ? root.privilege()
+                : new com.kubo.privilege.Privilege(com.kubo.privilege.RootAccess.NONE);
+        view.setCompose(folder -> view.showCard(new com.kubo.ui.docker.ComposeGlance(
+                new com.kubo.docker.DockerService(connection, commands, privilege), folder,
+                new com.kubo.ui.docker.ComposeGlance.Hands() {
+                    @Override
+                    public void openDocker() {
+                        com.kubo.ui.SoftwareCard.openScreen(com.kubo.model.tools.Software.Screen.DOCKER);
+                    }
+
+                    @Override
+                    public Runnable code() {
+                        return () -> view.showCard(new com.kubo.ui.github.RepoGlance(git, folder,
+                                () -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, root, folder, null),
+                                null, view::hideCard));
+                    }
+                }, view::hideCard)));
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
         Scene scene = new Scene(KuboWindow.install(stage, view),
@@ -90,10 +111,10 @@ public final class FilesWindow {
             // Editors close with this window: unsaved work is shown first instead of being lost.
             if (view.hasUnsavedEditors()) {
                 event.consume();
-                view.notice(t("save or close the editors with unsaved changes first"), true);
+                view.notice(t("unsaved changes"), true);
             } else if (view.hasActiveUploads()) {
                 event.consume();
-                view.notice(t("transfers are still running: wait for them or cancel them first"), true);
+                view.notice(t("transfers running"), true);
             }
         });
         stage.setOnHidden(event -> view.shutdown());

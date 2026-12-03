@@ -64,9 +64,9 @@ public final class SoftwareService {
     /** Why it cannot, in a line, or empty when it can. */
     public String whyNot() {
         if (root == null || !root.isPossible()) {
-            return "this account cannot become root, and installing writes to the system";
+            return "needs root, not possible here";
         }
-        return root.isElevated() ? "" : "turn root on first: installing writes to the system";
+        return root.isElevated() ? "" : "needs root";
     }
 
     /**

@@ -68,7 +68,7 @@ public final class ScopeHistory extends Pane {
         canvas.setManaged(false);
         getChildren().add(canvas);
         setMinSize(0, 0);
-        setAccessibleText("Processor, memory and network over the last three minutes");
+        setAccessibleText("Processor, memory and network");
     }
 
     public void push(ServerMetrics metrics) {

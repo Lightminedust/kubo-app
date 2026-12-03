@@ -44,7 +44,7 @@ final class AnatomyChain extends VBox {
 
     void reading() {
         Pulse pulse = new Pulse();
-        pulse.setText("reading what it is made of");
+        pulse.setText("reading");
         pulse.setRunning(true);
         getChildren().setAll(pulse);
     }
@@ -61,7 +61,7 @@ final class AnatomyChain extends VBox {
         for (int i = 0; i < parts.size(); i++) {
             Anatomy.Part part = parts.get(i);
             if (i == own) {
-                getChildren().add(heading("what the script touches", parts.size() - own));
+                getChildren().add(heading("touches", parts.size() - own));
             }
             boolean touched = i >= own;
             boolean missing = part.seen() == Anatomy.Seen.MISSING;
@@ -76,16 +76,16 @@ final class AnatomyChain extends VBox {
             String said = null;
             Button button = null;
             if (script.seen() == Anatomy.Seen.FILE && !script.note().isEmpty() && !script.text()) {
-                said = "the script is closed to this account: root reads what it touches";
+                said = "needs root";
                 if (actions.readAsRoot() != null) {
                     button = Link.of("read as root", actions.readAsRoot());
                 }
             } else if (script.seen() == Anatomy.Seen.FILE && !script.text()) {
-                said = "a program, not a script: what it touches is not written in it";
+                said = "a program";
             } else if (script.seen() == Anatomy.Seen.FOLDER) {
-                said = "a folder of scripts, run one after the other";
+                said = "a folder of scripts";
             } else if (script.seen() == Anatomy.Seen.FILE) {
-                said = "no path written in the script";
+                said = "no path";
             }
             if (said != null) {
                 Label line = new Label(said);
@@ -187,8 +187,8 @@ final class AnatomyChain extends VBox {
             facts.add(where);
         }
         switch (part.seen()) {
-            case MISSING -> facts.add(part.role() == Anatomy.Role.RUNS ? "not there: every run fails here"
-                    : touched ? "not there now" : "not there");
+            case MISSING -> facts.add(part.role() == Anatomy.Role.RUNS ? "missing"
+                    : "missing");
             case FILE -> {
                 if (part.size() > 0) {
                     facts.add(size(part.size()));

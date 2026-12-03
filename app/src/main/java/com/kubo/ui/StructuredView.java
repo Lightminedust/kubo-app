@@ -176,7 +176,7 @@ public final class StructuredView extends VBox {
 
         String problem = read(text);
         if (problem != null) {
-            rows.getChildren().setAll(Parts.empty(Glyph.Kind.CROSS, KuboCard.AMBER, t("this is not valid {0}", format.word()), t("{0}. the text is still one click away.", problem)));
+            rows.getChildren().setAll(Parts.empty(Glyph.Kind.CROSS, KuboCard.AMBER, t("this is not valid {0}", format.word()), problem));
             summary.setText("");
             return;
         }
@@ -298,7 +298,7 @@ public final class StructuredView extends VBox {
             rows.getChildren().add(treeRow(null, root, "$", 0, query, matches));
         }
         if (drawn >= MOST_ROWS) {
-            rows.getChildren().add(Parts.muted(t("… kubo stops drawing here: fold a branch or search to see the rest")));
+            rows.getChildren().add(Parts.muted(t("… cut here: fold or search")));
         }
     }
 
@@ -593,7 +593,7 @@ public final class StructuredView extends VBox {
         }
         rows.getChildren().add(grid);
         if (body.size() > MOST_TABLE_ROWS) {
-            rows.getChildren().add(Parts.muted(String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, t("… %,d more rows: search to find one"),
+            rows.getChildren().add(Parts.muted(String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, t("… %,d more rows"),
                     body.size() - MOST_TABLE_ROWS)));
         }
     }

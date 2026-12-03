@@ -59,12 +59,12 @@ public final class ToolsCard extends KuboCard {
      * @param cannotInstallBecause said in place of the install buttons when it cannot
      */
     public ToolsCard(Hands hands, boolean canInstall, String cannotInstallBecause, Runnable onClose) {
-        super(Glyph.Kind.WRENCH, VIOLET, "tools kubo can use", "looking at what this server already has", onClose);
+        super(Glyph.Kind.WRENCH, VIOLET, "tools kubo can use", "reading", onClose);
         this.hands = hands;
         this.canInstall = canInstall;
         this.cannotInstallBecause = cannotInstallBecause;
         setPrefWidth(700);
-        say(Tone.WORKING, "reading which tools are here");
+        say(Tone.WORKING, "reading");
     }
 
     /** Fills the card once the server has answered. */
@@ -96,7 +96,7 @@ public final class ToolsCard extends KuboCard {
         if (finished) {
             present = java.util.stream.Stream.concat(present.stream(), java.util.stream.Stream.of(tool))
                     .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            say(Tone.DONE, tool.binary() + " is installed: what it feeds works from the next reading");
+            say(Tone.DONE, tool.binary() + " installed");
         } else {
             installing = tool;
         }
@@ -108,7 +108,7 @@ public final class ToolsCard extends KuboCard {
     public void showProblem(String reason) {
         filled = false;
         clearBody();
-        say(Tone.PROBLEM, "kubo could not read which tools this server has: " + reason);
+        say(Tone.PROBLEM, "unreadable: " + reason);
     }
 
     private void draw() {
@@ -118,11 +118,10 @@ public final class ToolsCard extends KuboCard {
         clearBody();
         int here = (int) java.util.Arrays.stream(Tool.values()).filter(present::contains).count();
         setSubtitle(here + " of " + Tool.values().length + " here  ·  " + (manager.known() ? manager.binary() + "  ·  "
-                + manager.family().toLowerCase(Locale.ROOT) : "no package manager kubo knows"));
+                + manager.family().toLowerCase(Locale.ROOT) : "no known package manager"));
         add(gauge(here));
         if (!manager.known()) {
-            add(locked("installing by hand only", "no package manager kubo knows how to drive was found: it can "
-                    + "only say what is missing"));
+            add(locked("install by hand", null));
         } else if (!canInstall) {
             add(locked("installing needs root", cannotInstallBecause));
         }
@@ -131,7 +130,7 @@ public final class ToolsCard extends KuboCard {
             for (Tool tool : Tool.of(group)) {
                 rows.getChildren().add(row(tool));
             }
-            section(group.title().toLowerCase(Locale.ROOT), group.why(), rows);
+            section(group.title().toLowerCase(Locale.ROOT), rows);
         }
     }
 
@@ -148,14 +147,8 @@ public final class ToolsCard extends KuboCard {
             Tooltip.install(cell, new Tooltip(tool.binary() + (present.contains(tool) ? ": here" : ": missing")));
             cells.getChildren().add(cell);
         }
-        Label words = new Label("kubo needs none of these. each one turns a feature that is greyed out into one "
-                + "that works, and nothing else changes on the server.");
-        words.getStyleClass().add("ktile-line");
-        words.setWrapText(true);
-        words.setMinHeight(Region.USE_PREF_SIZE);
-        HBox box = new HBox(14, cells, words);
+        HBox box = new HBox(14, cells);
         box.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(words, Priority.ALWAYS);
         return box;
     }
 
@@ -256,7 +249,7 @@ public final class ToolsCard extends KuboCard {
                     if (trouble == null) {
                         present = java.util.stream.Stream.concat(present.stream(), java.util.stream.Stream.of(tool))
                                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
-                        say(Tone.DONE, tool.binary() + " is installed: what it feeds works from the next reading");
+                        say(Tone.DONE, tool.binary() + " installed");
                     } else {
                         say(Tone.PROBLEM, trouble);
                     }

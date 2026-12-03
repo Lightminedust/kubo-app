@@ -68,13 +68,13 @@ public final class AptService {
         List<String> notes = new ArrayList<>();
         AptStatus status = detect();
         if (!status.usable()) {
-            notes.add(t("This server does not use apt, so Kubo cannot manage its packages."));
+            notes.add(t("No apt on this server."));
             return new PackageInventory(status, List.of(), notes);
         }
 
         List<PackageEntry> installed = AptCommands.parseInstalled(run(AptCommands.INSTALLED).output());
         if (installed.isEmpty()) {
-            notes.add(t("dpkg listed nothing, which usually means the query itself failed."));
+            notes.add(t("dpkg listed nothing."));
         }
 
         CommandEntry upgradable = run(AptCommands.UPGRADABLE_LIST);
@@ -85,8 +85,7 @@ public final class AptService {
         Set<String> manual = AptCommands.parseNames(run(AptCommands.MANUAL).output());
 
         if (status.rebootRequired()) {
-            notes.add(t("An update has asked for a restart: the running kernel or libraries are not the installed "
-                    + "ones any more."));
+            notes.add(t("A restart is waiting."));
         }
         return new PackageInventory(status, AptCommands.merge(installed, waiting, autoRemovable, manual), notes);
     }

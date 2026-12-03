@@ -1,5 +1,7 @@
 package com.kubo.ui.docker;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.docker.DockerCommands;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
@@ -29,11 +31,15 @@ import java.util.function.BiConsumer;
  */
 final class RunDialog extends KuboCard {
 
-    private final Field image = Field.text("image", "redis:alpine", "");
-    private final Field name = Field.text("name", "optional", "");
-    private final Field hostPort = Field.text("on the server", "8080", "");
-    private final Field containerPort = Field.text("in the container", "80", "");
+    private final Field image = Field.text(t("image"), "nginx:alpine", "");
+    private final Field name = Field.text(t("name"), t("optional"), "");
+    private final Field hostPort = Field.text(t("on the server"), "", "");
+    private final Field containerPort = Field.text(t("in the container"), "", "");
     private final Canvas pulling = new Canvas(460, 46);
+    private final Reach reach = new Reach();
+    private final Choice<Boolean> local = new Choice<>(List.of(
+            new Option<>(false, Glyph.Kind.GLOBE, t("everyone"), t("past the firewall"), AMBER),
+            new Option<>(true, Glyph.Kind.SERVER, t("this server"), "127.0.0.1", CYAN)), false, chosen -> redraw());
     private final LiveTimer animation;
     private final Button run;
     private double clock;
@@ -43,25 +49,30 @@ final class RunDialog extends KuboCard {
      * @param onCancel closes the card
      */
     RunDialog(BiConsumer<RunRequest, java.util.function.Consumer<String>> onRun, Runnable onCancel) {
-        super(Glyph.Kind.BOX, CYAN, "run a container", "docker run -d: docker pulls the image first if it is "
-                + "not here", onCancel);
-        setPrefWidth(540);
+        super(Glyph.Kind.BOX, CYAN, t("run a container"), "", onCancel);
+        setMark(t("container"));
+        setPrefWidth(600);
+        add(reach);
         HBox names = new HBox(10, image, name);
         HBox.setHgrow(image, Priority.ALWAYS);
         name.setPrefWidth(170);
-        section("what to run", "an image as docker names it: name, or name:tag. a name for the container is "
-                + "optional; docker makes one up otherwise.", names);
+        section(t("what to run"), names);
         Label arrow = line("→");
         HBox ports = new HBox(10, hostPort, arrow, containerPort);
         ports.setAlignment(Pos.BOTTOM_LEFT);
         HBox.setHgrow(hostPort, Priority.ALWAYS);
         HBox.setHgrow(containerPort, Priority.ALWAYS);
-        section("a port", "optional. the port on the server is reachable from wherever the firewall lets it; the "
-                + "container answers on its own port inside.", ports);
+        section(t("a port"), new javafx.scene.layout.VBox(10, ports, local));
+        for (Field field : List.of(image, hostPort, containerPort)) {
+            field.input().textProperty().addListener((observable, before, now) -> redraw());
+        }
+        image.input().textProperty().addListener((observable, before, now) -> suggest());
+        suggest();
+        redraw();
         pulling.setVisible(false);
         pulling.setManaged(false);
         add(pulling);
-        run = primary("run it", () -> submit(onRun));
+        run = primary(t("run it"), () -> submit(onRun));
         if (image.input() instanceof TextField field) {
             field.setOnAction(event -> submit(onRun));
         }
@@ -91,7 +102,7 @@ final class RunDialog extends KuboCard {
         double boxX = w - 60;
         double boxW = 44;
         gc.setStroke(cyan);
-        gc.setLineWidth(1.2);
+        gc.setLineWidth(1);
         gc.setGlobalAlpha(0.8);
         gc.strokeRoundRect(boxX, cy - 16, boxW, 32, 6, 6);
         int layers = 6;
@@ -118,23 +129,148 @@ final class RunDialog extends KuboCard {
         gc.setFont(Font.font("Consolas", 10));
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
-        gc.fillText("pulling the layers…", 4, cy - 16);
+        gc.fillText(t("pulling the layers"), 4, cy - 16);
     }
 
     record RunRequest(String image, String name, List<String> ports) {
     }
 
+    private void redraw() {
+        reach.show(image.text().strip(), number(hostPort.text()), number(containerPort.text()),
+                Boolean.TRUE.equals(local.chosen()));
+    }
+
+    /** The port an image usually answers on, shown where it would be typed; nothing for one Kubo does not know. */
+    private void suggest() {
+        String typed = image.text().strip();
+        int usual = UsualPorts.of(typed.isEmpty() ? image.input().getPromptText() : typed);
+        containerPort.input().setPromptText(usual == 0 ? "" : String.valueOf(usual));
+        hostPort.input().setPromptText(usual == 0 ? "" : String.valueOf(usual < 1024 ? 8000 + usual : usual));
+    }
+
+    private static int number(String text) {
+        try {
+            int value = Integer.parseInt(text.strip());
+            return value < 1 || value > 65535 ? 0 : value;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** Only for the previews: the drawing frozen, with a port and a reach chosen. */
+    void typeForPreview(String imageText) {
+        image.input().setText(imageText);
+        reach.freeze(1.4);
+    }
+
+    /** Only for the previews: the drawing frozen, with a port and a reach chosen. */
+    void fillForPreview(String imageText, String host, String inside, boolean onlyHere) {
+        image.input().setText(imageText);
+        hostPort.input().setText(host);
+        containerPort.input().setText(inside);
+        local.pick(onlyHere, false);
+        redraw();
+        reach.freeze(1.4);
+    }
+
+    /**
+     * Who reaches the container, drawn: the internet and this server on the left, the firewall, the port Docker
+     * opens on the server and the container behind it. A port published to everyone is drawn going over the
+     * firewall, because Docker writes its own rules ahead of UFW's: that is what happens, and the reason
+     * "this server only" exists. With no port, nothing outside reaches it.
+     */
+    private static final class Reach extends com.kubo.ui.Flow {
+        private String image = "";
+        private int host;
+        private int inside;
+        private boolean local;
+
+        Reach() {
+            super(150);
+        }
+
+        void show(String image, int host, int inside, boolean local) {
+            this.image = image;
+            this.host = host;
+            this.inside = inside;
+            this.local = local;
+            paint();
+        }
+
+        @Override
+        protected void paint(GraphicsContext gc, double w, double h, double t) {
+            double worldY = 58;
+            double hereY = h - 24;
+            double wallX = w * 0.36;
+            double portX = w * 0.44;
+            double portWide = 92;
+            double boxX = w - 154;
+            double boxWide = 142;
+            double mid = h / 2;
+            boolean published = host > 0;
+            boolean open = published && !local;
+            Color world = open ? AMBER : QUIET;
+
+            source(gc, Glyph.Kind.GLOBE, 16, worldY, world, t("the internet"));
+            source(gc, Glyph.Kind.SERVER, 16, hereY, CYAN, t("this server"));
+
+            // The firewall stands between the internet and the server, not between the server and itself: local
+            // traffic passes under it. Docker's own rules sit in front of it for a published port.
+            wall(gc, wallX, 42, mid + 12, GREEN, Glyph.Kind.SHIELD, false);
+            if (open) {
+                arc(gc, 128, worldY, portX - 4, mid, -42, AMBER, true, t, 0);
+                text(gc, t("docker goes around it"), portX, mid + 32, AMBER);
+            } else {
+                path(gc, 128, worldY, wallX, worldY, QUIET, false, t, 0);
+                stop(gc, wallX - 12, worldY, QUIET);
+            }
+
+            // This server reaches the port whenever there is one.
+            if (published) {
+                path(gc, 128, hereY, portX - 4, mid, CYAN, true, t, 0.4);
+            } else {
+                path(gc, 128, hereY, boxX, mid + 10, QUIET, false, t, 0);
+                stop(gc, boxX - 12, mid + 10, QUIET);
+            }
+
+            // The port Docker opens, then the container.
+            if (published) {
+                Color portColour = open ? AMBER : CYAN;
+                box(gc, portX, mid - 20, portWide, 40, portColour, ":" + host, local ? "127.0.0.1" : "0.0.0.0");
+                path(gc, portX + portWide, mid, boxX, mid, portColour, true, t, 0.7);
+            } else {
+                gc.setLineDashes(4, 4);
+                box(gc, portX, mid - 20, portWide, 40, QUIET, t("no port"), "");
+                gc.setLineDashes();
+            }
+            box(gc, boxX, mid - 26, boxWide, 52, published ? (open ? AMBER : CYAN) : VIOLET,
+                    image.isEmpty() ? t("container") : shortName(image, boxWide - 42), inside > 0 ? t("port {0}", inside) : "");
+            sign(gc, Glyph.Kind.BOX, boxX + 6, mid - 22, 12, VIOLET);
+        }
+
+        /** Without its registry, then without its tag, when that is what it takes to stay whole. */
+        private static String shortName(String image, double room) {
+            if (width(image, LABEL) <= room) {
+                return image;
+            }
+            String last = image.substring(image.lastIndexOf('/') + 1);
+            int colon = last.indexOf(':');
+            return width(last, LABEL) <= room || colon < 0 ? last : last.substring(0, colon);
+        }
+    }
+
     private void submit(BiConsumer<RunRequest, java.util.function.Consumer<String>> onRun) {
         Optional<String> imageProblem = DockerCommands.imageProblem(image.text());
         if (imageProblem.isPresent()) {
-            image.say(lower(imageProblem.get()), false);
+            image.say(image.text().isBlank() ? t("an image first") : t("letters, digits and . _ - / : @"), false);
             return;
         }
         List<String> ports = List.of();
         if (!hostPort.text().isBlank() || !containerPort.text().isBlank()) {
-            Optional<String> mapping = DockerCommands.portMapping(hostPort.text(), containerPort.text());
+            Optional<String> mapping = DockerCommands.portMapping(hostPort.text(), containerPort.text(),
+                    Boolean.TRUE.equals(local.chosen()));
             if (mapping.isEmpty()) {
-                containerPort.say("two numbers from 1 to 65535", false);
+                containerPort.say(t("1 to 65535"), false);
                 return;
             }
             ports = List.of(mapping.get());
@@ -156,7 +292,7 @@ final class RunDialog extends KuboCard {
         pulling.setManaged(busy);
         if (busy) {
             animation.start();
-            say(Tone.WORKING, "pulling and starting: this can take a while");
+            say(Tone.WORKING, t("pulling and starting"));
         } else {
             animation.stop();
             say(Tone.NOTE, "");
@@ -176,20 +312,10 @@ final class RunDialog extends KuboCard {
     void previewBusy(double time, String imageText) {
         image.input().setText(imageText);
         run.setDisable(true);
-        say(Tone.WORKING, "pulling and starting: this can take a while");
+        say(Tone.WORKING, t("pulling and starting"));
         pulling.setVisible(true);
         pulling.setManaged(true);
         clock = time;
         drawPulling();
-    }
-
-    private static String lower(String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        if (text.length() > 1 && Character.isUpperCase(text.charAt(1))) {
-            return text;
-        }
-        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
     }
 }

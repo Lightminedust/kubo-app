@@ -53,7 +53,7 @@ public final class SoftwareCard extends KuboCard {
      * @param open    opens the screen a piece of software feeds; the card closes first
      */
     public SoftwareCard(SoftwareService service, Executor worker, Consumer<Software.Screen> open, Runnable onClose) {
-        super(Glyph.Kind.DOWNLOAD, CYAN, "add to this server", "optional  ·  one click each", onClose);
+        super(Glyph.Kind.DOWNLOAD, CYAN, "add to this server", "", onClose);
         this.service = service;
         this.worker = worker;
         this.open = screen -> {
@@ -124,13 +124,13 @@ public final class SoftwareCard extends KuboCard {
     }
 
     private void read() {
-        say(Tone.WORKING, "looking at what this server already has");
+        say(Tone.WORKING, "reading");
         worker.execute(() -> {
             try {
                 SoftwareService.Reading reading = service.read();
                 Platform.runLater(() -> show(reading));
             } catch (RuntimeException failed) {
-                Platform.runLater(() -> say(Tone.PROBLEM, "kubo could not read what this server has: "
+                Platform.runLater(() -> say(Tone.PROBLEM, "unreadable: "
                         + failed.getMessage()));
             }
         });
@@ -149,7 +149,7 @@ public final class SoftwareCard extends KuboCard {
     public void showForPreview(SoftwareService.Reading reading, boolean root, Software busy,
                                java.util.List<String> printed) {
         canInstall = root;
-        whyNot = root ? "" : "turn root on first: installing writes to the system";
+        whyNot = root ? "" : "root needed";
         show(reading);
         if (busy != null) {
             running = busy;
@@ -169,10 +169,9 @@ public final class SoftwareCard extends KuboCard {
         int here = (int) java.util.Arrays.stream(Software.values()).filter(present::contains).count();
         setSubtitle(here + " of " + Software.values().length + " here  ·  " + (manager.known()
                 ? manager.binary() + "  ·  " + manager.family().toLowerCase(Locale.ROOT)
-                : "no package manager kubo knows"));
+                : "no known package manager"));
         if (!manager.known()) {
-            add(locked("by hand only", "no package manager kubo knows how to drive was found: it can only say what "
-                    + "is missing"));
+            add(locked("install by hand", null));
         } else if (!canInstall) {
             add(locked("installing needs root", whyNot));
         }
@@ -185,7 +184,7 @@ public final class SoftwareCard extends KuboCard {
             for (Software software : Software.of(group)) {
                 tiles.getChildren().add(tile(software));
             }
-            section(group.title(), group.why(), tiles);
+            section(group.title(), tiles);
         }
     }
 
@@ -244,8 +243,7 @@ public final class SoftwareCard extends KuboCard {
         }
         String packages = software.packageFor(manager);
         if (!manager.known() || packages.isEmpty()) {
-            row.getChildren().add(locked("not offered here", "kubo does not know which package carries "
-                    + software.title() + " with " + (manager.known() ? manager.binary() : "this system")));
+            row.getChildren().add(locked("not offered here", ""));
             return row;
         }
         if (!canInstall) {
@@ -278,8 +276,8 @@ public final class SoftwareCard extends KuboCard {
             try {
                 var entry = service.install(software, using, printed -> Platform.runLater(() ->
                         readout.accept(printed)));
-                trouble = entry.success() ? null : entry.ran() ? "the package manager said no (exit "
-                        + entry.exitCode() + "): its last lines are above" : "the server did not answer";
+                trouble = entry.success() ? null : entry.ran() ? "failed (exit " + entry.exitCode() + ")"
+                        : "no answer";
             } catch (RuntimeException failed) {
                 trouble = failed.getMessage();
             }

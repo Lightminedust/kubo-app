@@ -159,8 +159,8 @@ public enum PathKind {
         return switch (verdict) {
             case FITS -> "its first line says " + what;
             case WRONG -> "its first line says " + what + ", not a " + label.toLowerCase(Locale.ROOT);
-            case LOCKED -> "locked by a passphrase: Nginx would stop and ask for it at every start";
-            case UNKNOWN -> "its first line could not be read, so the name is all Kubo has to go on";
+            case LOCKED -> "locked by a passphrase";
+            case UNKNOWN -> "unreadable";
         };
     }
 

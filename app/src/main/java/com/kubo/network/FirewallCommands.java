@@ -492,7 +492,8 @@ public final class FirewallCommands {
             return profile;
         }
         Set<Integer> ports = new LinkedHashSet<>();
-        for (String token : destination.split(BACKSLASH + "s+")) {
+        // "80 (v6)" is port 80 for IPv6, not ports 80 and 6.
+        for (String token : destination.replace("(v6)", " ").split(BACKSLASH + "s+")) {
             // An address is not a list of ports: "192.168.1.5 22/tcp" names one port, not five.
             if (token.indexOf('.') >= 0) {
                 continue;

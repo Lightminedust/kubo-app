@@ -1,5 +1,7 @@
 package com.kubo.ui.redis;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.platform.LocalShell;
@@ -48,7 +50,7 @@ public final class RedisConsole extends VBox {
     private final TextField input = new TextField();
     private final Label sign = label("R›", "prompt-sign");
     private final HBox inputRow;
-    private final Button logsTab = tab("activity");
+    private final Button logsTab = tab(t("activity"));
     private final Button cliTab = tab("redis-cli");
     private final Button localTab = tab(LocalShell.name().toLowerCase(java.util.Locale.ROOT));
     private final Label title = label("", "series");
@@ -79,10 +81,15 @@ public final class RedisConsole extends VBox {
         logsTab.setOnAction(event -> show(Page.LOGS));
         cliTab.setOnAction(event -> show(Page.REDIS));
         localTab.setOnAction(event -> show(Page.LOCAL));
-        Label location = label("redis-cli runs on the server  \u00b7  " + LocalShell.name().toLowerCase(java.util.Locale.ROOT)
-                + " runs on this pc", "home-muted");
+        Label location = label(t("redis-cli runs on the server") + "  \u00b7  " + t("{0} runs on this pc",
+                LocalShell.name().toLowerCase(java.util.Locale.ROOT)), "home-muted");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
+        // The tabs stay whole; where each one runs gives way first.
+        for (Button tab : new Button[]{logsTab, cliTab, localTab}) {
+            tab.setMinWidth(Region.USE_PREF_SIZE);
+        }
+        location.setMinWidth(0);
         HBox header = new HBox(10, title, logsTab, cliTab, localTab, spacer, location);
         header.setAlignment(Pos.CENTER_LEFT);
 
@@ -107,10 +114,7 @@ public final class RedisConsole extends VBox {
 
         VBox.setVgrow(pages, Priority.ALWAYS);
         getChildren().addAll(header, pages, inputRow);
-        append(logOutput, "every redis command Kubo sends appears here as it happens", "prompt-meta");
-        append(cliOutput, "type a redis command, it runs on the service and database chosen above", "prompt-meta");
-        append(localOutput, LocalShell.name().toLowerCase(java.util.Locale.ROOT)
-                + " on this pc, each line runs on its own and stops after 60 s", "prompt-meta");
+        append(localOutput, LocalShell.name().toLowerCase(java.util.Locale.ROOT), "prompt-meta");
 
         stopListening = localOnly || commands == null ? () -> { } : commands.addListener((entry, origin) -> {
             if (origin == CommandService.Origin.REDIS) Platform.runLater(() -> appendRedis(entry));
@@ -142,12 +146,12 @@ public final class RedisConsole extends VBox {
     void completeRedis(String command, CommandEntry entry) {
         Platform.runLater(() -> {
             if (entry == null) {
-                append(cliOutput, "Kubo could not run the command", "prompt-error");
+                append(cliOutput, t("failed"), "prompt-error");
             } else {
                 String answer = !entry.output().isBlank() ? entry.output().stripTrailing()
                         : !entry.error().isBlank() ? entry.error().stripTrailing() : "(nil)";
                 appendLines(cliOutput, answer, entry.success() ? "prompt-output" : "prompt-error");
-                append(cliOutput, (entry.success() ? "ok" : "failed") + "  \u00b7  " + entry.duration().toMillis() + " ms",
+                append(cliOutput, (entry.success() ? "ok" : t("failed")) + "  \u00b7  " + entry.duration().toMillis() + " ms",
                         entry.success() ? "prompt-meta" : "prompt-error");
             }
             redisRunning = false;
@@ -171,7 +175,7 @@ public final class RedisConsole extends VBox {
         (page == Page.LOGS ? logsTab : page == Page.REDIS ? cliTab : localTab)
                 .getStyleClass().add("mode-toggle-active");
         title.setText(switch (page) {
-            case LOGS -> "redis activity";
+            case LOGS -> t("activity");
             case REDIS -> "redis-cli";
             case LOCAL -> LocalShell.name().toLowerCase(java.util.Locale.ROOT) + " on this pc";
         });

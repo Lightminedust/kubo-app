@@ -81,8 +81,8 @@ class GuardCommandsTest {
     void refusesAnythingThatIsNotAnAddress() {
         assertEquals("LC_ALL=C fail2ban-client set 'sshd' banip '45.135.232.17'",
                 GuardCommands.ban("sshd", "45.135.232.17"));
-        assertEquals("LC_ALL=C fail2ban-client set 'sshd' unbanip '2a02:c207::1'",
-                GuardCommands.unban("sshd", "2a02:c207::1"));
+        assertEquals("LC_ALL=C fail2ban-client set 'sshd' unbanip '2001:db8::1'",
+                GuardCommands.unban("sshd", "2001:db8::1"));
 
         for (String bad : List.of("1.2.3.4; rm -rf /", "$(id)", "`id`", "", "  ", "evil.example.com")) {
             assertThrows(IllegalArgumentException.class, () -> GuardCommands.ban("sshd", bad), bad);

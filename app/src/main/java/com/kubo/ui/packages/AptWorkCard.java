@@ -57,17 +57,16 @@ final class AptWorkCard extends KuboCard {
      * @param go       the button's words, or null to start the moment the card opens
      * @param confirm  a word to type before the button works, or null for the button alone
      */
-    AptWorkCard(Glyph.Kind icon, Color accent, String title, String subtitle, String listName, String listMore,
+    AptWorkCard(Glyph.Kind icon, Color accent, String title, String subtitle, String listName,
                 Node before, String go, String confirm, Hands hands, Runnable onClose) {
         super(icon, accent, title, subtitle, onClose);
         this.hands = hands;
         setPrefWidth(720);
         readout = new InstallReadout(title, "apt");
         if (before != null) {
-            beforeSection = section(listName, listMore, before);
+            beforeSection = section(listName, before);
         }
-        readoutSection = section(t("what apt says"), t("it runs on the server. closing this card walks away from it; it "
-                + "does not stop it, and the screen says when it is done."), readout);
+        readoutSection = section(t("what apt says"), readout);
         show(readoutSection, false);
         if (go == null) {
             start();
@@ -75,8 +74,7 @@ final class AptWorkCard extends KuboCard {
         }
         javafx.scene.control.Button button = primary(go, this::start);
         if (confirm != null) {
-            guardSection = section(t("to be sure"), t("this one takes something away or may change more than the "
-                    + "list says. the word is the guard."), typedGuard(confirm, button));
+            guardSection = section(t("to be sure"), typedGuard(confirm, button));
         }
     }
 
@@ -87,7 +85,7 @@ final class AptWorkCard extends KuboCard {
         show(guardSection, false);
         show(readoutSection, true);
         readout.start();
-        say(Tone.WORKING, t("apt is working  ·  closing this card does not stop it"));
+        say(Tone.WORKING, t("apt is working"));
         hands.run(
                 line -> Platform.runLater(() -> readout.accept(line)),
                 trouble -> {
@@ -120,15 +118,14 @@ final class AptWorkCard extends KuboCard {
                 .toList();
         VBox rows = new VBox(2);
         if (ordered.isEmpty()) {
-            rows.getChildren().add(line(t("nothing is waiting. read the index again if you expected something: apt "
-                    + "only knows what its last reading told it.")));
+            rows.getChildren().add(line(t("nothing waiting")));
             return rows;
         }
         for (PackageEntry entry : ordered.subList(0, Math.min(LISTED, ordered.size()))) {
             rows.getChildren().add(versionRow(entry.name(), entry.version(), entry.candidate(), entry.security()));
         }
         if (ordered.size() > LISTED) {
-            rows.getChildren().add(line(t("and {0} more: apt names every one as it goes", ordered.size() - LISTED)));
+            rows.getChildren().add(line(t("and {0} more", ordered.size() - LISTED)));
         }
         return rows;
     }
@@ -174,11 +171,11 @@ final class AptWorkCard extends KuboCard {
         show(readoutSection, true);
         readout.showForPreview(printed, finished, worked);
         if (!finished) {
-            say(Tone.WORKING, t("apt is working  ·  closing this card does not stop it"));
+            say(Tone.WORKING, t("apt is working"));
         } else if (worked) {
             say(Tone.DONE, t("done"));
         } else {
-            say(Tone.PROBLEM, t("apt refused to finish: its own words are above"));
+            say(Tone.PROBLEM, t("apt failed"));
         }
     }
 }

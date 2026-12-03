@@ -7,7 +7,6 @@ import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
 import com.kubo.model.users.Lockout;
-import com.kubo.model.users.Login;
 import com.kubo.model.users.SshdSettings;
 import com.kubo.model.users.UsersReport;
 import com.kubo.privilege.Privilege;
@@ -79,7 +78,98 @@ public final class UserService {
         return new UsersReport(now, offset, login,
                 connection.keyFingerprint().orElse(null), accounts, sshd, signIns.logins(), signIns.failures(),
                 signIns.failuresRead(), UserCommands.sudoGroup(UserCommands.groups(output)), notes, asRoot,
-                signIns.from(), UserCommands.allGroups(output), UserCommands.shells(output));
+                signIns.from(), UserCommands.allGroups(output), UserCommands.shells(output),
+                UserCommands.standings(output, java.time.LocalDate.ofInstant(now, offset)),
+                UserCommands.services(output), UserCommands.activity(output), UserCommands.activityRead(output),
+                UserCommands.tools(output));
+    }
+
+    // Suspending, and what runs
+
+    /** Shuts an account entirely, and with {@code endSessions} ends what runs as it. */
+    public CommandEntry suspend(UsersReport report, Account account, boolean endSessions) {
+        String refusal = Lockout.suspending(report, account);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        return runAsRoot(UserCommands.suspend(account.name(), endSessions), READ);
+    }
+
+    public CommandEntry resume(UsersReport report, Account account) {
+        return runAsRoot(UserCommands.resume(account.name()), READ);
+    }
+
+    /** Ends everything that runs as an account. */
+    public CommandEntry endAll(UsersReport report, Account account) {
+        String refusal = Lockout.endingAll(report, account);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        return runAsRoot(UserCommands.endSessions(account.name()), READ);
+    }
+
+    /** Ends one process of an account. */
+    public CommandEntry endProcess(UsersReport report, Account account, com.kubo.model.users.Running.Process process) {
+        String refusal = Lockout.endingProcess(report, account, process);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        boolean own = account.name().equals(report.login());
+        String command = UserCommands.endProcess(account.name(), process.pid());
+        return own && !rootOn() ? run(command, READ) : runAsRoot(command, READ);
+    }
+
+    /** The processes of an account, each one's share of a core measured over a second. */
+    public com.kubo.model.users.Running sample(Account account) {
+        CommandEntry entry = runQuietly(UserCommands.sample(account.name()));
+        return UserCommands.running(entry.output());
+    }
+
+    // sudo
+
+    /**
+     * Writes the rule Kubo keeps for an account in its own sudoers file, checked by visudo before and after it is
+     * in place; an empty rule takes the file away.
+     */
+    public CommandEntry writeSudo(UsersReport report, Account account, com.kubo.model.users.SudoFile rule) {
+        String refusal = Lockout.writingSudo(report, account);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        for (String command : rule.commands()) {
+            String problem = com.kubo.model.users.SudoFile.problem(command);
+            if (problem != null) {
+                throw new IllegalArgumentException(command + ": " + problem);
+            }
+        }
+        if (!rule.any()) {
+            return runAsRoot(UserCommands.removeSudo(account.name()), READ);
+        }
+        return writing(UserCommands.writeSudo(account.name()), rule.text(account.name()), true);
+    }
+
+    // Folders shared with a group
+
+    /** What a folder is, before it is given to a group; null when it is not a folder that could be read. */
+    public com.kubo.model.users.Sharing.Facts folderFacts(String path) {
+        CommandEntry entry = runAsRoot(UserCommands.folderFacts(path), READ);
+        return entry.success() ? UserCommands.facts(entry.output()) : null;
+    }
+
+    public CommandEntry share(UsersReport report, com.kubo.model.users.Sharing sharing) {
+        if (report.group(sharing.group()) == null) {
+            throw new IllegalStateException("there is no group " + sharing.group() + " on this server");
+        }
+        return runAsRoot(UserCommands.share(sharing), Duration.ofMinutes(5));
+    }
+
+    /** Lists a folder of the server, for the picker that walks to the folder a group is given. */
+    public com.kubo.model.files.DirectoryListing list(String path) {
+        CommandEntry entry = runAsRoot(com.kubo.files.ListingParser.command(path), READ);
+        if (!entry.ran()) {
+            return com.kubo.model.files.DirectoryListing.failed(path, entry.error());
+        }
+        return com.kubo.files.ListingParser.parse(path, entry.output(), entry.error());
     }
 
     // Keys
@@ -106,8 +196,7 @@ public final class UserService {
         String check = UserCommands.readKeys(account.home(), own);
         CommandEntry now = own ? run(check, READ) : runAsRoot(check, READ);
         if (!normal(now.output()).equals(normal(account.keyFile()))) {
-            throw new IllegalStateException("the keys of " + account.name() + " changed since they were read. "
-                    + "Read them again first.");
+            throw new IllegalStateException("the keys of " + account.name() + " changed: read them again");
         }
         return writing(UserCommands.writeKeys(account.name(), account.home(), own),
                 UserCommands.withoutLine(account.keyFile(), key.line()), !own);
@@ -179,6 +268,35 @@ public final class UserService {
         return runAsRoot(UserCommands.member(account.name(), group, add), READ);
     }
 
+    /** Makes a group people can put accounts in. */
+    public CommandEntry createGroup(UsersReport report, String name) {
+        if (report.group(name) != null || report.account(name) != null) {
+            throw new IllegalStateException(name + " is already taken on this server");
+        }
+        return runAsRoot(UserCommands.createGroup(name), READ);
+    }
+
+    /**
+     * Deletes a group people made, once nobody is in it. The system's own groups stay: something on the server
+     * relies on each of them.
+     */
+    public CommandEntry deleteGroup(UsersReport report, String name) {
+        com.kubo.model.users.Group group = report.group(name);
+        if (group == null) {
+            throw new IllegalStateException("there is no group " + name + " on this server");
+        }
+        if (group.gid() < 1000 || group.gid() >= 65534) {
+            throw new IllegalStateException(name + " is one of the system's groups");
+        }
+        if (!group.members().isEmpty()) {
+            throw new IllegalStateException(name + " still has " + String.join(", ", group.members()));
+        }
+        if (report.account(name) != null) {
+            throw new IllegalStateException(name + " is the account " + name + "'s own group");
+        }
+        return runAsRoot(UserCommands.deleteGroup(name), READ);
+    }
+
     public CommandEntry shell(UsersReport report, Account account, String shell) {
         String refusal = Lockout.shell(report, account, shell);
         if (refusal != null) {
@@ -221,6 +339,28 @@ public final class UserService {
         return null;
     }
 
+    /** Sets the day an account stops signing in; null takes the end away. */
+    public CommandEntry expire(UsersReport report, Account account, java.time.LocalDate day) {
+        String refusal = Lockout.expiring(report, account, day);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        return runAsRoot(UserCommands.expire(account.name(), day), READ);
+    }
+
+    /**
+     * Deletes an account after putting its home folder in an archive under {@link UserCommands#ARCHIVES}.
+     *
+     * @param stamp names the archive, as {@code yyyyMMdd-HHmm}
+     */
+    public CommandEntry deleteArchiving(UsersReport report, Account account, String stamp) {
+        String refusal = Lockout.deleting(report, account);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        return runAsRoot(UserCommands.archiveAndDelete(account.name(), account.home(), stamp), READ);
+    }
+
     public CommandEntry delete(UsersReport report, Account account, boolean removeHome) {
         String refusal = Lockout.deleting(report, account);
         if (refusal != null) {
@@ -246,8 +386,7 @@ public final class UserService {
     public String setSshd(UsersReport report, String key, String value) {
         SshdSettings sshd = report.sshd();
         if (!sshd.dropIns()) {
-            throw new IllegalStateException("this server's sshd_config does not read /etc/ssh/sshd_config.d, so kubo "
-                    + "has nowhere safe to write. Change it by hand.");
+            throw new IllegalStateException("sshd_config does not include sshd_config.d");
         }
         if (key.equalsIgnoreCase("PasswordAuthentication") && value.equals("no")) {
             String refusal = Lockout.passwordsOff(report);
@@ -270,14 +409,14 @@ public final class UserService {
         CommandEntry written = writing(UserCommands.WRITE_SSHD, after, true);
         if (!written.success()) {
             restore(before);
-            return "sshd refused the new settings, so they were taken back: "
+            return "sshd refused, reverted: "
                     + firstLine(written.error().isBlank() ? written.output() : written.error());
         }
         CommandEntry reloaded = runAsRoot(UserCommands.RELOAD_SSHD, READ);
         if (!reloaded.success()) {
             restore(before);
             runAsRoot(UserCommands.RELOAD_SSHD, READ);
-            return "the ssh server did not reload, so the settings were taken back: " + firstLine(reloaded.error());
+            return "sshd did not reload, reverted: " + firstLine(reloaded.error());
         }
         String now = runAsRoot(UserCommands.CHECK_SSHD, READ).output().toLowerCase(java.util.Locale.ROOT);
         String expected = key.toLowerCase(java.util.Locale.ROOT) + " " + value.toLowerCase(java.util.Locale.ROOT);
@@ -297,6 +436,18 @@ public final class UserService {
     }
 
     // Running
+
+    /**
+     * A read made every few seconds while its tab is open, as root when root is on, kept out of the journal so it
+     * does not bury the commands that changed something.
+     */
+    private CommandEntry runQuietly(String command) {
+        if (!rootOn()) {
+            return connection.exec(AdminPath.with(command), null, READ);
+        }
+        Privilege.Command wrapped = privilege.asRoot(AdminPath.with(command));
+        return connection.exec(wrapped.command(), wrapped.input(), READ);
+    }
 
     private CommandEntry run(String command, Duration timeout) {
         CommandEntry raw = connection.exec(AdminPath.with(command), null, timeout);

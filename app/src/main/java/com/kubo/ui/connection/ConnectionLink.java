@@ -438,7 +438,7 @@ final class ConnectionLink extends Region {
                 colour = RED;
             }
             case HOST_KEY -> {
-                words = t("never seen before: check its fingerprint");
+                words = t("new host key");
                 colour = AMBER;
             }
             default -> {

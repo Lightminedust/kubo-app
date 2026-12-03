@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -111,7 +110,7 @@ final class TransferPanel extends VBox {
             Transfer transfer = add(new Transfer(false, path, folder, fileName == null ? path.toString() : fileName.toString()));
             var problem = FileCommands.nameProblem(transfer.name);
             if (problem.isPresent()) {
-                finish(transfer, State.FAILED, t("this name cannot be used on the server: ") + problem.get());
+                finish(transfer, State.FAILED, problem.get());
             } else {
                 submit(transfer);
             }
@@ -243,16 +242,16 @@ final class TransferPanel extends VBox {
             transfer.destination = UploadCommands.parseDestination(result)
                     .orElse(RemoteEntry.join(transfer.remote.path(), transfer.name));
             String skipped = transfer.scan.skipped() > 0
-                    ? "  ·  " + t("{0} links or unreadable items left out", transfer.scan.skipped()) : "";
+                    ? "  ·  " + t("{0} skipped", transfer.scan.skipped()) : "";
             finish(transfer, State.DONE, t("sent to {0}", transfer.destination) + skipped);
             view.changed(transfer.destination, transfer.remote.path());
         } else if (transfer.cancelled || result.error().equals("Cancelled")) {
-            finish(transfer, State.CANCELLED, t("cancelled  ·  nothing was kept on the server"));
+            finish(transfer, State.CANCELLED, t("cancelled"));
         } else if (result.exitCode() == FileCommands.EXISTS_EXIT) {
             boolean folderInTheWay = transfer.conflict == Conflict.REPLACE;
             transfer.message = folderInTheWay
-                    ? t("a folder has this name there and is never replaced")
-                    : t("something named {0} is already in {1}", transfer.name, transfer.remote.path());
+                    ? t("a folder has this name")
+                    : t("{0} exists in {1}", transfer.name, transfer.remote.path());
             conflict(transfer, folderInTheWay);
         } else {
             finish(transfer, State.FAILED, FileCommands.problem(result));
@@ -265,17 +264,17 @@ final class TransferPanel extends VBox {
             transfer.saved = result.saved();
             List<String> notes = new ArrayList<>();
             if (result.left() > 0) {
-                notes.add(t("{0} items could not be read or created", result.left()));
+                notes.add(t("{0} failed", result.left()));
             }
             if (result.renamed() > 0) {
-                notes.add(t("{0} names changed for windows", result.renamed()));
+                notes.add(t("{0} renamed", result.renamed()));
             }
             finish(transfer, State.DONE, t("saved to {0}", result.saved())
                     + (notes.isEmpty() ? "" : "  ·  " + String.join("  ·  ", notes)));
             showSaved(transfer);
             view.downloaded(result.saved());
         } else if (result.cancelled() || transfer.cancelled) {
-            finish(transfer, State.CANCELLED, t("cancelled  ·  nothing was kept on this computer"));
+            finish(transfer, State.CANCELLED, t("cancelled"));
         } else if (!transfer.remote.isDirectory() && Files.exists(transfer.local.resolve(transfer.name))
                 && transfer.conflict != Conflict.REPLACE) {
             conflict(transfer, false);
@@ -291,7 +290,7 @@ final class TransferPanel extends VBox {
     private void conflict(Transfer transfer, boolean folderInTheWay) {
         transfer.state = State.CONFLICT;
         if (transfer.message.isEmpty() || transfer.download) {
-            transfer.message = t("something named {0} is already in {1}", transfer.name,
+            transfer.message = t("{0} exists in {1}", transfer.name,
                     transfer.download ? transfer.local : transfer.remote.path());
         }
         boolean folder = transfer.download ? transfer.remote.isDirectory()

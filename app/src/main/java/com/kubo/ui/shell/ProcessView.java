@@ -23,7 +23,6 @@ import javafx.scene.layout.VBox;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -103,7 +102,7 @@ public final class ProcessView extends VBox {
         if (connection == null) {
             return;
         }
-        working(true, "Asking pm2 what it is running…");
+        working(true, "Reading…");
         worker.execute(() -> {
             CommandEntry entry = run("pm2 jlist", READ);
             List<Pm2Process> found = Pm2Process.parse(entry.output());
@@ -112,13 +111,13 @@ public final class ProcessView extends VBox {
                 if (!entry.ran()) {
                     rows.clear();
                     tally.setText("pm2 did not answer.");
-                    say(entry.error().isBlank() ? "pm2 could not be run on this server." : entry.error(), true);
+                    say(entry.error().isBlank() ? "pm2 failed." : entry.error(), true);
                     return;
                 }
                 rows.setAll(found);
                 int up = (int) found.stream().filter(Pm2Process::online).count();
                 tally.setText(found.isEmpty()
-                        ? "pm2 is installed and has nothing to run."
+                        ? "Nothing running."
                         : found.size() + (found.size() == 1 ? " process, " : " processes, ") + up + " online");
             });
         });

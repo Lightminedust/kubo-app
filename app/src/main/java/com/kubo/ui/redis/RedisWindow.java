@@ -1,5 +1,7 @@
 package com.kubo.ui.redis;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
@@ -51,8 +53,7 @@ public final class RedisWindow {
         this.rootSession = rootSession;
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
-        journal.start("reading", connection.target().username() + "@" + connection.target().host(),
-                "where redis runs, whether it answers, what it holds");
+        journal.start(t("reading"), connection.target().username() + "@" + connection.target().host());
         stopJournal = journal.follow(commands, CommandService.Origin.REDIS, CommandService.Origin.DOCKER);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -94,19 +95,18 @@ public final class RedisWindow {
         if (!usable.isEmpty()) {
             scope = new RedisScope(usable, privilege, commands);
             content.getChildren().setAll(scope);
-            scope.setOnFirstRead(() -> journal.finish("read", null));
+            scope.setOnFirstRead(() -> journal.finish(com.kubo.i18n.Words.context("journal", "read"), null));
             if (rootSession != null) {
                 scope.setRootSession(rootSession);
             }
             scope.start();
         } else if (detected.stream().anyMatch(item -> item.status().availability() == RedisStatus.Availability.NEEDS_AUTH)) {
-            journal.done("redis asks for a password", -1);
-            journal.finish("read", null);
+            journal.done(t("redis asks for a password"), -1);
+            journal.finish(com.kubo.i18n.Words.context("journal", "read"), null);
             askForPassword(detected, privilege, "");
         } else {
-            journal.finish("read", null);
-            content.getChildren().setAll(message("NO REDIS FOUND",
-                    "KUBO TRIED redis-cli ON THE HOST AND CHECKED EVERY RUNNING REDIS CONTAINER."));
+            journal.finish(com.kubo.i18n.Words.context("journal", "read"), null);
+            content.getChildren().setAll(message(t("no redis on this server"), ""));
         }
     }
 
@@ -132,7 +132,7 @@ public final class RedisWindow {
                 java.util.Arrays.fill(password, (char) 0);
                 Platform.runLater(() -> {
                     if (opened.isEmpty()) {
-                        askForPassword(detected, privilege, "Redis refused that password.");
+                        askForPassword(detected, privilege, t("redis refused that password"));
                     } else {
                         show(opened, privilege);
                     }
@@ -150,32 +150,32 @@ public final class RedisWindow {
         }
         String text = command.strip();
         if (text.endsWith(" ping") || text.endsWith(" PING")) {
-            return "does redis answer";
+            return t("does redis answer");
         }
         if (text.endsWith(" info") || text.endsWith(" INFO")) {
-            return "what redis says about itself";
+            return "info";
         }
         if (text.contains("SCAN")) {
-            return "a page of keys";
+            return t("a page of keys");
         }
         if (text.contains("docker ps")) {
-            return "redis containers";
+            return t("redis containers");
         }
         if (text.contains("command -v redis") || text.contains("redis-server")) {
-            return "is redis here";
+            return t("is redis here");
         }
         return null;
     }
 
     private static VBox message(String title, String detail) {
-        Label kicker = label("REDIS.SCOPE", "series");
+        Label kicker = label("redis", "series");
         Label heading = label(title, "host-key-host");
         heading.setWrapText(true);
         heading.setMaxWidth(560);
         Label note = label(detail, "lede");
         note.setWrapText(true);
         note.setMaxWidth(520);
-        VBox box = new VBox(14, kicker, heading, note);
+        VBox box = detail == null || detail.isBlank() ? new VBox(14, kicker, heading) : new VBox(14, kicker, heading, note);
         box.setAlignment(Pos.CENTER_LEFT);
         box.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         box.setPadding(new Insets(40));

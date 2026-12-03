@@ -67,6 +67,7 @@ final class NewTaskCard extends VBox {
     private final FlowPane daysRow = new FlowPane(6, 6);
     private final HBox monthRow;
     private final Instant now;
+    private final ScheduleStrip strip;
     private final ZoneOffset offset;
     private When when = When.DAILY;
     private DayOfWeek day = DayOfWeek.MONDAY;
@@ -80,6 +81,7 @@ final class NewTaskCard extends VBox {
                 Runnable onClose, Consumer<Draft> onSave) {
         this.now = now;
         this.offset = offset;
+        this.strip = new ScheduleStrip(now, offset);
         getStyleClass().addAll("float-card", "redis-help");
         setSpacing(16);
         setPadding(new Insets(22, 28, 20, 26));
@@ -88,19 +90,17 @@ final class NewTaskCard extends VBox {
 
         Label heading = new Label(editing == null ? "new task" : "change " + editing.title());
         heading.getStyleClass().add("fetch-host");
-        Label under = new Label("cron runs it, on the server's clock");
-        under.getStyleClass().add("home-muted");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Button close = TasksScope.action("close", event -> onClose.run());
-        HBox top = new HBox(14, heading, under, spacer, close);
+        HBox top = new HBox(14, heading, spacer, close);
         top.setAlignment(Pos.BASELINE_LEFT);
 
         for (TextField field : List.of(title, command, time, monthDay, custom)) {
             field.getStyleClass().add("card-field");
             field.textProperty().addListener((observable, before, after) -> update());
         }
-        title.setPromptText("nightly backup, or empty");
+        title.setPromptText("nightly backup");
         command.setPromptText("/opt/backup/run.sh");
         time.setPrefColumnCount(5);
         time.setMaxWidth(80);
@@ -143,7 +143,7 @@ final class NewTaskCard extends VBox {
         }
         timeRow = new HBox(10, small("at"), time, small("hh:mm, server time"));
         timeRow.setAlignment(Pos.CENTER_LEFT);
-        monthRow = new HBox(10, small("on day"), monthDay, small("1 to 28 runs every month"));
+        monthRow = new HBox(10, small("on day"), monthDay, small("1 to 28"));
         monthRow.setAlignment(Pos.CENTER_LEFT);
         words.getStyleClass().add("journal-ok");
         words.setWrapText(true);
@@ -217,7 +217,7 @@ final class NewTaskCard extends VBox {
             command.setText(editing.command());
             take(editing.schedule());
         }
-        getChildren().addAll(top, form, new VBox(7, where, written), buttons);
+        getChildren().addAll(top, strip, form, new VBox(7, where, written), buttons);
         update();
     }
 
@@ -269,7 +269,7 @@ final class NewTaskCard extends VBox {
                 at = LocalTime.parse(time.getText().strip().length() == 4 ? "0" + time.getText().strip()
                         : time.getText().strip());
             } catch (RuntimeException e) {
-                problem.setText("the time is hh:mm, like 03:00");
+                problem.setText("hh:mm");
                 return null;
             }
         }
@@ -286,7 +286,7 @@ final class NewTaskCard extends VBox {
                     value = -1;
                 }
                 if (value < 1 || value > 28) {
-                    problem.setText("a day from 1 to 28, so it happens every month");
+                    problem.setText("1 to 28");
                     yield null;
                 }
                 yield CronSchedule.monthly(value, at);
@@ -319,6 +319,7 @@ final class NewTaskCard extends VBox {
         String schedule = schedule();
         String trouble = schedule == null ? problem.getText()
                 : TaskCommands.problem(schedule, command.getText(), title.getText());
+        strip.show(schedule != null && CronSchedule.valid(schedule) ? CronSchedule.parse(schedule) : null);
         if (schedule != null && CronSchedule.valid(schedule)) {
             CronSchedule parsed = CronSchedule.parse(schedule);
             List<Instant> next = parsed.between(now, now.plus(java.time.Duration.ofDays(400)), offset, 3);
@@ -333,7 +334,7 @@ final class NewTaskCard extends VBox {
         String title = this.title.getText().strip();
         line.setText((title.isEmpty() ? "" : "# " + title + "\n") + (schedule == null ? "…" : schedule) + " "
                 + (command.getText().isBlank() ? "…" : command.getText().strip()));
-        where.setText("writes to the crontab of " + (user == null || user.isEmpty() ? "…" : user));
+        where.setText("crontab of " + (user == null || user.isEmpty() ? "…" : user));
         problem.setText(trouble == null ? "" : trouble);
         save.setDisable(trouble != null);
     }
@@ -342,6 +343,14 @@ final class NewTaskCard extends VBox {
     void fillForPreview(String name, String path) {
         title.setText(name);
         command.setText(path);
+        update();
+        strip.freeze(1.4);
+    }
+
+    /** Only for the previews: a schedule typed by hand. */
+    void scheduleForPreview(String expression) {
+        when = When.CUSTOM;
+        custom.setText(expression);
         update();
     }
 

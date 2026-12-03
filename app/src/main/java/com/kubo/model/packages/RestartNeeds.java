@@ -52,18 +52,17 @@ public record RestartNeeds(Kernel kernel, String running, String expected, List<
     /** One line for the top of the card. */
     public String headline() {
         if (!available) {
-            return "Kubo cannot tell which services are affected without needrestart.";
+            return "Needs needrestart to tell which services.";
         }
         List<String> parts = new ArrayList<>();
         if (!services.isEmpty()) {
-            parts.add(services.size() + (services.size() == 1 ? " service is running"
-                    : " services are running") + " on libraries that have been replaced");
+            parts.add(services.size() + (services.size() == 1 ? " service" : " services") + " on old libraries");
         }
         if (needsReboot()) {
-            parts.add("a newer kernel is installed and only a reboot will run it");
+            parts.add("a new kernel waits for a reboot");
         }
         if (parts.isEmpty()) {
-            return "Nothing is running on anything that has been replaced.";
+            return "Nothing to restart.";
         }
         String line = String.join(", and ", parts);
         return Character.toUpperCase(line.charAt(0)) + line.substring(1) + ".";
@@ -72,10 +71,8 @@ public record RestartNeeds(Kernel kernel, String running, String expected, List<
     /** What the kernel line says, or empty when there is nothing to say about it. */
     public String kernelNote() {
         return switch (kernel) {
-            case REBOOT_NEEDED -> "Running " + running + ", and " + expected + " is installed. A restart of a "
-                    + "service cannot change this; only a reboot can.";
-            case ABI_COMPATIBLE -> "Running " + running + ", with " + expected + " installed. Their interfaces "
-                    + "match, so this can wait for a reboot that suits you.";
+            case REBOOT_NEEDED -> "Running " + running + ", " + expected + " installed: only a reboot can switch.";
+            case ABI_COMPATIBLE -> "Running " + running + ", " + expected + " installed: can wait.";
             case CURRENT -> "";
             case UNKNOWN -> "";
         };

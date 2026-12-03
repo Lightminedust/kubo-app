@@ -78,7 +78,6 @@ final class LocalCard extends VBox {
         getStyleClass().addAll("float-card", "local-card");
         setSpacing(10);
 
-        Label kicker = label(t("files here, to send to the server"), "home-muted");
         Label title = label(t("this computer"), "card-title");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -89,7 +88,7 @@ final class LocalCard extends VBox {
         close.getStyleClass().add("ghost-button");
         close.setFocusTraversable(false);
         close.setOnAction(event -> view.toggleLocal());
-        HBox top = new HBox(10, new VBox(2, title, kicker), spacer, hiddenToggle, close);
+        HBox top = new HBox(10, title, spacer, hiddenToggle, close);
         top.setAlignment(Pos.TOP_LEFT);
 
         FlowPane places = new FlowPane(12, 4);
@@ -127,14 +126,8 @@ final class LocalCard extends VBox {
         HBox.setHgrow(chosen, Priority.ALWAYS);
         HBox footer = new HBox(12, chosen, sendButton);
         footer.setAlignment(Pos.CENTER_LEFT);
-        Label hint = label(t("⇪ drag the selection onto any folder of the tree  ·  ⇩ drag an entry of the tree here, "
-                + "or onto a folder row, to download it  ·  ctrl or shift to select more  ·  double-click to enter  ·  "
-                + "arrows, enter and backspace work too"),
-                "metric-label");
-        hint.setWrapText(true);
-        hint.setMinHeight(Region.USE_PREF_SIZE);
 
-        getChildren().addAll(top, places, crumbs, folderLabel, list, footer, hint);
+        getChildren().addAll(top, places, crumbs, folderLabel, list, footer);
 
         // Carrying the selection out, onto a folder of the tree.
         list.setOnDragDetected(this::handleDragStart);
@@ -198,7 +191,7 @@ final class LocalCard extends VBox {
      */
     void setDestination(RemoteEntry folder) {
         destination = folder;
-        destinationLabel.setText(folder == null ? t("open a folder in the tree to send here") : t("into {0}", folder.path()));
+        destinationLabel.setText(folder == null ? "" : t("into {0}", folder.path()));
         updateSelection();
     }
 

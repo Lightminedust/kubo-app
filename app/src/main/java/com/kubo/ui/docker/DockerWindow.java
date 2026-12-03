@@ -1,5 +1,7 @@
 package com.kubo.ui.docker;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
@@ -39,6 +41,14 @@ public final class DockerWindow {
     private DockerScope scope;
 
     private final com.kubo.privilege.RootSession rootSession;
+    /** Reads again once root is on, when root is what was missing. */
+    private final javafx.beans.value.ChangeListener<Boolean> rootTurnedOn = (observable, before, now) -> {
+        if (now && scope == null) {
+            detect();
+        }
+    };
+    private StackPane overlay;
+    private String previewAccount = "";
 
     public DockerWindow(SshConnection connection, CommandService commands, Runnable openLogs,
                         com.kubo.privilege.RootSession rootSession) {
@@ -47,8 +57,7 @@ public final class DockerWindow {
         this.rootSession = rootSession;
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
-        journal.start("reading", connection.target().username() + "@" + connection.target().host(),
-                "is docker here, can this account reach it, what is running");
+        journal.start(t("reading"), connection.target().username() + "@" + connection.target().host());
         stopJournal = journal.follow(commands, CommandService.Origin.DOCKER);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -60,7 +69,9 @@ public final class DockerWindow {
         stage.setMinWidth(Math.min(1000, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         com.kubo.ui.KuboWindow.maximize(stage);
+        com.kubo.privilege.RootSession.elevatedProperty().addListener(rootTurnedOn);
         stage.setOnHidden(event -> {
+            com.kubo.privilege.RootSession.elevatedProperty().removeListener(rootTurnedOn);
             stopJournal.run();
             if (scope != null) {
                 scope.shutdown();
@@ -70,6 +81,13 @@ public final class DockerWindow {
     }
 
     private void detect() {
+        if (!content.getChildren().isEmpty()) {
+            com.kubo.ui.Pulse pulse = new com.kubo.ui.Pulse();
+            pulse.setText(t("reading"));
+            pulse.setRunning(true);
+            pulse.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            content.getChildren().setAll(pulse);
+        }
         Thread thread = new Thread(() -> {
             com.kubo.privilege.RootSession session = rootSession != null ? rootSession
                     : new com.kubo.privilege.RootSession(
@@ -78,7 +96,7 @@ public final class DockerWindow {
             DockerService service = new DockerService(connection, commands, privilege);
             DockerStatus status = service.detect();
             Platform.runLater(() -> {
-                show(service, status, privilege, session.access());
+                show(service, status, privilege, session);
                 if (scope != null) {
                     scope.setRootSession(session);
                 }
@@ -88,35 +106,146 @@ public final class DockerWindow {
         thread.start();
     }
 
-    private void show(DockerService service, DockerStatus status, Privilege privilege, RootAccess access) {
+    private void show(DockerService service, DockerStatus status, Privilege privilege,
+                      com.kubo.privilege.RootSession session) {
         try {
-            showFound(service, status, privilege, access);
+            showFound(service, status, privilege, session);
         } finally {
             if (status.availability() != DockerStatus.Availability.USABLE) {
-                journal.finish("read", null);
+                journal.finish(com.kubo.i18n.Words.context("journal", "read"), null);
             }
         }
     }
 
-    private void showFound(DockerService service, DockerStatus status, Privilege privilege, RootAccess access) {
+    /**
+     * Docker, or why there is none, each reason in its own words: an account Docker refuses is not a daemon that
+     * does not run, and neither is a server that did not answer.
+     */
+    private void showFound(DockerService service, DockerStatus status, Privilege privilege,
+                           com.kubo.privilege.RootSession session) {
+        String account = connection == null ? previewAccount : connection.target().username();
+        javafx.scene.control.Button again = action(t("re-read"), this::detect);
         switch (status.availability()) {
-            case ABSENT -> content.getChildren().setAll(message("DOCKER IS NOT INSTALLED ON THIS SERVER",
-                    "KUBO LOOKED FOR THE DOCKER COMMAND AND DID NOT FIND IT."));
-            case NO_PERMISSION -> {
-                String why = access.available()
-                        ? "THE DOCKER DAEMON REFUSED THE CONNECTION EVEN AS ROOT. IS IT RUNNING?"
-                        : "YOU ARE NOT IN THE DOCKER GROUP AND CANNOT BECOME ROOT ON THIS SERVER. ADD YOUR USER TO "
-                        + "THE DOCKER GROUP, OR CONNECT AS A SUDOER.";
-                content.getChildren().setAll(message("CANNOT REACH THE DOCKER DAEMON", why));
-            }
             case USABLE -> {
                 scope = new DockerScope(service, status, privilege);
+                DockerScope opened = scope;
+                com.kubo.github.GitService git = new com.kubo.github.GitService(connection, commands, session);
+                scope.setRecognised(folder -> opened.showCard(new com.kubo.ui.github.RepoGlance(git, folder,
+                        () -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, session, folder, null),
+                        null, opened::hideCard)), (engine, container) -> {
+                            if (engine.equals("redis")) {
+                                com.kubo.ui.SoftwareCard.openScreen(com.kubo.model.tools.Software.Screen.REDIS);
+                            } else {
+                                com.kubo.ui.databases.DatabasesWindow.open(connection, commands, session, container);
+                            }
+                        });
                 content.getChildren().setAll(scope);
-                scope.setOnFirstRead(() -> journal.finish("read", null));
+                scope.setOnFirstRead(() -> journal.finish(com.kubo.i18n.Words.context("journal", "read"), null));
                 scope.start();
-                return;
             }
+            case ABSENT -> state(com.kubo.ui.Glyph.Kind.BOX, com.kubo.ui.KuboCard.GREY, t("no docker on this server"), "",
+                    action(t("install"), () -> com.kubo.ui.SoftwareCard.open(connection, commands, session,
+                            this::showOverlay, this::hideOverlay)));
+            case NO_PERMISSION -> {
+                // Docker runs and refuses this account: what it lacks, and the one way past it, or why there is none.
+                String why = session.isPossible() ? t("not in the docker group") : t("not in the docker group")
+                        + "  ·  " + session.unavailableReason();
+                state(com.kubo.ui.Glyph.Kind.LOCK, com.kubo.ui.KuboCard.AMBER, t("{0} has no access to docker", account),
+                        why, session.isPossible() ? new javafx.scene.Node[]{rootButton(session), again}
+                                : new javafx.scene.Node[]{again});
+            }
+            case STOPPED -> {
+                javafx.scene.control.Button start = action(t("start docker"), () -> startDocker(session));
+                start.setDisable(!session.isElevated());
+                state(com.kubo.ui.Glyph.Kind.POWER, com.kubo.ui.KuboCard.RED, t("docker does not run"),
+                        t("its service is stopped"), session.isElevated() || !session.isPossible()
+                                ? new javafx.scene.Node[]{start, again}
+                                : new javafx.scene.Node[]{rootButton(session), start, again});
+            }
+            case NO_ANSWER -> state(com.kubo.ui.Glyph.Kind.PULSE, com.kubo.ui.KuboCard.RED,
+                    t("the server does not answer"), "", again);
+            case OTHER -> state(com.kubo.ui.Glyph.Kind.CROSS, com.kubo.ui.KuboCard.RED, t("docker refused"),
+                    status.said(), again);
         }
+    }
+
+    private void state(com.kubo.ui.Glyph.Kind sign, Color colour, String title, String why,
+                       javafx.scene.Node... actions) {
+        VBox box = com.kubo.ui.Parts.empty(sign, colour, title, why, actions);
+        box.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        content.getChildren().setAll(box);
+    }
+
+    private com.kubo.ui.RootButton rootButton(com.kubo.privilege.RootSession session) {
+        return new com.kubo.ui.RootButton(session, (command, done) -> {
+            Thread thread = new Thread(() -> {
+                com.kubo.command.CommandEntry entry = connection.exec(command.command(), command.input(),
+                        java.time.Duration.ofSeconds(20));
+                Platform.runLater(() -> done.accept(entry));
+            }, "kubo-docker-root");
+            thread.setDaemon(true);
+            thread.start();
+        }, this::showOverlay, this::hideOverlay);
+    }
+
+    /** systemctl start docker, as root, then reads again. */
+    private void startDocker(com.kubo.privilege.RootSession session) {
+        if (!session.isElevated()) {
+            return;
+        }
+        content.setDisable(true);
+        Thread thread = new Thread(() -> {
+            Privilege.Command rooted = session.privilege().asRoot("systemctl start docker");
+            com.kubo.command.CommandEntry raw = connection.exec(rooted.command(), rooted.input(),
+                    java.time.Duration.ofSeconds(60));
+            commands.add(new com.kubo.command.CommandEntry(raw.executedAt(), "systemctl start docker", true,
+                    raw.exitCode(), raw.output(), raw.error(), raw.duration()), CommandService.Origin.DOCKER, false);
+            Platform.runLater(() -> {
+                content.setDisable(false);
+                detect();
+            });
+        }, "kubo-docker-start");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static javafx.scene.control.Button action(String text, Runnable act) {
+        javafx.scene.control.Button button = com.kubo.ui.KuboCard.ghost(text);
+        button.setOnAction(event -> act.run());
+        return button;
+    }
+
+    private void showOverlay(Region card) {
+        hideOverlay();
+        Region scrim = new Region();
+        scrim.getStyleClass().add("picker-scrim");
+        overlay = new StackPane(scrim, card);
+        overlay.setMinSize(0, 0);
+        StackPane.setMargin(card, new Insets(24));
+        root.getChildren().add(overlay);
+    }
+
+    private void hideOverlay() {
+        if (overlay != null) {
+            root.getChildren().remove(overlay);
+            overlay = null;
+        }
+    }
+
+    /** Only for the previews: the page shown when Docker cannot be used. */
+    static Region stateForPreview(DockerStatus status, com.kubo.privilege.RootSession session, String account) {
+        DockerWindow window = new DockerWindow(account, session);
+        window.showFound(null, status, session.privilege(), session);
+        return window.root;
+    }
+
+    private DockerWindow(String account, com.kubo.privilege.RootSession session) {
+        this.connection = null;
+        this.commands = null;
+        this.rootSession = session;
+        this.previewAccount = account;
+        root.getStyleClass().add("scope-view");
+        root.getChildren().add(content);
     }
 
     /** What one of the Docker commands reads, in a few words, or null for one not worth a line. */
@@ -125,39 +254,33 @@ public final class DockerWindow {
             return null;
         }
         if (command.equals(com.kubo.docker.DockerCommands.STATUS)) {
-            return "is docker here, and reachable";
+            return "docker";
         }
         if (command.contains(com.kubo.docker.DockerCommands.LIST)) {
-            return "containers";
+            return t("containers");
         }
         if (command.contains(com.kubo.docker.DockerCommands.STATS)) {
-            return "what each container uses";
+            return t("figures");
         }
         if (command.contains(com.kubo.docker.DockerCommands.IMAGES)) {
-            return "images";
+            return t("images");
         }
         if (command.contains(com.kubo.docker.DockerCommands.NETWORKS)) {
-            return "networks";
+            return t("networks");
+        }
+        if (command.contains("docker system df")) {
+            return t("disk");
+        }
+        if (command.contains("docker network")) {
+            return t("networks");
+        }
+        if (command.contains("docker logs")) {
+            return t("logs");
         }
         if (command.contains("docker inspect")) {
-            return "container details";
+            return t("container details");
         }
         return null;
-    }
-
-    private static VBox message(String title, String detail) {
-        Label kicker = label("DOCKER.SCOPE", "series");
-        Label heading = label(title, "host-key-host");
-        heading.setWrapText(true);
-        heading.setMaxWidth(560);
-        Label note = label(detail, "lede");
-        note.setWrapText(true);
-        note.setMaxWidth(520);
-        VBox box = new VBox(14, kicker, heading, note);
-        box.setAlignment(Pos.CENTER_LEFT);
-        box.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        box.setPadding(new Insets(40));
-        return box;
     }
 
     public void show() {
@@ -176,11 +299,5 @@ public final class DockerWindow {
 
     public void close() {
         stage.close();
-    }
-
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
     }
 }

@@ -656,10 +656,7 @@ final class TasksBoard extends Pane {
         x += width(tally, SMALL) + 12;
         gc.setStroke(FAINT);
         gc.setLineWidth(1);
-        for (double hx = x; hx < Math.min(x + 60, w - LEFT); hx += 5) {
-            gc.strokeLine(hx, y + 3, hx + 3, y - 3);
-        }
-        gc.strokeLine(Math.min(x + 66, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
+        gc.strokeLine(Math.min(x, w - LEFT), y + 0.5, w - LEFT, y + 0.5);
     }
 
     private void drawLane(GraphicsContext gc, Slot slot, double w, double t, double in) {
@@ -712,10 +709,6 @@ final class TasksBoard extends Pane {
         gc.fillRoundRect(left - 6, mid - 11, right - left + 12, 22, 6, 6);
         gc.setStroke(FAINT);
         gc.strokeRoundRect(left - 5.5, mid - 10.5, right - left + 11, 21, 6, 6);
-        gc.setStroke(Color.rgb(255, 255, 255, 0.035));
-        for (double hx = now + 4; hx < right + 4; hx += 6) {
-            gc.strokeLine(hx, mid + 9, Math.min(hx + 10, right + 5), mid - 9);
-        }
         CronSchedule schedule = task.cron() == null ? null : task.cron().parsedSchedule();
         if (schedule != null && schedule.atReboot()) {
             chip(gc, "at boot", left + 2, mid, off ? GREY : VIOLET, alpha);

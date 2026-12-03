@@ -68,14 +68,14 @@ public final class ProbeReading {
 
         public String sentence() {
             if (sent == 0) {
-                return "Ping printed nothing Kubo could read. The answer is below.";
+                return "Unreadable output.";
             }
             if (received == 0) {
-                return "Nothing answered: " + sent + " sent, none came back.";
+                return "0 of " + sent + " answered.";
             }
             String answered = received + " of " + sent + " answered";
             String speed = averageMs >= 0 ? ", " + format(averageMs) + " on average" : "";
-            return received < sent ? answered + speed + ". Some were lost on the way." : answered + speed + ".";
+            return answered + speed + ".";
         }
     }
 
@@ -145,11 +145,83 @@ public final class ProbeReading {
             case GOOD -> format(hop.averageMs());
             case SLOW -> format(hop.averageMs()) + "  ·  " + String.format(Locale.ROOT, "%.0f%%", hop.loss())
                     + " lost";
-            case BAD -> "Nothing answers from here on: this is where the route stops.";
+            case BAD -> "The route stops here.";
             case UNKNOWN -> hop.silent()
-                    ? "Does not answer pings itself, but the hops after it do, so traffic goes through."
-                    : "Drops some of its own replies, but nothing is lost further on, so traffic goes through.";
+                    ? "Silent, traffic passes."
+                    : "Drops its own replies, traffic passes.";
         };
+    }
+
+    // Lookup
+
+    private static final Pattern STATUS = Pattern.compile("status: ([A-Z]+)");
+    private static final Pattern QUERY_TIME = Pattern.compile("Query time: (\\d+) msec");
+    private static final Pattern ANSWER = Pattern.compile(
+            "^\\S+\\s+\\d+\\s+IN\\s+(?:A|AAAA|CNAME)\\s+(\\S+)\\s*$", Pattern.MULTILINE);
+
+    /**
+     * What one resolver said about one name, from what dig printed.
+     *
+     * @param status  NOERROR, NXDOMAIN, SERVFAIL, REFUSED; empty when nothing answered at all
+     * @param answers the addresses it gave, or the name it is an alias of, in order
+     * @param ms      how long it took, -1 when it did not say
+     */
+    public record Lookup(String status, List<String> answers, double ms) {
+
+        public Lookup {
+            status = status == null ? "" : status;
+            answers = List.copyOf(answers);
+        }
+
+        public static Lookup parse(String output) {
+            String text = output == null ? "" : output;
+            Matcher status = STATUS.matcher(text);
+            if (!status.find()) {
+                return new Lookup("", List.of(), -1);
+            }
+            List<String> answers = new ArrayList<>();
+            Matcher answer = ANSWER.matcher(text);
+            while (answer.find()) {
+                String value = answer.group(1);
+                answers.add(value.endsWith(".") ? value.substring(0, value.length() - 1) : value);
+            }
+            Matcher time = QUERY_TIME.matcher(text);
+            return new Lookup(status.group(1), answers, time.find() ? Double.parseDouble(time.group(1)) : -1);
+        }
+
+        /**
+         * A resolver that answers is working, even to say a name does not exist; one that fails or says nothing
+         * is not.
+         */
+        public Verdict verdict() {
+            return switch (status) {
+                case "NOERROR" -> ms >= 100 ? Verdict.SLOW : Verdict.GOOD;
+                case "NXDOMAIN" -> Verdict.SLOW;
+                case "" -> Verdict.BAD;
+                default -> Verdict.BAD;
+            };
+        }
+
+        /** The answer in a few words: the first address, or what went wrong. */
+        public String words() {
+            if (status.isEmpty()) {
+                return "no answer";
+            }
+            if (status.equals("NXDOMAIN")) {
+                return "no such name";
+            }
+            if (!status.equals("NOERROR")) {
+                return status.toLowerCase(Locale.ROOT);
+            }
+            if (answers.isEmpty()) {
+                return "no address";
+            }
+            return answers.get(answers.size() - 1) + (answers.size() > 1 ? "  +" + (answers.size() - 1) : "");
+        }
+
+        public String time() {
+            return format(ms);
+        }
     }
 
     // Port
@@ -162,13 +234,12 @@ public final class ProbeReading {
      * a firewall dropping the packet, or a machine that is not there.
      */
     public enum PortState {
-        OPEN("OPEN", "Something is listening and took the connection."),
-        REFUSED("REFUSED", "The machine answered, and nothing is listening on that port."),
-        SILENT("NO ANSWER", "Nothing answered within three seconds. A firewall is dropping it, or the machine is "
-                + "not there."),
-        UNREACHABLE("UNREACHABLE", "The network says there is no way to that machine from here."),
-        NO_NAME("NO SUCH NAME", "That name does not resolve to an address, so there was nothing to try."),
-        UNKNOWN("UNKNOWN", "The check printed nothing Kubo could read. The answer is below.");
+        OPEN("OPEN", "listening"),
+        REFUSED("REFUSED", "nothing listening"),
+        SILENT("NO ANSWER", "dropped, or down"),
+        UNREACHABLE("UNREACHABLE", "no route"),
+        NO_NAME("NO SUCH NAME", "does not resolve"),
+        UNKNOWN("UNKNOWN", "unreadable output");
 
         private final String word;
         private final String meaning;

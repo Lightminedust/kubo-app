@@ -11,13 +11,13 @@ class DatabasesWindowTest {
 
     @Test
     void theJournalNamesEachRead() {
-        assertEquals("postgres, mysql, and the containers that run them", DatabasesWindow.words(DbCommands.DETECT));
-        assertEquals("the containers, as root", DatabasesWindow.words(DbCommands.dockerPs()));
-        assertEquals("postgres, as its own administrator",
+        assertEquals("postgres and mysql", DatabasesWindow.words(DbCommands.DETECT));
+        assertEquals("containers", DatabasesWindow.words(DbCommands.dockerPs()));
+        assertEquals("postgres",
                 DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.POSTGRES, ""), null)));
-        assertEquals("mysql, over its socket",
+        assertEquals("mysql",
                 DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.MYSQL, ""), null)));
-        assertEquals("shop-db, inside its container",
+        assertEquals("shop-db",
                 DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.POSTGRES, "shop-db"), "orders")));
     }
 

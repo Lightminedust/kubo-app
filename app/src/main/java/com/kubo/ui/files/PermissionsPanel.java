@@ -15,20 +15,18 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
 /**
  * Shows and edits a mode three ways that stay in step: a grid of rights, the digits chmod takes and the letters
- * ls prints, with a small lexicon explaining each of them.
+ * ls prints.
  */
 final class PermissionsPanel extends VBox {
 
@@ -44,7 +42,6 @@ final class PermissionsPanel extends VBox {
     private final Map<Who, Label> letters = new EnumMap<>(Who.class);
     private final Map<Who, Label> digits = new EnumMap<>(Who.class);
     private final Map<Who, Map<Right, ToggleButton>> cells = new EnumMap<>(Who.class);
-    private final Label summary = label("", "card-note");
     private final TextField octalField = new TextField();
     private final Button apply = new Button();
     private final Button back = new Button(t("back"));
@@ -95,12 +92,10 @@ final class PermissionsPanel extends VBox {
                 PermissionMode.parseOctal(text).ifPresent(parsed -> setMode(parsed, false));
             }
         });
-        HBox typed = new HBox(12, label(t("or type the digits"), "metric-label"), octalField);
+        HBox typed = new HBox(12, label(t("octal"), "metric-label"), octalField);
         typed.setAlignment(Pos.CENTER_LEFT);
 
-        summary.setWrapText(true);
-        summary.setMinHeight(Region.USE_PREF_SIZE);
-        List<Node> controls = new ArrayList<>(List.of(readout, grid, summary, typed));
+        List<Node> controls = new ArrayList<>(List.of(readout, grid, typed));
         String special = specialNote(mode);
         if (!special.isEmpty()) {
             Label note = label(special, "card-note");
@@ -129,18 +124,11 @@ final class PermissionsPanel extends VBox {
         controls.add(buttons);
         controls.add(status);
 
-        // Settings on the left, the lexicon beside them, so the card stays short enough for small windows.
         VBox left = new VBox(12);
         left.getChildren().setAll(controls);
         left.setPrefWidth(318);
         left.setMinWidth(318);
-        VBox lexicon = buildLexicon();
-        HBox.setHgrow(lexicon, Priority.ALWAYS);
-        Region divider = new Region();
-        divider.getStyleClass().add("card-rule");
-        divider.setStyle("-fx-pref-width: 1px; -fx-max-width: 1px; -fx-max-height: 100000px;");
-        HBox columns = new HBox(22, left, divider, lexicon);
-        getChildren().setAll(title, columns);
+        getChildren().setAll(title, left);
 
         setMode(mode, true);
     }
@@ -197,7 +185,6 @@ final class PermissionsPanel extends VBox {
         if (fromOutsideField) {
             octalField.setText(next.octal());
         }
-        summary.setText(summarize(next));
         apply.setText(next.equals(original) ? t("no change") : t("apply {0}", next.octal()));
         apply.setDisable(next.equals(original));
         updating = false;
@@ -256,67 +243,16 @@ final class PermissionsPanel extends VBox {
         return grid;
     }
 
-    private VBox buildLexicon() {
-        boolean folder = target.isDirectory();
-        GridPane grid = new GridPane();
-        grid.setHgap(10);
-        grid.setVgap(5);
-        String[][] rows = {
-                {"r", t("read · 4"), folder ? t("see the names inside") : t("open and read the content")},
-                {"w", t("write · 2"), folder ? t("create, rename and delete what is inside") : t("change the content")},
-                {"x", t("execute · 1"), folder ? t("enter it and reach what is inside") : t("run it as a program or script")},
-                {"-", t("none · 0"), t("this right is not given")},
-                {"7 5 0", t("digits"), t("each digit is the sum of its rights: 7 = 4+2+1 = rwx, 6 = rw-, 5 = r-x, 4 = r--, 0 = ---")},
-                {"u g o", t("order"), t("first the owner, then the group, then everyone else: 750 = rwx r-x ---")},
-                {"d - l", t("first letter"), t("the type, not a right: d folder, - file, l link")},
-                {"s t", t("special"), t("setuid, setgid and sticky (as on /tmp) take the place of x; they are kept as they are")},
-        };
-        for (int i = 0; i < rows.length; i++) {
-            Label key = label(rows[i][0], "lexicon-key");
-            key.setMinWidth(Region.USE_PREF_SIZE);
-            Label word = label(rows[i][1], "metric-label");
-            word.setMinWidth(Region.USE_PREF_SIZE);
-            Label text = label(rows[i][2], "lexicon-text");
-            text.setWrapText(true);
-            text.setMinHeight(Region.USE_PREF_SIZE);
-            GridPane.setHgrow(text, Priority.ALWAYS);
-            grid.add(key, 0, i);
-            grid.add(word, 1, i);
-            grid.add(text, 2, i);
-        }
-        return new VBox(8, label(t("lexicon"), "series"), grid);
-    }
-
-    private String summarize(PermissionMode next) {
-        boolean folder = target.isDirectory();
-        List<String> parts = new ArrayList<>();
-        for (Who who : Who.values()) {
-            List<String> rights = new ArrayList<>();
-            if (next.has(who, Right.READ)) {
-                rights.add(folder ? t("list") : t("read"));
-            }
-            if (next.has(who, Right.WRITE)) {
-                rights.add(folder ? t("change inside") : t("write"));
-            }
-            if (next.has(who, Right.EXECUTE)) {
-                rights.add(folder ? t("enter") : t("run"));
-            }
-            String name = who == Who.OTHERS ? t("everyone else") : t(who.name().toLowerCase(Locale.ROOT));
-            parts.add(name + ": " + (rights.isEmpty() ? t("nothing") : String.join(", ", rights)));
-        }
-        return String.join("  ·  ", parts);
-    }
-
     private String specialNote(PermissionMode mode) {
         List<String> bits = new ArrayList<>();
         if (mode.hasSpecial(PermissionMode.SETUID)) {
-            bits.add(t("setuid: runs as its owner"));
+            bits.add("setuid");
         }
         if (mode.hasSpecial(PermissionMode.SETGID)) {
-            bits.add(target.isDirectory() ? t("setgid: new entries inside take this group") : t("setgid: runs as its group"));
+            bits.add("setgid");
         }
         if (mode.hasSpecial(PermissionMode.STICKY)) {
-            bits.add(t("sticky: only owners delete their own entries"));
+            bits.add("sticky");
         }
         return bits.isEmpty() ? "" : String.join("  ·  ", bits) + "  ·  " + t("kept as is");
     }

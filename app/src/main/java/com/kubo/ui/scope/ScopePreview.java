@@ -49,6 +49,7 @@ public final class ScopePreview {
                 render(output, "scope-calm", 9, 0.4, 38, 0.3, 40_000, 12_000, false);
                 render(output, "scope-busy", 88, 7.5, 91, 3.6, 2_400_000, 900_000, false);
                 render(output, "scope-lost", 30, 1, 55, 0.8, 200_000, 50_000, true);
+                renderLost(output);
                 ServerView calm = sample(9, 0.4, 38, 0.3, 40_000, 12_000);
                 render(output, "scope-terminal", calm, false, true, 1280, 800);
                 render(output, "scope-small", calm, false, false, 1100, 640);
@@ -95,6 +96,42 @@ public final class ScopePreview {
                 KuboApp.WIDTH, KuboApp.HEIGHT);
     }
 
+    /** The lost screen for each way a session can end, one of them after this computer slept. */
+    private static void renderLost(Path output) throws IOException {
+        java.time.Instant seen = java.time.Instant.parse("2026-12-01T14:35:10Z");
+        java.time.Instant last = seen.minusSeconds(32 * 60);
+        com.kubo.connection.ssh.LinkLoss.Span sleep = new com.kubo.connection.ssh.LinkLoss.Span(
+                last.plusSeconds(40), seen.minusSeconds(25));
+        record Case(String name, com.kubo.connection.ssh.LinkLoss loss) {
+        }
+        List<Case> cases = List.of(
+                new Case("scope-lost-closed", new com.kubo.connection.ssh.LinkLoss(
+                        com.kubo.connection.ssh.LinkLoss.Cause.CLOSED, "Timeout, client not responding",
+                        seen.minusSeconds(4), seen, java.util.Optional.empty())),
+                new Case("scope-lost-silent", new com.kubo.connection.ssh.LinkLoss(
+                        com.kubo.connection.ssh.LinkLoss.Cause.SILENT,
+                        "Did not receive any keep-alive response for 75 seconds", seen.minusSeconds(78), seen,
+                        java.util.Optional.empty())),
+                new Case("scope-lost-asleep", new com.kubo.connection.ssh.LinkLoss(
+                        com.kubo.connection.ssh.LinkLoss.Cause.CUT, "Connection reset", last, seen,
+                        java.util.Optional.of(sleep))));
+        ServerView calm = sample(9, 0.4, 38, 0.3, 40_000, 12_000);
+        for (Case one : cases) {
+            ScopeView view = new ScopeView();
+            Scene scene = new Scene(view, 1280, 800, Color.web("#0a0a0f"));
+            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            view.showPreview(calm.server(), calm.history(), calm.log(), "alex@203.0.113.10:22", true, false);
+            view.lostForPreview("alex@203.0.113.10:22", one.loss());
+            view.applyCss();
+            view.layout();
+            WritableImage image = scene.snapshot(null);
+            Path file = output.resolve(one.name() + ".png");
+            ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+            view.shutdown();
+            System.out.println("Wrote " + file.toAbsolutePath());
+        }
+    }
+
     private static void render(Path output, String name, ServerView sample, boolean lost, boolean terminal,
                                int width, int height) throws IOException {
         render(output, name, sample, lost, terminal, width, height, false, 0);
@@ -105,7 +142,7 @@ public final class ScopePreview {
         ScopeView view = new ScopeView();
         Scene scene = new Scene(view, width, height, Color.web("#0a0a0f"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.showPreview(sample.server(), sample.history(), sample.log(), "xana@203.0.113.10:22", lost, terminal);
+        view.showPreview(sample.server(), sample.history(), sample.log(), "alex@203.0.113.10:22", lost, terminal);
         if (logs) {
             com.kubo.ui.ServerConsole console = (com.kubo.ui.ServerConsole) view.lookup(".redis-console");
             console.lookupAll(".mode-toggle").stream()
@@ -126,9 +163,9 @@ public final class ScopePreview {
 
     private static ServerView sample(double cpu, double steal, double memory, double load, long download, long upload) {
         long totalMemory = 8L * 1024 * 1024 * 1024;
-        ServerIdentity identity = new ServerIdentity("vmi2412345", "Debian GNU/Linux 13 (trixie)",
+        ServerIdentity identity = new ServerIdentity("web-01", "Debian GNU/Linux 13 (trixie)",
                 "6.12.38+deb13-amd64", "AMD EPYC 7282 16-Core Processor", 4, totalMemory,
-                new ServerIdentity.UserIdentity("xana", false, true, true));
+                new ServerIdentity.UserIdentity("alex", false, true, true));
 
         List<ServerMetrics> history = new ArrayList<>();
         for (int i = 0; i < 90; i++) {

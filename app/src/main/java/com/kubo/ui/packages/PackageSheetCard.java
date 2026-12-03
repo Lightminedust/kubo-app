@@ -60,7 +60,7 @@ final class PackageSheetCard extends KuboCard {
         hands.open(name, read -> {
             following = false;
             if (read == null || read.isEmpty()) {
-                say(Tone.PROBLEM, t("apt knows nothing about {0}", name));
+                say(Tone.PROBLEM, t("unknown: {0}", name));
                 return;
             }
             say(Tone.NOTE, "");
@@ -111,7 +111,7 @@ final class PackageSheetCard extends KuboCard {
         }
 
         if (!sheet.description().isBlank()) {
-            section(t("what it says"), null, line(sheet.description()));
+            section(t("what it says"), line(sheet.description()));
         }
         if (!sheet.homepage().isBlank()) {
             Button link = ghost(sheet.homepage());
@@ -120,12 +120,10 @@ final class PackageSheetCard extends KuboCard {
             link.setOnAction(event -> hands.browse(sheet.homepage()));
             HBox row = new HBox(8, Glyph.of(Glyph.Kind.GLOBE, 13, CYAN), link);
             row.setAlignment(Pos.CENTER_LEFT);
-            section(t("its page"), t("opens in the browser of this computer, not on the server."), row);
+            section(t("its page"), row);
         }
-        dependencies(sheet.depends(), t("what it needs"), t("each of these has to be installed for it to run. click "
-                + "one to read it; back comes here."));
-        dependencies(sheet.recommends(), t("what it suggests"), t("installed alongside by default; it runs without "
-                + "them."));
+        dependencies(sheet.depends(), t("what it needs"));
+        dependencies(sheet.recommends(), t("what it suggests"));
 
         VBox rest = new VBox(3);
         sheet.other().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey()).forEach(field -> {
@@ -142,20 +140,20 @@ final class PackageSheetCard extends KuboCard {
             rest.getChildren().add(row);
         });
         if (!rest.getChildren().isEmpty()) {
-            Button more = ghost(t("everything else apt says"));
+            Button more = ghost(t("more"));
             rest.setVisible(false);
             rest.setManaged(false);
             more.setOnAction(event -> {
                 boolean shown = !rest.isVisible();
                 rest.setVisible(shown);
                 rest.setManaged(shown);
-                more.setText(shown ? t("fold it") : t("everything else apt says"));
+                more.setText(shown ? t("fold it") : t("more"));
             });
             add(new VBox(8, more, rest));
         }
     }
 
-    private void dependencies(List<String> names, String heading, String more) {
+    private void dependencies(List<String> names, String heading) {
         if (names.isEmpty()) {
             return;
         }
@@ -168,7 +166,7 @@ final class PackageSheetCard extends KuboCard {
             chip.setOnAction(event -> follow(name));
             pane.getChildren().add(chip);
         }
-        section(heading + "  " + names.size(), more, pane);
+        section(heading + "  " + names.size(), pane);
     }
 
     /** "Debian Foo Maintainers <foo@lists.debian.org>" reads as its name alone on a chip. */

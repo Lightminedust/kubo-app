@@ -4,25 +4,133 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#e8e6e0">
-<title>Kubo · See and manage your Linux server</title>
-<meta name="description" content="Kubo is a desktop app for Windows, macOS and Linux. It connects to your Linux server over SSH and manages its files, services, ports, firewall, Docker, Redis and packages. Nothing is installed on the server.">
+<title>Kubo · Visual Linux server management over SSH</title>
+<meta name="description" content="Kubo is a free desktop app for Windows, macOS and Linux that manages a Linux server over SSH and draws it: open ports, firewall, connections, SSH access, sudo, Docker and services as diagrams. Nothing installed on the server, no cloud, data encrypted on your computer.">
+<link rel="canonical" href="https://kubo.gemmi-e.com/">
+<link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/?lang=en">
+<link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/?lang=fr">
+<link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/">
 
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
 <link rel="shortcut icon" href="assets/kubo.ico">
 
-<!-- How the link looks when someone shares it. Add a 1200x630 image as assets/social.png and
-     uncomment the two og:image lines to get a picture in the preview. -->
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Kubo">
 <meta property="og:url" content="https://kubo.gemmi-e.com/">
-<meta property="og:title" content="Kubo · See and manage your Linux server">
-<meta property="og:description" content="A desktop app that manages your Linux server over SSH: files, services, ports, firewall, Docker, Redis and packages. Nothing is installed on the server.">
-<!-- <meta property="og:image" content="https://kubo.gemmi-e.com/assets/social.png"> -->
+<meta property="og:title" content="Kubo · Visual Linux server management over SSH">
+<meta property="og:description" content="Manage a Linux server over SSH and see it: ports, firewall, connections, SSH access, sudo, Docker and services as diagrams. Nothing installed on the server, no cloud.">
+<meta property="og:image" content="https://kubo.gemmi-e.com/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kubo port map: an exposed database and a backdoor port in red">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Kubo · See and manage your Linux server">
-<meta name="twitter:description" content="Manage your Linux server over SSH: files, services, ports, firewall, Docker, Redis and packages. Nothing is installed on the server.">
-<!-- <meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social.png"> -->
+<meta name="twitter:title" content="Kubo · Visual Linux server management over SSH">
+<meta name="twitter:description" content="Manage a Linux server over SSH and see it: ports, firewall, connections, SSH access, sudo, Docker and services as diagrams. Nothing installed on the server, no cloud.">
+<meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social.png">
+
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "name": "Kubo",
+   "url": "https://kubo.gemmi-e.com/",
+   "description": "Kubo is a free desktop app for Windows, macOS and Linux that manages a Linux server over SSH and draws it: open ports, firewall, connections, SSH access, sudo, Docker and services as diagrams. Nothing installed on the server, no cloud, data encrypted on your computer.",
+   "applicationCategory": "DeveloperApplication",
+   "applicationSubCategory": "Server management",
+   "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "downloadUrl": "https://github.com/Lightminedust/Kubo/releases/latest",
+   "screenshot": "https://kubo.gemmi-e.com/assets/social.png",
+   "featureList": [
+    "Agentless: nothing installed on the server, SSH only",
+    "Port map: what the internet really reaches, checked against the firewall and Docker",
+    "Live connections: who talks to the server and to whom it talks",
+    "SSH access map: keys, passwords, sudo rules and every path to root",
+    "Flags exposed databases, known malware names and backdoor ports",
+    "Nginx request route, fail2ban bans, certificates",
+    "Docker containers, networks, volumes and Compose stacks",
+    "systemd services, pm2 apps, cron and timers",
+    "File manager, packages, Redis, PostgreSQL, MySQL, GitHub repositories",
+    "No account, no cloud, no telemetry; local data encrypted with AES-256-GCM"
+   ],
+   "publisher": {
+    "@type": "Organization",
+    "name": "Gemmie",
+    "url": "https://gemmi-e.com"
+   },
+   "sameAs": [
+    "https://github.com/Lightminedust/Kubo",
+    "https://github.com/Lightminedust/kubo-app"
+   ]
+  },
+  {
+   "@type": "FAQPage",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "Does Kubo install anything on the server?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. Kubo runs on your computer and sends ordinary shell commands over SSH. No agent, no web panel, no package, no open port."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How is Kubo different from Cockpit, Webmin or Portainer?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Cockpit and Webmin install a web interface on the server and open a port; Portainer runs as a container. Kubo runs on your computer over the SSH access you already have, and draws the server (ports, connections, access, root paths) where those tools mostly list it."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does Kubo send my data anywhere?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. Kubo has no account, no cloud and no telemetry. It connects to your server over SSH and checks GitHub for a new release at startup, which can be turned off. Saved servers and logs stay on your computer, encrypted."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can Kubo tell if my server is compromised?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "It shows the signs it can read: unknown programs listening, known malware names, backdoor ports, exposed databases, unexpected connections, accounts without a password and sudo rules that give a root shell. It is not an antivirus."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is Kubo free?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes, Kubo is free to use on Windows, macOS and Linux. Its source code is published."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is this Kubo related to IPFS Kubo?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. This Kubo is a desktop app for Linux server management made by Gemmie. It is unrelated to the IPFS implementation named Kubo."
+     }
+    }
+   ]
+  }
+ ]
+}
+</script>
 
 <!--
   Kubo landing page. Self-contained: no external fonts, scripts or images.

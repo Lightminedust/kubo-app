@@ -39,15 +39,26 @@ public final class AppsPreview {
         CountDownLatch done = new CountDownLatch(1);
         Platform.startup(() -> {
             try {
-                render(output, "apps", report(), "pm2:gemmie-web", false, OUT, null);
-                render(output, "apps-errors", report(), "pm2:gemmie-worker", true, ERRORS, null);
-                render(output, "apps-exposed", report(), "pm2:gemmie-api", false, OUT, null);
-                render(output, "apps-new", report(), "pm2:gemmie-web", false, OUT, "new");
+                com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.FRENCH);
+                render(output, "apps", report(), "pm2:shop-web", false, OUT, null, 1365, 735);
+                render(output, "apps-wide", report(), "pm2:shop-web", false, OUT, null, 1600, 900);
+                render(output, "apps-small", report(), "pm2:shop-web", false, OUT, null, 1100, 640);
+                render(output, "apps-errors", report(), "pm2:shop-worker", true, ERRORS, null, 1365, 735);
+                render(output, "apps-exposed", report(), "pm2:shop-api", false, OUT, null, 1365, 735);
+                render(output, "apps-stopped", report(), "pm2:docs", false, "", null, 1365, 735);
+                render(output, "apps-supervisor", report(), "supervisor:queue:queue_00", false, OUT, null, 1365, 735);
+                render(output, "apps-new", report(), "pm2:shop-web", false, OUT, "new", 1365, 735);
+                render(output, "apps-workers", report(), "pm2:shop-web", false, OUT, "workers", 1365, 735);
+                render(output, "apps-delete", report(), "pm2:shop-web", false, OUT, "delete", 1365, 735);
+                render(output, "apps-log", report(), "pm2:shop-web", false, OUT, "log", 1365, 735);
                 render(output, "apps-empty", new AppsReport(false, false, List.of(), 4, 4L << 30, 1L << 30, "",
-                        List.of()), null, false, "", null);
-                render(output, "apps-one", small(), "pm2:Gemmie", false, OUT, null);
-                renderMini(output, "apps-mini", report(), "pm2:gemmie-web", null);
-                renderMini(output, "apps-mini-log", report(), "pm2:gemmie-worker", ERRORS);
+                        List.of()), null, false, "", null, 1365, 735);
+                render(output, "apps-one", small(), "pm2:Shop", false, OUT, null, 1365, 735);
+                renderMini(output, "apps-mini", report(), "pm2:shop-web", null, 1365, 735);
+                renderMini(output, "apps-mini-one", small(), "pm2:Shop", null, 1365, 735);
+                renderMini(output, "apps-mini-log", report(), "pm2:shop-worker", ERRORS, 1365, 735);
+                renderMini(output, "apps-mini-small", report(), "pm2:shop-web", null, 760, 600);
+                com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.ENGLISH);
             } catch (IOException e) {
                 e.printStackTrace();
             } finally {
@@ -59,19 +70,25 @@ public final class AppsPreview {
     }
 
     /** The card other screens open, alone on the background it is put over. */
-    private static void renderMini(Path output, String name, AppsReport report, String chosen, String log)
-            throws IOException {
+    private static void renderMini(Path output, String name, AppsReport report, String chosen, String log, int width,
+                                   int height) throws IOException {
         AppsMini mini = new AppsMini(null, "nell", chosen, key -> { }, () -> { });
         javafx.scene.layout.StackPane back = new javafx.scene.layout.StackPane(mini);
         back.getStyleClass().add("scope-view");
-        Scene scene = new Scene(back, 760, 520, Color.web("#050508"));
+        Scene scene = new Scene(back, width, height, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
+        history(mini.life().history(), report);
         mini.apply(report);
         if (log != null) {
             mini.logForPreview(chosen, log, true);
         }
         back.applyCss();
         back.layout();
+        mini.freezeForPreview();
+        for (int i = 0; i < 3; i++) {
+            back.applyCss();
+            back.layout();
+        }
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
@@ -81,9 +98,9 @@ public final class AppsPreview {
     /** A small server: four cores, one cluster of two that nobody saved, and a PM2 that will not come back. */
     private static AppsReport small() {
         long started = Instant.now().minusSeconds(10 * 3600 + 20 * 60).toEpochMilli();
-        String jlist = "[" + pm2(0, "Gemmie", 2201, "online", "cluster", 0, 7, 196_000_000L, started, 1,
-                "/home/nell/gemmie/server.js", 0) + "," + pm2(1, "Gemmie", 2202, "online", "cluster", 1, 4,
-                195_000_000L, started, 1, "/home/nell/gemmie/server.js", 0) + "]";
+        String jlist = "[" + pm2(0, "Shop", 2201, "online", "cluster", 0, 7, 196_000_000L, started, 1,
+                "/home/nell/shop/server.js", 0) + "," + pm2(1, "Shop", 2202, "online", "cluster", 1, 4,
+                195_000_000L, started, 1, "/home/nell/shop/server.js", 0) + "]";
         List<App> apps = AppCommands.group(AppCommands.parsePm2(jlist), AppCommands.parseSockets(
                 "LISTEN 0 511 *:3000 *:* users:((\"PM2 v5.4.2: God\",pid=900,fd=21))"), Set.of(), true);
         return new AppsReport(true, false, apps, 4, (long) (7.8 * (1L << 30)), (long) (1.1 * (1L << 30)),
@@ -92,9 +109,9 @@ public final class AppsPreview {
     }
 
     private static void render(Path output, String name, AppsReport report, String chosen, boolean errors,
-                               String log, String card) throws IOException {
+                               String log, String card, int width, int height) throws IOException {
         AppsScope scope = new AppsScope(null, "nell");
-        Scene scene = new Scene(scope, name.equals("apps-one") ? 1240 : 1400, 860, Color.web("#050508"));
+        Scene scene = new Scene(scope, width, height, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         scope.applyCss();
         scope.layout();
@@ -102,13 +119,33 @@ public final class AppsPreview {
         for (App app : report.apps()) {
             board.historyForPreview(app.key(), cpu(app), memory(app));
         }
+        history(scope.life().history(), report);
         scope.apply(report);
         if (chosen != null) {
             scope.chooseForPreview(chosen);
             scope.logForPreview(log, errors);
         }
         if ("new".equals(card)) {
-            scope.newAppForPreview("/srv/gemmie/billing/server.js", "3002", 2);
+            scope.newAppForPreview("/srv/shop/billing/server.js", "3002", 2);
+        }
+        if ("workers".equals(card)) {
+            scope.workersForPreview();
+        }
+        if ("delete".equals(card)) {
+            scope.deleteForPreview();
+        }
+        if ("log".equals(card)) {
+            scope.enlargeForPreview();
+        }
+        board.freezeForPreview(2.4);
+        freeze(scope);
+        // What the lists put off to the next turn happens here, as it does in a window.
+        for (int i = 0; i < 4; i++) {
+            scope.applyCss();
+            scope.layout();
+            Object turn = new Object();
+            Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
+            Platform.enterNestedEventLoop(turn);
         }
         board.freezeForPreview(2.4);
         scope.applyCss();
@@ -118,6 +155,39 @@ public final class AppsPreview {
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
         System.out.println("Wrote " + file.toAbsolutePath());
         scope.shutdown();
+    }
+
+    private static void freeze(javafx.scene.Parent parent) {
+        for (javafx.scene.Node node : parent.getChildrenUnmodifiable()) {
+            if (node instanceof com.kubo.ui.ActionPreview preview) {
+                preview.freezeAt(0.45);
+            } else if (node instanceof com.kubo.ui.Flow flow) {
+                flow.freeze(2.4);
+            } else if (node instanceof javafx.scene.control.ScrollPane scroll
+                    && scroll.getContent() instanceof javafx.scene.Parent inside) {
+                freeze(inside);
+            } else if (node instanceof javafx.scene.Parent inside) {
+                freeze(inside);
+            }
+        }
+    }
+
+    /** A reading every five seconds for five minutes, each process wandering around what it uses now. */
+    private static void history(ProcessHistory history, AppsReport report) {
+        Instant now = Instant.now();
+        for (App app : report.apps()) {
+            for (AppProcess process : app.processes()) {
+                java.util.Random random = new java.util.Random(app.name().hashCode() * 31L + process.instance());
+                double drift = 0;
+                for (int back = 66; back > 0; back--) {
+                    drift = drift * 0.8 + (random.nextDouble() - 0.5) * 0.7;
+                    double burst = random.nextInt(14) == 0 ? 1.4 : 0;
+                    double cpu = process.online() ? Math.max(0.4, process.cpu() * (0.8 + drift + burst)) : 0;
+                    history.add(app, process, new ProcessHistory.Sample(now.minusSeconds(back * 5L), cpu,
+                            process.memory()));
+                }
+            }
+        }
     }
 
     /** Ninety readings that wander around what the app uses now, the way a real minute and a half does. */
@@ -145,13 +215,13 @@ public final class AppsPreview {
         List<String> rows = new ArrayList<>();
         int[] cpus = {14, 9, 17, 6};
         for (int i = 0; i < 4; i++) {
-            rows.add(pm2(i, "gemmie-web", 1412 + i, "online", "cluster", i, cpus[i], 182_000_000L, started, 2,
-                    "/srv/gemmie/web/server.js", 3000));
+            rows.add(pm2(i, "shop-web", 1412 + i, "online", "cluster", i, cpus[i], 182_000_000L, started, 2,
+                    "/srv/shop/web/server.js", 3000));
         }
-        rows.add(pm2(4, "gemmie-api", 1490, "online", "fork", 0, 23, 264_000_000L, recent, 0,
-                "/srv/gemmie/api/dist/main.js", 4000));
-        rows.add(pm2(5, "gemmie-worker", 0, "errored", "fork", 0, 0, 0, 0, 41,
-                "/srv/gemmie/worker/index.js", 0));
+        rows.add(pm2(4, "shop-api", 1490, "online", "fork", 0, 23, 264_000_000L, recent, 0,
+                "/srv/shop/api/dist/main.js", 4000));
+        rows.add(pm2(5, "shop-worker", 0, "errored", "fork", 0, 0, 0, 0, 41,
+                "/srv/shop/worker/index.js", 0));
         rows.add(pm2(6, "docs", 0, "stopped", "fork", 0, 0, 0, 0, 0, "/srv/docs/serve.js", 3100));
         String jlist = "[" + String.join(",", rows) + "]";
         String sockets = String.join("\n",
@@ -168,7 +238,7 @@ public final class AppsPreview {
                     program.mode(), "", "", "", "", "", 0, "") : program);
         }
         List<App> apps = AppCommands.group(processes, AppCommands.parseSockets(sockets),
-                Set.of("gemmie-web", "gemmie-api", "docs"), true);
+                Set.of("shop-web", "shop-api", "docs"), true);
         return new AppsReport(true, true, apps, 8, 8L << 30, (long) (5.2 * (1L << 30)), "enabled", List.of(),
                 new AppsReport.Host("nell", "/home/nell", "/home/nell/.nvm/versions/node/v20.11.0/bin/pm2",
                         "/home/nell/.nvm/versions/node/v20.11.0/bin/node"),
@@ -201,6 +271,6 @@ public final class AppsPreview {
             "2026-11-12T09:41:03: Error: connect ECONNREFUSED 127.0.0.1:6380",
             "    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1595:16)",
             "2026-11-12T09:41:04: Error: connect ECONNREFUSED 127.0.0.1:6380",
-            "2026-11-12T09:41:05: [PM2] App [gemmie-worker:5] exited with code [1] via signal [SIGINT]",
-            "2026-11-12T09:41:05: Script /srv/gemmie/worker/index.js had too many unstable restarts (16). Stopped. \"errored\"");
+            "2026-11-12T09:41:05: [PM2] App [shop-worker:5] exited with code [1] via signal [SIGINT]",
+            "2026-11-12T09:41:05: Script /srv/shop/worker/index.js had too many unstable restarts (16). Stopped. \"errored\"");
 }

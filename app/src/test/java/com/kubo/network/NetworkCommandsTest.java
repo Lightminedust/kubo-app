@@ -138,6 +138,7 @@ class NetworkCommandsTest {
         assertEquals(List.of(22), NetworkCommands.portsIn("192.168.1.5 22/tcp"));
         assertEquals(List.of(), NetworkCommands.portsIn("Anywhere"));
         assertEquals(List.of(6000, 6001, 6002), NetworkCommands.portsIn("6000:6002/tcp"));
+        assertEquals(List.of(80), NetworkCommands.portsIn("80 (v6)"), "the v6 mark is not port 6");
         // A range too wide to list is not expanded.
         assertEquals(List.of(), NetworkCommands.portsIn("1:65535/tcp"));
     }

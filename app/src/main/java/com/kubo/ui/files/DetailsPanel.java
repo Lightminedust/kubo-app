@@ -29,7 +29,7 @@ import java.util.concurrent.Executor;
 
 /**
  * The right tile of the file manager: what the picked entry is and what the account may do with it, the size of a
- * folder measured when it is picked, what the colours of the tree mean, and the few keys worth knowing.
+ * folder measured when it is picked, and what the colours of the tree mean.
  */
 final class DetailsPanel extends VBox {
 
@@ -59,6 +59,8 @@ final class DetailsPanel extends VBox {
     private String selectedPath;
     private final HBox gitRow;
     private Runnable openRepository = () -> { };
+    private final HBox composeRow;
+    private Runnable openCompose = () -> { };
 
     /**
      * @param browser null without a server (previews): folder sizes are then not measured
@@ -94,32 +96,31 @@ final class DetailsPanel extends VBox {
         Label gitValue = value();
         gitValue.setText(t("a repository"));
         gitRow = fact("git", gitValue);
-        javafx.scene.control.Button gitOpen = com.kubo.ui.KuboCard.smallQuiet(t("open in github"),
+        javafx.scene.control.Button gitOpen = com.kubo.ui.KuboCard.smallQuiet(t("look"),
                 () -> openRepository.run());
         gitRow.getChildren().add(gitOpen);
         gitRow.setVisible(false);
         gitRow.setManaged(false);
+        Label composeValue = value();
+        composeValue.setText(t("a compose project"));
+        composeRow = fact("docker", composeValue);
+        composeRow.getChildren().add(com.kubo.ui.KuboCard.smallQuiet(t("look"), () -> openCompose.run()));
+        composeRow.setVisible(false);
+        composeRow.setManaged(false);
         VBox facts = new VBox(7, fact(t("size"), sizeValue), itemsRow, fact(t("changed"), modifiedValue),
-                fact(t("mode"), permissionsValue), fact(t("owner"), ownerValue), linkRow, gitRow);
+                fact(t("mode"), permissionsValue), fact(t("owner"), ownerValue), linkRow, gitRow, composeRow);
 
         VBox legend = new VBox(5,
-                legendRow(BranchStyle.FOLDER, t("folder: its size is what it holds"), false),
-                legendRow(BranchStyle.CODE, t("code, settings and text"), false),
-                legendRow(BranchStyle.MEDIA, t("pictures, video, sound, pdf"), false),
-                legendRow(BranchStyle.ARCHIVE, t("archives, programs, databases"), false),
-                legendRow(BranchStyle.OTHER, t("anything else"), false),
-                legendRow(BranchStyle.LINK, t("a link"), true),
-                legendRow(Color.web("#ff2d55"), t("closed to this account"), true));
-
-        VBox keys = new VBox(4,
-                key(t("right click"), t("what can be done to it")),
-                key(t("click a branch"), t("new file, new folder")),
-                key(t("enter  f2  del"), t("open, rename, delete")),
-                key(t("backspace"), t("closes the last folder")),
-                key(t("ctrl + wheel"), t("zooms")));
+                legendRow(BranchStyle.FOLDER, t("folder"), false),
+                legendRow(BranchStyle.CODE, t("code and text"), false),
+                legendRow(BranchStyle.MEDIA, t("media"), false),
+                legendRow(BranchStyle.ARCHIVE, t("archives and programs"), false),
+                legendRow(BranchStyle.OTHER, t("other"), false),
+                legendRow(BranchStyle.LINK, t("link"), true),
+                legendRow(Color.web("#ff2d55"), t("no access"), true));
 
         getChildren().addAll(new VBox(6, head, pathValue, accessValue), rule(), facts, rule(),
-                part(t("colours"), legend), part(t("keys"), keys));
+                part(t("colours"), legend));
         setSpacing(14);
         setMinWidth(0);
     }
@@ -150,7 +151,7 @@ final class DetailsPanel extends VBox {
         accessValue.setText(ActionCard.accessText(account, entry, elevated));
         itemsRow.setVisible(entry.isDirectory());
         itemsRow.setManaged(entry.isDirectory());
-        itemsValue.setText(!entry.readable() ? t("closed to this account")
+        itemsValue.setText(!entry.readable() ? t("no access")
                 : entry.childCount() >= 0 ? String.valueOf(entry.childCount()) : "–");
 
         if (!entry.isDirectory()) {
@@ -172,6 +173,13 @@ final class DetailsPanel extends VBox {
         openRepository = open == null ? () -> { } : open;
         gitRow.setVisible(open != null);
         gitRow.setManaged(open != null);
+    }
+
+    /** A folder Compose starts containers from: the row that says so, and how to look. */
+    void compose(Runnable open) {
+        openCompose = open == null ? () -> { } : open;
+        composeRow.setVisible(open != null);
+        composeRow.setManaged(open != null);
     }
 
     /**
@@ -233,23 +241,6 @@ final class DetailsPanel extends VBox {
         Label title = new Label(name);
         title.getStyleClass().add("fetch-key");
         return new VBox(7, title, rows);
-    }
-
-    private static HBox key(String keys, String does) {
-        Label name = new Label(keys);
-        name.getStyleClass().add("kfact-value");
-        name.setMinWidth(110);
-        name.setPrefWidth(110);
-        name.setWrapText(true);
-        name.setMinHeight(Region.USE_PREF_SIZE);
-        Label what = new Label(does);
-        what.getStyleClass().add("home-muted");
-        what.setWrapText(true);
-        what.setMinHeight(Region.USE_PREF_SIZE);
-        HBox.setHgrow(what, Priority.ALWAYS);
-        HBox row = new HBox(8, name, what);
-        row.setAlignment(Pos.CENTER_LEFT);
-        return row;
     }
 
     private static HBox legendRow(Color color, String text, boolean ring) {

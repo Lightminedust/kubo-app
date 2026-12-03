@@ -133,7 +133,7 @@ public final class KeyRing {
         try {
             bytes = seal().read(file);
         } catch (com.kubo.vault.LocalSeal.Unavailable unavailable) {
-            problem = "windows did not give back the key that seals this list. it is left exactly as it is: start kubo again to try again";
+            problem = "windows did not unseal this list: restart kubo";
             throw unavailable;
         } catch (IOException | RuntimeException unreadable) {
             setAside();
@@ -190,6 +190,18 @@ public final class KeyRing {
                 made.publicLine(), made.privateFile().toString(), made.encrypted() ? "passphrase" : "none", true,
                 clock.millis(), List.of()));
     }
+
+    /**
+     * Adds a key Kubo keeps sealed in its own folder: its protection says so, and it is never shown as a file to open.
+     */
+    public synchronized Entry addKept(KeyMaker.Pair pair, java.nio.file.Path keptFile, String name)
+            throws IOException {
+        return add(new Entry(UUID.randomUUID().toString(), name, pair.type().sshName(), pair.fingerprint(),
+                pair.publicLine(), keptFile.toString(), KEPT, true, clock.millis(), List.of()));
+    }
+
+    /** The protection of a key Kubo keeps sealed. */
+    public static final String KEPT = "kubo";
 
     /**
      * Adds a key from its files. A key already known by its fingerprint is not added twice: a private file found

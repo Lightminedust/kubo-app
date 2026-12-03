@@ -29,7 +29,7 @@ class LinkCommandsTest {
              {"ifindex":2,"ifname":"eth0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,
               "operstate":"UP","address":"96:00:02:d1:4f:aa","addr_info":[
                 {"family":"inet","local":"203.0.113.42","prefixlen":24,"scope":"global"},
-                {"family":"inet6","local":"2a02:c207:2044:1::1","prefixlen":64,"scope":"global"}]},
+                {"family":"inet6","local":"2001:db8:2044:1::1","prefixlen":64,"scope":"global"}]},
              {"ifindex":3,"ifname":"docker0","flags":["NO-CARRIER","BROADCAST","MULTICAST","UP"],"mtu":1500,
               "operstate":"DOWN","address":"02:42:1b:9c:11:02","addr_info":[
                 {"family":"inet","local":"172.17.0.1","prefixlen":16,"scope":"global"}]}]
@@ -45,7 +45,7 @@ class LinkCommandsTest {
         assertEquals("UP", eth0.state());
         assertEquals("96:00:02:d1:4f:aa", eth0.mac());
         assertEquals(1500, eth0.mtu());
-        assertEquals(List.of("203.0.113.42/24", "2a02:c207:2044:1::1/64"),
+        assertEquals(List.of("203.0.113.42/24", "2001:db8:2044:1::1/64"),
                 eth0.addresses().stream().map(Link.Address::cidr).toList());
         assertTrue(eth0.addresses().get(1).ipv6());
     }
@@ -76,8 +76,8 @@ class LinkCommandsTest {
     void readsThePlainOutput() {
         String output = """
                 1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever
-                2: eth0    inet 203.0.113.42/24 brd 173.212.254.255 scope global eth0\\       valid_lft forever
-                2: eth0    inet6 2a02:c207:2044:1::1/64 scope global \\       valid_lft forever
+                2: eth0    inet 203.0.113.42/24 brd 203.0.113.255 scope global eth0\\       valid_lft forever
+                2: eth0    inet6 2001:db8:2044:1::1/64 scope global \\       valid_lft forever
                 1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default
                 2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT \
                 group default qlen 1000 link/ether 96:00:02:d1:4f:aa brd ff:ff:ff:ff:ff:ff
@@ -87,7 +87,7 @@ class LinkCommandsTest {
 
         assertEquals(List.of("lo", "eth0"), links.stream().map(Link::name).toList());
         Link eth0 = links.get(1);
-        assertEquals(List.of("203.0.113.42/24", "2a02:c207:2044:1::1/64"),
+        assertEquals(List.of("203.0.113.42/24", "2001:db8:2044:1::1/64"),
                 eth0.addresses().stream().map(Link.Address::cidr).toList());
         assertEquals("UP", eth0.state());
         assertEquals("96:00:02:d1:4f:aa", eth0.mac());
@@ -118,7 +118,7 @@ class LinkCommandsTest {
     @DisplayName("the default route names the gateway and the interface everything leaves by")
     void readsRoutes() {
         String json = """
-                [{"dst":"default","gateway":"173.212.254.1","dev":"eth0","metric":100},
+                [{"dst":"default","gateway":"203.0.113.1","dev":"eth0","metric":100},
                  {"dst":"172.17.0.0/16","dev":"docker0","prefsrc":"172.17.0.1"}]
                 """;
 
@@ -126,7 +126,7 @@ class LinkCommandsTest {
 
         assertEquals(2, routes.size());
         assertTrue(routes.get(0).isDefault());
-        assertEquals("173.212.254.1", routes.get(0).gateway());
+        assertEquals("203.0.113.1", routes.get(0).gateway());
         assertEquals("eth0", routes.get(0).device());
         assertEquals(100, routes.get(0).metric());
         assertFalse(routes.get(1).isDefault());
@@ -138,13 +138,13 @@ class LinkCommandsTest {
     @DisplayName("the plain routing table reads the same")
     void readsRoutesPlainly() {
         String output = """
-                default via 173.212.254.1 dev eth0 proto static metric 100
+                default via 203.0.113.1 dev eth0 proto static metric 100
                 172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1
                 """;
 
         List<Route> routes = LinkCommands.parseRoutesText(output);
 
-        assertEquals("173.212.254.1", routes.get(0).gateway());
+        assertEquals("203.0.113.1", routes.get(0).gateway());
         assertEquals("eth0", routes.get(0).device());
         assertEquals(100, routes.get(0).metric());
         assertEquals("172.17.0.1", routes.get(1).source());

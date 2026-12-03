@@ -10,10 +10,10 @@ class GitHubScopeWordsTest {
 
     @Test
     void theJournalNamesEachRead() {
-        assertEquals("git's version", GitHubScope.words(GitCommands.VERSION));
-        assertEquals("repositories in /srv, /var/www, /opt and the homes", GitHubScope.words(GitCommands.find()));
-        assertEquals("changes, history and branches of the repository", GitHubScope.words(GitCommands.read("/srv/shop")));
-        assertEquals("the history, as a graph", GitHubScope.words(GitCommands.graph("/srv/shop", true)));
+        assertEquals("git version", GitHubScope.words(GitCommands.VERSION));
+        assertEquals("repositories", GitHubScope.words(GitCommands.find()));
+        assertEquals("repository", GitHubScope.words(GitCommands.read("/srv/shop")));
+        assertEquals("graph", GitHubScope.words(GitCommands.graph("/srv/shop", true)));
         assertNull(GitHubScope.words("uptime"));
     }
 }

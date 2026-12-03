@@ -1,5 +1,7 @@
 package com.kubo.model.services;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.Set;
 
 /**
@@ -39,12 +41,7 @@ public final class Lifeline {
         if (!carriesTheConnection(unit) || !signal.rough()) {
             return null;
         }
-        boolean door = DOORS.contains(unit);
-        return "Sending " + signal.signalName() + " to " + unit + " would "
-                + (door ? "end this session and leave no way back into this server."
-                        : "take the network away from this server, and this session with it.")
-                + " Kubo will not do it from here. If you really mean to, do it from the provider's console, "
-                + "where you still have a way in.";
+        return closes(unit);
     }
 
     /**
@@ -56,12 +53,10 @@ public final class Lifeline {
         if (!carriesTheConnection(unit) || !action.takesAway() || action == Action.RESTART) {
             return null;
         }
-        boolean door = DOORS.contains(unit);
-        String what = action == Action.STOP ? "Stopping" : "Disabling";
-        return what + " " + unit + " would "
-                + (door ? "end this session and leave no way back into this server."
-                        : "take the network away from this server, and this session with it.")
-                + " Kubo will not do it from here. If you really mean to, do it from the provider's console, "
-                + "where you still have a way in.";
+        return closes(unit);
+    }
+
+    private static String closes(String unit) {
+        return DOORS.contains(unit) ? t("no way back in without {0}", unit) : t("no network without {0}", unit);
     }
 }

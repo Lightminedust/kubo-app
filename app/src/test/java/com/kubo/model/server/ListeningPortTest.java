@@ -41,7 +41,7 @@ class ListeningPortTest {
             // Public addresses
             "203.0.113.42,     PUBLIC",
             "172.32.0.1,          PUBLIC",
-            "2a02:c207::1,        PUBLIC",
+            "2001:db8::1,        PUBLIC",
     })
     void exposureFollowsBindAddress(String bindAddress, Exposure expected) {
         assertEquals(expected, port(bindAddress).exposure());

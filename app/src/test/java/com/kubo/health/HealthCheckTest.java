@@ -94,7 +94,7 @@ class HealthCheckTest {
         Finding line = found.get(0);
         assertEquals(Finding.Severity.UNSEEN, line.severity());
         assertEquals("ports 3080, 5355, 6379 listen on every address", line.title());
-        assertTrue(line.detail().startsWith("ufw is there, but only root can read"), line.detail());
+        assertTrue(line.detail().startsWith("ufw: rules need root"), line.detail());
         assertTrue(line.detail().contains("redis among them"), line.detail());
         assertTrue(found.stream().noneMatch(finding -> finding.title().contains("open to the internet")
                 || finding.detail().contains("no firewall")));
