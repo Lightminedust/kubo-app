@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+  <id>https://kubo.gemmi-e.com/</id>
+  <title>Kubo</title>
+  <subtitle>Every version of Kubo, the newest first.</subtitle>
+  <link href="https://kubo.gemmi-e.com/"/>
+  <link rel="self" href="https://kubo.gemmi-e.com/feed.xml"/>
+  <updated>2026-12-01T12:00:00Z</updated>
+  <author><name>Gemmie</name><uri>https://gemmi-e.com/contact</uri></author>
+  <icon>https://kubo.gemmi-e.com/assets/icons/android-chrome-192x192.png</icon>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.8.0</id>
+    <title>Kubo 1.8.0: servers together, scripts read before they run, archives opened</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-8-0"/>
+    <updated>2026-12-01T12:00:00Z</updated>
+    <content type="html">&lt;h3&gt;one network&lt;/h3&gt;
+&lt;p&gt;Every server of the session in one picture: this computer, the servers it reaches, the servers reached through a link, and the WireGuard bridges between them.&lt;/p&gt;
+&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;&lt;b&gt;links&lt;/b&gt;: an account on a second server with read, write or root rights, and a key made for it on the first. The second server opens through the first.&lt;/li&gt;&lt;li&gt;&lt;b&gt;bridges&lt;/b&gt;: a WireGuard tunnel between two servers, made over SSH. Each key stays on its server, and only the ports you offer open.&lt;/li&gt;&lt;li&gt;&lt;b&gt;who enters where&lt;/b&gt;: every key and every door, across this computer and every open server. Close a door, or lock down a key others can read.&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;scripts&lt;/h3&gt;
+&lt;p&gt;A &lt;code&gt;.sh&lt;/code&gt; opens in an editor that reads it: its steps, the programs it calls, the paths it touches, what could go wrong.&lt;/p&gt;
+&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;tokens and passwords written in clear are hidden on screen and flagged&lt;/li&gt;&lt;li&gt;a cron line written from a form, run from the script&amp;#x27;s own folder&lt;/li&gt;&lt;li&gt;a run followed line by line: each step lights up when it is reached&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;archives and properties&lt;/h3&gt;
+&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;an archive opens like a folder; take one file out without unpacking the rest&lt;/li&gt;&lt;li&gt;pack a folder as &lt;code&gt;.tar.gz&lt;/code&gt;, &lt;code&gt;.zip&lt;/code&gt;, &lt;code&gt;.tar.xz&lt;/code&gt; or &lt;code&gt;.tar.zst&lt;/code&gt;&lt;/li&gt;&lt;li&gt;properties: size, owner, rights, dates, and the path from &lt;code&gt;/&lt;/code&gt; drawn frame by frame&lt;/li&gt;&lt;li&gt;find by name from any folder, with Ctrl+F&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;in this window&lt;/h3&gt;
+&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;the &lt;b&gt;library&lt;/b&gt;: how Kubo works, how your data is sealed, every screen&lt;/li&gt;&lt;li&gt;&lt;b&gt;what&amp;#x27;s new&lt;/b&gt;, shown once after each update&lt;/li&gt;&lt;li&gt;&lt;b&gt;help and support&lt;/b&gt;, and Gemmie, the studio that makes Kubo&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.7.0</id>
+    <title>Kubo 1.7.0: strangers on the map, paths to root, a health board</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-7-0"/>
+    <updated>2026-12-03T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;Programs named like known Linux malware (kinsing, kdevtmpfsi, xmrig) or listening on backdoor ports (4444, 31337) are flagged as exposed on the port map, in the firewall and in health.&lt;/li&gt;&lt;li&gt;Each account drawn with its ways in and its ways to root. Root through the docker or disk group goes around sudo; a sudo rule on an editor is marked as a root shell.&lt;/li&gt;&lt;li&gt;Health redrawn as a board: one line per check, with what it measured and its fix.&lt;/li&gt;&lt;li&gt;Rights told apart: a wrong sudo password, an account not in sudoers, a server that does not answer; Docker without access, stopped, or silent.&lt;/li&gt;&lt;li&gt;Cards in place for Git repositories, Compose folders and database containers.&lt;/li&gt;&lt;li&gt;The GitHub and Redis screens redrawn, and more screens in French.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.6.0</id>
+    <title>Kubo 1.6.0: sealed local data, French, faster screens</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-6-0"/>
+    <updated>2026-11-20T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;Session logs sealed with AES-256-GCM, with a key worked out in memory from the server&amp;#x27;s machine id and your SSH key. Nothing is written on the server.&lt;/li&gt;&lt;li&gt;Saved servers, trusted host keys and the key list sealed with a key of this computer: DPAPI on Windows, the machine id on Linux and macOS. Every sensitive file readable by your account alone.&lt;/li&gt;&lt;li&gt;A changed host key can be forgotten from the app, for a server you reinstalled.&lt;/li&gt;&lt;li&gt;Kubo in French, chosen in the about tile.&lt;/li&gt;&lt;li&gt;Pictures stop behind other windows, the journal no longer rebuilds on every command.&lt;/li&gt;&lt;li&gt;Without root, health and network say what they could not read instead of calling ports open.&lt;/li&gt;&lt;li&gt;A reproducible jar, published checksums, and readable code: no obfuscation.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.5.0</id>
+    <title>Kubo 1.5.0: the updater, macOS, a refreshed desktop</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-5-0"/>
+    <updated>2026-11-12T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;Kubo checks for a new version at startup, asks before downloading, and again before installing. The check can be turned off.&lt;/li&gt;&lt;li&gt;Packages for macOS, Apple Silicon and Intel.&lt;/li&gt;&lt;li&gt;The desktop app refreshed.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.4.0</id>
+    <title>Kubo 1.4.0: pictures, sounds and films</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-4-0"/>
+    <updated>2026-10-16T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;A picture, a sound or a film on the server opens in a window of its own, with a bar while it is copied across. The arrows walk through the other files of the same kind in its folder.&lt;/li&gt;&lt;li&gt;Above 64 MB nothing is fetched until you say so; above 4 GB it is refused, with the reason.&lt;/li&gt;&lt;li&gt;A format Kubo cannot play is named as such, and the copy can be opened with another player.&lt;/li&gt;&lt;li&gt;Downloading a file as root works.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.3.0</id>
+    <title>Kubo 1.3.0: a shell that can answer</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-3-0"/>
+    <updated>2026-09-25T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;The console can be answered: git can ask for a password, ssh-keygen for a passphrase, sudo for its word. What is typed as an answer is never logged.&lt;/li&gt;&lt;li&gt;nano, vim and the other editors open the file in Kubo&amp;#x27;s editor.&lt;/li&gt;&lt;li&gt;&lt;code&gt;pm2 logs&lt;/code&gt;, &lt;code&gt;tail -f&lt;/code&gt; and &lt;code&gt;journalctl -f&lt;/code&gt; open a log window of their own.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.2.0</id>
+    <title>Kubo 1.2.0: packages, the firewall&#x27;s switch, blocked addresses</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-2-0"/>
+    <updated>2026-09-24T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;apt jobs shown as they happen: the phase, what came down, how fast, apt&amp;#x27;s own last lines. Security updates first.&lt;/li&gt;&lt;li&gt;What a removal would really take with it, said before you confirm.&lt;/li&gt;&lt;li&gt;Services running on replaced libraries, and the button that restarts each.&lt;/li&gt;&lt;li&gt;Every address the server shut out, in one screen.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.1.0</id>
+    <title>Kubo 1.1.0: nginx, the firewall, connections</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-1-0"/>
+    <updated>2026-09-23T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;nginx as a screen: how a request reaches each site, drawn as a chain that goes red where it breaks. New sites written from a form.&lt;/li&gt;&lt;li&gt;The firewall read the way a person would say it. Deleting a rule that would cut SSH asks for the port first.&lt;/li&gt;&lt;li&gt;Connections grouped by where they come from, with who owns each address.&lt;/li&gt;&lt;li&gt;Every path field opens a picker on the server.&lt;/li&gt;&lt;li&gt;A session exported as JSON, with no output of any kind in it.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:1.0.0</id>
+    <title>Kubo 1.0.0: the first version</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v1-0-0"/>
+    <updated>2026-09-21T12:00:00Z</updated>
+    <content type="html">&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;The first numbered version of Kubo.&lt;/li&gt;&lt;li&gt;The services screen: running now and started at boot, side by side.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+</feed>

@@ -20,6 +20,7 @@ import javafx.scene.input.TransferMode;
 import javafx.scene.input.ZoomEvent;
 import javafx.scene.layout.Pane;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -90,12 +91,17 @@ public final class BranchCanvas extends Pane {
     private boolean menus;
     private int hoveredSpace = -1;
     private boolean transferDrag;
+    /** The sign carried with a dragged entry: down to this computer, or across to the other server. */
+    private String dragMark = "⇩";
 
     private Consumer<MenuRequest> onMenu = request -> {
     };
     private Consumer<RemoteEntry> onSelect = entry -> {
     };
     private Consumer<RemoteEntry> onOpen = entry -> {
+    };
+    /** Told when a file the tree does not open is double-clicked. */
+    private Consumer<RemoteEntry> onActivate = entry -> {
     };
     private Consumer<RemoteEntry> onNavigate = entry -> {
     };
@@ -105,6 +111,8 @@ public final class BranchCanvas extends Pane {
     public BranchCanvas() {
         canvas.setManaged(false);
         getChildren().add(canvas);
+        // An opened folder's entries, names included, end this far right of it: kept in view in a half window.
+        camera.setNextReach(COLUMN_GAP + BranchTree.LANE + 10);
         setMinSize(0, 0);
 
         setOnMouseMoved(this::handleMove);
@@ -143,11 +151,75 @@ public final class BranchCanvas extends Pane {
         this.onOpen = Objects.requireNonNull(onOpen);
     }
 
+    /** Told when a file is double-clicked that does not open in the tree: to read it, show it, play it. */
+    public void setOnActivate(Consumer<RemoteEntry> onActivate) {
+        this.onActivate = Objects.requireNonNull(onActivate);
+    }
+
+    /** Which files open in the tree like folders: archives. Their marks say so. */
+    public void setOpensLikeFolder(java.util.function.Predicate<RemoteEntry> opens) {
+        tree.setOpensLikeFolder(opens);
+    }
+
+    /** True when the tree opens this entry into a column. */
+    public boolean opens(RemoteEntry entry) {
+        return tree.opens(entry);
+    }
+
+    /** Marks the open columns of a folder as an archive's, or inside one: drawn in its colour, its kind said. */
+    public void markArchive(String path, String tag) {
+        for (int k = 1; k < tree.size(); k++) {
+            if (tree.column(k).directory.path().equals(path)) {
+                tree.column(k).tag = tag;
+            }
+        }
+    }
+
+    /** How many entries of an archive being listed are read so far. */
+    public void setArchiveCount(String path, int count) {
+        for (int k = 1; k < tree.size(); k++) {
+            if (tree.column(k).directory.path().equals(path)) {
+                tree.column(k).counted = count;
+            }
+        }
+    }
+
+    /** True while a folder is open in a column of the tree. */
+    public boolean isOpen(String path) {
+        for (int k = 1; k < tree.size(); k++) {
+            if (tree.column(k).directory.path().equals(path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Called with the folder at the end of the path whenever it changes.
      */
     public void setOnNavigate(Consumer<RemoteEntry> onNavigate) {
         this.onNavigate = Objects.requireNonNull(onNavigate);
+    }
+
+    /** The folder of an open column, as the tree holds it. */
+    public Optional<RemoteEntry> directoryAt(String path) {
+        for (int k = 1; k < tree.size(); k++) {
+            if (tree.column(k).directory.path().equals(path)) {
+                return Optional.of(tree.column(k).directory);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The entries of an open column as last read, or nothing when it is not open. */
+    public List<RemoteEntry> entriesOf(String path) {
+        for (int k = 1; k < tree.size(); k++) {
+            Column column = tree.column(k);
+            if (column.directory.path().equals(path) && !column.loading) {
+                return column.entries;
+            }
+        }
+        return List.of();
     }
 
     /**
@@ -205,6 +277,17 @@ public final class BranchCanvas extends Pane {
     public void refresh(String path, String select) {
         pendingSelect = select;
         tree.markRefreshing(path).forEach(onOpen);
+    }
+
+    /** Reads every open folder again, keeping the path open and the selection where it was. */
+    public void refreshAll() {
+        pendingSelect = null;
+        tree.markAllRefreshing().forEach(onOpen);
+    }
+
+    /** Reads again the open folders inside a path, such as the folders of an archive read again. */
+    public void refreshInside(String path) {
+        tree.markRefreshingInside(path).forEach(onOpen);
     }
 
     /**
@@ -320,6 +403,10 @@ public final class BranchCanvas extends Pane {
     /**
      * When on, dragging an entry (instead of empty space) carries it out of the tree, e.g. to download it.
      */
+    public void setDragMark(String mark) {
+        this.dragMark = mark;
+    }
+
     public void setTransferDrag(boolean enabled) {
         this.transferDrag = enabled;
     }
@@ -494,8 +581,19 @@ public final class BranchCanvas extends Pane {
 
     @Override
     protected void layoutChildren() {
+        double before = canvas.getWidth();
         canvas.setWidth(getWidth());
         canvas.setHeight(getHeight());
+        // The window split in two, made whole again or maximized: the open folder is brought back into view,
+        // where it would otherwise stay placed for the old width, off to one side.
+        if (before >= 1 && Math.abs(getWidth() - before) > 80 && !tree.isEmpty()) {
+            // Aimed at the open folder in the column holding it, so its own entries come with it.
+            int at = Math.max(0, tree.size() - 2);
+            Column column = tree.column(at);
+            int opened = column.openedPath == null ? -1 : indexOf(column.visible, column.openedPath);
+            focus(at, opened >= 0 ? tree.nodeY(column, opened)
+                    : column.top + Math.max(0, column.visible.size() - 1) * ROW / 2, false);
+        }
     }
 
     // Navigation
@@ -524,7 +622,9 @@ public final class BranchCanvas extends Pane {
         select(next);
         open(columnIndex, next);
         if (tree.chainDone()) {
-            // The folder reached ends up in the middle of the screen.
+            // The folder reached ends up in the middle of the screen. Read from memory, the way down can end before
+            // the first frame: the framing asked when it started is then out of date.
+            pendingFocus = null;
             tree.layout();
             Column column = tree.column(columnIndex);
             camera.center(columnX(columnIndex), tree.nodeY(column, indexOf(column.visible, next.path())),
@@ -544,6 +644,7 @@ public final class BranchCanvas extends Pane {
             return;
         }
         pendingSelect = null;
+        pendingFocus = null;
         select(column.visible.get(index));
         tree.layout();
         camera.center(columnX(columnIndex), tree.nodeY(column, index), canvas.getWidth(), canvas.getHeight());
@@ -614,7 +715,7 @@ public final class BranchCanvas extends Pane {
         ClipboardContent content = new ClipboardContent();
         content.put(REMOTE_PATH, painter.carried);
         board.setContent(content);
-        board.setDragView(LocalCard.tag("⇩  " + hit.entry().name(), "#6ee0c8"), -12, -12);
+        board.setDragView(LocalCard.tag(dragMark + "  " + hit.entry().name(), "#6ee0c8"), -12, -12);
         event.consume();
     }
 
@@ -653,8 +754,12 @@ public final class BranchCanvas extends Pane {
             }
             return;
         }
-        if (event.getClickCount() >= 2) {
-            open(hit.column(), hit.entry());
+        if (event.getClickCount() == 2) {
+            if (tree.opens(hit.entry())) {
+                open(hit.column(), hit.entry());
+            } else {
+                onActivate.accept(hit.entry());
+            }
         }
     }
 

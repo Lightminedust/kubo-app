@@ -64,6 +64,21 @@ public final class UploadCommands {
     }
 
     /**
+     * Receives a folder as a tar stream whose root is {@code name}, sent by another server: how many entries it
+     * holds is not known beforehand, so it is kept when tar read the whole stream and the folder is there.
+     */
+    public static String folderFromServer(String folder, String name, Conflict conflict) {
+        if (conflict == Conflict.REPLACE) {
+            throw new IllegalArgumentException("A folder is never replaced by an upload");
+        }
+        return destination(folder, name, conflict, true)
+                + "T=$(mktemp -d -p \"$F\" .kubo-upload.XXXXXX) || exit 1; "
+                + "if tar -x -f - -C \"$T\" --no-same-owner --no-same-permissions && [ -d \"$T/$N\" ]; then "
+                + "mv -T -- \"$T/$N\" \"$D\" && rmdir -- \"$T\" && printf '%s' \"$D\"; "
+                + "else rm -rf -- \"$T\"; echo '" + INCOMPLETE + "' >&2; exit " + FileCommands.INCOMPLETE_EXIT + "; fi";
+    }
+
+    /**
      * The path printed by a successful upload.
      */
     public static Optional<String> parseDestination(CommandEntry entry) {

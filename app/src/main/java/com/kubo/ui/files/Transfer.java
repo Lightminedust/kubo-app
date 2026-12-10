@@ -17,6 +17,9 @@ final class Transfer {
 
     enum State { READING, WAITING, SENDING, CONFLICT, DONE, FAILED, CANCELLED }
 
+    /** Work done on the server rather than bytes carried: an archive made, extracted, or read through. */
+    enum Job { PACK, UNPACK, TEST }
+
     final boolean download;
     // Upload: what is sent. Download: the local folder receiving it.
     final Path local;
@@ -32,9 +35,30 @@ final class Transfer {
     boolean estimated;
     Conflict conflict = Conflict.REFUSE;
     String message = "";
+    // Done, with some entries left out or not read: said apart from a whole success.
+    boolean partial;
     String destination;
     Path saved;
     double finishedAt = -1;
+    /** For a copy from another server: that server's files, its name, and what is sent. */
+    final com.kubo.files.FileBrowser from;
+    final String fromName;
+    final RemoteEntry source;
+    /** True to take the original away once the copy is whole. */
+    final boolean move;
+    /** Told once a moved original is gone, so the other side reads its folder again. */
+    Runnable moved = () -> { };
+    /** For a send to another server: that server's files and name. Null when it lands on this server. */
+    final com.kubo.files.FileBrowser to;
+    final String toName;
+    /** Told where a send to another server landed, so what shows that server reads its folder again. */
+    java.util.function.Consumer<String> landed = destination -> { };
+    /** The work this is, or null for an upload, a download or a copy. Its counts are entries, not bytes. */
+    Job job;
+    /** For a job, the entry it is at, as the server names it. */
+    volatile String current = "";
+    /** How it runs, when not as an upload, a download or a copy: a job, a file read out of an archive. */
+    Runnable work;
 
     private long lastNanos;
     private long lastSent;
@@ -45,6 +69,56 @@ final class Transfer {
         this.local = local;
         this.remote = remote;
         this.name = name;
+        this.from = null;
+        this.fromName = "";
+        this.source = null;
+        this.move = false;
+        this.to = null;
+        this.toName = "";
+    }
+
+    /** A copy, or a move, of an entry of another server into a folder of this one. */
+    Transfer(com.kubo.files.FileBrowser from, String fromName, RemoteEntry source, RemoteEntry folder, boolean move) {
+        this(from, fromName, source, folder, move, null, "");
+    }
+
+    /**
+     * A copy, or a move, of an entry of one server into a folder of another.
+     *
+     * @param to     the server it lands on, null for this one
+     * @param toName that server's name
+     */
+    Transfer(com.kubo.files.FileBrowser from, String fromName, RemoteEntry source, RemoteEntry folder, boolean move,
+             com.kubo.files.FileBrowser to, String toName) {
+        this.download = false;
+        this.local = null;
+        this.remote = folder;
+        this.name = source.name();
+        this.from = from;
+        this.fromName = fromName;
+        this.source = source;
+        this.move = move;
+        this.to = to;
+        this.toName = toName == null ? "" : toName;
+    }
+
+    /** Work on the server, counted in entries; it lands in {@code folder}. */
+    static Transfer job(Job job, String name, RemoteEntry folder) {
+        Transfer transfer = new Transfer(false, null, folder, name);
+        transfer.job = job;
+        // Entries are counted as tar and zip name them, which can be a few more or less than expected.
+        transfer.estimated = true;
+        return transfer;
+    }
+
+    /** True for a send from this server to another one. */
+    boolean outgoing() {
+        return to != null;
+    }
+
+    /** True for a copy from another server. */
+    boolean between() {
+        return source != null;
     }
 
     boolean running() {
@@ -55,6 +129,15 @@ final class Transfer {
      * The folder this lands in, for the user.
      */
     String where() {
+        if (job != null) {
+            return job == Job.TEST ? "" : t("into {0}", remote.path());
+        }
+        if (outgoing()) {
+            return t("into {0} on {1}", remote.path(), toName);
+        }
+        if (between()) {
+            return t("from {0} into {1}", fromName, remote.path());
+        }
         return download ? t("to {0}", local) : t("into {0}", remote.path());
     }
 
@@ -101,6 +184,12 @@ final class Transfer {
     }
 
     String sizeText() {
+        if (job != null) {
+            if (state == State.SENDING) {
+                return total > 0 ? Format.count(sent) + " / " + Format.count(total) : Format.count(sent);
+            }
+            return state == State.DONE && sent > 0 ? Format.count(sent) : total > 0 ? Format.count(total) : "";
+        }
         String approx = estimated ? "~" : "";
         if (total < 0) {
             return state == State.SENDING ? Format.bytes(sent) : "";
@@ -111,8 +200,24 @@ final class Transfer {
     }
 
     String statusText() {
+        if (job != null) {
+            return switch (state) {
+                case READING -> t("measuring…");
+                case WAITING -> t("waiting");
+                case SENDING -> {
+                    String share = total > 0 ? Math.round(fraction() * 100) + " %" : switch (job) {
+                        case PACK -> t("packing…");
+                        case UNPACK -> t("extracting…");
+                        case TEST -> t("reading it through…");
+                    };
+                    String at = current;
+                    yield at.isEmpty() ? share : share + "  ·  " + at;
+                }
+                default -> message;
+            };
+        }
         return switch (state) {
-            case READING -> download ? t("measuring…") : t("reading…");
+            case READING -> download || between() ? t("measuring…") : t("reading…");
             case WAITING -> t("waiting  ·  {0}", where());
             case SENDING -> {
                 String approx = estimated ? "~" : "";

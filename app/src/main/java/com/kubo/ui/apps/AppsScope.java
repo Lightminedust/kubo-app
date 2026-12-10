@@ -203,8 +203,8 @@ public final class AppsScope extends StackPane {
         rootSession = session;
         rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session, verification(),
                 this::showOverlay, this::hideOverlay));
-        RootSession.elevatedProperty().removeListener(rootWatch);
-        RootSession.elevatedProperty().addListener(rootWatch);
+        session.elevatedProperty().removeListener(rootWatch);
+        session.elevatedProperty().addListener(rootWatch);
     }
 
     /** Told once, when the first reading is on screen. */
@@ -255,7 +255,9 @@ public final class AppsScope extends StackPane {
 
     public void shutdown() {
         closed = true;
-        RootSession.elevatedProperty().removeListener(rootWatch);
+        if (rootSession != null) {
+            rootSession.elevatedProperty().removeListener(rootWatch);
+        }
         poll.stop();
         board.stop();
         if (menu != null) {

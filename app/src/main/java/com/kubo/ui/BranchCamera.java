@@ -51,6 +51,26 @@ public final class BranchCamera {
         return camY + screenY / zoom;
     }
 
+    /**
+     * How far right of a node the folder it opens reaches, names included. When the view is too narrow for both
+     * at the usual place, as in half a window, the camera stands so that folder still shows, and the node with it.
+     */
+    private double nextReach;
+
+    public void setNextReach(double reach) {
+        nextReach = Math.max(0, reach);
+    }
+
+    /** Where the camera stands for a node at this column to sit at this share of the width. */
+    private double standX(double columnX, double width, double share) {
+        double usual = columnX - width / targetZoom * share;
+        if (nextReach <= 0) {
+            return usual;
+        }
+        double showsNext = columnX + nextReach - (width - 24) / targetZoom;
+        return Math.max(usual, Math.min(showsNext, columnX - 24 / targetZoom));
+    }
+
     public void resetZoomInstantly() {
         zoom = 1;
         targetZoom = 1;
@@ -99,7 +119,7 @@ public final class BranchCamera {
      */
     public void focus(double columnX, double worldY, double width, double height, boolean snap) {
         stopInertia();
-        targetCamX = Math.max(-80 / targetZoom, columnX - width / targetZoom * 0.55);
+        targetCamX = Math.max(-80 / targetZoom, standX(columnX, width, 0.55));
         targetCamY = worldY - (HEADER_HEIGHT + (height - HEADER_HEIGHT) / 2) / targetZoom;
         if (snap) {
             camX = targetCamX;
@@ -113,7 +133,7 @@ public final class BranchCamera {
      */
     public void center(double columnX, double worldY, double width, double height) {
         stopInertia();
-        targetCamX = columnX - width / targetZoom * 0.45;
+        targetCamX = standX(columnX, width, 0.45);
         targetCamY = worldY - (HEADER_HEIGHT + (height - HEADER_HEIGHT) / 2) / targetZoom;
     }
 
@@ -129,7 +149,7 @@ public final class BranchCamera {
         }
         if (x < 20 || x > width - 180) {
             stopInertia();
-            targetCamX = columnX - width / targetZoom * 0.45;
+            targetCamX = standX(columnX, width, 0.45);
         }
     }
 

@@ -12,6 +12,8 @@ import java.util.Optional;
  * @param linkTarget  where a link points, empty for anything else
  * @param childCount  entries directly inside a folder, or {@link #UNKNOWN} (not a folder, or not readable)
  * @param readable    false for a folder the connected user cannot open
+ * @param access      what the connected user may do with it as the server answered, ACLs included: "rwx", "r-x"...;
+ *                    empty when not read, as when the folder was listed as root
  */
 public record RemoteEntry(
         String name,
@@ -24,7 +26,8 @@ public record RemoteEntry(
         String group,
         String linkTarget,
         int childCount,
-        boolean readable
+        boolean readable,
+        String access
 ) {
 
     public enum Type { DIRECTORY, FILE, LINK, OTHER }
@@ -40,6 +43,7 @@ public record RemoteEntry(
         Objects.requireNonNull(owner, "owner");
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(linkTarget, "linkTarget");
+        Objects.requireNonNull(access, "access");
         if (name.isEmpty() || path.isEmpty()) {
             throw new IllegalArgumentException("name and path cannot be empty");
         }
@@ -49,6 +53,15 @@ public record RemoteEntry(
         if (childCount < UNKNOWN) {
             throw new IllegalArgumentException("childCount must be UNKNOWN or positive");
         }
+        if (!access.isEmpty() && !access.matches("[r-][w-][x-]")) {
+            throw new IllegalArgumentException("access must be empty or like rwx");
+        }
+    }
+
+    /** An entry whose access for the connected user was not read: only its mode tells. */
+    public RemoteEntry(String name, String path, Type type, long sizeBytes, Instant modified, String permissions,
+                       String owner, String group, String linkTarget, int childCount, boolean readable) {
+        this(name, path, type, sizeBytes, modified, permissions, owner, group, linkTarget, childCount, readable, "");
     }
 
     /**
@@ -59,7 +72,8 @@ public record RemoteEntry(
     }
 
     public RemoteEntry withChildCount(int count) {
-        return new RemoteEntry(name, path, type, sizeBytes, modified, permissions, owner, group, linkTarget, count, readable);
+        return new RemoteEntry(name, path, type, sizeBytes, modified, permissions, owner, group, linkTarget, count, readable,
+                access);
     }
 
     public boolean isDirectory() {

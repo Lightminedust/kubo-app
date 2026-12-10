@@ -8,13 +8,13 @@ import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
+import javafx.scene.canvas.Canvas;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -61,6 +61,11 @@ final class DetailsPanel extends VBox {
     private Runnable openRepository = () -> { };
     private final HBox composeRow;
     private Runnable openCompose = () -> { };
+    /** What an archive read holds, on its own row. */
+    private final Label archiveValue = value();
+    private final HBox archiveRow;
+    private Archives archives;
+    private Runnable onProperties = () -> { };
 
     /**
      * @param browser null without a server (previews): folder sizes are then not measured
@@ -107,17 +112,29 @@ final class DetailsPanel extends VBox {
         composeRow.getChildren().add(com.kubo.ui.KuboCard.smallQuiet(t("look"), () -> openCompose.run()));
         composeRow.setVisible(false);
         composeRow.setManaged(false);
-        VBox facts = new VBox(7, fact(t("size"), sizeValue), itemsRow, fact(t("changed"), modifiedValue),
-                fact(t("mode"), permissionsValue), fact(t("owner"), ownerValue), linkRow, gitRow, composeRow);
+        archiveValue.setWrapText(true);
+        archiveRow = fact(t("holds"), archiveValue);
+        archiveRow.setVisible(false);
+        archiveRow.setManaged(false);
+        javafx.scene.control.Button properties = com.kubo.ui.KuboCard.smallQuiet(t("properties"),
+                () -> onProperties.run());
+        Label propertiesKey = new Label("alt+enter");
+        propertiesKey.getStyleClass().add("ktile-line");
+        HBox propertiesRow = new HBox(10, properties, propertiesKey);
+        propertiesRow.setAlignment(Pos.CENTER_LEFT);
+        VBox facts = new VBox(7, fact(t("size"), sizeValue), itemsRow, archiveRow, fact(t("changed"), modifiedValue),
+                fact(t("mode"), permissionsValue), fact(t("owner"), ownerValue), linkRow, gitRow, composeRow,
+                propertiesRow);
 
         VBox legend = new VBox(5,
-                legendRow(BranchStyle.FOLDER, t("folder"), false),
-                legendRow(BranchStyle.CODE, t("code and text"), false),
-                legendRow(BranchStyle.MEDIA, t("media"), false),
-                legendRow(BranchStyle.ARCHIVE, t("archives and programs"), false),
-                legendRow(BranchStyle.OTHER, t("other"), false),
-                legendRow(BranchStyle.LINK, t("link"), true),
-                legendRow(Color.web("#ff2d55"), t("no access"), true));
+                legendRow(RemoteEntry.Type.DIRECTORY, BranchStyle.FOLDER, t("folder")),
+                legendRow(RemoteEntry.Type.FILE, BranchStyle.CODE, t("code and text")),
+                legendRow(RemoteEntry.Type.FILE, BranchStyle.MEDIA, t("media")),
+                bundleRow(t("archive, opens like a folder")),
+                legendRow(RemoteEntry.Type.FILE, BranchStyle.ARCHIVE, t("programs and data")),
+                legendRow(RemoteEntry.Type.FILE, BranchStyle.OTHER, t("other")),
+                legendRow(RemoteEntry.Type.LINK, BranchStyle.LINK, t("link")),
+                legendRow(RemoteEntry.Type.DIRECTORY, BranchStyle.ALERT, t("no access")));
 
         getChildren().addAll(new VBox(6, head, pathValue, accessValue), rule(), facts, rule(),
                 part(t("colours"), legend));
@@ -132,6 +149,15 @@ final class DetailsPanel extends VBox {
         nameLabel.setText(title);
         pathValue.setText(detail == null ? "" : lower(detail));
         kindLabel.setText("");
+    }
+
+    /** The archives open in the tree: an entry of one is told from what was read, never measured on the server. */
+    void setArchives(Archives archives) {
+        this.archives = archives;
+    }
+
+    void setOnProperties(Runnable onProperties) {
+        this.onProperties = onProperties == null ? () -> { } : onProperties;
     }
 
     void show(RemoteEntry entry, Account account, boolean elevated) {
@@ -154,6 +180,24 @@ final class DetailsPanel extends VBox {
         itemsValue.setText(!entry.readable() ? t("no access")
                 : entry.childCount() >= 0 ? String.valueOf(entry.childCount()) : "–");
 
+        java.util.Optional<com.kubo.files.ArchiveIndex> read = archives == null ? java.util.Optional.empty()
+                : archives.at(entry.path());
+        archiveRow.setVisible(read.isPresent());
+        archiveRow.setManaged(read.isPresent());
+        read.ifPresent(index -> archiveValue.setText(index.format().tag() + "  ·  "
+                + t("{0} files", Format.count(index.files())) + "  ·  "
+                + (index.sizesKnown() ? Format.bytes(index.bytes()) : "?")));
+        if (archives != null && archives.inside(entry.path())) {
+            // Read from the archive: its sizes are what it says, a folder's the sum of what is under it.
+            java.util.Optional<Archives.Located> located = archives.locate(entry.path());
+            RemoteEntry holder = archives.knownHolder(entry.path());
+            accessValue.setText(holder == null ? "" : t("in {0}", holder.name()));
+            sizeValue.setText(located.map(found -> entry.isDirectory()
+                    ? Format.bytes(found.index().bytesUnder(found.member().path()))
+                    : found.member().sizeKnown() ? Format.bytes(found.member().size()) : "?").orElse("–"));
+            canvas.setMeasuring(null);
+            return;
+        }
         if (!entry.isDirectory()) {
             sizeValue.setText(Format.bytes(entry.sizeBytes()));
         } else if (measured.containsKey(entry.path())) {
@@ -197,6 +241,8 @@ final class DetailsPanel extends VBox {
                 value.setText("–");
             }
             accessValue.setText("");
+            archiveRow.setVisible(false);
+            archiveRow.setManaged(false);
         }
     }
 
@@ -243,14 +289,24 @@ final class DetailsPanel extends VBox {
         return new VBox(7, title, rows);
     }
 
-    private static HBox legendRow(Color color, String text, boolean ring) {
-        Circle marker = new Circle(4);
-        if (ring) {
-            marker.setFill(Color.TRANSPARENT);
-            marker.setStroke(color);
-        } else {
-            marker.setFill(color);
-        }
+    /** The mark of an archive that opens like a folder, as the tree draws it. */
+    private static HBox bundleRow(String text) {
+        Canvas marker = new Canvas(12, 12);
+        BranchPainter.bundle(marker.getGraphicsContext2D(), BranchStyle.ARCHIVE, 6, 6, 7.5, 0.5, false, 1);
+        Label label = new Label(text);
+        label.getStyleClass().add("home-muted");
+        label.setWrapText(true);
+        label.setMinHeight(Region.USE_PREF_SIZE);
+        HBox.setHgrow(label, Priority.ALWAYS);
+        HBox row = new HBox(10, marker, label);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    /** A kind of entry and its mark, drawn as the tree draws it. */
+    private static HBox legendRow(RemoteEntry.Type type, Color colour, String text) {
+        Canvas marker = new Canvas(12, 12);
+        BranchPainter.mark(marker.getGraphicsContext2D(), type, colour, 6, 6, 7.5, 0.5, false, 1);
         Label label = new Label(text);
         label.getStyleClass().add("home-muted");
         label.setWrapText(true);

@@ -125,8 +125,8 @@ public class ScreenFrame extends StackPane {
         rootSlot.getChildren().setAll(new RootButton(session, verify, this::showOverlay, this::hideOverlay));
         if (onChange != null) {
             javafx.beans.value.ChangeListener<Boolean> listener = (observable, before, now) -> onChange.run();
-            RootSession.elevatedProperty().addListener(listener);
-            dropRoot = () -> RootSession.elevatedProperty().removeListener(listener);
+            session.elevatedProperty().addListener(listener);
+            dropRoot = () -> session.elevatedProperty().removeListener(listener);
         }
     }
 

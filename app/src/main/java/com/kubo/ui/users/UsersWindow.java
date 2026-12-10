@@ -21,8 +21,8 @@ import javafx.stage.Stage;
  */
 public final class UsersWindow {
 
-    /** The one users window of the session, so every screen that opens it opens the same one. */
-    private static UsersWindow shared;
+    /** One window per server, so every screen that opens it for that server opens the same one. */
+    private static final java.util.Map<SshConnection, UsersWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
     private final SshConnection connection;
@@ -44,11 +44,13 @@ public final class UsersWindow {
      */
     public static void open(SshConnection connection, CommandService commands, RootSession rootSession,
                             String account, boolean addKey) {
-        if (shared == null || !shared.isShowing() || shared.connection != connection) {
+        UsersWindow shared = SHARED.get(connection);
+        if (shared == null || !shared.isShowing()) {
             if (shared != null) {
                 shared.close();
             }
             shared = new UsersWindow(connection, commands, rootSession);
+            SHARED.put(connection, shared);
         }
         shared.prefer(account, addKey);
         shared.show();
@@ -57,7 +59,7 @@ public final class UsersWindow {
     /** Shows the users window with the card for a new account open on it. */
     public static void openNewAccount(SshConnection connection, CommandService commands, RootSession rootSession) {
         open(connection, commands, rootSession, null, false);
-        shared.whenRead(UsersScope::newAccount);
+        SHARED.get(connection).whenRead(UsersScope::newAccount);
     }
 
     private void whenRead(java.util.function.Consumer<UsersScope> action) {
@@ -68,11 +70,11 @@ public final class UsersWindow {
         }
     }
 
-    /** Closes the session's users window, when the server is left. */
-    public static void closeShared() {
+    /** Closes this server's users window, when the server is left. */
+    public static void closeShared(SshConnection connection) {
+        UsersWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
-            shared = null;
         }
     }
 
@@ -101,6 +103,7 @@ public final class UsersWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — users — " + connection.target());
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "users");
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         KuboWindow.maximize(stage);

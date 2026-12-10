@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://kubo.gemmi-e.com/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/"/>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-port-card.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-connections.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-firewall.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-blocked.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-diagnose-route.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/health.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/health-no-root.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-nginx.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-nginx-broken.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-new-site-https.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/users.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/users-sudo-vim.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/users-groups.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/keys.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/docker.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/docker-mounts.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/docker-unhealthy.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/docker-images-volumes.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/glance-compose.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/services.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/services-failed.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/services-limits.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/apps.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/apps-workers.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/apps-log.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/tasks.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/tasks-timeline.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/tasks-week.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/packages.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/packages-security.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/packages-upgrading.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/editor-script-deploy-run.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/editor-script-deploy-blocks.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/editor-script-deploy-checks.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/editor-script-cron.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/files-tree.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/files-archive.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/files-properties.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/files-pack.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/files-find.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/files-download.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/glance-repo.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/github.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/github-graph.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/redis.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/databases.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/servers.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/servers-trust.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/servers-bridge-making.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/servers-link.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/machines.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/kubernetes.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/logs.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/scope-console-logs.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/scope-terminal.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/shell-top.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/shell-stream.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://kubo.gemmi-e.com/fr/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/"/>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-port-card.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-connections.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-firewall.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/network-blocked.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-diagnose-route.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/health.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/health-no-root.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-nginx.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-nginx-broken.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/network-new-site-https.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/users.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/users-sudo-vim.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/users-groups.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/keys.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/docker.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/docker-mounts.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/docker-unhealthy.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/docker-images-volumes.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/glance-compose.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/services.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/services-failed.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/services-limits.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/apps.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/apps-workers.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/apps-log.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/tasks.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/tasks-timeline.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/tasks-week.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/packages.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/packages-security.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/packages-upgrading.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/editor-script-deploy-run.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/editor-script-deploy-blocks.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/editor-script-deploy-checks.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/editor-script-cron.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/files-tree.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/files-archive.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/files-properties.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/files-pack.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/files-find.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/files-download.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/glance-repo.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/github.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/github-graph.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/redis.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/databases.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/servers.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/servers-trust.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/servers-bridge-making.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/servers-link.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/machines.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/kubernetes.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/logs.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/scope-console-logs.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/scope-terminal.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/fr/shell-top.webp</image:loc></image:image>
+    <image:image><image:loc>https://kubo.gemmi-e.com/assets/shots/shell-stream.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://kubo.gemmi-e.com/learn.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/learn.html"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/learn.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/learn.html"/>
+  </url>
+  <url>
+    <loc>https://kubo.gemmi-e.com/fr/learn.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/learn.html"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/learn.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/learn.html"/>
+  </url>
+  <url>
+    <loc>https://kubo.gemmi-e.com/news.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/news.html"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/news.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/news.html"/>
+  </url>
+  <url>
+    <loc>https://kubo.gemmi-e.com/fr/news.html</loc>
+    <lastmod>2026-12-10</lastmod>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/news.html"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/news.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/news.html"/>
+  </url>
+</urlset>

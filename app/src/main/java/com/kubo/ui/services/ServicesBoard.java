@@ -895,13 +895,7 @@ final class ServicesBoard extends Flow {
             gc.bezierCurveTo(x1, y2 - 2, x2, y1 + 4, x2, y2);
             gc.stroke();
             if (flows(open)) {
-                for (int i = 0; i < 3; i++) {
-                    double k = ((t * 0.3 + i / 3.0) % 1 + 1) % 1;
-                    double u = 1 - k;
-                    traveller(gc, u * u * u * x1 + 3 * u * u * k * x1 + 3 * u * k * k * x2 + k * k * k * x2,
-                            u * u * u * y1 + 3 * u * u * k * (y2 - 2) + 3 * u * k * k * (y1 + 4) + k * k * k * y2,
-                            colour);
-                }
+                light(gc, Strand.cubic(x1, y1, x1, y2 - 2, x2, y1 + 4, x2, y2), colour, 3, t, 0);
             }
         }
     }

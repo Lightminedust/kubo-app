@@ -104,6 +104,8 @@ public final class ScopeView extends StackPane {
     private final Button databasesButton = new Button(t("databases"));
     private final Button kubernetesButton = new Button("kubernetes");
     private final Button machinesButton = new Button(t("machines"));
+    private final Button keysButton = new Button(com.kubo.i18n.Words.context("screen", "keys"));
+    private final Button serversButton = new Button(t("servers"));
     private com.kubo.ui.redis.RedisWindow redisWindow;
     private final Button networkButton = new Button("NETWORK");
     private final Button servicesButton = new Button("SERVICES");
@@ -162,6 +164,22 @@ public final class ScopeView extends StackPane {
 
 
     private SshConnection connection;
+    /** The server of the session this screen shows. */
+    private com.kubo.session.Server server;
+    /** False while the main window shows another server: the figures then wait. */
+    private volatile boolean shown = true;
+    /** Set while the links are being read; another reading asked meanwhile runs after it. */
+    private final java.util.concurrent.atomic.AtomicBoolean linksReading =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private boolean linksAgain;
+    /** Told once the reading in flight is over; then the ones that asked while it ran, after the next. */
+    private final java.util.List<java.util.function.Consumer<String>> linksWaiting = new java.util.ArrayList<>();
+    private final java.util.List<java.util.function.Consumer<String>> linksNext = new java.util.ArrayList<>();
+    /** Root changing shows other accounts' links and the ones coming in: read again. */
+    private final javafx.beans.value.ChangeListener<Boolean> linksRoot = (observable, before, now) -> readLinks(null);
+    /** Where this server is reached through a link: through which server, with which rights. */
+    private final Label viaLabel = label("", "scope-via");
+    private final Label accessLabel = label("", "access-pill");
     private ServerMonitor monitor;
     /** Every command of the session, written to its sealed log once the server's vault is open. */
     private final com.kubo.logs.SessionRecorder recorder = new com.kubo.logs.SessionRecorder();
@@ -223,14 +241,17 @@ public final class ScopeView extends StackPane {
     }
 
     /**
-     * Starts monitoring over an open connection. The view owns the connection from now on and closes it
+     * Starts monitoring a server over its open connection. The view owns the connection from now on and closes it
      * when the user leaves; {@code onClosed} is then called on the JavaFX thread.
      */
-    public void attach(SshConnection connection, Runnable onClosed) {
-        this.connection = Objects.requireNonNull(connection, "connection");
+    public void attach(com.kubo.session.Server server, Runnable onClosed) {
+        this.server = Objects.requireNonNull(server, "server");
+        this.connection = Objects.requireNonNull(server.connection(), "connection");
         this.onClosed = Objects.requireNonNull(onClosed, "onClosed");
-        com.kubo.ui.Palette.offer(this::paletteEntries);
-        com.kubo.ui.SoftwareCard.setScreens(this::openScreen);
+        SshConnection connection = this.connection;
+        server.hold(commands, null, this::openByKey);
+        server.setLinkReader(this::readLinks);
+        showVia(server);
         detectRootAccess(connection);
         console = new com.kubo.ui.ServerConsole(connection, commands, null, "SERVER",
                 CommandService.Origin.MONITOR, java.util.Set.of(CommandService.Origin.PACKAGES));
@@ -256,17 +277,83 @@ public final class ScopeView extends StackPane {
         commands.addLoggedListener(recorder::append);
         openVault(connection);
         monitor = new ServerMonitor(connection, commands,
-                server -> Platform.runLater(() -> apply(server, commands.getHistory())),
+                read -> Platform.runLater(() -> apply(read, commands.getHistory())),
                 message -> Platform.runLater(() -> showLost(message)));
         // The scope reads every two seconds. It does that only while its window is the one in front: otherwise
         // it takes the single connection from whichever screen the operator opened on top of it.
-        monitor.setAwake(() -> com.kubo.command.Attention.holds(ATTENTION));
+        monitor.setAwake(() -> shown && com.kubo.command.Attention.holds(ATTENTION));
         monitor.setOnProblem(message -> Platform.runLater(() -> {
             problemLabel.setText(message.isEmpty() ? "" : t("DEGRADED  ·  {0}", message));
             problemLabel.setVisible(!message.isEmpty());
             problemLabel.setManaged(!message.isEmpty());
         }));
         monitor.start();
+    }
+
+    /** Says whether the main window shows this server; shown again, its figures are read at once. */
+    public void setShown(boolean value) {
+        shown = value;
+        if (value) {
+            resume();
+        }
+    }
+
+    /** The server this screen shows, or null before it is attached. */
+    public com.kubo.session.Server server() {
+        return server;
+    }
+
+    /** Under the address, for a server reached through a link: through which one, and what the link may do. */
+    private void showVia(com.kubo.session.Server server) {
+        boolean linked = server.via() != null;
+        viaLabel.setVisible(linked);
+        viaLabel.setManaged(linked);
+        accessLabel.setVisible(linked && server.access() != null);
+        accessLabel.setManaged(linked && server.access() != null);
+        if (!linked) {
+            return;
+        }
+        viaLabel.textProperty().bind(javafx.beans.binding.Bindings.createStringBinding(
+                () -> t("via {0}", server.via().name()), server.via().nameProperty()));
+        showAccess(server);
+        // Its rights changed on the other server while it was open: said here at once.
+        server.linkProperty().addListener(new javafx.beans.value.WeakChangeListener<>(accessWatch));
+        accessShown = server;
+    }
+
+    private com.kubo.session.Server accessShown;
+    private final javafx.beans.value.ChangeListener<com.kubo.links.Link> accessWatch = (observable, before, now) -> {
+        if (accessShown != null) {
+            showAccess(accessShown);
+            rootAgain();
+        }
+    };
+
+    /** The link's rights changed: sudo may have been given or taken back, so the way to root is found again. */
+    private void rootAgain() {
+        SshConnection reached = connection;
+        com.kubo.privilege.RootSession root = rootSession;
+        if (reached == null || root == null || closed) {
+            return;
+        }
+        Thread thread = new Thread(() -> {
+            com.kubo.privilege.RootAccess now = rootAccess(reached);
+            Platform.runLater(() -> {
+                if (!closed && rootSession == root) {
+                    root.reaccess(now);
+                }
+            });
+        }, "kubo-root-detect");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private void showAccess(com.kubo.session.Server server) {
+        accessLabel.getStyleClass().removeIf(style -> style.startsWith("access-"));
+        if (server.access() != null) {
+            accessLabel.setText("[ " + com.kubo.i18n.Words.context("access", server.access().word()) + " ]");
+            accessLabel.getStyleClass().add("access-" + server.access().word());
+        }
     }
 
     /**
@@ -352,14 +439,18 @@ public final class ScopeView extends StackPane {
     public void shutdown() {
         closed = true;
         waitingForRoot.clear();
-        com.kubo.privilege.RootSession.elevatedProperty().removeListener(healthRoot);
+        if (rootSession != null) {
+            rootSession.elevatedProperty().removeListener(healthRoot);
+            rootSession.elevatedProperty().removeListener(linksRoot);
+        }
         if (healthView != null) {
             healthView.shutdown();
             healthView = null;
         }
         stopLogListener.run();
         if (filesWindow != null) {
-            filesWindow.close();
+            // The files window is the session's: only this server's files leave it.
+            FilesWindow.drop(connection);
             filesWindow = null;
         }
         if (logsWindow != null) {
@@ -374,16 +465,15 @@ public final class ScopeView extends StackPane {
             redisWindow.close();
             redisWindow = null;
         }
-        com.kubo.ui.github.GitHubWindow.closeShared();
-        com.kubo.ui.ScreenWindow.closeAll();
-        com.kubo.ui.SoftwareCard.setScreens(null);
+        com.kubo.ui.github.GitHubWindow.closeShared(connection);
+        com.kubo.ui.ScreenWindow.closeAll(connection);
         if (servicesWindow != null) {
             servicesWindow.close();
             servicesWindow = null;
         }
-        com.kubo.ui.apps.AppsWindow.closeShared();
-        com.kubo.ui.tasks.TasksWindow.closeShared();
-        com.kubo.ui.users.UsersWindow.closeShared();
+        com.kubo.ui.apps.AppsWindow.closeShared(connection);
+        com.kubo.ui.tasks.TasksWindow.closeShared(connection);
+        com.kubo.ui.users.UsersWindow.closeShared(connection);
         if (networkWindow != null) {
             networkWindow.close();
             networkWindow = null;
@@ -715,9 +805,7 @@ public final class ScopeView extends StackPane {
         if (connection == null || closed) {
             return;
         }
-        if (filesWindow == null || !filesWindow.isShowing()) {
-            filesWindow = new FilesWindow(connection, commands, this::openLogs, rootSession);
-        }
+        filesWindow = FilesWindow.open(connection, commands, this::openLogs, rootSession);
         filesWindow.show();
     }
 
@@ -758,13 +846,15 @@ public final class ScopeView extends StackPane {
         if (healthView == null) {
             healthView = new com.kubo.ui.health.HealthView(new com.kubo.health.HealthService(connection, commands,
                     rootSession == null ? null : rootSession.privilege()), this::openFor);
-            healthView.setRootOn(com.kubo.privilege.RootSession.elevatedProperty().get(),
+            healthView.setRootOn(rootSession != null && rootSession.rootOn(),
                     connection.target().username());
             // What only root can tell asks for root the way the header does.
             healthView.setRoot(() -> rootSlot.getChildren().stream()
                     .filter(node -> node instanceof com.kubo.ui.RootButton).findFirst()
                     .ifPresent(node -> ((com.kubo.ui.RootButton) node).fire()));
-            com.kubo.privilege.RootSession.elevatedProperty().addListener(healthRoot);
+            if (rootSession != null) {
+                rootSession.elevatedProperty().addListener(healthRoot);
+            }
             healthView.check();
         }
         layout.setCenter(healthView);
@@ -849,6 +939,12 @@ public final class ScopeView extends StackPane {
             detectPlatforms(connection);
             Platform.runLater(() -> {
                 installRootButton();
+                if (!closed && server != null) {
+                    // Root known: every window of this server finds it, and the links are read as far as it goes.
+                    server.hold(commands, rootSession, this::openByKey);
+                    rootSession.elevatedProperty().addListener(linksRoot);
+                    readLinks(null);
+                }
                 // Root known: the health of the server is what the session opens on, unless the shell was
                 // opened meanwhile.
                 if (!terminalVisible) {
@@ -1063,20 +1159,132 @@ public final class ScopeView extends StackPane {
         }
     }
 
-    /** Opens the screen a piece of software feeds, from the download page of any window. */
-    private void openScreen(com.kubo.model.tools.Software.Screen screen) {
+    private void openKeys() {
+        if (waitForRoot(this::openKeys)) {
+            return;
+        }
+        if (connection != null && !closed) {
+            com.kubo.ui.secrets.KeysWindow.open(connection, commands, rootSession);
+        }
+    }
+
+    /** Opens one of this server's screens by name, from any window: the chips, the software page, a link. */
+    private void openByKey(String screen) {
         if (connection == null || closed) {
             return;
         }
         switch (screen) {
-            case GITHUB -> openGitHub();
-            case DOCKER -> openDocker();
-            case REDIS -> openRedis();
-            case NETWORK -> openNetwork();
-            case APPS -> openApps();
-            case DATABASES -> openDatabases();
-            case NONE -> { }
+            case "files" -> openFiles();
+            case "docker" -> openDocker();
+            case "redis" -> openRedis();
+            case "github" -> openGitHub();
+            case "databases" -> openDatabases();
+            case "kubernetes" -> openKubernetes();
+            case "machines" -> openMachines();
+            case "keys" -> openKeys();
+            case "network" -> openNetwork();
+            case "services" -> openServices();
+            case "apps" -> openApps();
+            case "tasks" -> openTasks();
+            case "users" -> openUsers();
+            case "logs" -> openLogs();
+            case "servers" -> openServers();
+            case "link" -> openServers(true);
+            default -> { }
         }
+    }
+
+    /** The servers this one reaches and the ones that reach it. */
+    private void openServers() {
+        openServers(false);
+    }
+
+    private void openServers(boolean linking) {
+        if (waitForRoot(() -> openServers(linking))) {
+            return;
+        }
+        if (connection == null || closed || server == null) {
+            return;
+        }
+        com.kubo.ui.servers.ServersWindow.open(server, commands, rootSession, linking);
+    }
+
+    /**
+     * Reads the links going out of this server and the accounts coming in, in the background: the servers found
+     * become known to the session, ready to open. Read again when root changes, since root shows more.
+     */
+    /**
+     * Reads the links of this server off the UI thread; one reading at a time, another asked meanwhile runs once
+     * this one is over.
+     *
+     * @param done told on the UI thread when the reading it asked for is over: null, or why it failed; may be null
+     */
+    private void readLinks(java.util.function.Consumer<String> done) {
+        SshConnection reached = connection;
+        com.kubo.session.Server holder = server;
+        if (reached == null || holder == null || closed) {
+            if (done != null) {
+                done.accept(t("the server did not answer"));
+            }
+            return;
+        }
+        if (!linksReading.compareAndSet(false, true)) {
+            linksAgain = true;
+            if (done != null) {
+                linksNext.add(done);
+            }
+            return;
+        }
+        if (done != null) {
+            linksWaiting.add(done);
+        }
+        com.kubo.privilege.RootSession root = rootSession;
+        Thread thread = new Thread(() -> {
+            com.kubo.links.Links read = null;
+            String trouble = null;
+            try {
+                read = new com.kubo.links.LinkService(new com.kubo.command.RemoteRunner(reached, commands, root,
+                        CommandService.Origin.LINKS), reached).read();
+            } catch (RuntimeException unreadable) {
+                trouble = unreadable.getMessage() == null || unreadable.getMessage().isBlank()
+                        ? t("the server did not answer") : unreadable.getMessage();
+            }
+            com.kubo.links.Links found = read;
+            String problem = trouble;
+            Platform.runLater(() -> {
+                linksReading.set(false);
+                java.util.List<java.util.function.Consumer<String>> told = java.util.List.copyOf(linksWaiting);
+                linksWaiting.clear();
+                if (closed) {
+                    told.forEach(one -> one.accept(t("the server did not answer")));
+                    linksNext.forEach(one -> one.accept(t("the server did not answer")));
+                    linksNext.clear();
+                    return;
+                }
+                if (found != null) {
+                    // The server connected to from this computer goes by its own name, as its links know it.
+                    holder.named(found.hostname());
+                    holder.setLinks(found);
+                    found.out().forEach(link -> com.kubo.session.Servers.known(holder, link));
+                    com.kubo.session.Servers.keepOnly(holder, found.out());
+                }
+                told.forEach(one -> one.accept(problem));
+                if (linksAgain) {
+                    linksAgain = false;
+                    java.util.List<java.util.function.Consumer<String>> next = java.util.List.copyOf(linksNext);
+                    linksNext.clear();
+                    if (next.isEmpty()) {
+                        readLinks(null);
+                    } else {
+                        // The first one starts the reading, the others wait for that same one.
+                        readLinks(next.get(0));
+                        linksWaiting.addAll(next.subList(1, next.size()));
+                    }
+                }
+            });
+        }, "kubo-links");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     /** The download page: software this server can have, one click each. */
@@ -1120,13 +1328,13 @@ public final class ScopeView extends StackPane {
      */
     private void openLogs() {
         if (logsWindow == null || !logsWindow.isShowing()) {
-            logsWindow = new LogsWindow(vault, vaultState, recorder.path(), commands);
+            logsWindow = new LogsWindow(vault, vaultState, recorder.path(), commands).bindTo(server);
         }
         logsWindow.show();
     }
 
     /** Every screen and the actions worth a shortcut, for Ctrl+K. */
-    private java.util.List<com.kubo.ui.Palette.Entry> paletteEntries() {
+    public java.util.List<com.kubo.ui.Palette.Entry> paletteEntries() {
         if (connection == null || closed) {
             return java.util.List.of();
         }
@@ -1147,6 +1355,9 @@ public final class ScopeView extends StackPane {
         all.add(screen(t("databases"), "", this::openDatabases));
         all.add(screen("kubernetes", "", this::openKubernetes));
         all.add(screen(t("machines"), "", this::openMachines));
+        all.add(screen(com.kubo.i18n.Words.context("screen", "keys"), "", this::openKeys));
+        all.add(screen(t("servers"), "", this::openServers));
+        all.add(action(t("link a server"), "", () -> openServers(true)));
         all.add(screen(t("packages"), "", () -> showPackages(true)));
         all.add(screen(t("server"), "", () -> showPackages(false)));
         all.add(screen("terminal", "", this::toggleTerminal));
@@ -1207,6 +1418,10 @@ public final class ScopeView extends StackPane {
         machinesButton.setOnAction(event -> openMachines());
         machinesButton.setVisible(false);
         machinesButton.setManaged(false);
+        keysButton.getStyleClass().add("ghost-button");
+        keysButton.setOnAction(event -> openKeys());
+        serversButton.getStyleClass().add("ghost-button");
+        serversButton.setOnAction(event -> openServers());
         networkButton.getStyleClass().add("ghost-button");
         networkButton.setOnAction(event -> openNetwork());
         servicesButton.getStyleClass().add("ghost-button");
@@ -1245,7 +1460,11 @@ public final class ScopeView extends StackPane {
         software.setFocusTraversable(false);
         Tooltip.install(software, new Tooltip(t("software")));
         software.setOnAction(event -> openSoftware());
-        HBox header = new HBox(14, wordmark, targetLabel, spacer, software, rootSlot,
+        viaLabel.setVisible(false);
+        viaLabel.setManaged(false);
+        accessLabel.setVisible(false);
+        accessLabel.setManaged(false);
+        HBox header = new HBox(14, wordmark, targetLabel, viaLabel, accessLabel, spacer, software, rootSlot,
                 disconnectButton);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("term-bar");
@@ -1268,6 +1487,7 @@ public final class ScopeView extends StackPane {
         HBox destinations = new HBox(20, tabs, filesButton, servicesButton, appsButton, tasksButton, usersButton,
                 networkButton,
                 dockerButton, redisButton, databasesButton, githubButton, kubernetesButton, machinesButton,
+                keysButton, serversButton,
                 navGap, terminalButton, localShellButton, logsButton);
         destinations.setAlignment(Pos.CENTER_LEFT);
         destinations.getStyleClass().add("home-nav");

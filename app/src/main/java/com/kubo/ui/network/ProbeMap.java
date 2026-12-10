@@ -223,7 +223,8 @@ final class ProbeMap extends Flow {
         Color doorColour = portState.state() == State.UNTRIED ? QUIET : colourOf(portState.state(), false);
         aligned(gc, door, targetX + targetW, targetY + 28, doorColour, TextAlignment.RIGHT);
         if (portState.state() == State.ASKING) {
-            traveller(gc, targetX + targetW - door.length() * 6.4 - 10 + 4 * Math.sin(t * 6), targetY + 28, ASKING);
+            double knock = targetX + targetW - door.length() * 6.4 - 8 + 4 * Math.sin(t * 6);
+            spark(gc, knock - 14, targetY + 28, knock, targetY + 28, ASKING);
         }
 
         // The resolvers, under the server: the name asked of each, and what each said.
@@ -354,10 +355,7 @@ final class ProbeMap extends Flow {
         gc.quadraticCurveTo(x1, y2, x2, y2);
         gc.stroke();
         if (state == State.ASKING) {
-            double k = ((t * 0.8 + offset) % 1 + 1) % 1;
-            double u = 1 - k;
-            traveller(gc, u * u * x1 + 2 * u * k * x1 + k * k * x2, u * u * y1 + 2 * u * k * y2 + k * k * y2,
-                    ASKING);
+            light(gc, Strand.quad(x1, y1, x1, y2, x2, y2), ASKING, 1, t * 2, offset);
         }
     }
 

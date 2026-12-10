@@ -35,7 +35,6 @@ public final class SoftwareCard extends KuboCard {
     private static final double TILE = 250;
 
     /** How any window reaches the session's screens: set by the server screen when a session opens. */
-    private static Consumer<Software.Screen> screens = screen -> { };
 
     private final SoftwareService service;
     private final Executor worker;
@@ -69,17 +68,10 @@ public final class SoftwareCard extends KuboCard {
             canInstall = service.canInstall();
             whyNot = service.whyNot();
             // Root turned on while the card is open unlocks the buttons, without closing and opening it again.
-            ChangeListener<Boolean> root = (observable, before, now) -> {
+            RootWatch.attach(this, () -> {
                 canInstall = service.canInstall();
                 whyNot = service.whyNot();
                 draw();
-            };
-            sceneProperty().addListener((observable, before, scene) -> {
-                if (scene == null) {
-                    com.kubo.privilege.RootSession.elevatedProperty().removeListener(root);
-                } else {
-                    com.kubo.privilege.RootSession.elevatedProperty().addListener(root);
-                }
             });
             read();
         }
@@ -106,21 +98,19 @@ public final class SoftwareCard extends KuboCard {
         return card;
     }
 
-    /** Says how to open the session's screens, so a card opened from any window can open them. */
-    public static void setScreens(Consumer<Software.Screen> opener) {
-        screens = opener == null ? screen -> { } : opener;
-    }
-
-    /** Opens one of the session's screens. */
-    public static void openScreen(Software.Screen screen) {
-        screens.accept(screen);
+    /** Opens one of the screens of the server this connection reaches, from any of its windows. */
+    public static void openScreen(com.kubo.connection.ssh.SshConnection connection, Software.Screen screen) {
+        com.kubo.session.Server server = com.kubo.session.Servers.of(connection);
+        if (server != null && screen != Software.Screen.NONE) {
+            server.openScreen(screen.name().toLowerCase(java.util.Locale.ROOT));
+        }
     }
 
     /** Opens the card over a screen, with the session's own way of opening the screens it feeds. */
     public static SoftwareCard open(com.kubo.connection.ssh.SshConnection connection,
                                     com.kubo.command.CommandService commands,
                                     com.kubo.privilege.RootSession root, Consumer<Region> show, Runnable hide) {
-        return open(connection, commands, root, show, hide, SoftwareCard::openScreen);
+        return open(connection, commands, root, show, hide, screen -> openScreen(connection, screen));
     }
 
     private void read() {

@@ -95,6 +95,16 @@ public final class PathPeek extends VBox {
     /** Looks at a path: its text when it is a file, its entries when it is a folder. */
     public void show(String target, boolean folder) {
         path = target;
+        lastWasFolder = folder;
+        if (!watching) {
+            watching = true;
+            // A look taken before root came on said "needs root": take it again.
+            RootWatch.attach(this, () -> {
+                if (path != null) {
+                    show(path, lastWasFolder);
+                }
+            });
+        }
         long mine = ++asked;
         where.setText(target);
         up.setDisable(target.equals("/"));
@@ -117,6 +127,9 @@ public final class PathPeek extends VBox {
             });
         }
     }
+
+    private boolean lastWasFolder;
+    private boolean watching;
 
     public String path() {
         return path;
@@ -149,9 +162,9 @@ public final class PathPeek extends VBox {
         area.getStyleClass().addAll("redis-diagnostic-output", "peek-text");
         area.setMinHeight(0);
         var format = StructuredView.formatOf(path);
-        if (format.isPresent() && text.length() < LARGEST) {
+        if (format.isPresent() && text.length() < LARGEST && StructuredView.worthShowing(format.get(), text)) {
             // Shown for what it holds; the plain text stays under a click.
-            StructuredView view = new StructuredView(format.get(), text);
+            javafx.scene.Node view = StructuredView.viewOf(format.get(), text, path);
             Button asText = ghost(t("as text"));
             asText.setOnAction(event -> body.getChildren().setAll(area));
             VBox shown = new VBox(6, view, asText);

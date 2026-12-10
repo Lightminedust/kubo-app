@@ -308,7 +308,7 @@ a.chip:hover{color:var(--ink);border-color:var(--ink)}
 .hs-intro .hint i{font-style:normal;animation:nudge 1.4s ease-in-out infinite}
 @keyframes nudge{0%,100%{transform:none}50%{transform:translateX(6px)}}
 
-.panel{flex:0 0 auto;width:min(78vw,calc((100vh - 290px) * 1.6),780px);scroll-snap-align:center;
+.panel{flex:0 0 auto;width:min(78vw,calc((100vh - 430px) * 1.62),800px);min-width:min(420px,78vw);scroll-snap-align:center;
   transition:opacity .4s,transform .4s,filter .4s}
 .pinned .panel{opacity:.32;transform:scale(.96);filter:grayscale(1)}
 .pinned .panel.here{opacity:1;transform:none;filter:none}
@@ -450,6 +450,31 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
 .boot-bar{height:2px;background:var(--soft);margin-top:16px;overflow:hidden}
 .boot-bar i{display:block;height:100%;width:0;background:var(--red);transition:width .25s ease}
 
+/* ---- pictures of the app ---- */
+.win-body.shot{aspect-ratio:auto;cursor:zoom-in}
+.win-body.shot img{width:100%;height:auto}
+.zoomable{cursor:zoom-in}
+
+/* ---- what kubo finds ---- */
+.finds{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:36px;align-items:start;margin-top:8px}
+.flags .ln{grid-template-columns:62px 1fr}
+.flags .ln > span:first-child{font-size:12px;padding-top:1px}
+.flags .alert{color:var(--red-ink)} .flags .warn{color:var(--amber)}
+.flags b{color:var(--ink);font-weight:400}
+.flags small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:34px}
+.pair figure{margin:0}
+.pair figcaption{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin-top:16px;font-size:13.5px}
+.pair figcaption .num{color:var(--tone);font-size:12.5px}
+.pair figcaption span:last-child{color:var(--dim)}
+.more{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;margin-top:26px}
+
+/* ---- a picture, full size ---- */
+.zoom{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;padding:24px;background:rgba(11,11,18,.92);cursor:zoom-out;animation:paneIn .2s ease-out}
+.zoom img{max-width:min(1500px,96vw);max-height:86vh;width:auto;border:1px solid #2c2c3c}
+.zoom p{color:#b9b8c6;font-size:12.5px}
+
 @media (prefers-reduced-motion: reduce){
   *{animation:none !important;transition:none !important}
   .js .reveal,.js .reveal .ln,.js .reveal .about-ln,.term .ln{opacity:1;transform:none}
@@ -469,6 +494,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
   .step{font-size:10px}
   .about .lines{grid-template-columns:1fr;gap:0}
   .about .lines dd{margin-bottom:8px}
+  .finds,.pair{grid-template-columns:1fr}
+}
+@media(max-height:760px) and (min-width:900px){
+  .panel-foot .chips{display:none}
+  .panel-foot{margin-top:14px}
 }
 @media(max-width:460px){
   .node{flex-basis:50px}
@@ -489,7 +519,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
       <span lang="en">language</span><span lang="fr">langue</span>
       <span class="ms" lang="en">english</span><span class="ms" lang="fr">français</span></div>
     <div class="boot-line"><span>[ <span class="ok">ok</span> ]</span>
-      <span lang="en">seven screens</span><span lang="fr">sept écrans</span><span class="ms">7</span></div>
+      <span lang="en">no cloud, no account</span><span lang="fr">ni cloud, ni compte</span><span class="ms">0</span></div>
     <div class="boot-line"><span>[ <span class="ok">ok</span> ]</span>
       <span lang="en">nothing on the server</span><span lang="fr">rien sur le serveur</span><span class="ms">ssh</span></div>
     <div class="boot-bar"><i></i></div>
@@ -503,15 +533,14 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
   <span class="window">~ $ kubo</span>
   <button class="act nav-toggle" type="button" onclick="document.getElementById('nav').classList.toggle('open')">menu</button>
   <nav class="nav" id="nav">
+    <a class="act" href="#finds" data-go lang="en">what it finds</a>
+    <a class="act" href="#finds" data-go lang="fr">ce qu'il repère</a>
     <a class="act" href="#screens" data-go lang="en">screens</a>
     <a class="act" href="#screens" data-go lang="fr">écrans</a>
-    <a class="act" href="#files" data-go lang="en">files</a>
-    <a class="act" href="#files" data-go lang="fr">fichiers</a>
-    <a class="act" href="#network" data-go lang="en">network</a>
-    <a class="act" href="#network" data-go lang="fr">réseau</a>
-    <a class="act" href="#services" data-go>services</a>
     <a class="act" href="#security" data-go lang="en">security</a>
     <a class="act" href="#security" data-go lang="fr">sécurité</a>
+    <a class="act" href="learn.html" lang="en">learn more</a>
+    <a class="act" href="learn.html?lang=fr" lang="fr">en savoir plus</a>
     <a class="act" href="#contact" data-go>contact</a>
     <button class="act" type="button" data-lang-switch><span lang="en">fr</span><span lang="fr">en</span></button>
     <a class="btn" href="#download" data-go lang="en">download</a>
@@ -528,15 +557,19 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
       <span class="prompt">~ $ <b>kubo</b></span>
       <h1 lang="en">See your server.<br>Manage it<span class="cursor">_</span></h1>
       <h1 lang="fr">Voyez votre serveur.<br>Gérez-le<span class="cursor">_</span></h1>
-      <p class="lede" lang="en">A desktop app for your Linux server, over SSH. Nothing to install on it.</p>
-      <p class="lede" lang="fr">Une application de bureau pour votre serveur Linux, en SSH. Rien à installer dessus.</p>
+      <p class="lede" lang="en">A desktop app that draws your Linux server over SSH: open ports, connections, who can sign in, how
+        root is reached. Nothing to install on it.</p>
+      <p class="lede" lang="fr">Une application de bureau qui dessine votre serveur Linux en SSH : ports ouverts, connexions, qui peut
+        se connecter, comment on devient root. Rien à installer dessus.</p>
       <div class="cta">
         <a class="btn" href="#download" data-download data-explain="exe" lang="en">download for windows</a>
         <a class="btn" href="#download" data-download data-explain="exe" lang="fr">télécharger pour windows</a>
         <a class="act" href="#download" data-go data-tab="mac">macos</a>
         <a class="act" href="#download" data-go data-tab="linux">linux</a>
-        <span class="small" lang="en">free · java included · <span data-version>v1.4.0</span></span>
-        <span class="small" lang="fr">gratuit · java inclus · <span data-version>v1.4.0</span></span>
+        <a class="act" href="learn.html" lang="en">learn more</a>
+        <a class="act" href="learn.html?lang=fr" lang="fr">en savoir plus</a>
+        <span class="small" lang="en">free · java included · <span data-version>v1.8.0</span></span>
+        <span class="small" lang="fr">gratuit · java inclus · <span data-version>v1.8.0</span></span>
       </div>
     </div>
 
@@ -571,13 +604,14 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
       <div class="link-foot">
         <span class="k" lang="en">then</span><span class="k" lang="fr">ensuite</span>
         <div class="chips" id="link-chips">
-          <a class="chip" href="#machine" data-go>machine</a>
-          <a class="chip" href="#files" data-go lang="en">files</a><a class="chip" href="#files" data-go lang="fr">fichiers</a>
-          <a class="chip" href="#network" data-go lang="en">network</a><a class="chip" href="#network" data-go lang="fr">réseau</a>
-          <a class="chip" href="#services" data-go>services</a>
+          <a class="chip" href="#network" data-go lang="en">ports</a><a class="chip" href="#network" data-go lang="fr">ports</a>
+          <a class="chip" href="#connections" data-go lang="en">connections</a><a class="chip" href="#connections" data-go lang="fr">connexions</a>
+          <a class="chip" href="#access" data-go lang="en">access</a><a class="chip" href="#access" data-go lang="fr">accès</a>
+          <a class="chip" href="#health" data-go lang="en">health</a><a class="chip" href="#health" data-go lang="fr">santé</a>
           <a class="chip" href="#docker" data-go>docker</a>
-          <a class="chip" href="#redis" data-go>redis</a>
-          <a class="chip" href="#packages" data-go lang="en">packages</a><a class="chip" href="#packages" data-go lang="fr">paquets</a>
+          <a class="chip" href="#nginx" data-go>nginx</a>
+          <a class="chip" href="#services" data-go>services</a>
+          <a class="chip" href="#files" data-go lang="en">files</a><a class="chip" href="#files" data-go lang="fr">fichiers</a>
         </div>
       </div>
     </div>
@@ -593,43 +627,207 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
         <dt class="about-ln" style="--i:1">account</dt><dd class="about-ln" style="--i:1"><b>none.</b> no telemetry either</dd>
         <dt class="about-ln" style="--i:2">log</dt><dd class="about-ln" style="--i:2"><b>every command,</b> kept on your computer</dd>
         <dt class="about-ln" style="--i:3">outputs</dt><dd class="about-ln" style="--i:3"><b>never stored</b></dd>
-        <dt class="about-ln" style="--i:4">shell</dt><dd class="about-ln" style="--i:4"><b>still there,</b> and <code>nano</code> opens the editor</dd>
+        <dt class="about-ln" style="--i:4">data</dt><dd class="about-ln" style="--i:4"><b>encrypted,</b> on your computer only</dd>
+        <dt class="about-ln" style="--i:5">shell</dt><dd class="about-ln" style="--i:5"><b>still there,</b> and <code>nano</code> opens the editor</dd>
       </dl>
       <dl class="lines" lang="fr">
         <dt class="about-ln" style="--i:0">agent</dt><dd class="about-ln" style="--i:0"><b>aucun.</b> uniquement des commandes standard en ssh</dd>
         <dt class="about-ln" style="--i:1">compte</dt><dd class="about-ln" style="--i:1"><b>aucun.</b> pas de télémétrie non plus</dd>
         <dt class="about-ln" style="--i:2">journal</dt><dd class="about-ln" style="--i:2"><b>chaque commande,</b> gardée sur votre ordinateur</dd>
         <dt class="about-ln" style="--i:3">sorties</dt><dd class="about-ln" style="--i:3"><b>jamais enregistrées</b></dd>
-        <dt class="about-ln" style="--i:4">shell</dt><dd class="about-ln" style="--i:4"><b>toujours là,</b> et <code>nano</code> ouvre l'éditeur</dd>
+        <dt class="about-ln" style="--i:4">données</dt><dd class="about-ln" style="--i:4"><b>chiffrées,</b> sur votre ordinateur seulement</dd>
+        <dt class="about-ln" style="--i:5">shell</dt><dd class="about-ln" style="--i:5"><b>toujours là,</b> et <code>nano</code> ouvre l'éditeur</dd>
       </dl>
     </div>
   </section>
 
+  <!-- WHAT KUBO FINDS -->
+  <section class="wrap section" id="finds" data-spy="finds" data-tone="red" data-word-en="finds" data-word-fr="repère"
+           data-en="what does not belong, flagged" data-fr="ce qui n'a rien à faire là, signalé">
+    <div class="tile t-red reveal">
+      <span class="name" lang="en">what it finds</span><span class="name" lang="fr">ce qu'il repère</span>
+      <span class="tag" lang="en">sample server</span><span class="tag" lang="fr">serveur d'exemple</span>
+      <h2 lang="en">What does not belong, flagged.</h2>
+      <h2 lang="fr">Ce qui n'a rien à faire là, signalé.</h2>
+      <p class="muted" lang="en">Kubo reads the server and flags what is wrong before you type a command. This sample server has six
+        problems planted in it.</p>
+      <p class="muted" lang="fr">Kubo lit le serveur et signale ce qui ne va pas avant que vous tapiez une commande. Ce serveur
+        d'exemple en cache six.</p>
+      <div class="finds" style="margin-top:26px">
+        <div class="win zoomable" data-zoom="assets/kubo-port-map.png" data-caption-en="network · the port map" data-caption-fr="réseau · la carte des ports">
+          <div class="win-bar"><b style="--b:var(--b-red)">~/network</b><span>kubo</span><span class="ctl">_□×</span></div>
+          <div class="win-body shot"><img src="assets/kubo-port-map.png" width="1400" height="860" loading="lazy"
+            alt="Kubo port map: kdevtmpfsi on port 4444 and MongoDB on port 27017 flagged as exposed to the internet"></div>
+        </div>
+        <div class="log flags" lang="en">
+          <div class="ln"><span class="alert">alert</span><span><b>kdevtmpfsi listens on port 4444</b><small>a known malware name, on a backdoor port, open to the internet</small></span></div>
+          <div class="ln"><span class="alert">alert</span><span><b>MongoDB answers on port 27017</b><small>a database reachable from anywhere</small></span></div>
+          <div class="ln"><span class="alert">alert</span><span><b>sudo vim gives deploy a root shell</b><small>an editor run as root opens a shell</small></span></div>
+          <div class="ln"><span class="alert">alert</span><span><b>sam is root without a password</b><small>sudo with NOPASSWD, and no SSH key</small></span></div>
+          <div class="ln"><span class="warn">warn</span><span><b>alex is root through docker</b><small>the docker group goes around sudo</small></span></div>
+          <div class="ln"><span class="warn">warn</span><span><b>3 security updates waiting</b><small>and a reboot for the kernel</small></span></div>
+        </div>
+        <div class="log flags" lang="fr">
+          <div class="ln"><span class="alert">alerte</span><span><b>kdevtmpfsi écoute sur le port 4444</b><small>un nom de malware connu, sur un port de backdoor, ouvert sur Internet</small></span></div>
+          <div class="ln"><span class="alert">alerte</span><span><b>MongoDB répond sur le port 27017</b><small>une base de données joignable de partout</small></span></div>
+          <div class="ln"><span class="alert">alerte</span><span><b>sudo vim donne un shell root à deploy</b><small>un éditeur lancé en root ouvre un shell</small></span></div>
+          <div class="ln"><span class="alert">alerte</span><span><b>sam est root sans mot de passe</b><small>sudo en NOPASSWD, et aucune clé SSH</small></span></div>
+          <div class="ln"><span class="warn">attention</span><span><b>alex est root par docker</b><small>le groupe docker contourne sudo</small></span></div>
+          <div class="ln"><span class="warn">attention</span><span><b>3 mises à jour de sécurité en attente</b><small>et un redémarrage pour le noyau</small></span></div>
+        </div>
+      </div>
+      <div class="pair">
+        <figure class="t-violet">
+          <div class="win zoomable" data-zoom="assets/kubo-access.png" data-zoom-fr="assets/kubo-access-fr.png" data-caption-en="users · an account and its ways to root" data-caption-fr="utilisateurs · un compte et ses chemins vers root">
+            <div class="win-bar"><b>~/users</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot">
+              <img lang="en" src="assets/kubo-access.png" width="1400" height="860" loading="lazy" alt="Kubo users screen: each account with its SSH keys, its password and its paths to root through sudo and the docker group">
+              <img lang="fr" src="assets/kubo-access-fr.png" width="1400" height="860" loading="lazy" alt="Écran utilisateurs de Kubo : chaque compte avec ses clés SSH, son mot de passe et ses chemins vers root par sudo et le groupe docker">
+            </div>
+          </div>
+          <figcaption lang="en"><span class="num">access</span><span>Each way in, each way to root. A password that is enough for root is said.</span></figcaption>
+          <figcaption lang="fr"><span class="num">accès</span><span>Chaque entrée, chaque chemin vers root. Un mot de passe qui suffit pour devenir root est signalé.</span></figcaption>
+        </figure>
+        <figure class="t-red">
+          <div class="win zoomable" data-zoom="assets/kubo-sudo.png" data-zoom-fr="assets/kubo-sudo-fr.png" data-caption-en="users · the sudo rules of deploy" data-caption-fr="utilisateurs · les règles sudo de deploy">
+            <div class="win-bar"><b>~/users/sudo</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot">
+              <img lang="en" src="assets/kubo-sudo.png" width="1400" height="860" loading="lazy" alt="Kubo sudo editor: the rule sudo vim /etc/nginx/nginx.conf is marked as a root shell">
+              <img lang="fr" src="assets/kubo-sudo-fr.png" width="1400" height="860" loading="lazy" alt="Éditeur sudo de Kubo : la règle sudo vim /etc/nginx/nginx.conf est marquée comme shell root">
+            </div>
+          </div>
+          <figcaption lang="en"><span class="num">sudo</span><span>A rule that looks narrow but opens a root shell is marked on the rule itself.</span></figcaption>
+          <figcaption lang="fr"><span class="num">sudo</span><span>Une règle qui paraît limitée mais ouvre un shell root est marquée sur la règle même.</span></figcaption>
+        </figure>
+      </div>
+      <div class="more">
+        <a class="btn" href="learn.html#flaws" lang="en">every flaw kubo flags</a>
+        <a class="btn" href="learn.html?lang=fr#flaws" lang="fr">toutes les failles repérées</a>
+        <span class="small" lang="en">Not an antivirus: Kubo shows what the server says, where the wrong thing is hard to miss.</span>
+        <span class="small" lang="fr">Pas un antivirus : Kubo montre ce que dit le serveur, là où l'anomalie saute aux yeux.</span>
+      </div>
+    </div>
+  </section>
+
   <!-- THE SCREENS, sideways -->
-  <section class="hs" id="screens" data-spy="screens" data-tone="amber" data-word="screens"
-           data-en="seven screens, read only until you act" data-fr="sept écrans, en lecture seule tant que vous n'agissez pas">
+  <section class="hs" id="screens" data-spy="screens" data-tone="amber" data-word-en="screens" data-word-fr="écrans"
+           data-en="eight screens of sixteen, read only until you act" data-fr="huit écrans sur seize, en lecture seule tant que vous n'agissez pas">
     <div class="hs-sticky">
       <div class="hs-track" id="track">
 
         <div class="hs-intro">
           <span class="prompt">~ $ <b>ls</b> screens/</span>
-          <h2 lang="en">Seven screens.</h2>
-          <h2 lang="fr">Sept écrans.</h2>
-          <p class="muted" lang="en">Read only until you act.</p>
-          <p class="muted" lang="fr">Lecture seule tant que vous n'agissez pas.</p>
+          <h2 lang="en">Drawn, not listed.</h2>
+          <h2 lang="fr">Dessiné, pas listé.</h2>
+          <p class="muted" lang="en">Other tools give you tables. Kubo shows how the server is connected. Read only until you act.</p>
+          <p class="muted" lang="fr">Les autres outils donnent des tableaux. Kubo montre comment le serveur est branché. Lecture seule tant que vous n'agissez pas.</p>
           <p class="hint" style="margin-top:22px"><span lang="en">scroll</span><span lang="fr">défilez</span> <i>→</i></p>
         </div>
+
+        <article class="panel t-red" id="network" data-word-en="network" data-word-fr="réseau"
+                 data-en="what the internet really reaches" data-fr="ce qu'internet atteint vraiment">
+          <div class="win"><div class="win-bar"><b>~/network</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-port-map.png" data-caption-en="network" data-caption-fr="réseau"><img src="assets/kubo-port-map.png" width="1400" height="860" loading="lazy" alt="Kubo port map: listening ports sorted by how far the internet reaches them"></div></div>
+          <div class="panel-foot">
+            <span class="num">01</span>
+            <h3>ports</h3>
+            <p lang="en">What the internet really reaches, checked against the firewall and Docker.</p>
+            <p lang="fr">Ce qu'Internet atteint vraiment, vérifié contre le pare-feu et Docker.</p>
+            <div class="chips" lang="en"><span class="chip">ufw</span><span class="chip">firewalld</span><span class="chip">nftables</span><span class="chip">iptables</span><span class="chip">docker</span></div>
+            <div class="chips" lang="fr"><span class="chip">ufw</span><span class="chip">firewalld</span><span class="chip">nftables</span><span class="chip">iptables</span><span class="chip">docker</span></div>
+          </div>
+        </article>
+
+        <article class="panel t-cyan" id="connections" data-word-en="connections" data-word-fr="connexions"
+                 data-en="who talks to the server, and to whom" data-fr="qui parle au serveur, et à qui">
+          <div class="win"><div class="win-bar"><b>~/network/connections</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-connections.png" data-caption-en="connections" data-caption-fr="connexions"><img src="assets/kubo-connections.png" width="1400" height="860" loading="lazy" alt="Kubo connections: addresses calling each port, with their country, owner and ban status"></div></div>
+          <div class="panel-foot">
+            <span class="num">02</span>
+            <h3 lang="en">connections</h3><h3 lang="fr">connexions</h3>
+            <p lang="en">Who talks to the server, and to whom it talks. Ban an address in one click.</p>
+            <p lang="fr">Qui parle au serveur, et à qui il parle. Bannir une adresse en un clic.</p>
+            <div class="chips" lang="en"><span class="chip">country, owner</span><span class="chip">fail2ban</span><span class="chip">calls out</span></div>
+            <div class="chips" lang="fr"><span class="chip">pays, propriétaire</span><span class="chip">fail2ban</span><span class="chip">appels sortants</span></div>
+          </div>
+        </article>
+
+        <article class="panel t-violet" id="access" data-word-en="access" data-word-fr="accès"
+                 data-en="who can sign in, and how they get root" data-fr="qui peut se connecter, et comment devenir root">
+          <div class="win"><div class="win-bar"><b>~/users</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-access.png" data-zoom-fr="assets/kubo-access-fr.png" data-caption-en="access" data-caption-fr="accès"><img lang="en" src="assets/kubo-access.png" width="1400" height="860" loading="lazy" alt="Kubo users screen: SSH keys, passwords and paths to root for each account"><img lang="fr" src="assets/kubo-access-fr.png" width="1400" height="860" loading="lazy" alt="Écran utilisateurs de Kubo : clés SSH, mots de passe et chemins vers root de chaque compte"></div></div>
+          <div class="panel-foot">
+            <span class="num">03</span>
+            <h3 lang="en">access</h3><h3 lang="fr">accès</h3>
+            <p lang="en">Who can sign in over SSH, with what, and every path to root.</p>
+            <p lang="fr">Qui peut se connecter en SSH, avec quoi, et chaque chemin vers root.</p>
+            <div class="chips" lang="en"><span class="chip">ssh keys</span><span class="chip">sudo</span><span class="chip">groups</span><span class="chip">failed sign-ins</span></div>
+            <div class="chips" lang="fr"><span class="chip">clés ssh</span><span class="chip">sudo</span><span class="chip">groupes</span><span class="chip">échecs de connexion</span></div>
+          </div>
+        </article>
+
+        <article class="panel t-green" id="health" data-word-en="health" data-word-fr="santé"
+                 data-en="every check, with its fix" data-fr="chaque vérification, avec sa correction">
+          <div class="win"><div class="win-bar"><b>~/health</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-health.png" data-zoom-fr="assets/kubo-health-fr.png" data-caption-en="health" data-caption-fr="santé"><img lang="en" src="assets/kubo-health.png" width="1365" height="620" loading="lazy" alt="Kubo health board: disks, services, apps, tasks, sign-ins, exposure and updates"><img lang="fr" src="assets/kubo-health-fr.png" width="1365" height="620" loading="lazy" alt="Tableau santé de Kubo : disques, services, apps, tâches, connexions, exposition et mises à jour"></div></div>
+          <div class="panel-foot">
+            <span class="num">04</span>
+            <h3 lang="en">health</h3><h3 lang="fr">santé</h3>
+            <p lang="en">Every check on one board, each with the button that fixes it.</p>
+            <p lang="fr">Toutes les vérifications sur un tableau, chacune avec le bouton qui corrige.</p>
+            <div class="chips" lang="en"><span class="chip">disks</span><span class="chip">services</span><span class="chip">updates</span><span class="chip">exposure</span></div>
+            <div class="chips" lang="fr"><span class="chip">disques</span><span class="chip">services</span><span class="chip">mises à jour</span><span class="chip">exposition</span></div>
+          </div>
+        </article>
+
+        <article class="panel t-cyan" id="docker" data-word-en="docker" data-word-fr="docker"
+                 data-en="networks, ports, mounts" data-fr="réseaux, ports, montages">
+          <div class="win"><div class="win-bar"><b>~/docker</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-docker.png" data-zoom-fr="assets/kubo-docker-fr.png" data-caption-en="docker" data-caption-fr="docker"><img lang="en" src="assets/kubo-docker.png" width="1365" height="735" loading="lazy" alt="Kubo Docker networks: containers per network, published ports, mounts and volumes"><img lang="fr" src="assets/kubo-docker-fr.png" width="1365" height="735" loading="lazy" alt="Réseaux Docker dans Kubo : conteneurs par réseau, ports publiés, montages et volumes"></div></div>
+          <div class="panel-foot">
+            <span class="num">05</span>
+            <h3>docker</h3>
+            <p lang="en">Which container is on which network, what it publishes, what it mounts.</p>
+            <p lang="fr">Quel conteneur est sur quel réseau, ce qu'il publie, ce qu'il monte.</p>
+            <div class="chips" lang="en"><span class="chip">compose</span><span class="chip">logs</span><span class="chip">shell inside</span><span class="chip">volumes</span></div>
+            <div class="chips" lang="fr"><span class="chip">compose</span><span class="chip">logs</span><span class="chip">shell dedans</span><span class="chip">volumes</span></div>
+          </div>
+        </article>
+
+        <article class="panel t-amber" id="nginx" data-word-en="nginx" data-word-fr="nginx"
+                 data-en="from domain to program" data-fr="du domaine au programme">
+          <div class="win"><div class="win-bar"><b>~/network/nginx</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-nginx.png" data-caption-en="nginx" data-caption-fr="nginx"><img src="assets/kubo-nginx.png" width="1400" height="860" loading="lazy" alt="Kubo Nginx route: domains, locations, upstreams and programs, with the failing upstream named"></div></div>
+          <div class="panel-foot">
+            <span class="num">06</span>
+            <h3>nginx</h3>
+            <p lang="en">The route of a request, from domain to program. The step that breaks is named.</p>
+            <p lang="fr">Le trajet d'une requête, du domaine au programme. L'étape qui casse est nommée.</p>
+            <div class="chips" lang="en"><span class="chip">certificates</span><span class="chip">upstreams</span><span class="chip">new site</span></div>
+            <div class="chips" lang="fr"><span class="chip">certificats</span><span class="chip">upstreams</span><span class="chip">nouveau site</span></div>
+          </div>
+        </article>
+
+        <article class="panel t-green" id="services" data-word-en="services" data-word-fr="services"
+                 data-en="running now, and after a reboot" data-fr="actif maintenant, et après un reboot">
+          <div class="win"><div class="win-bar"><b>~/services</b><span>kubo</span><span class="ctl">_□×</span></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-services.png" data-zoom-fr="assets/kubo-services-fr.png" data-caption-en="services" data-caption-fr="services"><img lang="en" src="assets/kubo-services.png" width="1365" height="735" loading="lazy" alt="Kubo systemd services sorted by trouble: failed, lost at reboot, running"><img lang="fr" src="assets/kubo-services-fr.png" width="1365" height="735" loading="lazy" alt="Services systemd dans Kubo, triés par problème : en échec, perdus au redémarrage, actifs"></div></div>
+          <div class="panel-foot">
+            <span class="num">07</span>
+            <h3>services</h3>
+            <p lang="en">Running now. Still running after a reboot?</p>
+            <p lang="fr">Actif maintenant. Et après un reboot ?</p>
+            <div class="chips" lang="en"><span class="chip">systemd</span><span class="chip">journal</span><span class="chip">limits</span><span class="chip">new service</span></div>
+            <div class="chips" lang="fr"><span class="chip">systemd</span><span class="chip">journal</span><span class="chip">limites</span><span class="chip">nouveau service</span></div>
+          </div>
+        </article>
 
         <article class="panel t-violet" id="files" data-word-en="files" data-word-fr="fichiers"
                  data-en="browse, edit, upload. no sftp client" data-fr="parcourir, modifier, envoyer. sans client sftp">
           <div class="win"><div class="win-bar"><b>~/files</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body">
-              <video autoplay muted loop playsinline preload="metadata" disablepictureinpicture>
-                <source src="kubo-files.webm" type="video/webm"><source src="kubo-files.mp4" type="video/mp4">
-              </video>
-            </div></div>
+            <div class="win-body shot zoomable" data-zoom="assets/kubo-files.png" data-caption-en="files" data-caption-fr="fichiers"><img src="assets/kubo-files.png" width="1440" height="880" loading="lazy" alt="Kubo file manager: the folders of the server as a tree"></div></div>
           <div class="panel-foot">
-            <span class="num">01</span>
+            <span class="num">08</span>
             <h3 lang="en">files</h3><h3 lang="fr">fichiers</h3>
             <p lang="en">Browse, edit, upload. No SFTP client.</p>
             <p lang="fr">Parcourir, modifier, envoyer. Sans client SFTP.</p>
@@ -638,128 +836,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
           </div>
         </article>
 
-        <article class="panel t-cyan" id="network" data-word-en="network" data-word-fr="réseau"
-                 data-en="which ports are really open" data-fr="quels ports sont vraiment ouverts">
-          <div class="win"><div class="win-bar"><b>~/network</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body">
-              <video autoplay muted loop playsinline preload="metadata" disablepictureinpicture>
-                <source src="kubo-network.webm" type="video/webm"><source src="kubo-network.mp4" type="video/mp4">
-              </video>
-            </div></div>
-          <div class="panel-foot">
-            <span class="num">02</span>
-            <h3 lang="en">network</h3><h3 lang="fr">réseau</h3>
-            <p lang="en">Which ports are really open to the internet.</p>
-            <p lang="fr">Quels ports sont vraiment ouverts sur Internet.</p>
-            <div class="chips" lang="en"><span class="chip">firewall</span><span class="chip">nginx</span><span class="chip">fail2ban</span><span class="chip">pm2, docker</span></div>
-            <div class="chips" lang="fr"><span class="chip">pare-feu</span><span class="chip">nginx</span><span class="chip">fail2ban</span><span class="chip">pm2, docker</span></div>
-          </div>
-        </article>
-
-        <article class="panel t-green" id="services" data-word-en="services" data-word-fr="services"
-                 data-en="running now, and after a reboot" data-fr="actif maintenant, et après un reboot">
-          <div class="win"><div class="win-bar"><b>~/services</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body">
-              <video autoplay muted loop playsinline preload="metadata" disablepictureinpicture>
-                <source src="kubo-services.webm" type="video/webm"><source src="kubo-services.mp4" type="video/mp4">
-              </video>
-            </div></div>
-          <div class="panel-foot">
-            <span class="num">03</span>
-            <h3>services</h3>
-            <p lang="en">Running now. Still running after a reboot?</p>
-            <p lang="fr">Actif maintenant. Et après un reboot ?</p>
-            <div class="chips" lang="en"><span class="chip">systemd</span><span class="chip">dependencies</span><span class="chip">cpu, memory limits</span><span class="chip">new service</span></div>
-            <div class="chips" lang="fr"><span class="chip">systemd</span><span class="chip">dépendances</span><span class="chip">limites cpu, mémoire</span><span class="chip">nouveau service</span></div>
-          </div>
-        </article>
-
-        <article class="panel t-green" id="docker" data-word-en="docker" data-word-fr="docker"
-                 data-en="containers, logs, a shell inside" data-fr="conteneurs, logs, un shell dedans">
-          <div class="win"><div class="win-bar"><b>~/docker</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body"><div class="term">
-<span class="ln sh" style="--d:0">docker ps --format '{{.Names}}  {{.Status}}'</span>
-<span class="ln" style="--d:1">api         <span class="ok">Up 3 days</span></span>
-<span class="ln" style="--d:2">postgres    <span class="ok">Up 3 days</span></span>
-<span class="ln" style="--d:3">worker      <span class="warn">Restarting (1) 4 seconds ago</span></span>
-<span class="ln sh" style="--d:4">docker exec -it api sh</span>
-<span class="ln" style="--d:5">/app # <span class="cursor">_</span></span>
-            </div></div></div>
-          <div class="panel-foot">
-            <span class="num">04</span>
-            <h3>docker</h3>
-            <p lang="en">Containers, logs, and a shell inside each one.</p>
-            <p lang="fr">Conteneurs, logs, et un shell dans chacun.</p>
-            <div class="chips"><span class="chip">cpu</span><span class="chip">ports</span><span class="chip">volumes</span><span class="chip">logs</span></div>
-          </div>
-        </article>
-
-        <article class="panel t-red" id="redis" data-word-en="redis" data-word-fr="redis"
-                 data-en="keys, memory, slow log. never keys *" data-fr="clés, mémoire, slowlog. jamais keys *">
-          <div class="win"><div class="win-bar"><b>~/redis</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body"><div class="term">
-<span class="ln sh" style="--d:0">redis-cli --scan --count 100</span>
-<span class="ln" style="--d:1">session:8f1c2a</span>
-<span class="ln" style="--d:2">cart:4410</span>
-<span class="ln" style="--d:3">queue:mail</span>
-<span class="ln sh" style="--d:4">redis-cli memory usage cart:4410</span>
-<span class="ln" style="--d:5">(integer) 1824</span>
-<span class="ln c" style="--d:6"><span lang="en"># KEYS * is never sent: it freezes a busy server</span><span lang="fr"># KEYS * n'est jamais envoyé : il bloque un serveur chargé</span></span>
-            </div></div></div>
-          <div class="panel-foot">
-            <span class="num">05</span>
-            <h3>redis</h3>
-            <p lang="en">Keys, memory, slow log. Never <code>KEYS *</code>.</p>
-            <p lang="fr">Clés, mémoire, slowlog. Jamais <code>KEYS *</code>.</p>
-            <div class="chips" lang="en"><span class="chip">json editing</span><span class="chip">ttl</span><span class="chip">cli</span></div>
-            <div class="chips" lang="fr"><span class="chip">édition json</span><span class="chip">ttl</span><span class="chip">cli</span></div>
-          </div>
-        </article>
-
-        <article class="panel t-amber" id="packages" data-word-en="packages" data-word-fr="paquets"
-                 data-en="every install simulated first" data-fr="chaque installation d'abord simulée">
-          <div class="win"><div class="win-bar"><b>~/packages</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body"><div class="term">
-<span class="ln sh" style="--d:0">apt-get --simulate install nginx</span>
-<span class="ln" style="--d:1">Inst nginx-common (1.24.0-2)</span>
-<span class="ln" style="--d:2">Inst nginx (1.24.0-2)</span>
-<span class="ln c" style="--d:3"><span lang="en"># nothing changed yet</span><span lang="fr"># rien n'a encore changé</span></span>
-<span class="ln sh" style="--d:4">apt list --upgradable</span>
-<span class="ln" style="--d:5"><span class="warn">openssl</span>/stable-security 3.0.15 amd64</span>
-            </div></div></div>
-          <div class="panel-foot">
-            <span class="num">06</span>
-            <h3 lang="en">packages</h3><h3 lang="fr">paquets</h3>
-            <p lang="en">Every install is simulated before it runs.</p>
-            <p lang="fr">Chaque installation est simulée avant d'être lancée.</p>
-            <div class="chips" lang="en"><span class="chip">apt</span><span class="chip">upgrades</span><span class="chip">sources</span></div>
-            <div class="chips" lang="fr"><span class="chip">apt</span><span class="chip">mises à jour</span><span class="chip">sources</span></div>
-          </div>
-        </article>
-
-        <article class="panel t-violet" id="machine" data-word-en="machine" data-word-fr="machine"
-                 data-en="cpu, memory, load. live" data-fr="cpu, mémoire, charge. en direct">
-          <div class="win"><div class="win-bar"><b>~/machine</b><span>kubo</span><span class="ctl">_□×</span></div>
-            <div class="win-body"><div class="term">
-<span class="ln sh" style="--d:0">cat /proc/loadavg</span>
-<span class="ln" style="--d:1">0.42 0.37 0.31 2/311 48213</span>
-<span class="ln sh" style="--d:2">nproc</span>
-<span class="ln" style="--d:3">8</span>
-<span class="ln sh" style="--d:4">free -h</span>
-<span class="ln" style="--d:5">Mem:  7.8Gi total  <span class="ok">5.2Gi used</span>  2.6Gi free</span>
-            </div></div></div>
-          <div class="panel-foot">
-            <span class="num">07</span>
-            <h3>machine</h3>
-            <p lang="en">CPU, memory, load. Live.</p>
-            <p lang="fr">CPU, mémoire, charge. En direct.</p>
-            <div class="chips"><span class="chip">os</span><span class="chip">kernel</span><span class="chip">swap</span><span class="chip">disks</span></div>
-          </div>
-        </article>
-
       </div>
       <div class="hs-meter t-amber" id="meter">
-        <span><b id="meter-n">00</b> / 07</span><span class="bar-in"><i id="meter-bar"></i></span>
+        <span><b id="meter-n">00</b> / 08</span><span class="bar-in"><i id="meter-bar"></i></span>
         <span id="meter-word"></span>
       </div>
     </div>
@@ -778,6 +857,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
         <div class="ln" style="--i:2"><span>[ <span class="ok">ok</span> ]</span><span>root only when you turn it on</span></div>
         <div class="ln" style="--i:3"><span>[ <span class="ok">ok</span> ]</span><span>type the name before anything is deleted</span></div>
         <div class="ln" style="--i:4"><span>[ <span class="ok">ok</span> ]</span><span>ssh and the network are never stopped</span></div>
+        <div class="ln" style="--i:5"><span>[ <span class="ok">ok</span> ]</span><span>saved servers and logs encrypted on your computer, AES-256-GCM</span></div>
+        <div class="ln" style="--i:6"><span>[ <span class="ok">ok</span> ]</span><span>no account, no cloud, no telemetry. nothing installed on the server</span></div>
       </div>
       <div class="log" lang="fr">
         <div class="ln" style="--i:0"><span>[ <span class="ok">ok</span> ]</span><span>clé d'hôte vérifiée, refusée si elle change</span></div>
@@ -785,6 +866,28 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
         <div class="ln" style="--i:2"><span>[ <span class="ok">ok</span> ]</span><span>root seulement quand vous l'activez</span></div>
         <div class="ln" style="--i:3"><span>[ <span class="ok">ok</span> ]</span><span>le nom à taper avant toute suppression</span></div>
         <div class="ln" style="--i:4"><span>[ <span class="ok">ok</span> ]</span><span>ssh et le réseau ne sont jamais arrêtés</span></div>
+        <div class="ln" style="--i:5"><span>[ <span class="ok">ok</span> ]</span><span>serveurs enregistrés et journaux chiffrés sur votre ordinateur, AES-256-GCM</span></div>
+        <div class="ln" style="--i:6"><span>[ <span class="ok">ok</span> ]</span><span>ni compte, ni cloud, ni télémétrie. rien installé sur le serveur</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LEARN MORE -->
+  <section class="wrap section" id="learn" data-spy="learn" data-tone="cyan" data-word-en="help" data-word-fr="aide"
+           data-en="each screen, each flaw, in detail" data-fr="chaque écran, chaque faille, en détail">
+    <div class="tile t-cyan reveal">
+      <span class="name">kubo --help</span>
+      <h2 lang="en">How Kubo reads a server.</h2>
+      <h2 lang="fr">Comment Kubo lit un serveur.</h2>
+      <p class="muted" lang="en">Each screen in detail: what it answers, what it reads on the server, the flaws it flags, and what
+        stays on your computer.</p>
+      <p class="muted" lang="fr">Chaque écran en détail : ce qu'il répond, ce qu'il lit sur le serveur, les failles qu'il signale, et
+        ce qui reste sur votre ordinateur.</p>
+      <div class="more">
+        <a class="btn" href="learn.html" lang="en">learn more about kubo</a>
+        <a class="btn" href="learn.html?lang=fr" lang="fr">en savoir plus sur kubo</a>
+        <div class="chips" lang="en"><span class="chip">how it works</span><span class="chip">flaws it flags</span><span class="chip">compared</span><span class="chip">faq</span></div>
+        <div class="chips" lang="fr"><span class="chip">fonctionnement</span><span class="chip">failles repérées</span><span class="chip">comparaison</span><span class="chip">faq</span></div>
       </div>
     </div>
   </section>
@@ -794,7 +897,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
            data-word-fr="télécharger" data-en="free. no account" data-fr="gratuit. sans compte">
     <div class="tile t-red reveal">
       <span class="name" lang="en">download</span><span class="name" lang="fr">télécharger</span>
-      <span class="tag" data-version>v1.4.0</span>
+      <span class="tag" data-version>v1.8.0</span>
       <h2 lang="en">Free. No account.</h2>
       <h2 lang="fr">Gratuit. Sans compte.</h2>
       <p class="total" data-dl-total hidden lang="en"><b data-dl-total-n></b>downloads so far</p>
@@ -846,8 +949,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
             <span class="n">apple silicon</span>
             <h3>Kubo-macos-aarch64.dmg</h3>
             <div class="foot">
-              <a class="btn" href="https://github.com/Lightminedust/Kubo/releases/download/v1.4.0/Kubo-macos-aarch64.dmg" data-explain="macarm" lang="en">download</a>
-              <a class="btn" href="https://github.com/Lightminedust/Kubo/releases/download/v1.4.0/Kubo-macos-aarch64.dmg" data-explain="macarm" lang="fr">télécharger</a>
+              <a class="btn" href="https://github.com/Lightminedust/Kubo/releases/latest/download/Kubo-macos-aarch64.dmg" data-explain="macarm" lang="en">download</a>
+              <a class="btn" href="https://github.com/Lightminedust/Kubo/releases/latest/download/Kubo-macos-aarch64.dmg" data-explain="macarm" lang="fr">télécharger</a>
               <span lang="en">78.2 MB</span><span lang="fr">78,2 Mo</span>
             </div>
           </div>
@@ -855,8 +958,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
             <span class="n">intel</span>
             <h3>Kubo-macos-x86_64.dmg</h3>
             <div class="foot">
-              <a class="act" href="https://github.com/Lightminedust/Kubo/releases/download/v1.4.0/Kubo-macos-x86_64.dmg" data-explain="macintel" lang="en">download</a>
-              <a class="act" href="https://github.com/Lightminedust/Kubo/releases/download/v1.4.0/Kubo-macos-x86_64.dmg" data-explain="macintel" lang="fr">télécharger</a>
+              <a class="act" href="https://github.com/Lightminedust/Kubo/releases/latest/download/Kubo-macos-x86_64.dmg" data-explain="macintel" lang="en">download</a>
+              <a class="act" href="https://github.com/Lightminedust/Kubo/releases/latest/download/Kubo-macos-x86_64.dmg" data-explain="macintel" lang="fr">télécharger</a>
               <span lang="en">79.9 MB</span><span lang="fr">79,9 Mo</span>
             </div>
           </div>
@@ -962,11 +1065,36 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
   <span class="msg" id="status-msg"></span>
   <span class="fact" data-dl-total hidden lang="en"><b data-dl-total-n></b>downloads</span>
   <span class="fact" data-dl-total hidden lang="fr"><b data-dl-total-n></b>téléchargements</span>
-  <span class="fact" data-version>v1.4.0</span>
+  <span class="fact" data-version>v1.8.0</span>
   <span class="fact" id="status-pct">top</span>
 </div>
 
+<div class="zoom" id="zoom" hidden role="dialog" aria-modal="true">
+  <img id="zoom-img" alt="">
+  <p id="zoom-caption"></p>
+</div>
+
 <script>
+/* A picture of the app, full size: click it, click anywhere or press Escape to go back. The French copy of a
+   picture is shown to French readers when there is one. */
+(function(){
+  var zoom = document.getElementById('zoom'), img = document.getElementById('zoom-img');
+  var caption = document.getElementById('zoom-caption');
+  if (!zoom) return;
+  document.addEventListener('click', function(event){
+    var source = event.target.closest ? event.target.closest('[data-zoom]') : null;
+    if (!source) return;
+    var french = document.documentElement.getAttribute('data-lang') === 'fr';
+    img.src = (french && source.getAttribute('data-zoom-fr')) || source.getAttribute('data-zoom');
+    caption.textContent = source.getAttribute(french ? 'data-caption-fr' : 'data-caption-en') || '';
+    var shown = source.querySelector('img:not([lang]), img[lang="' + (french ? 'fr' : 'en') + '"]');
+    img.alt = shown ? shown.alt : '';
+    zoom.hidden = false;
+  });
+  zoom.addEventListener('click', function(){ zoom.hidden = true; });
+  document.addEventListener('keydown', function(event){ if (event.key === 'Escape') zoom.hidden = true; });
+})();
+
 /* The language switch. The head has already picked one; this only records a deliberate change, so it
    sticks on the next visit and beats both the path and the browser. */
 document.querySelectorAll('[data-lang-switch]').forEach(function(button){
@@ -981,8 +1109,8 @@ document.querySelectorAll('[data-lang-switch]').forEach(function(button){
 });
 /* The tab title is in the head, where a lang attribute cannot reach it. */
 var TITLES = {
-  en: "Kubo · See and manage your Linux server",
-  fr: "Kubo · Voyez et gérez votre serveur Linux"
+  en: "Kubo · Visual Linux server management over SSH",
+  fr: "Kubo · Votre serveur Linux en SSH, dessiné"
 };
 if (document.documentElement.getAttribute('data-lang') === 'fr') { document.title = TITLES.fr; }
 
@@ -1006,7 +1134,7 @@ var COUNTER_URL = "/api/count";
 /* Leave it "" while no release has Linux packages: the whole Linux block stays hidden instead of offering
    three links that 404. The links themselves no longer carry the version; this one is only shown in the
    install commands until /_stats/public answers with the current one. */
-var LINUX_VERSION = "1.4.0";
+var LINUX_VERSION = "1.7.0";
 
 /* Where the download counts come from: the same server that counts the clicks. "" switches it off. */
 var STATS_URL = "/_stats/public";

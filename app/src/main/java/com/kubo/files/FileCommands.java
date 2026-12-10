@@ -32,6 +32,11 @@ public final class FileCommands {
      * Exit code of an action refused because the destination name is taken.
      */
     public static final int EXISTS_EXIT = 17;
+    /**
+     * A copy from another server landed, but that server could not read all of it: what arrived is kept, the
+     * original is never taken away.
+     */
+    public static final int PARTIAL_EXIT = 18;
 
     private static final String CHANGED_MESSAGE = "Changed on the server since it was opened";
 
@@ -99,14 +104,60 @@ public final class FileCommands {
             java.util.regex.Pattern.compile("[0-9]+(\\.[0-9]+)?:[0-9]+:[0-9]+");
 
     public static String read(String path) {
+        return read(path, MAX_EDIT_BYTES);
+    }
+
+    /** Larger files may be read than edited: a dump to look at is often over what the editor keeps. */
+    public static final long MAX_READ_BYTES = 4L * 1024 * 1024;
+
+    /** The same reading, for a file only looked at, up to {@link #MAX_READ_BYTES}. */
+    public static String readToLook(String path) {
+        return read(path, MAX_READ_BYTES);
+    }
+
+    private static String read(String path, long most) {
+        String limit = most == MAX_EDIT_BYTES ? "Too large to edit here: $S bytes, 512 KiB at most"
+                : "Too large to read here: $S bytes, 4 MiB at most";
         return "P=" + ShellQuote.quote(path) + "; "
                 + "if [ ! -f \"$P\" ]; then echo 'Not a regular file' >&2; exit 2; fi; "
                 + "if [ ! -r \"$P\" ]; then echo 'Permission denied' >&2; exit 3; fi; "
                 + "S=$(stat -L -c %s -- \"$P\"); "
-                + "if [ \"$S\" -gt " + MAX_EDIT_BYTES + " ]; then echo \"Too large to edit here: $S bytes, 512 KiB at most\" >&2; exit 4; fi; "
+                + "if [ \"$S\" -gt " + most + " ]; then echo \"" + limit + "\" >&2; exit 4; fi; "
                 + "if [ -w \"$P\" ]; then W=w; else W=r; fi; "
                 + "printf '%s %s\\n' \"$(" + VERSION + ")\" \"$W\"; "
                 + "cat -- \"$P\"";
+    }
+
+    /** Says the file is a database no tool on the server can open. */
+    public static final String NO_SQLITE = "@@NOSQLITE@@";
+    public static final String COUNTS = "@@COUNTS@@";
+
+    /**
+     * The schema of an SQLite database and the rows of each table, opened read-only: with sqlite3 when the server
+     * has it, else with Python's own sqlite3, which most servers have without knowing it.
+     */
+    public static String sqlite(String path) {
+        String python = String.join("\n",
+                "import sqlite3, sys, urllib.parse",
+                "c = sqlite3.connect('file:' + urllib.parse.quote(sys.argv[1]) + '?mode=ro', uri=True)",
+                "for (s,) in c.execute(\"SELECT sql FROM sqlite_master WHERE sql IS NOT NULL\"): print(s + ';')",
+                "print()",
+                "print('" + COUNTS + "')",
+                "for (n,) in c.execute(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE "
+                        + "'sqlite_%' LIMIT 400\").fetchall():",
+                "    print('%s' % n, c.execute('SELECT count(*) FROM \"%s\"' % n.replace('\"', '\"\"'))"
+                        + ".fetchone()[0], sep=chr(9))");
+        return "F=" + ShellQuote.quote(path) + "; "
+                + "if [ ! -r \"$F\" ]; then echo 'Permission denied' >&2; exit 3; fi; "
+                + "if command -v sqlite3 >/dev/null 2>&1; then "
+                + "sqlite3 -readonly \"$F\" .schema || exit 5; printf '\n" + COUNTS + "\n'; "
+                + "sqlite3 -readonly \"$F\" \"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE "
+                + "'sqlite_%' LIMIT 400\" | while IFS= read -r T; do Q=$(printf '%s' \"$T\" | sed 's/\"/\"\"/g'); "
+                + "printf '%s\t%s\n' \"$T\" \"$(sqlite3 -readonly \"$F\" \"SELECT count(*) FROM \\\"$Q\\\"\")\"; "
+                + "done; "
+                + "elif command -v python3 >/dev/null 2>&1; then python3 -c " + ShellQuote.quote(python)
+                + " \"$F\" || exit 5; "
+                + "else printf '" + NO_SQLITE + "'; fi";
     }
 
     /**
@@ -140,6 +191,9 @@ public final class FileCommands {
             reason = "Mixed line breaks the editor cannot keep";
         } else if (!header[1].equals("w")) {
             reason = "No write permission";
+        } else if (content.length() > MAX_EDIT_BYTES / 4
+                && content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_EDIT_BYTES) {
+            reason = "Too large to edit here";
         }
         return new FileText(path, text, version, crlf, reason, "");
     }

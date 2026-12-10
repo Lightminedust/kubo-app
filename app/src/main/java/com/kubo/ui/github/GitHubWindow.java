@@ -35,7 +35,8 @@ import java.util.function.Consumer;
  */
 public final class GitHubWindow {
 
-    private static GitHubWindow shared;
+    /** One window per server, so every screen that opens it for that server opens the same one. */
+    private static final java.util.Map<SshConnection, GitHubWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
     private final SshConnection connection;
@@ -48,11 +49,13 @@ public final class GitHubWindow {
 
     /** Shows the github window of this server, opening it when it is not there yet. */
     public static GitHubWindow open(SshConnection connection, CommandService commands, RootSession root) {
-        if (shared == null || !shared.isShowing() || shared.connection != connection) {
+        GitHubWindow shared = SHARED.get(connection);
+        if (shared == null || !shared.isShowing()) {
             if (shared != null) {
                 shared.close();
             }
             shared = new GitHubWindow(connection, commands, root);
+            SHARED.put(connection, shared);
         }
         shared.show();
         return shared;
@@ -78,11 +81,11 @@ public final class GitHubWindow {
         open(connection, commands, root).scope.cloneInto(folder);
     }
 
-    /** Closes the session's github window, when the server is left. */
-    public static void closeShared() {
+    /** Closes this server's github window, when the server is left. */
+    public static void closeShared(SshConnection connection) {
+        GitHubWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
-            shared = null;
         }
     }
 
@@ -104,7 +107,7 @@ public final class GitHubWindow {
                         // git or gh just arrived: read everything again.
                         GitHubWindow.this.scope.start();
                     } else {
-                        SoftwareCard.openScreen(screen);
+                        SoftwareCard.openScreen(connection, screen);
                     }
                 });
             }
@@ -151,6 +154,26 @@ public final class GitHubWindow {
         scope = new GitHubScope(new GitService(connection, commands, root), new GitHubService(connection, commands),
                 hands, connection.target().toString());
         scope.setRootSession(root);
+        scope.setKeys(new com.kubo.secrets.SecretsService(new com.kubo.command.RemoteRunner(connection, commands, root,
+                CommandService.Origin.KEYS)), new com.kubo.ui.secrets.KeysBoard.Hands() {
+                    @Override
+                    public void reveal(String path, boolean folder) {
+                        com.kubo.ui.files.FilesWindow.reveal(connection, commands, root, path, folder);
+                    }
+
+                    @Override
+                    public void read(String path) {
+                        com.kubo.ui.files.FilesWindow.read(connection, commands, root, path);
+                    }
+
+                    @Override
+                    public void repository(String path) {
+                    }
+
+                    @Override
+                    public void restrict(String path) {
+                    }
+                }, () -> com.kubo.ui.secrets.KeysWindow.open(connection, commands, root));
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
         Scene scene = new Scene(KuboWindow.install(stage, scope),
@@ -158,6 +181,7 @@ public final class GitHubWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — github — " + connection.target());
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "github");
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(640, screen.getHeight() - 48));
         KuboWindow.maximize(stage);

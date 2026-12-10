@@ -1,0 +1,397 @@
+=== fonctionnement
+# Comment Kubo lit un serveur
+@ ssh, commandes, dessins
+
+Kubo est une application de bureau pour Windows, macOS et Linux. Elle se connecte à un serveur Linux en SSH, lance les commandes qu'un administrateur taperait, et dessine les réponses : ce qu'Internet atteint, qui parle à qui, qui peut se connecter et comment on devient root.
+
+[ok] rien n'est installé sur le serveur
+[ok] rien ne quitte votre ordinateur
+[ok] chaque commande est dans le journal, au moment où elle part
+
+## se connecter
+Avec l'accès SSH que vous avez déjà : un mot de passe ou une clé (OpenSSH, PEM, PuTTY). La clé d'hôte du serveur est vérifiée la première fois, et refusée si elle change.
+
+## lire
+Des commandes ordinaires : `ss`, `ufw`, `nginx -T`, `docker inspect`, `systemctl`, `getent`. Ni agent, ni paquet, ni port ouvert.
+
+## dessiner
+Les réponses sont croisées : un port avec son programme, sa règle de pare-feu et son conteneur ; un compte avec ses clés, ses groupes et ses règles sudo. Ce qui ne va pas est signalé, sur l'écran où cela se corrige.
+
+![La machine, lue toutes les deux secondes, et le journal de chaque commande envoyée](server-overview.png)
+
+## ce que cela implique
+- Kubo marche sur un serveur que vous n'avez pas préparé : n'importe quel Linux courant avec un compte SSH.
+- Il voit ce que votre compte voit. Ce qui demande root affiche **demande root** tant que vous ne le donnez pas, et n'est jamais deviné.
+- Root, c'est vous qui le donnez. Kubo ne devient jamais root de lui-même.
+
+=== confidentialité
+# Rien sur le serveur. Rien dans un cloud.
+@ ce que Kubo ne fait jamais
+
+[ok] aucun compte : rien à créer, pas de clé de licence, pas d'écran de connexion
+[ok] aucun cloud : Kubo n'a pas de serveur à nous avec qui parler, il n'y en a pas
+[ok] aucune télémétrie : rien n'est compté, mesuré ni envoyé, pas de rapport de plantage
+[ok] aucun agent : désinstaller Kubo laisse le serveur tel qu'il était
+[ok] aucune lecture de vos autres fichiers : seulement la clé que vous choisissez, le fichier que vous glissez, le dossier que vous indiquez
+
+## les connexions qu'il ouvre
+| SSH | vers l'adresse que vous avez tapée, avec les identifiants que vous avez donnés |
+| GitHub | au démarrage, une vérification anonyme de la dernière version ; elle se coupe |
+| téléchargements GitHub | seulement quand vous choisissez de télécharger une mise à jour |
+| gh | sur l'écran GitHub, le GitHub CLI de votre ordinateur, avec sa propre connexion |
+
+Aucune adresse enregistrée, aucun identifiant, aucun journal n'est envoyé nulle part. La vérification de version est une requête HTTPS ordinaire : GitHub voit votre adresse IP, comme n'importe quel site.
+
+Certaines commandes font sortir **le serveur**, parce que vous l'avez demandé : `apt` télécharge des paquets sur les miroirs de votre distribution, `whois` demande à un registre public à qui appartient une adresse. Kubo le dit sur les outils concernés, avant qu'ils tournent.
+
+## le vérifier vous-même
+- Regardez les connexions de votre ordinateur pendant que Kubo tourne : SSH vers votre serveur, HTTPS vers GitHub pendant une vérification de version.
+- Lisez le journal : chaque commande envoyée par Kubo y est, avec son écran et son heure.
+- Lisez le code : [github.com/Lightminedust/kubo-app](https://github.com/Lightminedust/kubo-app).
+- Vérifiez une version : le jar reconstruit depuis le tag est le même fichier, octet pour octet, et chaque paquet a son SHA-256.
+
+$ git checkout v1.7.0
+$ ./gradlew jar -PappVersion=1.7.0
+$ sha256sum app/build/libs/app-1.7.0.jar
+
+=== vos données
+# Ce qu'il garde, et comment c'est scellé
+@ aes-256-gcm, lisible par votre compte seul
+
+Tout tient dans un dossier de votre répertoire personnel, `.kubo`. Ce qui dit quoi que ce soit de vos serveurs est scellé, et lisible par votre seul compte : 0600 sous Linux et macOS, une liste d'accès qui ne nomme que vous sous Windows.
+
+| device.key | la clé qui scelle les trois fichiers suivants, gardée seulement sous la protection qui l'a scellée |
+| known_hosts | l'empreinte de chaque serveur que vous avez accepté. Scellé |
+| sessions.json | vos serveurs enregistrés : adresse, utilisateur, méthode, chemin d'une clé. Scellé |
+| keys.json | les clés que Kubo connaît : nom, empreinte, moitié publique, emplacement de la privée. Scellé |
+| vaults/ | un fichier scellé par session : chaque commande, quand, depuis quel écran, son code de sortie |
+| updates/ | préférences de mise à jour et paquets téléchargés. Aucun identifiant |
+| greeted.properties | quelle version a dit merci, et les dernières nouveautés montrées. Rien sur vos serveurs |
+
+Supprimez le dossier et Kubo a tout oublié.
+
+## scellé avec une clé de cet ordinateur
+Les serveurs enregistrés, les clés d'hôte acceptées et la liste des clés sont scellés avec 256 bits aléatoires tirés au premier démarrage.
+- Sous **Windows**, cette clé est protégée par DPAPI : quelqu'un qui a votre disque mais pas votre mot de passe Windows n'en lit rien.
+- Sous **Linux et macOS**, par une clé tirée de l'identifiant de cet ordinateur. Une copie du dossier emportée sur un autre ordinateur ne s'y ouvre pas. Le chiffrement du disque (LUKS, FileVault) protège le disque lui-même.
+
+## verrouillé sur votre serveur
+Les journaux de session sont scellés avec une clé qui n'est jamais écrite nulle part. À chaque connexion, Kubo la calcule à partir de l'identifiant machine du serveur, du compte, et du secret de votre clé privée quand vous vous connectez avec une clé. Rien n'est écrit sur le serveur. La clé reste en mémoire pendant la connexion, puis elle est effacée.
+
+[ok] quelqu'un qui a votre disque mais aucun accès à votre serveur ne lit rien de son historique, pas même quels serveurs vous visitez
+[warn] avec un mot de passe, quiconque peut se connecter à ce serveur peut lire son identifiant machine : préférez une clé, avec une phrase de passe
+[warn] un serveur réinstallé tire un nouvel identifiant machine, et l'historique d'avant ne s'ouvre plus
+
+## mots de passe
+Un mot de passe, une phrase de passe ou un mot de passe sudo est gardé en mémoire et effacé dès qu'il a servi. Il n'est écrit sur le disque que si vous cochez **se souvenir**, et alors seulement sous Windows, chiffré par DPAPI. Un mot de passe sudo n'est jamais écrit sur le disque.
+
+## le journal
+[ok] chaque commande que Kubo envoie, y compris celles qu'il envoie seul pour rafraîchir un écran
+[ok] l'écran qui l'a demandée, si elle a tourné en root, combien de temps elle a pris
+[no] jamais ce qu'une commande a affiché, jamais le contenu d'un fichier
+
+=== root et sécurité
+# Root, et les règles que Kubo respecte
+
+Root, c'est vous qui le donnez. Le bouton **root** demande votre mot de passe sudo une fois pour la session. Tant que root est actif, le logo affiche `Kubo_root` dans chaque fenêtre. Quitter root, ou se déconnecter, efface le mot de passe aussitôt.
+
+## les règles du code
+- Les commandes qui demandent root sont des modèles fixes, jamais construits à partir de ce que vous tapez.
+- Une valeur que vous donnez est vérifiée contre un motif strict, puis mise entre guillemets. Le contenu d'un fichier passe par l'entrée standard, jamais par la ligne de commande.
+- Chaque chemin et chaque nom est mis entre guillemets avant d'arriver au shell.
+- Une clé d'hôte qui a changé est refusée. Pas signalée : refusée.
+- Les envois, téléchargements et enregistrements passent par un fichier temporaire, et ne prennent leur nom qu'une fois complets.
+- Un mot de passe Redis n'apparaît jamais sur une ligne de commande, où `ps` le montrerait.
+
+## ce que Kubo refuse
+[no] arrêter SSH ou le réseau : vous perdriez le serveur
+[no] un changement de pare-feu qui couperait votre propre session
+[no] détruire quelque chose avant que vous ayez tapé son nom
+[no] installer quoi que ce soit sur le serveur sans votre clic
+
+## tout est lu d'abord
+Chaque écran lit avant d'agir. Les paquets sont simulés avant d'être installés, et la fiche montre ce qui changerait vraiment, y compris ce qui partirait avec.
+
+=== santé
+# santé
+@ le premier écran après la connexion
+
+Une phrase pour l'état du serveur, puis une ligne par vérification : ce qu'elle a mesuré, ce qu'elle a trouvé, et le bouton qui corrige, ou l'écran qui le fait.
+
+![Le tableau de santé : chaque vérification avec sa mesure et sa correction](health-check.png)
+
+## ce qu'il signale
+[alert] les services en échec, avec les lignes du journal qui disent pourquoi
+[warn] les services qui ne reviendront pas après un redémarrage, les apps pm2 non enregistrées
+[alert] les mises à jour de sécurité en attente
+[warn] un redémarrage demandé par le noyau ou une bibliothèque centrale
+[warn] un disque au-delà de 85 %, en rouge à partir de 95 %
+[warn] les tâches planifiées qui n'ont pas tourné
+
+## ce qu'il lit
+$ df
+$ systemctl list-units
+$ pm2 jlist
+$ crontab -l
+$ apt list --upgradable
+
+=== le réseau
+# Ce qu'Internet atteint vraiment
+
+Un port qui écoute n'est pas un port joignable. La carte des ports croise chaque socket en écoute avec les règles du pare-feu et ce que Docker publie, puis range chacun : exposé, ouvert, autorisé, protégé, local.
+
+![La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux](network-port-map.png)
+
+## ce qu'il signale
+[alert] une base de données sur une adresse publique : MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch
+[alert] un programme qui porte le nom d'un malware Linux connu : kinsing, kdevtmpfsi, xmrig
+[alert] un port utilisé par les backdoors et les outils d'attaque : 4444, 1337, 31337, 6667
+[warn] un port que Docker publie en passant à côté du pare-feu
+
+## connexions
+Qui est connecté en ce moment, sur quel port, à quel programme, et ce que le serveur appelle lui-même. Chaque adresse porte son pays et son propriétaire, et se bannit depuis la même ligne.
+
+![Les connexions rangées selon leur provenance](network-connections.png)
+
+## le pare-feu
+Chaque règle face au programme qui écoute derrière, pour UFW, firewalld, nftables et iptables. Ouvrir, fermer, ou limiter un port à une adresse. Kubo bloque un changement qui couperait votre propre session SSH. Un pare-feu éteint, ou illisible sans root, est dit tel quel et jamais compté comme une protection.
+
+![Les règles du pare-feu, lues comme on les dirait](firewall.png)
+
+## adresses bloquées
+Chaque adresse que fail2ban et le pare-feu ont refoulée : combien de fois, depuis quand, pour combien de temps, à qui elle appartient. Celles qui reviennent passent en premier.
+
+![Chaque adresse refoulée par le serveur](blocked-addresses.png)
+
+## ce qu'il lit
+$ ss -tulpn
+$ ufw status numbered
+$ nft list ruleset
+$ fail2ban-client status
+
+=== nginx
+# Le trajet d'une requête
+
+Domaine, bloc server, certificat, location, upstream, puis le programme ou le dossier qui répond. Quand un site ne répond pas, l'étape qui casse est nommée, avec le code HTTP qu'elle provoque.
+
+![Comment une requête atteint un site, et où elle casse](nginx-route.png)
+
+## ce qu'il signale
+[alert] un upstream où rien n'écoute, et le 502 qu'il renvoie
+[warn] un certificat proche de l'expiration
+[warn] un pool avec des serveurs hors service
+
+Les nouveaux sites s'écrivent depuis un formulaire avec des modèles, chaque champ vérifié, et `nginx -t` passe avant toute activation.
+
+$ nginx -T
+$ ss -tlnp
+$ openssl x509
+
+=== accès et root
+# Qui peut se connecter, et comment on devient root
+
+Chaque compte avec ses entrées, clés SSH et mot de passe, et ses chemins vers root : sudo, mais aussi les groupes `docker`, `lxd` et `disk`, qui donnent root sans rien demander à sudo. Quatorze jours de connexions et les tentatives échouées sont à côté.
+
+![Chaque compte avec ses entrées et ses chemins vers root](ssh-access-map.png)
+
+## ce qu'il signale
+[alert] root atteint avec un simple mot de passe
+[warn] root par un groupe, sans sudo
+[alert] un compte sans mot de passe, lu en root
+[warn] SSH qui accepte les mots de passe, et les comptes qui n'ont rien d'autre
+
+## règles sudo
+Les règles de `/etc/sudoers` et `sudoers.d`, compte par compte, modifiées sans écrire la syntaxe à la main. Une règle comme `sudo vim /etc/nginx/nginx.conf` paraît limitée, mais vim ouvre un shell : le compte est root. Kubo connaît environ soixante-dix programmes de ce genre.
+
+![Une règle sudo qui ouvre un shell root, signalée sur la règle même](sudo-root-shell.png)
+
+$ getent passwd
+$ sshd -T
+$ last
+$ visudo -c
+
+=== serveurs
+# Tous les serveurs de la session, sur un seul réseau
+@ nouveau dans 1.8
+
+Cet ordinateur, les serveurs qu'il atteint, ceux qu'on atteint par un lien, les comptes par lesquels d'autres serveurs entrent, et les ponts WireGuard entre eux, sur une seule image.
+
+![Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts](servers-network.png)
+
+## liens
+Un lien, c'est un compte sur un second serveur, avec des droits de lecture, d'écriture ou root, et une clé faite pour lui sur le premier. Le second serveur s'ouvre alors à travers le premier. Dans Fichiers, c'est un bouton à côté de « cet ordinateur ».
+
+## ponts
+Un pont est un tunnel WireGuard entre deux serveurs, monté en SSH avec le WireGuard du noyau.
+[ok] chaque paire de clés est faite sur son serveur et n'en sort jamais
+[ok] le port UDP ne répond qu'à l'adresse de l'autre serveur
+[ok] dans le tunnel, seuls les ports que vous offrez s'ouvrent
+[ok] il est essayé des deux côtés, revient au démarrage, et s'enlève sans laisser de trace
+
+![Monter un pont : les deux serveurs, et les ports que chacun ouvre](servers-bridge.png)
+
+## qui entre où
+Les clés et les portes croisées entre cet ordinateur et chaque serveur ouvert : quelle clé ouvre quel compte, lesquelles mènent à root, lesquelles sont d'origine inconnue. De là, fermer une porte, ou verrouiller une clé que d'autres peuvent lire. Les clés privées ne quittent jamais leur serveur : seules les empreintes sont lues.
+
+![Qui entre où : les clés à gauche, les portes à droite](servers-trust.png)
+
+=== docker
+# docker
+
+Quel conteneur est sur quel réseau, ce qu'il publie et pour qui, ce qu'il monte depuis l'hôte. Conteneurs, images, volumes et piles Compose, avec les logs et un shell dans chaque conteneur.
+
+![Les conteneurs sur leurs réseaux](docker-networks.png)
+
+## ce qu'il signale
+[warn] un port publié sur toutes les adresses
+[alert] des conteneurs qui redémarrent, en mauvaise santé ou arrêtés
+[warn] le bridge par défaut, où les conteneurs ne se trouvent que par adresse
+
+$ docker ps
+$ docker inspect
+$ docker logs
+
+=== services
+# Actif maintenant, et lancé au démarrage
+
+Ce sont deux choses différentes. Un service peut marcher aujourd'hui et disparaître au prochain redémarrage. Kubo lit les deux et range chaque unité en fonction : en échec, perdu au redémarrage, devrait tourner, actif, au repos.
+
+![Les services rangés selon ce qui ne va pas](services.png)
+
+Démarrer, arrêter, activer, limiter la mémoire ou le processeur, lire le journal, faire d'un script un service. Kubo refuse d'arrêter SSH ou le réseau.
+
+$ systemctl list-units
+$ systemd-analyze blame
+$ journalctl -u
+
+=== fichiers
+# Tout le système de fichiers, en arbre
+
+Modifier un fichier, changer des droits écrits en mots, envoyer par glisser-déposer, télécharger. Un dépôt Git, un dossier Compose ou une base de données est reconnu, et ouvre une petite fiche sur place.
+
+![Fichiers : l'arbre, et le dossier choisi](file-manager.png)
+
+## archives
+Un `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.zip` ou `.gz` s'ouvre comme un dossier, lu sans copie temporaire. En sortir un fichier vers le serveur ou vers cet ordinateur, tout extraire, ou compresser un dossier : `.tar.gz` par défaut, `.zip`, et `.tar.xz` ou `.tar.zst` quand le serveur a l'outil. Rien n'est écrasé sans demander, et un chemin qui sortirait du dossier est refusé.
+
+![Une archive ouverte comme un dossier](files-archive.png)
+
+## propriétés
+Taille, propriétaire, droits, dates, liens, et le chemin depuis `/` jusqu'au fichier dessiné en cadres emboîtés, chacun avec son propriétaire et ses droits, pour voir qui s'arrête où.
+
+![Les propriétés d'un fichier](files-properties.png)
+
+## raccourcis
+| Alt+Entrée | propriétés |
+| Ctrl+F | chercher par nom |
+| F5 | relire le dossier |
+| Ctrl+C | copier le chemin |
+
+=== scripts
+# Un .sh se lit avant de tourner
+@ nouveau dans 1.8
+
+Un script shell s'ouvre dans un éditeur qui le lit : ce qu'il lance, ce qu'il touche, ce dont il a besoin, et ce qui pourrait mal tourner, avec les couleurs et la complétion.
+
+![Un script de déploiement suivi pas à pas pendant qu'il tourne](script-run.png)
+
+## lecture
+- chaque étape nommée par ses propres commentaires, ses branches et ses boucles
+- les programmes qu'il appelle, et si le serveur les a
+- les chemins qu'il écrit, supprime ou déplace, et qui peut lire le fichier
+- les jetons et mots de passe écrits en clair, masqués à l'écran et signalés
+
+## planifier
+Une ligne cron écrite depuis un formulaire, qui lance le script depuis son propre dossier, avec les mêmes arguments que l'onglet exécuter.
+
+## exécuter
+L'exécution est suivie ligne par ligne : chaque étape s'allume quand elle est atteinte, une branche non prise reste éteinte, et la ligne en cours est marquée dans l'éditeur. La sortie garde ses secrets masqués.
+
+=== le reste
+# Et aussi
+
+| apps | pm2 et supervisor, avec leurs logs et leurs ports |
+| tâches | tâches cron et timers systemd sur une frise, avec les exécutions manquées ou échouées |
+| paquets | apt, la sécurité d'abord ; chaque changement simulé avant d'être fait |
+| redis | clés par type, mémoire, requêtes lentes, moniteur en direct ; jamais `KEYS *` |
+| bases de données | PostgreSQL, MySQL, MariaDB : tailles, qui est connecté, les requêtes les plus lentes |
+| github | dépôts du serveur, pull, branches, graphe des commits |
+| kubernetes | nœuds, charges, pods, avec ce que chacun consomme |
+| machines | machines virtuelles et conteneurs Proxmox et libvirt |
+| journaux | chaque session, chaque commande, filtrables, exportables en JSON |
+| terminal | un shell qui note ce qu'il envoie, et répond à ce qu'une commande demande |
+
+![Paquets : ce qui est installé et ce qui attend, la sécurité d'abord](packages.png)
+
+## le shell, et ce qu'il fait au lieu de dessiner
+| nano, vim | le fichier s'ouvre dans l'éditeur de Kubo |
+| htop, top | la table des processus, rafraîchie toutes les trois secondes |
+| tail -f, journalctl -f | le journal s'ouvre et continue de se remplir |
+
+![La table des processus](shell-top.png)
+
+=== failles repérées
+# Toutes les failles que Kubo repère
+
+Lues sur le serveur, chacune sur l'écran où elle se corrige. Ce qui demande root pour être lu affiche **demande root** tant que vous ne le donnez pas.
+
+## exposition
+[alert] une base de données ouverte sur Internet : MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, Memcached, l'API Docker
+[alert] un nom de malware connu en écoute : kinsing, kdevtmpfsi, xmrig et d'autres mineurs vus sur des serveurs Linux
+[alert] un port de backdoor : 4444, 1337, 31337, 12345, 6666, 6667
+[warn] Docker à côté du pare-feu : un port publié que les règles ne voient pas
+[warn] aucun pare-feu devant : éteint, absent, ou illisible sans root
+
+## accès
+[alert] une règle sudo qui ouvre un shell root : vim, less, python, find, tar, git, docker et environ soixante-dix autres
+[alert] root sans mot de passe : NOPASSWD sur tout
+[alert] un compte au mot de passe vide, lu dans `/etc/shadow` en root
+[warn] root par un groupe : docker, lxd ou disk
+[warn] mots de passe acceptés en SSH, et les comptes qui n'ont pas de clé
+
+## fonctionnement
+[alert] services en échec, avec les lignes du journal qui disent pourquoi
+[warn] perdu au prochain redémarrage : services actifs mais pas activés, apps pm2 non enregistrées
+[warn] tâches qui n'ont pas tourné
+[warn] un disque qui se remplit, dès 85 %
+
+## entretien
+[alert] mises à jour de sécurité en attente
+[warn] un redémarrage en attente pour le noyau ou une bibliothèque centrale
+[warn] des programmes qui tournent sur l'ancien code, mis à jour sur le disque mais pas relancés
+[alert] un site qui ne répond pas : un upstream où rien n'écoute, un certificat expiré
+
+=== limites
+# Ce que Kubo ne fait pas
+
+- Ce n'est pas un antivirus. Kubo n'analyse pas les fichiers : il montre ce que le serveur dit de lui-même.
+- Sans root, certaines réponses restent inconnues : règles du pare-feu, mots de passe vides, processus des autres comptes. Kubo écrit **demande root** plutôt que de deviner.
+- Serveurs : un Linux courant avec SSH et les outils GNU. L'écran paquets demande apt. Ni BSD, ni Alpine sans coreutils, ni la plupart des routeurs ou NAS.
+- L'installeur Windows et les paquets macOS ne sont pas encore signés.
+
+=== questions
+# Questions
+
+## Kubo est-il gratuit ?
+Oui, sur Windows, macOS et Linux. Le code source est publié pour que ce qui est écrit ici puisse être vérifié ; la licence est propriétaire.
+
+## Kubo installe-t-il quelque chose sur le serveur ?
+Non. Ni agent, ni panneau web, ni paquet, ni port ouvert. Il envoie des commandes shell en SSH, celles que vous pourriez taper, et chacune est dans le journal.
+
+## Faut-il être root ?
+Non. Kubo lit ce que votre compte peut lire et marque le reste **demande root**. Le bouton root demande votre mot de passe sudo une fois pour la session, et l'oublie quand vous quittez root ou vous déconnectez.
+
+## Kubo peut-il dire si mon serveur est piraté ?
+Il montre les signes qu'il peut lire : des programmes que personne n'a installés, des noms de malwares connus, des ports de backdoor, des bases exposées, des connexions inattendues, des comptes sans mot de passe, des règles sudo qui donnent un shell root. Il n'analyse pas les fichiers : un écran sans alerte n'est pas une preuve.
+
+## Avec quels serveurs ?
+Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, avec un compte SSH. Pare-feu : UFW, firewalld, nftables, iptables.
+
+## Quelles langues ?
+Français et anglais, au choix dans la tuile « à propos » de l'écran de connexion.
+
+## Est-ce le Kubo d'IPFS ?
+Non. Ce Kubo est une application de bureau pour les serveurs Linux, faite par Gemmie. Il n'a aucun lien avec l'implémentation IPFS qui porte le même nom.
+
+## Où signaler un bug, ou proposer une idée ?
+Sur [GitHub](https://github.com/Lightminedust/Kubo/issues), ou par mail à [nellawassi@gmail.com](mailto:nellawassi@gmail.com). Chaque message est lu.

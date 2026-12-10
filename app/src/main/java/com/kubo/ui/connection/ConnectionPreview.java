@@ -57,6 +57,19 @@ public final class ConnectionPreview {
                 renderKeys(output, "connection-keys", false);
                 renderKeys(output, "connection-keys-new", true);
                 renderChangedKey(output);
+                renderGemmie(output, "gemmie-thanks", 1365, 735, sheets -> sheets.thanksForPreview(2.2));
+                renderGemmie(output, "gemmie-thanks-small", 1100, 640, sheets -> sheets.thanksForPreview(5));
+                renderGemmie(output, "gemmie-support", 1365, 735, com.kubo.ui.gemmie.GemmieSheets::support);
+                renderGemmie(output, "gemmie-support-small", 1100, 640, com.kubo.ui.gemmie.GemmieSheets::support);
+                renderGemmie(output, "gemmie-studio", 1365, 735, com.kubo.ui.gemmie.GemmieSheets::studio);
+                renderGemmie(output, "gemmie-studio-small", 1100, 640, com.kubo.ui.gemmie.GemmieSheets::studio);
+                renderGemmie(output, "gemmie-library", 1365, 735, sheets -> sheets.bookForPreview(false, 0, 0));
+                renderGemmie(output, "gemmie-library-data", 1365, 735, sheets -> sheets.bookForPreview(false, 2, 0));
+                renderGemmie(output, "gemmie-library-servers", 1365, 735,
+                        sheets -> sheets.bookForPreview(false, 8, 0.45));
+                renderGemmie(output, "gemmie-library-small", 1100, 640, sheets -> sheets.bookForPreview(false, 1, 0));
+                renderGemmie(output, "gemmie-news", 1365, 735, sheets -> sheets.bookForPreview(true, 0, 0));
+                renderGemmie(output, "gemmie-news-small", 1100, 640, sheets -> sheets.bookForPreview(true, 1, 0));
             } catch (Throwable e) {
                 failure.set(e);
             } finally {
@@ -71,7 +84,7 @@ public final class ConnectionPreview {
     /**
      * Sample saved sessions in a temporary file; secrets are only pretended to be protected.
      */
-    private static SessionStore sampleStore() throws IOException {
+    public static SessionStore sampleStore() throws IOException {
         Path file = Files.createTempDirectory("kubo-preview").resolve("sessions.json");
         SessionStore.Protection pretend = new SessionStore.Protection() {
             @Override
@@ -169,6 +182,26 @@ public final class ConnectionPreview {
         Scene scene = new Scene(view, KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#0a0a0f"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         view.showKeysForPreview(maker);
+        view.applyCss();
+        view.layout();
+        WritableImage image = scene.snapshot(null);
+        Path file = output.resolve(name + ".png");
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        view.shutdown();
+        System.out.println("Wrote " + file.toAbsolutePath());
+    }
+
+    /** A card about Kubo or its studio over the screen, with sample sessions under it. */
+    private static void renderGemmie(Path output, String name, int width, int height,
+                                     java.util.function.Consumer<com.kubo.ui.gemmie.GemmieSheets> show)
+            throws IOException {
+        ConnectionView view = new ConnectionView(sampleStore(), new com.kubo.keys.KeyRing(
+                Files.createTempDirectory("kubo-preview-ring").resolve("keys.json"), Clock.systemUTC()));
+        Scene scene = new Scene(view, width, height, Color.web("#0a0a0f"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        view.applyCss();
+        view.layout();
+        show.accept(view.gemmieForPreview());
         view.applyCss();
         view.layout();
         WritableImage image = scene.snapshot(null);

@@ -104,6 +104,19 @@ class AccountTest {
         assertThrows(IllegalArgumentException.class, () -> new Account(1, "x", Set.of(), "home/x"));
     }
 
+    @Test
+    void whatTheServerAnsweredWinsOverTheModeAsWithAnAcl() {
+        // A write link: root's folder, closed by its mode, opened to this account by an ACL.
+        RemoteEntry backups = new RemoteEntry("backups", "/srv/backups", RemoteEntry.Type.DIRECTORY, 0, Instant.EPOCH,
+                "drwxr-xr-x", "root", "root", "", RemoteEntry.UNKNOWN, true, "rwx");
+        RemoteEntry closed = new RemoteEntry("www", "/srv/www", RemoteEntry.Type.DIRECTORY, 0, Instant.EPOCH,
+                "drwxrwxrwx", "root", "root", "", RemoteEntry.UNKNOWN, true, "r-x");
+
+        assertTrue(XANA.canCreateIn(backups));
+        assertFalse(XANA.canCreateIn(closed));
+        assertTrue(XANA.canRead(closed));
+    }
+
     private static RemoteEntry entry(String permissions, String owner, String group) {
         RemoteEntry.Type type = permissions.startsWith("d") ? RemoteEntry.Type.DIRECTORY : RemoteEntry.Type.FILE;
         return new RemoteEntry("item", "/srv/item", type, 0, Instant.EPOCH, permissions, owner, group, "",

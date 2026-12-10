@@ -1,0 +1,9 @@
+# kubo.gemmi-e.com
+User-agent: *
+Allow: /
+# Downloads are counted when they are opened; crawlers would only add noise to the counts.
+Disallow: /download/
+Disallow: /api/
+Disallow: /_stats/
+
+Sitemap: https://kubo.gemmi-e.com/sitemap.xml

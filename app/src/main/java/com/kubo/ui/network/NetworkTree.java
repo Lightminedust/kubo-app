@@ -1193,18 +1193,12 @@ final class NetworkTree extends Pane {
         if (!live || strength <= 0.01 || drawn < 1 || x2 <= x1) {
             return;
         }
-        double speed = 220 / Math.max(80, x2 - x1);
-        for (int i = 0; i < count; i++) {
-            double t = fract(clock * speed * 0.35 + (double) i / count + (seed % 11) * 0.083);
-            double[] point = bezier(x1, y1, x2, y2, t);
-            double fade = Math.sin(Math.PI * t);
-            double size = Math.max(2, (2.2 + 1.4 * fade) * Math.max(0.6, zoom));
-            gc.setFill(colour);
-            gc.setGlobalAlpha(Math.min(1, strength * fade * 0.35));
-            gc.fillOval(point[0] - size, point[1] - size, size * 2, size * 2);
-            gc.setGlobalAlpha(Math.min(1, strength * fade));
-            gc.fillOval(point[0] - size / 2, point[1] - size / 2, size, size);
-        }
+        double c = (x1 + x2) / 2;
+        com.kubo.ui.Flow.Strand strand = com.kubo.ui.Flow.Strand.cubic(x1, y1, c, y1, c, y2, x2, y2);
+        // Pulses of light, as along every line of Kubo: the same speed on a long line as on a short one.
+        double speed = 220 * 0.35 / com.kubo.ui.Flow.LIGHT_SPEED;
+        gc.setGlobalAlpha(Math.min(1, strength));
+        com.kubo.ui.Flow.light(gc, strand, colour, count, clock * speed, (seed % 11) * 0.083);
         gc.setGlobalAlpha(1);
     }
 

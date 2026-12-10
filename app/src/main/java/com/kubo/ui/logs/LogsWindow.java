@@ -38,6 +38,12 @@ public final class LogsWindow {
         stage.setOnHidden(event -> view.shutdown());
     }
 
+    /** Ties the window to the server whose history it shows. */
+    public LogsWindow bindTo(com.kubo.session.Server server) {
+        com.kubo.session.Servers.bind(stage, server, "logs");
+        return this;
+    }
+
     public void show() {
         // While the operator is in this window, the screens behind it stop polling: one connection, one command
         // at a time.

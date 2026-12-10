@@ -66,12 +66,17 @@ public final class DockerWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — Docker — " + connection.target());
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "docker");
         stage.setMinWidth(Math.min(1000, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         com.kubo.ui.KuboWindow.maximize(stage);
-        com.kubo.privilege.RootSession.elevatedProperty().addListener(rootTurnedOn);
+        if (rootSession != null) {
+            rootSession.elevatedProperty().addListener(rootTurnedOn);
+        }
         stage.setOnHidden(event -> {
-            com.kubo.privilege.RootSession.elevatedProperty().removeListener(rootTurnedOn);
+            if (rootSession != null) {
+                rootSession.elevatedProperty().removeListener(rootTurnedOn);
+            }
             stopJournal.run();
             if (scope != null) {
                 scope.shutdown();
@@ -134,7 +139,7 @@ public final class DockerWindow {
                         () -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, session, folder, null),
                         null, opened::hideCard)), (engine, container) -> {
                             if (engine.equals("redis")) {
-                                com.kubo.ui.SoftwareCard.openScreen(com.kubo.model.tools.Software.Screen.REDIS);
+                                com.kubo.ui.SoftwareCard.openScreen(connection, com.kubo.model.tools.Software.Screen.REDIS);
                             } else {
                                 com.kubo.ui.databases.DatabasesWindow.open(connection, commands, session, container);
                             }

@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -47,6 +48,22 @@ public final class GitHubService {
 
     /** What a clone needs to know before it starts. */
     public record About(String name, boolean privateRepository, String branch, String description) {
+    }
+
+    /** Views or clones over two weeks: the total, the people, and the count of each day. */
+    public record Traffic(int count, int uniques, List<Integer> days) {
+    }
+
+    /**
+     * What GitHub counts about a repository.
+     *
+     * @param languages bytes of code per language, largest first
+     * @param views     null when GitHub would not say: only those who may push see it
+     */
+    public record Stats(String name, int stars, int forks, int watchers, int openIssues, long sizeKb, String license,
+                        List<String> topics, String visibility, Instant created, Instant pushed, String homepage,
+                        String parent, boolean archived, java.util.LinkedHashMap<String, Long> languages,
+                        int contributors, Traffic views, Traffic clones, Source source) {
     }
 
     /** Which gh answered, so the screen can say where the reading came from. */
@@ -115,6 +132,84 @@ public final class GitHubService {
                     : "the server did not answer");
         }
         return new Listing(parse(require(entry), view, repository), Source.THIS_COMPUTER);
+    }
+
+    /**
+     * A repository's numbers, from this computer's gh or, when it has none, from the server's. Languages,
+     * contributors and traffic are asked after; any of them may be missing without the rest failing.
+     */
+    public Stats stats(String repository) {
+        Source source = Source.THIS_COMPUTER;
+        CommandEntry entry = local(GitHubCommands.stats(repository), null);
+        if (!entry.ran() && server != null) {
+            source = Source.SERVER;
+            entry = remote(GitHubCommands.stats(repository));
+            if (!entry.success()) {
+                throw new IllegalStateException(entry.ran() ? "gh not installed or not signed in"
+                        : "the server did not answer");
+            }
+        }
+        String json = require(entry);
+        Source from = source;
+        java.util.function.Function<List<String>, CommandEntry> ask = arguments -> from == Source.SERVER
+                ? remote(arguments) : local(arguments, null);
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode node = mapper.readTree(json);
+            java.util.LinkedHashMap<String, Long> languages = new java.util.LinkedHashMap<>();
+            CommandEntry spoken = ask.apply(GitHubCommands.languages(repository));
+            if (spoken.success()) {
+                JsonNode all = mapper.readTree(spoken.output());
+                List<Map.Entry<String, Long>> sorted = new ArrayList<>();
+                all.properties().forEach(field -> sorted.add(Map.entry(field.getKey(), field.getValue().asLong())));
+                sorted.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+                sorted.forEach(one -> languages.put(one.getKey(), one.getValue()));
+            }
+            int contributors = -1;
+            CommandEntry people = ask.apply(GitHubCommands.contributors(repository));
+            if (people.success()) {
+                try {
+                    contributors = Integer.parseInt(people.output().strip());
+                } catch (NumberFormatException notCounted) {
+                    contributors = -1;
+                }
+            }
+            Traffic views = null;
+            Traffic clones = null;
+            if (node.path("push").asBoolean(false)) {
+                views = traffic(ask.apply(GitHubCommands.traffic(repository, "views")), mapper);
+                clones = traffic(ask.apply(GitHubCommands.traffic(repository, "clones")), mapper);
+            }
+            List<String> topics = new ArrayList<>();
+            node.path("topics").forEach(topic -> topics.add(topic.asText()));
+            return new Stats(repository, node.path("stars").asInt(), node.path("forks").asInt(),
+                    node.path("watchers").asInt(), node.path("issues").asInt(), node.path("size").asLong(),
+                    node.path("license").asText(""), List.copyOf(topics), node.path("visibility").asText(""),
+                    instant(node.path("created").asText("")), instant(node.path("pushed").asText("")),
+                    node.path("homepage").asText(""), node.path("parent").asText(""),
+                    node.path("archived").asBoolean(), languages, contributors, views, clones, source);
+        } catch (IOException exception) {
+            throw unreadable(exception);
+        }
+    }
+
+    private static Traffic traffic(CommandEntry entry, ObjectMapper mapper) throws IOException {
+        if (!entry.success()) {
+            return null;
+        }
+        JsonNode node = mapper.readTree(entry.output());
+        List<Integer> days = new ArrayList<>();
+        node.path("days").forEach(day -> days.add(day.asInt()));
+        return new Traffic(node.path("count").asInt(), node.path("uniques").asInt(), List.copyOf(days));
+    }
+
+    private CommandEntry remote(List<String> arguments) {
+        if (server == null) {
+            return new CommandEntry(Instant.now(), "gh", false, -1, "", "no server", Duration.ZERO);
+        }
+        CommandEntry entry = server.apply(GitHubCommands.onServer(arguments));
+        commands.add(entry, CommandService.Origin.GITHUB);
+        return entry;
     }
 
     /**

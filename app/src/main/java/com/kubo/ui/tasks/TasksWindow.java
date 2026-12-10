@@ -21,8 +21,8 @@ import javafx.stage.Stage;
  */
 public final class TasksWindow {
 
-    /** The one tasks window of the session, so every screen that opens it opens the same one. */
-    private static TasksWindow shared;
+    /** One window per server, so every screen that opens it for that server opens the same one. */
+    private static final java.util.Map<SshConnection, TasksWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
     private final SshConnection connection;
@@ -42,11 +42,13 @@ public final class TasksWindow {
      */
     public static void open(SshConnection connection, CommandService commands, RootSession rootSession,
                             String task) {
-        if (shared == null || !shared.isShowing() || shared.connection != connection) {
+        TasksWindow shared = SHARED.get(connection);
+        if (shared == null || !shared.isShowing()) {
             if (shared != null) {
                 shared.close();
             }
             shared = new TasksWindow(connection, commands, rootSession);
+            SHARED.put(connection, shared);
         }
         shared.prefer(task);
         shared.show();
@@ -55,7 +57,7 @@ public final class TasksWindow {
     /** Shows the tasks window with the card for a new task open on it. */
     public static void openNewTask(SshConnection connection, CommandService commands, RootSession rootSession) {
         open(connection, commands, rootSession, null);
-        shared.whenRead(TasksScope::newTask);
+        SHARED.get(connection).whenRead(TasksScope::newTask);
     }
 
     /** Runs once the screen has read the server: now when it has. */
@@ -67,11 +69,11 @@ public final class TasksWindow {
         }
     }
 
-    /** Closes the session's tasks window, when the server is left. */
-    public static void closeShared() {
+    /** Closes this server's tasks window, when the server is left. */
+    public static void closeShared(SshConnection connection) {
+        TasksWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
-            shared = null;
         }
     }
 
@@ -99,6 +101,7 @@ public final class TasksWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — tasks — " + connection.target());
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "tasks");
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         KuboWindow.maximize(stage);

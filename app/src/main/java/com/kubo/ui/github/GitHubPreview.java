@@ -54,6 +54,42 @@ public final class GitHubPreview {
                             "   4c1d2e9..9ab31f0  main       -> origin/main", "Updating 4c1d2e9..9ab31f0",
                             "Fast-forward"));
                 });
+                render(output, "github-stats", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "GITHUB", null, null, null);
+                    java.util.LinkedHashMap<String, Long> languages = new java.util.LinkedHashMap<>();
+                    languages.put("TypeScript", 812_400L);
+                    languages.put("JavaScript", 120_800L);
+                    languages.put("CSS", 64_300L);
+                    languages.put("Shell", 6_100L);
+                    languages.put("Dockerfile", 1_900L);
+                    scope.previewStats(new GitHubService.Stats("acme/shop-api", 214, 31, 9, 6, 18_400, "MIT",
+                            List.of("api", "ecommerce", "nodejs", "postgres", "self-hosted"), "public",
+                            NOW.minusSeconds(86_400L * 420), NOW.minusSeconds(3600 * 3), "https://shop.example.com",
+                            "", false, languages, 7,
+                            new GitHubService.Traffic(482, 133, List.of(21, 30, 18, 44, 51, 12, 9, 35, 40, 62, 58, 31,
+                                    40, 31)),
+                            new GitHubService.Traffic(57, 22, List.of(2, 4, 3, 6, 1, 0, 0, 5, 9, 8, 6, 4, 5, 4)),
+                            GitHubService.Source.THIS_COMPUTER));
+                });
+                render(output, "github-stats-small", 1100, 640, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "GITHUB", null, null, null);
+                    java.util.LinkedHashMap<String, Long> languages = new java.util.LinkedHashMap<>();
+                    languages.put("Go", 412_000L);
+                    languages.put("Makefile", 2_000L);
+                    scope.previewStats(new GitHubService.Stats("acme/shop-api", 0, 0, 1, 0, 900, "NOASSERTION",
+                            List.of(), "private", NOW.minusSeconds(86_400L * 30), NOW.minusSeconds(3600), "", "",
+                            false, languages, 1, null, null, GitHubService.Source.SERVER));
+                });
+                render(output, "github-keys", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
+                    scope.setKeys(null, keyHands(), () -> { });
+                    scope.showKeysForPreview(com.kubo.ui.secrets.KeysPreview.sample(), "GITHUB_TOKEN");
+                });
+                render(output, "github-keys-small", 1100, 640, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
+                    scope.setKeys(null, keyHands(), () -> { });
+                    scope.showKeysForPreview(com.kubo.ui.secrets.KeysPreview.sample(), "github_deploy");
+                });
                 render(output, "github-activity", 1365, 735, scope -> scope.previewServer("2.43.0", found(),
                         repository(), "GITHUB", null, null, new GitHubService.Listing(List.of(
                         new GitHubService.Item("48", "Pay with a saved card", "OPEN", "feature/saved-cards",
@@ -106,6 +142,26 @@ public final class GitHubPreview {
         if (failure.get() != null) {
             throw new IllegalStateException("GitHub preview failed", failure.get());
         }
+    }
+
+    private static com.kubo.ui.secrets.KeysBoard.Hands keyHands() {
+        return new com.kubo.ui.secrets.KeysBoard.Hands() {
+            @Override
+            public void reveal(String path, boolean folder) {
+            }
+
+            @Override
+            public void read(String path) {
+            }
+
+            @Override
+            public void repository(String path) {
+            }
+
+            @Override
+            public void restrict(String path) {
+            }
+        };
     }
 
     private static void render(Path output, String name, int width, int height, Consumer<GitHubScope> fill)

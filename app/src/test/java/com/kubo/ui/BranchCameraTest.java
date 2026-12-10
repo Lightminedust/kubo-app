@@ -91,4 +91,20 @@ class BranchCameraTest {
 
         assertEquals(BranchCamera.FIT_MIN_ZOOM, camera.targetZoom, 1e-9);
     }
+
+    @Test
+    void aNarrowViewStillShowsTheFolderAnOpenedNodeLeadsTo() {
+        BranchCamera camera = new BranchCamera();
+        camera.setNextReach(550);
+
+        // Half a window: the node and the folder it opens both show.
+        camera.center(660, 0, 590, 600);
+        camera.camX = camera.targetCamX;
+        assertTrue(camera.sx(660) >= 0, "the node is on screen");
+        assertTrue(camera.sx(660 + 550) <= 590, "the folder it opens is on screen");
+
+        // A whole window: the node stays where it always was, a little left of centre.
+        camera.center(660, 0, 1300, 600);
+        assertEquals(660 - 1300 * 0.45, camera.targetCamX, 1e-9);
+    }
 }

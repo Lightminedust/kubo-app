@@ -62,6 +62,7 @@ public final class RedisWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — Redis — " + connection.target());
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "redis");
         stage.setMinWidth(Math.min(1000, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         com.kubo.ui.KuboWindow.maximize(stage);

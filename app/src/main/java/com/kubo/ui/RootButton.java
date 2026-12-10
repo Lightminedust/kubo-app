@@ -40,8 +40,11 @@ public final class RootButton extends Button {
         setFocusTraversable(false);
         setMinWidth(Region.USE_PREF_SIZE);
         setOnAction(event -> clicked());
-        RootSession.elevatedProperty().addListener((observable, before, value) -> update());
-        RootSession.refusedProperty().addListener((observable, before, value) -> update());
+        if (session != null) {
+            session.elevatedProperty().addListener((observable, before, value) -> update());
+            session.refusedProperty().addListener((observable, before, value) -> update());
+            session.accessProperty().addListener((observable, before, value) -> update());
+        }
         update();
     }
 
@@ -132,18 +135,16 @@ public final class RootButton extends Button {
      * A wordmark that shows Kubo's name and marks it when root is in force.
      */
     public static Label wordmark() {
-        Label label = new Label(RootSession.wordmark());
+        Label label = new Label("Kubo_");
         label.getStyleClass().add("wordmark");
-        RootSession.elevatedProperty().addListener((observable, before, value) -> {
-            label.setText(RootSession.wordmark());
+        // The root of the server this bar's window belongs to: another server's root is not this one's.
+        RootWatch.follow(label, on -> {
+            label.setText(on ? "Kubo_root" : "Kubo_");
             label.getStyleClass().remove("wordmark-root");
-            if (value) {
+            if (on) {
                 label.getStyleClass().add("wordmark-root");
             }
         });
-        if (RootSession.elevatedProperty().get()) {
-            label.getStyleClass().add("wordmark-root");
-        }
         return label;
     }
 

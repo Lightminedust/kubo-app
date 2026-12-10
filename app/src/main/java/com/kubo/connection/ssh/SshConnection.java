@@ -43,6 +43,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
@@ -71,6 +73,12 @@ public final class SshConnection implements AutoCloseable {
 
     private static final ExecutorService STREAM_READERS = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "kubo-ssh-stream");
+        thread.setDaemon(true);
+        return thread;
+    });
+    // Looks at streamed commands for a cancel while they are silent, as reading them only sees one between chunks.
+    private static final ScheduledExecutorService CANCEL_WATCH = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-ssh-cancel");
         thread.setDaemon(true);
         return thread;
     });
@@ -103,6 +111,11 @@ public final class SshConnection implements AutoCloseable {
     private final SessionGate gate = new SessionGate(MAX_AT_ONCE);
     /** The server this connection goes through, or null when it goes straight; closed with it. */
     private SSHClient hop;
+    /**
+     * The open connection this one goes through, kept open by its own screen and never closed from here; null when
+     * this one goes straight or through a hop of its own.
+     */
+    private SshConnection via;
     /** The ports of the server opened on this computer, closed with the connection. */
     private final java.util.List<Tunnel> tunnels = new java.util.concurrent.CopyOnWriteArrayList<>();
     /** What the private key that signed in adds to the vault's key ({@link KeySecret}); null after a password. */
@@ -380,6 +393,98 @@ public final class SshConnection implements AutoCloseable {
         } finally {
             credentials.wipe();
         }
+    }
+
+    /**
+     * Opens a connection to a server through one already open, the way {@code ssh -J} does, without a second
+     * sign in to the first: the target is reached from it over the same session.
+     *
+     * @param pinned the target's host keys as recorded when a link was made ("type base64" or known_hosts lines):
+     *               the target must present one of them. Empty to check it against this computer's trusted servers,
+     *               asking the user the first time.
+     */
+    public static SshConnection openThrough(SshConnection via, SshTarget target, SshCredentials credentials,
+                                            HostKeyPrompt prompt, java.util.List<String> pinned)
+            throws SshConnectionException {
+        Objects.requireNonNull(via, "via");
+        Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(credentials, "credentials");
+        Objects.requireNonNull(prompt, "prompt");
+        DefaultConfig config = new DefaultConfig();
+        config.setKeepAliveProvider(KeepAliveProvider.KEEP_ALIVE);
+        SSHClient client = new SSHClient(config);
+        client.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        client.getTransport().setTimeoutMs(HANDSHAKE_TIMEOUT_MS);
+        try {
+            KeyProvider key = null;
+            if (credentials instanceof SshCredentials.KeyFile keyFile) {
+                key = loadKey(client, keyFile);
+            } else if (credentials instanceof SshCredentials.KeyText keyText) {
+                key = loadText(config, keyText);
+            }
+            TrustOnFirstUse verifier = null;
+            Pinned pins = null;
+            if (pinned == null || pinned.isEmpty()) {
+                verifier = createVerifier(prompt, KNOWN_HOSTS);
+                client.addHostKeyVerifier(verifier);
+            } else {
+                pins = new Pinned(pinned);
+                client.addHostKeyVerifier(pins);
+            }
+            if (!via.isConnected()) {
+                throw new SshConnectionException(Reason.UNREACHABLE, via.target().host() + " is not connected");
+            }
+            try {
+                net.schmizz.sshj.connection.channel.direct.DirectConnection through =
+                        via.client.newDirectConnection(target.host(), target.port());
+                client.connectVia(through, target.host(), target.port());
+            } catch (IOException e) {
+                if (verifier != null && verifier.keyChanged()) {
+                    throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
+                            "The server's host key changed since the last connection.", e, verifier.changedHost());
+                }
+                if (pins != null && pins.refused()) {
+                    throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
+                            "The server's host key is not the one recorded when the link was made.", e,
+                            target.host());
+                }
+                throw new SshConnectionException(Reason.UNREACHABLE, via.target().host() + " could not reach "
+                        + target.host() + ":" + target.port() + " (" + e.getMessage() + ")", e);
+            }
+            authenticate(client, target, credentials, key);
+            client.getConnection().getKeepAlive().setKeepAliveInterval(KEEP_ALIVE_SECONDS);
+            String used = null;
+            byte[] secret = null;
+            if (key != null) {
+                try {
+                    used = fingerprint(key.getPublic());
+                } catch (IOException | RuntimeException unreadable) {
+                    used = null;
+                }
+                try {
+                    secret = KeySecret.of(key.getPrivate());
+                } catch (IOException | RuntimeException unreadable) {
+                    secret = null;
+                }
+            }
+            SshConnection opened = new SshConnection(client, target, verifier == null ? null : verifier.notSaved(),
+                    used);
+            opened.via = via;
+            synchronized (opened) {
+                opened.keySecret = secret;
+            }
+            return opened;
+        } catch (SshConnectionException e) {
+            disconnectQuietly(client);
+            throw e;
+        } finally {
+            credentials.wipe();
+        }
+    }
+
+    /** The connection this one goes through, when it was opened through one. */
+    public Optional<SshConnection> via() {
+        return Optional.ofNullable(via);
     }
 
     public SshTarget target() {
@@ -764,8 +869,21 @@ public final class SshConnection implements AutoCloseable {
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
         }
+        ScheduledFuture<?> watch = null;
         try (Session session = opened) {
             Session.Command running = session.exec(command);
+            // A command may say nothing for minutes, a large file being packed or a slow server: closing the channel
+            // as soon as the user cancels ends the read at once instead of at the next chunk.
+            AtomicBoolean closed = new AtomicBoolean();
+            watch = CANCEL_WATCH.scheduleWithFixedDelay(() -> {
+                if (cancelled.getAsBoolean() && closed.compareAndSet(false, true)) {
+                    try {
+                        running.close();
+                    } catch (IOException alreadyClosed) {
+                        // Ending is all that was wanted.
+                    }
+                }
+            }, 200, 200, TimeUnit.MILLISECONDS);
             Future<String> error = STREAM_READERS.submit(() -> readText(running.getErrorStream()));
             try (OutputStream stdin = running.getOutputStream()) {
                 if (input != null && input.length > 0) {
@@ -794,6 +912,9 @@ public final class SshConnection implements AutoCloseable {
                 received += read;
                 onReceived.accept(received);
             }
+            if (cancelled.getAsBoolean()) {
+                return notRun(executedAt, command, "Cancelled");
+            }
             sink.flush();
 
             if (!finished(running, timeout)) {
@@ -805,11 +926,14 @@ public final class SshConnection implements AutoCloseable {
                     error.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS),
                     Duration.between(executedAt, Instant.now()));
         } catch (IOException | ExecutionException | TimeoutException e) {
-            return notRun(executedAt, command, describe(e, timeout));
+            return notRun(executedAt, command, cancelled.getAsBoolean() ? "Cancelled" : describe(e, timeout));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
         } finally {
+            if (watch != null) {
+                watch.cancel(false);
+            }
             release();
         }
     }
@@ -1086,6 +1210,29 @@ public final class SshConnection implements AutoCloseable {
         return message == null || message.isBlank() ? cause.getClass().getSimpleName() : message;
     }
 
+    /** Reads a key held in memory, without turning it into a String or writing it anywhere. */
+    private static KeyProvider loadText(DefaultConfig config, SshCredentials.KeyText keyText)
+            throws SshConnectionException {
+        try {
+            net.schmizz.sshj.userauth.keyprovider.KeyFormat format =
+                    net.schmizz.sshj.userauth.keyprovider.KeyProviderUtil.detectKeyFileFormat(
+                            new java.io.CharArrayReader(keyText.key()), false);
+            net.schmizz.sshj.userauth.keyprovider.FileKeyProvider provider =
+                    net.schmizz.sshj.common.Factory.Named.Util.create(config.getFileKeyProviderFactories(),
+                            format.toString());
+            if (provider == null) {
+                throw new SshConnectionException(Reason.KEY_UNREADABLE, "Unsupported key format: " + format);
+            }
+            char[] passphrase = keyText.passphrase().clone();
+            provider.init(new java.io.CharArrayReader(keyText.key().clone()), null,
+                    passphrase.length == 0 ? null : secretFinder(passphrase));
+            provider.getPrivate();
+            return provider;
+        } catch (IOException e) {
+            throw new SshConnectionException(Reason.KEY_UNREADABLE, "Cannot read the link's key: " + e.getMessage(), e);
+        }
+    }
+
     private static KeyProvider loadKey(SSHClient client, SshCredentials.KeyFile keyFile) throws SshConnectionException {
         if (!Files.isRegularFile(keyFile.file())) {
             throw new SshConnectionException(Reason.KEY_UNREADABLE, "Key file not found: " + keyFile.file());
@@ -1280,6 +1427,52 @@ public final class SshConnection implements AutoCloseable {
     private static String knownHostsText(com.kubo.vault.LocalSeal seal, Path knownHosts) throws IOException {
         byte[] bytes = seal.read(knownHosts);
         return bytes == null ? "" : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Accepts only a host key recorded beforehand, whatever name the server is reached by: the keys a link wrote down
+     * when it was made.
+     */
+    private static final class Pinned implements net.schmizz.sshj.transport.verification.HostKeyVerifier {
+
+        private final java.util.Set<String> keys = new java.util.HashSet<>();
+        private final java.util.List<String> algorithms = new java.util.ArrayList<>();
+        private volatile boolean refused;
+
+        Pinned(java.util.List<String> lines) {
+            for (String line : lines) {
+                String[] parts = line.strip().split("\\s+");
+                // "type base64", or a known_hosts line "host type base64".
+                int at = parts.length >= 3 && !parts[0].startsWith("ssh-") && !parts[0].startsWith("ecdsa-") ? 1 : 0;
+                if (parts.length >= at + 2) {
+                    keys.add(parts[at] + " " + parts[at + 1]);
+                    if (!algorithms.contains(parts[at])) {
+                        algorithms.add(parts[at]);
+                    }
+                }
+            }
+        }
+
+        boolean refused() {
+            return refused;
+        }
+
+        @Override
+        public boolean verify(String hostname, int port, PublicKey key) {
+            String type = KeyType.fromKey(key).toString();
+            String blob = Base64.getEncoder().encodeToString(new Buffer.PlainBuffer().putPublicKey(key)
+                    .getCompactData());
+            boolean known = keys.contains(type + " " + blob);
+            if (!known) {
+                refused = true;
+            }
+            return known;
+        }
+
+        @Override
+        public java.util.List<String> findExistingAlgorithms(String hostname, int port) {
+            return java.util.List.copyOf(algorithms);
+        }
     }
 
     private static final class TrustOnFirstUse extends OpenSSHKnownHosts {

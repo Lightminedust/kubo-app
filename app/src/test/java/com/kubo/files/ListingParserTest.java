@@ -123,6 +123,21 @@ class ListingParserTest {
     }
 
     @Test
+    void readsTheAccountsOwnAccessAheadOfTheType() {
+        String entries = record("rwxd", 4096, "1.0", "drwxr-xr-x", "backups", "")
+                + record("r--f", 10, "1.0", "-rw-rw-rw-", "notes", "")
+                + record("f", 10, "1.0", "-rw-r--r--", "plain", "");
+
+        List<RemoteEntry> read = ListingParser.parse("/srv", output(entries), "").entries();
+
+        assertEquals(Type.DIRECTORY, read.get(0).type());
+        assertEquals("rwx", read.get(0).access());
+        assertEquals(Type.FILE, read.get(1).type());
+        assertEquals("r--", read.get(1).access());
+        assertEquals("", read.get(2).access());
+    }
+
+    @Test
     void commandQuotesThePath() {
         String command = ListingParser.command("/home/xana/it's here");
 

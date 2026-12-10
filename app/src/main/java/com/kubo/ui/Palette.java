@@ -37,7 +37,7 @@ public final class Palette {
     public record Entry(String name, String hint, String kind, Runnable run) {
     }
 
-    private static volatile Supplier<List<Entry>> entries = List::of;
+    private static volatile java.util.function.Function<Window, List<Entry>> entries = window -> List.of();
     private static Popup shown;
 
     private Palette() {
@@ -45,7 +45,12 @@ public final class Palette {
 
     /** Sets what the palette offers, asked again each time it opens. */
     public static void offer(Supplier<List<Entry>> what) {
-        entries = what == null ? List::of : what;
+        entries = what == null ? window -> List.of() : window -> what.get();
+    }
+
+    /** Sets what the palette offers in each window, asked again each time it opens there. */
+    public static void offerFor(java.util.function.Function<Window, List<Entry>> what) {
+        entries = what == null ? window -> List.of() : what;
     }
 
     /** True for the key that opens it: Ctrl+K, or Cmd+K on a Mac. */
@@ -61,7 +66,7 @@ public final class Palette {
         if (shown != null) {
             shown.hide();
         }
-        List<Entry> all = entries.get();
+        List<Entry> all = entries.apply(owner);
         VBox list = new VBox(0);
         TextField field = new TextField();
         field.setPromptText("go to…");

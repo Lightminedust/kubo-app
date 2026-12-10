@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
 
 /**
  * This computer, to pick what to upload. Unlike the server's tree it reads top to bottom: a spine of the path
- * followed down to the open folder, then its entries as a list where each item's weight shows as particles.
+ * followed down to the open folder, then its entries as a list where each item's weight shows as a gauge.
  * Items are selected here, then dragged onto a folder of the tree or sent to the folder open in it.
  */
 final class LocalCard extends VBox {
@@ -90,6 +90,8 @@ final class LocalCard extends VBox {
         close.setOnAction(event -> view.toggleLocal());
         HBox top = new HBox(10, title, spacer, hiddenToggle, close);
         top.setAlignment(Pos.TOP_LEFT);
+        com.kubo.ui.Movable.by(top, this);
+        com.kubo.ui.Movable.grip(this, 360, 300);
 
         FlowPane places = new FlowPane(12, 4);
         Path home = Path.of(System.getProperty("user.home"));
@@ -133,7 +135,9 @@ final class LocalCard extends VBox {
         list.setOnDragDetected(this::handleDragStart);
         // An entry carried out of the tree: saved into the folder row under the cursor, or the open folder.
         list.setOnDragOver(event -> {
-            if (!event.getDragboard().hasContent(BranchCanvas.REMOTE_PATH) || current == null || loading) {
+            // Only this server's tree: an entry of the other half of a split is not this card's to save.
+            if (!event.getDragboard().hasContent(BranchCanvas.REMOTE_PATH) || current == null || loading
+                    || event.getGestureSource() != view.canvas()) {
                 return;
             }
             int index = list.rowAt(event.getY());
@@ -146,7 +150,7 @@ final class LocalCard extends VBox {
             Object remote = event.getDragboard().getContent(BranchCanvas.REMOTE_PATH);
             Path folder = dropRow >= 0 && dropRow < entries.size() ? entries.get(dropRow).path() : current;
             showDrop(-2);
-            if (remote instanceof String path && folder != null) {
+            if (remote instanceof String path && folder != null && event.getGestureSource() == view.canvas()) {
                 view.downloadPath(path, folder);
                 event.setDropCompleted(true);
             }
@@ -285,7 +289,7 @@ final class LocalCard extends VBox {
             if (entry.directory()) {
                 rows.add(new SpineList.Row(entry.name(), "", true, LOCAL));
             } else {
-                double radius = 1.8 + Math.min(4.5, Math.log10(1 + entry.size()) * 0.7);
+                double radius = 1.6 + Math.min(1.8, Math.log10(1 + entry.size()) * 0.22);
                 double weight = Math.log1p(entry.size()) / Math.log1p(largest);
                 rows.add(new SpineList.Row(entry.name(), Format.bytes(entry.size()), false,
                         BranchStyle.color(asRemote(entry)), radius, weight));

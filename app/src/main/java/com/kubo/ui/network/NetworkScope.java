@@ -217,7 +217,9 @@ public final class NetworkScope extends StackPane {
                 }
             });
         }
-        RootSession.elevatedProperty().addListener(onRoot);
+        if (root != null) {
+            root.elevatedProperty().addListener(onRoot);
+        }
 
         showEndpoint(null);
         poll.setCycleCount(Timeline.INDEFINITE);
@@ -301,7 +303,9 @@ public final class NetworkScope extends StackPane {
         poll.stop();
         ports.stop();
         stopWatching.run();
-        RootSession.elevatedProperty().removeListener(onRoot);
+        if (root != null) {
+            root.elevatedProperty().removeListener(onRoot);
+        }
         console.shutdown();
         worker.shutdownNow();
     }

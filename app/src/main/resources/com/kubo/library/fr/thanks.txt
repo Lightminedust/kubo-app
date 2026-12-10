@@ -1,0 +1,18 @@
+=== merci
+# Merci d'utiliser Kubo.
+
+Kubo est fait par **Gemmie**, un tout petit studio indépendant. Pour être honnête, le studio n'existe pas encore vraiment : aujourd'hui, c'est un développeur à Kigali, et des projets comme celui-ci.
+
+Chaque fois que vous ouvrez Kubo, vous encouragez un petit développeur. Ça compte bien plus que vous ne l'imaginez.
+
+## Si vous voulez aider
+- rejoignez **r/Gemmie** sur Reddit, et abonnez-vous à la chaîne YouTube **Gemmie** ;
+- mettez une étoile à Kubo sur GitHub ;
+- écrivez-moi : une idée, un bug, une critique, tout aide ;
+- parlez de Kubo autour de vous et partagez-le. C'est ce qui aide le plus.
+
+Soutenir les développeurs indépendants et ceux qui débutent, c'est important. Sans des gens qui essaient leur travail et en parlent, des projets comme celui-ci s'arrêtent.
+
+Si vous lisez ces lignes, je vous suis sincèrement reconnaissant. Merci.
+
+@ Nell, Gemmie

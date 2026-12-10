@@ -29,6 +29,11 @@ public final class Format {
         return (french ? number.replace('.', ',') : number) + " " + (french ? FRENCH_UNITS : UNITS)[unit];
     }
 
+    /** A count with its thousands apart, as both languages read them in a terminal: 12 400. */
+    public static String count(long value) {
+        return String.format(Locale.ROOT, "%,d", value).replace(',', ' ');
+    }
+
     static String rate(long bytesPerSecond) {
         return bytes(bytesPerSecond) + "/s";
     }

@@ -2,59 +2,100 @@ package com.kubo.privilege;
 
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.beans.property.ReadOnlyIntegerProperty;
+import javafx.beans.property.ReadOnlyIntegerWrapper;
 
 import java.util.Objects;
 
 /**
- * The one root state of a Kubo session: how this account can become root, the sudo password once the user has
+ * The root state of one server: how this account can become root there, the sudo password once the user has
  * given it, and whether root is in force right now.
  *
- * <p>Every screen shares this, so the password is asked for once rather than window by window, and every window can
- * show that it is running as root. Kubo opens one server at a time, which is why the state that the window frames
- * read is held statically; the object itself is passed to the screens that need to run something.
+ * <p>Every screen of that server shares this, so the password is asked for once rather than window by window.
+ * Kubo may have several servers open at once, each with its own: root on one is never root on another. Parts of a
+ * window that do not hold the session find it through the server their window belongs to, and watch
+ * {@link #changes()} to know when to look again.
  */
 public final class RootSession {
 
-    private static final ReadOnlyBooleanWrapper ELEVATED = new ReadOnlyBooleanWrapper(false);
-    private static final ReadOnlyBooleanWrapper REFUSED = new ReadOnlyBooleanWrapper(false);
+    /** Moves each time any server's root state changes. */
+    private static final ReadOnlyIntegerWrapper CHANGES = new ReadOnlyIntegerWrapper(0);
 
+    private final ReadOnlyBooleanWrapper elevated = new ReadOnlyBooleanWrapper(false);
+    private final ReadOnlyBooleanWrapper refused = new ReadOnlyBooleanWrapper(false);
     private final Privilege privilege;
+    private final javafx.beans.property.ReadOnlyObjectWrapper<RootAccess> way;
 
     public RootSession(RootAccess access) {
-        this.privilege = new Privilege(Objects.requireNonNull(access, "access"));
+        this.privilege = new Privilege(Objects.requireNonNull(access, "access"), this::noteRefused);
+        this.way = new javafx.beans.property.ReadOnlyObjectWrapper<>(access);
         refresh();
     }
 
+    /** How this account becomes root, as last found: it changes when a link's rights change. */
+    public javafx.beans.property.ReadOnlyObjectProperty<RootAccess> accessProperty() {
+        return way.getReadOnlyProperty();
+    }
+
     /**
-     * True while Kubo is holding root for this session, watched by every window frame.
+     * Found again while connected: the account's way to root is not what it was, as when a link was given root or
+     * had it taken back. Every window of this server is told. On the JavaFX thread.
      */
-    public static ReadOnlyBooleanProperty elevatedProperty() {
-        return ELEVATED.getReadOnlyProperty();
-    }
-
-    /** True once sudo has refused this account for the session, watched by every root button. */
-    public static ReadOnlyBooleanProperty refusedProperty() {
-        return REFUSED.getReadOnlyProperty();
-    }
-
-    static void noteRefused() {
-        if (javafx.application.Platform.isFxApplicationThread()) {
-            REFUSED.set(true);
+    public void reaccess(RootAccess now) {
+        if (now == null || now == privilege.access()) {
             return;
         }
-        try {
-            javafx.application.Platform.runLater(() -> REFUSED.set(true));
-        } catch (IllegalStateException noScreen) {
-            // No screen at all, as in the tests: nothing watches it.
-            REFUSED.set(true);
-        }
+        privilege.reaccess(now);
+        way.set(now);
+        set(refused, false);
+        refresh();
+        announce();
+    }
+
+    /** Moves each time any server's root state changes, for parts of a window that look theirs up. */
+    public static ReadOnlyIntegerProperty changes() {
+        return CHANGES.getReadOnlyProperty();
     }
 
     /**
-     * The name to show: Kubo's wordmark, marked when root is in force.
+     * Says that where root stands may have changed for some window: a server got its root state, or a window was
+     * tied to a server. Everything that looks its state up looks again.
      */
-    public static String wordmark() {
-        return ELEVATED.get() ? "Kubo_root" : "Kubo_";
+    public static void announce() {
+        Runnable bump = () -> CHANGES.set(CHANGES.get() + 1);
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            bump.run();
+        } else {
+            try {
+                javafx.application.Platform.runLater(bump);
+            } catch (IllegalStateException noScreen) {
+                // No screen: nothing looks.
+            }
+        }
+    }
+
+    /** True while Kubo is holding root on this server. */
+    public ReadOnlyBooleanProperty elevatedProperty() {
+        return elevated.getReadOnlyProperty();
+    }
+
+    /** True once sudo has refused this account on this server. */
+    public ReadOnlyBooleanProperty refusedProperty() {
+        return refused.getReadOnlyProperty();
+    }
+
+    /** True while root is in force on this server, as last shown. */
+    public boolean rootOn() {
+        return elevated.get();
+    }
+
+    /** The name to show for a window of this server: Kubo's wordmark, marked when root is in force there. */
+    public static String wordmark(RootSession session) {
+        return session != null && session.elevated.get() ? "Kubo_root" : "Kubo_";
+    }
+
+    private void noteRefused() {
+        set(refused, true);
     }
 
     public Privilege privilege() {
@@ -87,17 +128,10 @@ public final class RootSession {
     }
 
     /**
-     * Called once the password has been accepted, so every window can show it.
+     * Called once the password has been accepted, so every window of this server can show it.
      */
     public void refresh() {
-        boolean elevated = isElevated();
-        if (ELEVATED.get() != elevated) {
-            if (javafx.application.Platform.isFxApplicationThread()) {
-                ELEVATED.set(elevated);
-            } else {
-                javafx.application.Platform.runLater(() -> ELEVATED.set(elevated));
-            }
-        }
+        set(elevated, isElevated());
     }
 
     /**
@@ -109,19 +143,12 @@ public final class RootSession {
     }
 
     /**
-     * Wipes the password and clears the shared state; call when the connection closes.
+     * Wipes the password and clears the state; call when the connection closes.
      */
     public void close() {
         privilege.wipe();
-        if (javafx.application.Platform.isFxApplicationThread()) {
-            ELEVATED.set(false);
-            REFUSED.set(false);
-        } else {
-            javafx.application.Platform.runLater(() -> {
-                ELEVATED.set(false);
-                REFUSED.set(false);
-            });
-        }
+        set(elevated, false);
+        set(refused, false);
     }
 
     /**
@@ -135,5 +162,24 @@ public final class RootSession {
             case ROOT, SUDO_NOPASSWD, SUDO_PASSWORD -> "";
             case NONE -> com.kubo.i18n.Words.t("this account is not root and the server has no sudo");
         };
+    }
+
+    private static void set(ReadOnlyBooleanWrapper state, boolean value) {
+        Runnable change = () -> {
+            if (state.get() != value) {
+                state.set(value);
+                CHANGES.set(CHANGES.get() + 1);
+            }
+        };
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            change.run();
+            return;
+        }
+        try {
+            javafx.application.Platform.runLater(change);
+        } catch (IllegalStateException noScreen) {
+            // No screen at all, as in the tests: nothing watches it.
+            state.set(value);
+        }
     }
 }

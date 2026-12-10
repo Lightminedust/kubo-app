@@ -260,6 +260,13 @@ public final class ServicesScope extends StackPane {
 
     public void start() {
         journal.start(t("reading"), whoText);
+        // Root on or off: the journal said "needs root" and the actions were held back; both are read again.
+        com.kubo.ui.RootWatch.attach(this, () -> {
+            journalAsRoot = false;
+            drawChosen();
+            readLines();
+            refresh();
+        });
         refresh();
         poll.play();
         followPoll.play();

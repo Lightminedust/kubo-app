@@ -48,7 +48,8 @@ public final class StructuredView extends VBox {
 
     /** What a file can be shown as. */
     public enum Format {
-        JSON("json"), JSONL("json lines"), YAML("yaml"), CSV("csv"), TSV("tsv"), KEYS("settings");
+        JSON("json"), JSONL("json lines"), YAML("yaml"), CSV("csv"), TSV("tsv"), KEYS("settings"),
+        SQL("sql"), PEM("certificate"), SSH("ssh keys"), SQLITE("sqlite");
 
         private final String word;
 
@@ -100,6 +101,21 @@ public final class StructuredView extends VBox {
         if (slash >= 0) {
             name = name.substring(slash + 1);
         }
+        if (name.endsWith(".sql")) {
+            return Optional.of(Format.SQL);
+        }
+        if (name.endsWith(".db") || name.endsWith(".sqlite") || name.endsWith(".sqlite3") || name.endsWith(".db3")) {
+            return Optional.of(Format.SQLITE);
+        }
+        if (name.endsWith(".pem") || name.endsWith(".crt") || name.endsWith(".cer") || name.endsWith(".key")
+                || name.endsWith(".csr") || name.matches("id_(rsa|ed25519|ecdsa|dsa)(_[a-z0-9_.-]+)?")
+                && !name.endsWith(".pub")) {
+            return Optional.of(Format.PEM);
+        }
+        if (name.endsWith(".pub") || name.equals("authorized_keys") || name.equals("authorized_keys2")
+                || name.startsWith("known_hosts")) {
+            return Optional.of(Format.SSH);
+        }
         if (name.endsWith(".json") || name.endsWith(".jsonc") || name.endsWith(".geojson")
                 || name.endsWith(".webmanifest") || name.endsWith(".har")) {
             return Optional.of(Format.JSON);
@@ -121,6 +137,30 @@ public final class StructuredView extends VBox {
             return Optional.of(Format.KEYS);
         }
         return Optional.empty();
+    }
+
+    /**
+     * The view of a file's text in its format: a tree, a table, a schema, a certificate. SQLite is not text and is
+     * read by the server; see {@link SchemaView}.
+     */
+    public static Node viewOf(Format format, String text, String fileName) {
+        return switch (format) {
+            case SQL -> new SchemaView(com.kubo.model.files.SqlSchema.read(text), "sql");
+            case PEM -> KeyFileView.pem(text);
+            case SSH -> KeyFileView.ssh(text, fileName == null ? "" : fileName.substring(fileName.lastIndexOf('/') + 1));
+            default -> new StructuredView(format, text);
+        };
+    }
+
+    /** Whether the text is worth opening as a view rather than as text: an SQL file of queries alone is not. */
+    public static boolean worthShowing(Format format, String text) {
+        return switch (format) {
+            case SQL -> com.kubo.model.files.SqlSchema.read(text).describesTables();
+            case PEM -> com.kubo.model.files.KeyMaterial.isPem(text);
+            case SSH -> !com.kubo.model.files.KeyMaterial.sshLines(text).isEmpty();
+            case SQLITE -> false;
+            default -> true;
+        };
     }
 
     public StructuredView(Format format, String text) {

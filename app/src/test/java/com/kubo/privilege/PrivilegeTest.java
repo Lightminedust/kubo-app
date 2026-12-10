@@ -100,4 +100,21 @@ class PrivilegeTest {
 
         assertArrayEquals("hunter2\n".getBytes(StandardCharsets.UTF_8), privilege.asRoot("x").input());
     }
+
+    @Test
+    void aLinkGivenRootWhileOpenIsRootAtOnceAndLosesItAgain() {
+        // A link's account opened with read rights: sudo would want a password it does not have.
+        RootSession session = new RootSession(RootAccess.SUDO_PASSWORD);
+        assertFalse(session.isElevated());
+
+        session.reaccess(RootAccess.SUDO_NOPASSWD);
+        assertEquals(RootAccess.SUDO_NOPASSWD, session.access());
+        assertEquals(RootAccess.SUDO_NOPASSWD, session.accessProperty().get());
+        assertTrue(session.isElevated());
+        assertTrue(session.privilege().asRoot("id -u").command().startsWith("sudo -n"));
+
+        session.reaccess(RootAccess.SUDO_PASSWORD);
+        assertFalse(session.isElevated());
+        assertThrows(IllegalStateException.class, () -> session.privilege().asRoot("id -u"));
+    }
 }

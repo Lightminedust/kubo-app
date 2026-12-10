@@ -7,6 +7,12 @@
     <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/?lang=fr"/>
   </url>
   <url>
+    <loc>https://kubo.gemmi-e.com/learn.html</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/learn.html?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/learn.html?lang=fr"/>
+  </url>
+  <url>
     <loc>https://kubo.gemmi-e.com/llms.txt</loc>
     <lastmod>2026-12-03</lastmod>
   </url>

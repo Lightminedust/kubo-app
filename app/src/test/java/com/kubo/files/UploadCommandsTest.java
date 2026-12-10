@@ -70,6 +70,19 @@ class UploadCommandsTest {
     }
 
     @Test
+    void aFolderFromAnotherServerIsKeptOnlyOnceTarReadItWholeAndItIsThere() {
+        String command = UploadCommands.folderFromServer("/srv", "site", Conflict.KEEP_BOTH);
+
+        assertTrue(command.startsWith("F='/srv/'; N='site'; D=\"$F$N\"; "));
+        assertTrue(command.contains("tar -x -f - -C \"$T\" --no-same-owner --no-same-permissions && [ -d \"$T/$N\" ]"));
+        assertTrue(command.contains("then mv -T -- \"$T/$N\" \"$D\""));
+        assertTrue(command.contains("else rm -rf -- \"$T\"; echo"));
+        assertTrue(command.contains("exit " + FileCommands.INCOMPLETE_EXIT));
+        assertThrows(IllegalArgumentException.class,
+                () -> UploadCommands.folderFromServer("/srv", "site", Conflict.REPLACE));
+    }
+
+    @Test
     void folderNamesKeepTheirDots() {
         assertArrayEquals(new String[]{"my.site", ""}, UploadCommands.stemAndExtension("my.site", true));
         assertArrayEquals(new String[]{"archive.tar", ".gz"}, UploadCommands.stemAndExtension("archive.tar.gz", false));

@@ -16,7 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** What a task says of itself, in the language chosen: when it runs, how it has been going, how long until it does. */
-final class TaskWords {
+public final class TaskWords {
 
     /** Cron files the packages of a distribution bring. */
     private static final Set<String> SYSTEM_FILES = Set.of("crontab", "anacron", "e2scrub_all", "sysstat", "php",
@@ -43,7 +43,7 @@ final class TaskWords {
         return when(task.when());
     }
 
-    static String when(String words) {
+    public static String when(String words) {
         Matcher match = EVERY.matcher(words);
         if (match.matches()) {
             String count = match.group(1);

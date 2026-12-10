@@ -72,6 +72,26 @@ public final class RemoteRunner {
         return send(command, script, asRoot, timeout);
     }
 
+    /**
+     * A command wrapped to run as root, without sending it: for the rare read whose output must never reach the
+     * journal.
+     *
+     * @param readingInput true when the command reads its own data on standard input after the password
+     * @throws IllegalStateException when root is not on
+     */
+    public Privilege.Command rootCommand(String command, boolean readingInput) {
+        if (!elevated()) {
+            throw new IllegalStateException("this needs root: turn root on first");
+        }
+        String sent = AdminPath.with(command);
+        return readingInput ? root.privilege().asRootReadingInput(sent) : root.privilege().asRoot(sent);
+    }
+
+    /** Writes an entry into the journal as this runner's screen, for a command sent some other way. */
+    public void note(CommandEntry entry) {
+        commands.add(entry, origin);
+    }
+
     /** Checks a root command for the root button. */
     public CommandEntry verify(Privilege.Command command) {
         return wire.run(command.command(), command.input(), Duration.ofSeconds(20));

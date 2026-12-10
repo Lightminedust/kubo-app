@@ -26,6 +26,14 @@ public final class ListingParser {
     static final int MAX_GRANDCHILDREN = 30_000;
 
     private static final int FIELDS = 8;
+    private static final String FORMAT = "'%y\\0%s\\0%T@\\0%M\\0%u\\0%g\\0%l\\0%f\\0'";
+    /**
+     * What the connected user may really do with each entry, ACLs included, as "rwx" ahead of the type. Root may do
+     * everything, which says nothing about the account once root mode is off: then only the mode is printed.
+     */
+    private static final String ACCESS = "\\( -readable -printf r -o -printf - \\) "
+            + "\\( -writable -printf w -o -printf - \\) "
+            + "\\( -executable -printf x -o -printf - \\) ";
 
     private ListingParser() {
     }
@@ -33,7 +41,8 @@ public final class ListingParser {
     public static String command(String path) {
         return "P=" + ShellQuote.quote(path) + "; "
                 + "if [ ! -d \"$P\" ] || [ ! -r \"$P\" ] || [ ! -x \"$P\" ]; then printf '" + DENIED_MARKER + "'; exit 0; fi; "
-                + "find \"$P\" -mindepth 1 -maxdepth 1 -printf '%y\\0%s\\0%T@\\0%M\\0%u\\0%g\\0%l\\0%f\\0' "
+                + "if [ \"$(id -u)\" = 0 ]; then find \"$P\" -mindepth 1 -maxdepth 1 -printf " + FORMAT + "; "
+                + "else find \"$P\" -mindepth 1 -maxdepth 1 " + ACCESS + "-printf " + FORMAT + "; fi "
                 + "| head -z -n " + MAX_ENTRIES * FIELDS + "; "
                 + "printf '\\n@@COUNTS@@\\n'; "
                 // Kernel pseudo-filesystems hold thousands of virtual entries: not worth counting from "/".
@@ -76,7 +85,13 @@ public final class ListingParser {
         if (name.isEmpty()) {
             return null;
         }
-        Type type = switch (fields[offset]) {
+        String kind = fields[offset];
+        if (kind.isEmpty()) {
+            return null;
+        }
+        // "rwxd": the account's access first, when it was read; then find's type letter.
+        String access = kind.length() == 4 ? kind.substring(0, 3) : "";
+        Type type = switch (kind.substring(kind.length() - 1)) {
             case "d" -> Type.DIRECTORY;
             case "f" -> Type.FILE;
             case "l" -> Type.LINK;
@@ -89,7 +104,8 @@ public final class ListingParser {
             boolean readable = !denied.contains(path);
             int childCount = type == Type.DIRECTORY && readable ? counts.getOrDefault(name, 0) : RemoteEntry.UNKNOWN;
             return new RemoteEntry(name, path, type, Math.max(0, size), Instant.ofEpochMilli(modifiedMillis),
-                    fields[offset + 3], fields[offset + 4], fields[offset + 5], fields[offset + 6], childCount, readable);
+                    fields[offset + 3], fields[offset + 4], fields[offset + 5], fields[offset + 6], childCount, readable,
+                    access);
         } catch (NumberFormatException e) {
             return null;
         }

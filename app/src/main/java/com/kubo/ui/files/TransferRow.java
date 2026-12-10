@@ -24,6 +24,8 @@ final class TransferRow extends VBox {
 
     private static final Color UP = BranchStyle.LOCAL;
     private static final Color DOWN = BranchStyle.CODE;
+    /** Work on the server, in the archives' colour, lighter. */
+    private static final Color JOB = Color.web("#8f9cf0");
 
     private final Transfer transfer;
     private final Label nameLabel = label("", "upload-name");
@@ -38,7 +40,12 @@ final class TransferRow extends VBox {
         this.transfer = transfer;
         this.bar = new Canvas(width - 44, 12);
 
-        Label arrow = label(transfer.download ? "⇩" : "⇪", transfer.download ? "transfer-down" : "transfer-up");
+        Label arrow = label(transfer.job != null ? switch (transfer.job) {
+                    case PACK -> "⇲";
+                    case UNPACK -> "⇱";
+                    case TEST -> "✓";
+                } : transfer.between() ? "⇄" : transfer.download ? "⇩" : "⇪",
+                transfer.job != null ? "transfer-job" : transfer.download ? "transfer-down" : "transfer-up");
         arrow.setMinWidth(Region.USE_PREF_SIZE);
         nameLabel.setText(transfer.name);
         nameLabel.setMinWidth(0);
@@ -79,7 +86,7 @@ final class TransferRow extends VBox {
         close.setText(transfer.running() ? t("cancel") : "✕");
         statusLabel.setText(transfer.statusText());
         statusLabel.getStyleClass().setAll("label", switch (transfer.state) {
-            case DONE -> "upload-status-done";
+            case DONE -> transfer.partial ? "upload-status-partial" : "upload-status-done";
             case FAILED, CONFLICT -> "upload-status-error";
             default -> "upload-status";
         });
@@ -103,11 +110,12 @@ final class TransferRow extends VBox {
             case SENDING -> transfer.total > 0 ? transfer.fraction() : (clock * 0.3) % 1;
             default -> 0;
         };
+        Color flow = transfer.job != null ? JOB : transfer.download ? DOWN : UP;
         Color lit = switch (state) {
-            case DONE -> BranchStyle.CODE;
+            case DONE -> transfer.partial ? com.kubo.ui.KuboCard.AMBER : BranchStyle.CODE;
             case FAILED, CONFLICT -> Color.web("#ff2d55");
             case CANCELLED -> Color.web("#4a4a57");
-            default -> transfer.download ? DOWN : UP;
+            default -> flow;
         };
         int litCount = (int) Math.floor(shown * count);
         for (int slot = 0; slot < count; slot++) {
@@ -120,7 +128,7 @@ final class TransferRow extends VBox {
             gc.setGlobalAlpha(on ? 0.95 : 1);
             if (state == State.READING || state == State.WAITING) {
                 double wave = 0.5 + 0.5 * Math.sin(clock * 5 - slot * 0.35);
-                gc.setFill(transfer.download ? DOWN : UP);
+                gc.setFill(flow);
                 gc.setGlobalAlpha(0.15 + 0.5 * wave * (state == State.READING ? 1 : 0.4));
                 size = 1.6 + wave;
             }

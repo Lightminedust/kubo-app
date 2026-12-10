@@ -734,15 +734,33 @@ final class MachineMap extends Flow {
             return;
         }
         double gap = gapFor(bytes);
+        double tail = Math.min(gap * 0.8, tail(route.length));
         double phase = ((t * SPEED) % gap + gap) % gap;
-        for (double d = phase; d < route.length; d += gap) {
-            double along = backwards ? route.length - d : d;
-            double[] point = route.at(along);
-            double edge = Math.min(along, route.length - along);
-            gc.setGlobalAlpha(Math.max(0, Math.min(1, edge / 10)));
-            traveller(gc, point[0], point[1], DATA);
+        // Backwards, the light runs along the same route read from its other end.
+        Along way = !backwards ? new Along() {
+            @Override
+            public double length() {
+                return route.length;
+            }
+
+            @Override
+            public double[] at(double distance) {
+                return route.at(distance);
+            }
+        } : new Along() {
+            @Override
+            public double length() {
+                return route.length;
+            }
+
+            @Override
+            public double[] at(double distance) {
+                return route.at(route.length - distance);
+            }
+        };
+        for (double d = phase; d < route.length + tail; d += gap) {
+            pulse(gc, way, d, tail, DATA);
         }
-        gc.setGlobalAlpha(1);
     }
 
     /** How far apart the dots of a stream go: a few bytes a second far apart, megabytes close together. */

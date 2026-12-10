@@ -9,7 +9,8 @@ import java.util.Set;
 
 /**
  * The connected user as the server sees them, to tell in advance which actions the server will allow.
- * These checks only mirror the permission bits (no ACL, no sudo): the server keeps the last word.
+ * When the listing read what the user may really do (ACLs included), that answer is used; otherwise the checks
+ * mirror the permission bits. The server keeps the last word.
  */
 public record Account(int uid, String name, Set<String> groups, String home) {
 
@@ -93,6 +94,10 @@ public record Account(int uid, String name, Set<String> groups, String home) {
     private boolean allows(RemoteEntry entry, Right right) {
         if (isRoot()) {
             return true;
+        }
+        String access = entry.access();
+        if (access.length() == 3) {
+            return access.charAt(right == Right.READ ? 0 : right == Right.WRITE ? 1 : 2) != '-';
         }
         Optional<PermissionMode> mode = PermissionMode.parseSymbolic(entry.permissions());
         // A mode not read yet, like the server root's: let the server decide.

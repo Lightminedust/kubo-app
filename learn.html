@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#e8e6e0">
+<title>How Kubo works · Visual Linux server management over SSH</title>
+<meta name="description" content="How Kubo reads a Linux server over SSH without installing anything: the port map, live connections, SSH access and root paths, firewall, Nginx, Docker, services, and every security flaw it flags.">
+<link rel="canonical" href="https://kubo.gemmi-e.com/learn.html">
+<link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/learn.html?lang=en">
+<link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/learn.html?lang=fr">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="shortcut icon" href="assets/kubo.ico">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Kubo">
+<meta property="og:url" content="https://kubo.gemmi-e.com/learn.html">
+<meta property="og:title" content="How Kubo reads a Linux server">
+<meta property="og:description" content="Each screen of Kubo in detail: what it answers, what it reads over SSH, and the flaws it flags.">
+<meta property="og:image" content="https://kubo.gemmi-e.com/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social.png">
+
+<script>
+/* Same language rule as the home page: ?lang=, then the last choice made here, then the browser. */
+(function(){
+  var root = document.documentElement, stored = null;
+  try { stored = localStorage.getItem('kubo-lang'); } catch(e){}
+  var query = /[?&]lang=fr/.test(location.search) ? 'fr' : /[?&]lang=en/.test(location.search) ? 'en' : null;
+  var browser = (navigator.language || 'en').toLowerCase().indexOf('fr') === 0 ? 'fr' : 'en';
+  var lang = query || stored || browser;
+  root.setAttribute('data-lang', lang);
+  root.lang = lang;
+  root.classList.add('js');
+})();
+</script>
+
+<style>
+:root{
+  --bg:#e8e6e0; --well:#f1efea; --ink:#17161d; --dim:#474656; --muted:#7c7a89;
+  --line:#c8c5bc; --soft:#d8d5cd;
+  --red:#ff2d55; --red-ink:#c2183f; --violet:#6a3fd0; --cyan:#0a7d94; --green:#0b8a62; --amber:#a26208;
+  --screen:#0b0b12; --screen-ink:#d8d8e2; --screen-dim:#7d7d92;
+  --b-red:#ff2d55; --b-violet:#b58cff; --b-cyan:#35e8ff; --b-green:#35e0a1; --b-amber:#ffb347;
+  --mono:"Consolas","Cascadia Mono","SF Mono",ui-monospace,Menlo,"DejaVu Sans Mono",monospace;
+  --tone:var(--red-ink);
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html{scroll-padding-top:60px;scroll-behavior:smooth}
+body{margin:0;color:var(--ink);background:var(--bg);
+  background-image:radial-gradient(rgba(23,22,29,.07) 1px,transparent 1px);background-size:22px 22px;
+  font-family:var(--mono);font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+img{max-width:100%;display:block;height:auto}
+code{font-family:inherit;color:var(--ink);background:var(--well);border:1px solid var(--soft);padding:0 5px;font-size:.92em}
+p{margin:0}
+h1,h2,h3{text-transform:lowercase;margin:0}
+html[data-lang="en"] [lang="fr"],html[data-lang="fr"] [lang="en"]{display:none !important}
+
+.wrap{max-width:1100px;margin:0 auto;padding-inline:24px}
+.muted{color:var(--muted)} .small{font-size:12.5px;color:var(--muted)}
+.t-violet{--tone:var(--violet)} .t-cyan{--tone:var(--cyan)} .t-green{--tone:var(--green)}
+.t-amber{--tone:var(--amber)} .t-red{--tone:var(--red-ink)}
+.act{font:inherit;font-size:13px;color:var(--dim);background:none;border:0;border-bottom:1px solid var(--line);
+  padding:2px 0 3px;cursor:pointer;text-transform:lowercase;white-space:nowrap;transition:color .15s,border-color .15s}
+.act:hover,.act:focus-visible{color:var(--ink);border-color:var(--red);outline:none}
+.btn{display:inline-block;font:inherit;font-size:13px;font-weight:700;text-transform:lowercase;white-space:nowrap;
+  color:var(--bg);background:var(--ink);border:1px solid var(--ink);padding:9px 18px;cursor:pointer;
+  transition:background .15s,color .15s,border-color .15s,transform .15s}
+.btn:hover,.btn:focus-visible{background:var(--red);border-color:var(--red);color:var(--ink);outline:none;transform:translateY(-1px)}
+.chip{display:inline-block;font-size:11.5px;color:var(--dim);border:1px solid var(--line);padding:1px 9px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.tile{position:relative;border:1px solid var(--line);padding:32px 28px 26px}
+.tile > .name,.tile > .tag{position:absolute;top:-.86em;background:var(--bg);padding:0 9px;font-size:12.5px;text-transform:lowercase}
+.tile > .name{left:20px;color:var(--tone)}
+.tile > .tag{right:20px;color:var(--muted)}
+.prompt{font-size:12.5px;color:var(--muted)}
+.prompt b{color:var(--tone);font-weight:400}
+.cursor{animation:blink 1.1s steps(1) infinite}
+@keyframes blink{0%,55%{opacity:1}56%,100%{opacity:.15}}
+
+/* the bar */
+.bar{position:sticky;top:0;z-index:40;height:42px;display:flex;align-items:stretch;gap:18px;
+  border-bottom:1px solid var(--line);background:rgba(232,230,224,.93);backdrop-filter:blur(8px);padding-right:20px}
+.wordmark{display:flex;align-items:center;padding:0 18px;background:var(--red);color:var(--ink);font-weight:700}
+.wordmark i{font-style:normal;animation:blink 1.1s steps(1) infinite}
+.bar .window{display:flex;align-items:center;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.nav{display:flex;align-items:center;gap:20px;margin-left:auto}
+.bar .btn{padding:5px 14px;align-self:center}
+
+/* the top */
+.top{padding-block:70px 30px}
+.top h1{font-size:clamp(32px,4.6vw,54px);line-height:1.06;letter-spacing:-.03em;margin:14px 0 18px;font-weight:700}
+.top h1 .cursor{color:var(--red)}
+.lede{color:var(--dim);max-width:62ch}
+.toc{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:28px}
+
+/* sections */
+.section{margin-top:90px}
+.section > h2,.tile h2{font-size:clamp(22px,2.8vw,32px);letter-spacing:-.02em;line-height:1.15;margin:8px 0 18px}
+.log{font-size:13.5px}
+.log .ln{display:grid;grid-template-columns:max-content 1fr;gap:16px;padding:9px 0;border-top:1px solid var(--soft)}
+.log .ln:last-child{border-bottom:1px solid var(--soft)}
+.log .ok{color:var(--green)}
+.log .ln > span:last-child{color:var(--dim)}
+.log b{color:var(--ink);font-weight:400}
+
+/* how it works: three steps */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:8px}
+.steps > div{border-top:2px solid var(--tone);padding-top:14px}
+.steps .n{color:var(--tone);font-size:12.5px}
+.steps h3{font-size:17px;margin:4px 0 8px}
+.steps p{color:var(--dim);font-size:13.5px}
+
+/* one screen */
+.screen{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:40px;align-items:start;
+  padding-block:46px;border-top:1px solid var(--line)}
+.screen:nth-of-type(even){grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+.screen:nth-of-type(even) .shot{order:2}
+.win{border:1px solid var(--ink);background:var(--screen);box-shadow:10px 10px 0 -1px var(--soft);cursor:zoom-in;
+  transition:transform .2s}
+.win:hover{transform:translateY(-2px)}
+.win-bar{display:flex;align-items:center;gap:12px;height:28px;padding:0 12px;font-size:12px;border-bottom:1px solid #22222e;color:var(--screen-dim)}
+.win-bar b{color:var(--b,var(--b-red));font-weight:400}
+.win-bar .ctl{margin-left:auto;letter-spacing:.35em}
+.t-violet .win{--b:var(--b-violet)} .t-cyan .win{--b:var(--b-cyan)} .t-green .win{--b:var(--b-green)}
+.t-amber .win{--b:var(--b-amber)} .t-red .win{--b:var(--b-red)}
+.screen .num{color:var(--tone);font-size:12.5px}
+.screen h3{font-size:24px;letter-spacing:-.01em;margin:2px 0 12px}
+.screen .answer{color:var(--dim)}
+.screen .k{display:block;margin:20px 0 6px;font-size:12px;color:var(--tone);text-transform:lowercase}
+.flags{list-style:none;margin:0;padding:0;font-size:13.5px}
+.flags li{display:grid;grid-template-columns:16px 1fr;gap:8px;padding:5px 0;color:var(--dim)}
+.flags li::before{content:"";width:7px;height:7px;margin-top:8px;border-radius:50%;background:var(--red)}
+.flags li.w::before{background:var(--b-amber)}
+.reads{display:flex;flex-wrap:wrap;gap:6px}
+.reads code{font-size:12px}
+
+/* the flaws */
+.flaws{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.flaws .tile{padding:28px 22px 18px}
+.flaw{display:grid;grid-template-columns:62px 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--soft);font-size:13.5px}
+.flaw:first-of-type{border-top:0}
+.flaw .lv{font-size:12px;padding-top:1px}
+.flaw .lv.a{color:var(--red-ink)} .flaw .lv.w{color:var(--amber)}
+.flaw b{display:block;font-weight:400;color:var(--ink)}
+.flaw small{display:block;color:var(--muted);font-size:12px;line-height:1.55}
+
+/* compared */
+.grid-table{display:grid;grid-template-columns:1.3fr repeat(4,1fr);border:1px solid var(--line);font-size:13px}
+.grid-table > *{padding:10px 14px;border-top:1px solid var(--soft);border-left:1px solid var(--soft)}
+.grid-table > .h{color:var(--muted);font-size:12px;border-top:0;text-transform:lowercase}
+.grid-table > .row{color:var(--dim);border-left:0}
+.grid-table > .us{color:var(--ink);background:var(--well)}
+.grid-table .yes{color:var(--green)} .grid-table .no{color:var(--red-ink)}
+.scroll-x{overflow-x:auto}
+.scroll-x .grid-table{min-width:760px}
+
+/* who */
+.who{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.who .tile{padding:28px 22px 20px}
+.who p{color:var(--dim);font-size:13.5px}
+
+/* faq */
+details{border-top:1px solid var(--line);padding:14px 0}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;display:flex;gap:12px;color:var(--ink)}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"+";color:var(--red-ink);width:12px}
+details[open] summary::before{content:"−"}
+details p{color:var(--dim);margin:10px 0 0 24px;max-width:78ch}
+
+.end{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin-top:20px}
+footer{margin-top:100px;padding-block:22px 30px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justify-content:space-between}
+
+/* a picture, full size */
+.zoom{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;padding:24px;background:rgba(11,11,18,.92);cursor:zoom-out}
+.zoom img{max-width:min(1500px,96vw);max-height:86vh;width:auto;border:1px solid #2c2c3c}
+.zoom p{color:#b9b8c6;font-size:12.5px}
+
+.js .reveal{opacity:0;transform:translateY(14px);transition:opacity .5s ease,transform .5s ease}
+.js .reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}.js .reveal{opacity:1;transform:none}}
+
+@media(max-width:900px){
+  .bar .window,.nav .act.hide-s{display:none}
+  .steps,.who,.flaws{grid-template-columns:1fr}
+  .screen,.screen:nth-of-type(even){grid-template-columns:1fr;gap:24px}
+  .screen:nth-of-type(even) .shot{order:0}
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <a class="wordmark" href="./">Kubo<i>_</i></a>
+  <span class="window">~ $ kubo --help</span>
+  <nav class="nav">
+    <a class="act hide-s" href="#screens" lang="en">screens</a><a class="act hide-s" href="#screens" lang="fr">écrans</a>
+    <a class="act hide-s" href="#flaws" lang="en">flaws</a><a class="act hide-s" href="#flaws" lang="fr">failles</a>
+    <a class="act hide-s" href="#faq">faq</a>
+    <button class="act" type="button" data-lang-switch><span lang="en">fr</span><span lang="fr">en</span></button>
+    <a class="btn" href="./#download" lang="en">download</a>
+    <a class="btn" href="./#download" lang="fr">télécharger</a>
+  </nav>
+</header>
+
+<main>
+
+  <section class="wrap top">
+    <span class="prompt">~ $ <b>kubo</b> --help</span>
+    <h1 lang="en">How Kubo reads<br>a server<span class="cursor">_</span></h1>
+    <h1 lang="fr">Comment Kubo lit<br>un serveur<span class="cursor">_</span></h1>
+    <p class="lede" lang="en">Kubo is a desktop app for Windows, macOS and Linux. It connects to a Linux server over SSH, runs the
+      commands an administrator would type, and draws the answers: what the internet reaches, who talks to whom, who can
+      sign in and how they become root. Nothing is installed on the server. Nothing leaves your computer.</p>
+    <p class="lede" lang="fr">Kubo est une application de bureau pour Windows, macOS et Linux. Elle se connecte à un serveur Linux en
+      SSH, lance les commandes qu'un administrateur taperait, et dessine les réponses : ce qu'Internet atteint, qui parle
+      à qui, qui peut se connecter et comment on devient root. Rien n'est installé sur le serveur. Rien ne quitte votre
+      ordinateur.</p>
+    <div class="toc">
+      <a class="act" href="#how" lang="en">how it works</a><a class="act" href="#how" lang="fr">fonctionnement</a>
+      <a class="act" href="#screens" lang="en">the screens</a><a class="act" href="#screens" lang="fr">les écrans</a>
+      <a class="act" href="#flaws" lang="en">flaws it flags</a><a class="act" href="#flaws" lang="fr">failles repérées</a>
+      <a class="act" href="#compared" lang="en">compared</a><a class="act" href="#compared" lang="fr">comparaison</a>
+      <a class="act" href="#who" lang="en">who it is for</a><a class="act" href="#who" lang="fr">pour qui</a>
+      <a class="act" href="#private" lang="en">privacy</a><a class="act" href="#private" lang="fr">confidentialité</a>
+      <a class="act" href="#limits" lang="en">limits</a><a class="act" href="#limits" lang="fr">limites</a>
+      <a class="act" href="#faq">faq</a>
+    </div>
+  </section>
+
+  <!-- HOW -->
+  <section class="wrap section" id="how">
+    <div class="tile t-red reveal">
+      <span class="name" lang="en">how it works</span><span class="name" lang="fr">fonctionnement</span>
+      <h2 lang="en">SSH, commands, drawings.</h2>
+      <h2 lang="fr">SSH, commandes, dessins.</h2>
+      <div class="steps" lang="en">
+        <div><span class="n">01</span><h3>connect</h3><p>With the SSH access you already have: a password or a key (OpenSSH, PEM, PuTTY). The server's
+          host key is checked, and refused if it ever changes.</p></div>
+        <div><span class="n">02</span><h3>read</h3><p>Ordinary commands: <code>ss</code>, <code>ufw</code>, <code>nginx -T</code>, <code>docker inspect</code>,
+          <code>systemctl</code>, <code>getent</code>. No agent, no package, no open port. Each command is listed as it is sent.</p></div>
+        <div><span class="n">03</span><h3>draw</h3><p>The answers are matched with each other: a port with its program, its firewall rule and its
+          container; an account with its keys, its groups and its sudo rules. What is wrong is flagged.</p></div>
+      </div>
+      <div class="steps" lang="fr">
+        <div><span class="n">01</span><h3>se connecter</h3><p>Avec l'accès SSH que vous avez déjà : un mot de passe ou une clé (OpenSSH, PEM, PuTTY). La
+          clé d'hôte du serveur est vérifiée, et refusée si elle change.</p></div>
+        <div><span class="n">02</span><h3>lire</h3><p>Des commandes ordinaires : <code>ss</code>, <code>ufw</code>, <code>nginx -T</code>,
+          <code>docker inspect</code>, <code>systemctl</code>, <code>getent</code>. Ni agent, ni paquet, ni port ouvert. Chaque
+          commande est affichée au moment où elle part.</p></div>
+        <div><span class="n">03</span><h3>dessiner</h3><p>Les réponses sont croisées : un port avec son programme, sa règle de pare-feu et son
+          conteneur ; un compte avec ses clés, ses groupes et ses règles sudo. Ce qui ne va pas est signalé.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- THE SCREENS -->
+  <section class="wrap section" id="screens">
+    <span class="prompt">~ $ <b>ls</b> screens/</span>
+    <h2 lang="en">The screens, one by one.</h2>
+    <h2 lang="fr">Les écrans, un par un.</h2>
+    <p class="muted" lang="en">The pictures come from a sample server with problems planted in it. Click one to see it full size.</p>
+    <p class="muted" lang="fr">Les images viennent d'un serveur d'exemple dans lequel des problèmes ont été placés. Cliquez pour
+      agrandir.</p>
+
+    <article class="screen t-red" id="port-map">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-port-map.png" data-caption-en="network · the port map" data-caption-fr="réseau · la carte des ports">
+        <div class="win-bar"><b>~/network</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img src="assets/kubo-port-map.png" width="1400" height="860" loading="lazy" alt="Kubo port map: listening ports sorted by reach, with kdevtmpfsi on port 4444 and MongoDB on port 27017 flagged as exposed"></div></div>
+      <div>
+        <span class="num">01 · network</span>
+        <h3 lang="en">the port map</h3><h3 lang="fr">la carte des ports</h3>
+        <p class="answer" lang="en">Which ports the internet really reaches. Every listening socket is matched with the firewall rules and with
+          what Docker publishes, then sorted: exposed, open, trusted, shielded, local. A port that listens is not the same as a port that is
+          reachable, and this is the difference the map shows.</p>
+        <p class="answer" lang="fr">Quels ports Internet atteint vraiment. Chaque socket en écoute est croisé avec les règles du pare-feu et ce
+          que Docker publie, puis rangé : exposé, ouvert, autorisé, protégé, local. Un port qui écoute n'est pas un port joignable, et c'est
+          cette différence que la carte montre.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>a database on a public address: MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, and others</li>
+          <li>a program named like known Linux malware: kinsing, kdevtmpfsi, xmrig</li>
+          <li>a port used by backdoors and attack tools: 4444, 1337, 31337, 6667</li>
+          <li class="w">a port Docker publishes past the firewall</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>une base de données sur une adresse publique : MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, et d'autres</li>
+          <li>un programme qui porte le nom d'un malware Linux connu : kinsing, kdevtmpfsi, xmrig</li>
+          <li>un port utilisé par les backdoors et les outils d'attaque : 4444, 1337, 31337, 6667</li>
+          <li class="w">un port que Docker publie en passant à côté du pare-feu</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>ss -tulpn</code><code>ufw status</code><code>nft list ruleset</code><code>firewall-cmd</code><code>docker inspect</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-cyan" id="connections">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-connections.png" data-caption-en="network · connections" data-caption-fr="réseau · connexions">
+        <div class="win-bar"><b>~/network/connections</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img src="assets/kubo-connections.png" width="1400" height="860" loading="lazy" alt="Kubo connections: addresses calling the server on each port, with their country, owner and ban status, and the calls the server makes"></div></div>
+      <div>
+        <span class="num">02 · network</span>
+        <h3 lang="en">connections</h3><h3 lang="fr">connexions</h3>
+        <p class="answer" lang="en">Who is connected right now, on which port, to which program, and what the server itself calls. Each
+          address carries its country and owner, and can be banned from the same line.</p>
+        <p class="answer" lang="fr">Qui est connecté en ce moment, sur quel port, à quel programme, et ce que le serveur appelle lui-même.
+          Chaque adresse porte son pays et son propriétaire, et se bannit depuis la même ligne.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li class="w">the same address calling again and again</li>
+          <li class="w">a program on the server calling an address you do not know</li>
+          <li>addresses already banned, marked as such</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li class="w">la même adresse qui revient sans arrêt</li>
+          <li class="w">un programme du serveur qui appelle une adresse inconnue</li>
+          <li>les adresses déjà bannies, marquées comme telles</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>ss -tunp</code><code>whois</code><code>fail2ban-client status</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-green" id="firewall">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-firewall.png" data-caption-en="network · the firewall" data-caption-fr="réseau · le pare-feu">
+        <div class="win-bar"><b>~/network/firewall</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img src="assets/kubo-firewall.png" width="1400" height="860" loading="lazy" alt="Kubo firewall: each UFW rule drawn against the program listening behind it"></div></div>
+      <div>
+        <span class="num">03 · network</span>
+        <h3 lang="en">the firewall</h3><h3 lang="fr">le pare-feu</h3>
+        <p class="answer" lang="en">Every rule drawn against the program that listens behind it, for UFW, firewalld, nftables and iptables.
+          Open, close or limit a port to one address. Kubo stops a change that would cut your own SSH session.</p>
+        <p class="answer" lang="fr">Chaque règle mise en face du programme qui écoute derrière, pour UFW, firewalld, nftables et iptables.
+          Ouvrir, fermer ou limiter un port à une adresse. Kubo bloque un changement qui couperait votre propre session SSH.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>a rule that lets a suspicious program through</li>
+          <li class="w">Docker publishing a port past the rules</li>
+          <li class="w">a firewall off, or unreadable without root: said as such, never counted as protection</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>une règle qui laisse passer un programme suspect</li>
+          <li class="w">Docker qui publie un port en passant à côté des règles</li>
+          <li class="w">un pare-feu éteint, ou illisible sans root : dit tel quel, jamais compté comme une protection</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>ufw status numbered</code><code>firewall-cmd</code><code>nft list ruleset</code><code>iptables</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-amber" id="nginx">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-nginx.png" data-caption-en="network · nginx" data-caption-fr="réseau · nginx">
+        <div class="win-bar"><b>~/network/nginx</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img src="assets/kubo-nginx.png" width="1400" height="860" loading="lazy" alt="Kubo Nginx route: domains, server block, locations, upstreams and programs, with a failing upstream named"></div></div>
+      <div>
+        <span class="num">04 · network</span>
+        <h3>nginx</h3>
+        <p class="answer" lang="en">The route of a request: domain, server block, certificate, location, upstream, then the program or folder
+          that answers. When a site does not answer, the step that breaks is named, with the HTTP code it causes. New sites are written from
+          a form, checked by <code>nginx -t</code> before anything is switched on.</p>
+        <p class="answer" lang="fr">Le trajet d'une requête : domaine, bloc server, certificat, location, upstream, puis le programme ou le
+          dossier qui répond. Quand un site ne répond pas, l'étape qui casse est nommée, avec le code HTTP qu'elle provoque. Les nouveaux
+          sites s'écrivent depuis un formulaire, vérifiés par <code>nginx -t</code> avant toute activation.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>an upstream where nothing listens, and the 502 it gives</li>
+          <li class="w">a certificate close to expiry</li>
+          <li class="w">a pool with servers out of service</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>un upstream où rien n'écoute, et le 502 qu'il renvoie</li>
+          <li class="w">un certificat proche de l'expiration</li>
+          <li class="w">un pool avec des serveurs hors service</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>nginx -T</code><code>ss -tlnp</code><code>openssl x509</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-violet" id="access">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-access.png" data-zoom-fr="assets/kubo-access-fr.png" data-caption-en="users · accounts and access" data-caption-fr="utilisateurs · comptes et accès">
+        <div class="win-bar"><b>~/users</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img lang="en" src="assets/kubo-access.png" width="1400" height="860" loading="lazy" alt="Kubo users screen: each account with its SSH keys, password, sign-ins and paths to root">
+        <img lang="fr" src="assets/kubo-access-fr.png" width="1400" height="860" loading="lazy" alt="Écran utilisateurs de Kubo : chaque compte avec ses clés SSH, son mot de passe, ses connexions et ses chemins vers root"></div></div>
+      <div>
+        <span class="num">05 · users</span>
+        <h3 lang="en">access and root</h3><h3 lang="fr">accès et root</h3>
+        <p class="answer" lang="en">Each account with its ways in, SSH keys and password, and its ways to root: sudo, but also the
+          <code>docker</code>, <code>lxd</code> and <code>disk</code> groups, which give root without asking sudo. Fourteen days of sign-ins
+          and the failed attempts sit beside them.</p>
+        <p class="answer" lang="fr">Chaque compte avec ses entrées, clés SSH et mot de passe, et ses chemins vers root : sudo, mais aussi les
+          groupes <code>docker</code>, <code>lxd</code> et <code>disk</code>, qui donnent root sans rien demander à sudo. Quatorze jours de
+          connexions et les tentatives échouées sont à côté.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>root reached with a password alone</li>
+          <li>root through a group, without sudo</li>
+          <li>an account without a password (read as root)</li>
+          <li class="w">SSH accepting passwords, and the accounts that sign in with nothing else</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>root atteint avec un simple mot de passe</li>
+          <li>root par un groupe, sans sudo</li>
+          <li>un compte sans mot de passe (lu en root)</li>
+          <li class="w">SSH qui accepte les mots de passe, et les comptes qui n'ont rien d'autre</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>getent passwd</code><code>getent group</code><code>getent shadow</code><code>sshd -T</code><code>authorized_keys</code><code>last</code><code>lastb</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-red" id="sudo">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-sudo.png" data-zoom-fr="assets/kubo-sudo-fr.png" data-caption-en="users · sudo rules" data-caption-fr="utilisateurs · règles sudo">
+        <div class="win-bar"><b>~/users/sudo</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img lang="en" src="assets/kubo-sudo.png" width="1400" height="860" loading="lazy" alt="Kubo sudo editor: the rule sudo vim /etc/nginx/nginx.conf marked as a root shell">
+        <img lang="fr" src="assets/kubo-sudo-fr.png" width="1400" height="860" loading="lazy" alt="Éditeur sudo de Kubo : la règle sudo vim /etc/nginx/nginx.conf marquée comme shell root"></div></div>
+      <div>
+        <span class="num">06 · users</span>
+        <h3>sudo</h3>
+        <p class="answer" lang="en">The rules of <code>/etc/sudoers</code> and <code>sudoers.d</code>, account by account, changed without
+          writing the syntax by hand. A rule like <code>sudo vim /etc/nginx/nginx.conf</code> looks narrow, but vim opens a shell, so the
+          account is root. Kubo knows about seventy programs that do this: editors, pagers, interpreters, <code>find</code>,
+          <code>tar</code>, <code>git</code>, <code>docker</code>.</p>
+        <p class="answer" lang="fr">Les règles de <code>/etc/sudoers</code> et <code>sudoers.d</code>, compte par compte, modifiées sans écrire
+          la syntaxe à la main. Une règle comme <code>sudo vim /etc/nginx/nginx.conf</code> paraît limitée, mais vim ouvre un shell : le
+          compte est root. Kubo connaît environ soixante-dix programmes de ce genre : éditeurs, pagers, interpréteurs, <code>find</code>,
+          <code>tar</code>, <code>git</code>, <code>docker</code>.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>a command that opens a root shell, on the rule itself</li>
+          <li>everything allowed without a password (NOPASSWD)</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>une commande qui ouvre un shell root, sur la règle même</li>
+          <li>tout permis sans mot de passe (NOPASSWD)</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>/etc/sudoers</code><code>/etc/sudoers.d/</code><code>visudo -c</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-green" id="health">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-health.png" data-zoom-fr="assets/kubo-health-fr.png" data-caption-en="health" data-caption-fr="santé">
+        <div class="win-bar"><b>~/health</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img lang="en" src="assets/kubo-health.png" width="1365" height="620" loading="lazy" alt="Kubo health board: disks, services, apps, tasks, sign-ins, exposure and updates, each with its fix">
+        <img lang="fr" src="assets/kubo-health-fr.png" width="1365" height="620" loading="lazy" alt="Tableau santé de Kubo : disques, services, apps, tâches, connexions, exposition et mises à jour, chacun avec sa correction"></div></div>
+      <div>
+        <span class="num">07 · health</span>
+        <h3 lang="en">health</h3><h3 lang="fr">santé</h3>
+        <p class="answer" lang="en">The first screen after connecting. One sentence for the state of the server, then one line per check
+          with what it measured, what it found and the button that fixes it, or the screen that does.</p>
+        <p class="answer" lang="fr">Le premier écran après la connexion. Une phrase pour l'état du serveur, puis une ligne par vérification
+          avec ce qu'elle a mesuré, ce qu'elle a trouvé et le bouton qui corrige, ou l'écran qui le fait.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>failed services, and services that will not come back after a reboot</li>
+          <li>security updates waiting, and a reboot the kernel needs</li>
+          <li class="w">a disk above 85 %, pm2 apps not saved, scheduled tasks that did not run</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>services en échec, et services qui ne reviendront pas après un redémarrage</li>
+          <li>mises à jour de sécurité en attente, et redémarrage demandé par le noyau</li>
+          <li class="w">un disque au-delà de 85 %, des apps pm2 non enregistrées, des tâches planifiées qui n'ont pas tourné</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>df</code><code>systemctl list-units</code><code>pm2 jlist</code><code>crontab -l</code><code>apt list --upgradable</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-cyan" id="docker">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-docker.png" data-zoom-fr="assets/kubo-docker-fr.png" data-caption-en="docker · networks" data-caption-fr="docker · réseaux">
+        <div class="win-bar"><b>~/docker</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img lang="en" src="assets/kubo-docker.png" width="1365" height="735" loading="lazy" alt="Kubo Docker networks: containers on each network, published ports, mounts and volumes">
+        <img lang="fr" src="assets/kubo-docker-fr.png" width="1365" height="735" loading="lazy" alt="Réseaux Docker dans Kubo : conteneurs par réseau, ports publiés, montages et volumes"></div></div>
+      <div>
+        <span class="num">08 · docker</span>
+        <h3>docker</h3>
+        <p class="answer" lang="en">Which container is on which network, what it publishes and to whom, what it mounts from the host.
+          Containers, images, volumes and Compose stacks, with logs and a shell inside each container.</p>
+        <p class="answer" lang="fr">Quel conteneur est sur quel réseau, ce qu'il publie et pour qui, ce qu'il monte depuis l'hôte.
+          Conteneurs, images, volumes et piles Compose, avec les logs et un shell dans chaque conteneur.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>a port published on every address</li>
+          <li class="w">containers restarting, unhealthy or stopped</li>
+          <li class="w">the default bridge, where containers find each other by address only</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>un port publié sur toutes les adresses</li>
+          <li class="w">des conteneurs qui redémarrent, en mauvaise santé ou arrêtés</li>
+          <li class="w">le bridge par défaut, où les conteneurs ne se trouvent que par adresse</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>docker ps</code><code>docker inspect</code><code>docker logs</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-green" id="services">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-services.png" data-zoom-fr="assets/kubo-services-fr.png" data-caption-en="services" data-caption-fr="services">
+        <div class="win-bar"><b>~/services</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img lang="en" src="assets/kubo-services.png" width="1365" height="735" loading="lazy" alt="Kubo systemd services sorted by trouble: failed, lost at reboot, should be up, running">
+        <img lang="fr" src="assets/kubo-services-fr.png" width="1365" height="735" loading="lazy" alt="Services systemd dans Kubo, triés par problème : en échec, perdus au redémarrage, devraient tourner, actifs"></div></div>
+      <div>
+        <span class="num">09 · services</span>
+        <h3>services</h3>
+        <p class="answer" lang="en">Running now and started at boot are two different things. A service can work today and be gone after the
+          next reboot. Kubo reads both and sorts every unit by it: failed, lost at reboot, should be up, running, at rest. Kubo refuses to
+          stop SSH or the network.</p>
+        <p class="answer" lang="fr">Actif maintenant et lancé au démarrage sont deux choses différentes. Un service peut marcher aujourd'hui et
+          disparaître au prochain redémarrage. Kubo lit les deux et range chaque unité en fonction : en échec, perdu au redémarrage, devrait
+          tourner, actif, au repos. Kubo refuse d'arrêter SSH ou le réseau.</p>
+        <span class="k" lang="en">flags</span><span class="k" lang="fr">signale</span>
+        <ul class="flags" lang="en">
+          <li>failed units, with their journal</li>
+          <li class="w">running but not enabled, enabled but stopped</li>
+        </ul>
+        <ul class="flags" lang="fr">
+          <li>les unités en échec, avec leur journal</li>
+          <li class="w">actif mais pas activé au démarrage, activé mais arrêté</li>
+        </ul>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>systemctl list-units</code><code>systemd-analyze blame</code><code>journalctl -u</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-amber" id="blocked">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-blocked.png" data-caption-en="network · blocked addresses" data-caption-fr="réseau · adresses bloquées">
+        <div class="win-bar"><b>~/network/blocked</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img src="assets/kubo-blocked.png" width="1400" height="860" loading="lazy" alt="Kubo blocked addresses: fail2ban bans and firewall blocks, one row per address"></div></div>
+      <div>
+        <span class="num">10 · network</span>
+        <h3 lang="en">blocked addresses</h3><h3 lang="fr">adresses bloquées</h3>
+        <p class="answer" lang="en">Every address fail2ban and the firewall shut out, one row each: how many times, since when, for how long,
+          and who owns it. The ones that keep coming back are first, because those are the ones trying.</p>
+        <p class="answer" lang="fr">Chaque adresse que fail2ban et le pare-feu ont refoulée, une ligne par adresse : combien de fois, depuis
+          quand, pour combien de temps, et à qui elle appartient. Celles qui reviennent passent en premier, ce sont elles qui insistent.</p>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>fail2ban-client status</code><code>ufw status</code><code>whois</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-violet" id="server">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-server.png" data-zoom-fr="assets/kubo-server-fr.png" data-caption-en="server" data-caption-fr="serveur">
+        <div class="win-bar"><b>~/server</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img lang="en" src="assets/kubo-server.png" width="1280" height="800" loading="lazy" alt="Kubo server screen: CPU, memory, disks, load and network, with the command log">
+        <img lang="fr" src="assets/kubo-server-fr.png" width="1280" height="800" loading="lazy" alt="Écran serveur de Kubo : CPU, mémoire, disques, charge et réseau, avec le journal des commandes"></div></div>
+      <div>
+        <span class="num">11 · server</span>
+        <h3 lang="en">the machine</h3><h3 lang="fr">la machine</h3>
+        <p class="answer" lang="en">System, kernel, CPU, memory, swap, disks, load and network, read every two seconds. The log beside it
+          lists each command Kubo sends, with its result and its time: nothing runs on your server without appearing there.</p>
+        <p class="answer" lang="fr">Système, noyau, CPU, mémoire, swap, disques, charge et réseau, lus toutes les deux secondes. Le journal
+          à côté liste chaque commande que Kubo envoie, avec son résultat et sa durée : rien ne tourne sur votre serveur sans y figurer.</p>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>/proc/stat</code><code>/proc/meminfo</code><code>df</code><code>/proc/net/dev</code></div>
+      </div>
+    </article>
+
+    <article class="screen t-violet" id="files">
+      <div class="shot"><div class="win" data-zoom="assets/kubo-files.png" data-caption-en="files" data-caption-fr="fichiers">
+        <div class="win-bar"><b>~/files</b><span>kubo</span><span class="ctl">_□×</span></div>
+        <img src="assets/kubo-files.png" width="1440" height="880" loading="lazy" alt="Kubo file manager: the server's folders as a tree"></div></div>
+      <div>
+        <span class="num">12 · files</span>
+        <h3 lang="en">files</h3><h3 lang="fr">fichiers</h3>
+        <p class="answer" lang="en">The whole filesystem as a tree. Edit a file, change permissions written in words, upload by drag and drop,
+          download. A Git repository, a Compose folder or a database is recognised and opens a short card in place.</p>
+        <p class="answer" lang="fr">Tout le système de fichiers en arbre. Modifier un fichier, changer des droits écrits en mots, envoyer par
+          glisser-déposer, télécharger. Un dépôt Git, un dossier Compose ou une base de données est reconnu et ouvre une fiche sur place.</p>
+        <span class="k" lang="en">reads</span><span class="k" lang="fr">lit</span>
+        <div class="reads"><code>find</code><code>stat</code><code>tar</code><code>git status</code></div>
+      </div>
+    </article>
+
+    <p class="small" lang="en">Also: apps (pm2, supervisor), tasks (cron and timers), packages (apt, simulated first), Redis, PostgreSQL and
+      MySQL, GitHub repositories on the server, Kubernetes, Proxmox and libvirt machines, logs, and a terminal that logs what it sends.</p>
+    <p class="small" lang="fr">Aussi : apps (pm2, supervisor), tâches (cron et timers), paquets (apt, simulés d'abord), Redis, PostgreSQL et
+      MySQL, dépôts GitHub du serveur, Kubernetes, machines Proxmox et libvirt, journaux, et un terminal qui note ce qu'il envoie.</p>
+  </section>
+
+  <!-- FLAWS -->
+  <section class="wrap section" id="flaws">
+    <span class="prompt">~ $ <b>kubo</b> --flags</span>
+    <h2 lang="en">Every flaw Kubo flags.</h2>
+    <h2 lang="fr">Toutes les failles que Kubo repère.</h2>
+    <p class="muted" lang="en" style="margin-bottom:34px">Read from the server, each one on the screen where it can be fixed. What needs root to be
+      read says "needs root" until you give it.</p>
+    <p class="muted" lang="fr" style="margin-bottom:34px">Lues sur le serveur, chacune sur l'écran où elle se corrige. Ce qui demande root pour
+      être lu affiche « demande root » tant que vous ne le donnez pas.</p>
+    <div class="flaws">
+      <div class="tile t-red reveal">
+        <span class="name" lang="en">exposure</span><span class="name" lang="fr">exposition</span>
+        <div lang="en">
+          <div class="flaw"><span class="lv a">alert</span><span><b>a database open to the internet</b><small>MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, Memcached, the Docker API</small></span></div>
+          <div class="flaw"><span class="lv a">alert</span><span><b>a known malware name listening</b><small>kinsing, kdevtmpfsi, xmrig and other miners seen on Linux servers</small></span></div>
+          <div class="flaw"><span class="lv a">alert</span><span><b>a backdoor port</b><small>4444, 1337, 31337, 12345, 6666, 6667: nothing ordinary waits there</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>Docker past the firewall</b><small>a published port the firewall rules never see</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>no firewall in front</b><small>off, absent, or unreadable without root</small></span></div>
+        </div>
+        <div lang="fr">
+          <div class="flaw"><span class="lv a">alerte</span><span><b>une base de données ouverte sur Internet</b><small>MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, Memcached, l'API Docker</small></span></div>
+          <div class="flaw"><span class="lv a">alerte</span><span><b>un nom de malware connu en écoute</b><small>kinsing, kdevtmpfsi, xmrig et d'autres mineurs vus sur des serveurs Linux</small></span></div>
+          <div class="flaw"><span class="lv a">alerte</span><span><b>un port de backdoor</b><small>4444, 1337, 31337, 12345, 6666, 6667 : rien d'ordinaire n'y attend</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>Docker à côté du pare-feu</b><small>un port publié que les règles du pare-feu ne voient pas</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>aucun pare-feu devant</b><small>éteint, absent, ou illisible sans root</small></span></div>
+        </div>
+      </div>
+      <div class="tile t-violet reveal">
+        <span class="name" lang="en">access</span><span class="name" lang="fr">accès</span>
+        <div lang="en">
+          <div class="flaw"><span class="lv a">alert</span><span><b>a sudo rule that opens a root shell</b><small>vim, less, python, find, tar, git, docker and about seventy more</small></span></div>
+          <div class="flaw"><span class="lv a">alert</span><span><b>root without a password</b><small>NOPASSWD on everything</small></span></div>
+          <div class="flaw"><span class="lv a">alert</span><span><b>an account with an empty password</b><small>read in /etc/shadow, as root</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>root through a group</b><small>docker, lxd or disk: root without sudo</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>passwords accepted over SSH</b><small>and the accounts that have no key</small></span></div>
+        </div>
+        <div lang="fr">
+          <div class="flaw"><span class="lv a">alerte</span><span><b>une règle sudo qui ouvre un shell root</b><small>vim, less, python, find, tar, git, docker et environ soixante-dix autres</small></span></div>
+          <div class="flaw"><span class="lv a">alerte</span><span><b>root sans mot de passe</b><small>NOPASSWD sur tout</small></span></div>
+          <div class="flaw"><span class="lv a">alerte</span><span><b>un compte au mot de passe vide</b><small>lu dans /etc/shadow, en root</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>root par un groupe</b><small>docker, lxd ou disk : root sans sudo</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>mots de passe acceptés en SSH</b><small>et les comptes qui n'ont pas de clé</small></span></div>
+        </div>
+      </div>
+      <div class="tile t-green reveal">
+        <span class="name" lang="en">running</span><span class="name" lang="fr">fonctionnement</span>
+        <div lang="en">
+          <div class="flaw"><span class="lv a">alert</span><span><b>failed services</b><small>with the journal lines that say why</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>lost at the next reboot</b><small>services running but not enabled, pm2 apps not saved</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>tasks that did not run</b><small>cron jobs and timers with missing or failed runs</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>a disk filling up</b><small>from 85 %, and red from 95 %</small></span></div>
+        </div>
+        <div lang="fr">
+          <div class="flaw"><span class="lv a">alerte</span><span><b>services en échec</b><small>avec les lignes du journal qui disent pourquoi</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>perdu au prochain redémarrage</b><small>services actifs mais pas activés, apps pm2 non enregistrées</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>tâches qui n'ont pas tourné</b><small>cron et timers avec des exécutions manquées ou échouées</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>un disque qui se remplit</b><small>dès 85 %, et en rouge à partir de 95 %</small></span></div>
+        </div>
+      </div>
+      <div class="tile t-amber reveal">
+        <span class="name" lang="en">upkeep</span><span class="name" lang="fr">entretien</span>
+        <div lang="en">
+          <div class="flaw"><span class="lv a">alert</span><span><b>security updates waiting</b><small>apt, listed before the rest</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>a reboot waiting</b><small>for the kernel or a core library</small></span></div>
+          <div class="flaw"><span class="lv w">warn</span><span><b>programs still running old code</b><small>updated on disk, not yet restarted</small></span></div>
+          <div class="flaw"><span class="lv a">alert</span><span><b>a site that does not answer</b><small>an upstream where nothing listens, an expired certificate</small></span></div>
+        </div>
+        <div lang="fr">
+          <div class="flaw"><span class="lv a">alerte</span><span><b>mises à jour de sécurité en attente</b><small>apt, listées avant le reste</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>un redémarrage en attente</b><small>pour le noyau ou une bibliothèque centrale</small></span></div>
+          <div class="flaw"><span class="lv w">attention</span><span><b>des programmes qui tournent sur l'ancien code</b><small>mis à jour sur le disque, pas encore relancés</small></span></div>
+          <div class="flaw"><span class="lv a">alerte</span><span><b>un site qui ne répond pas</b><small>un upstream où rien n'écoute, un certificat expiré</small></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMPARED -->
+  <section class="wrap section" id="compared">
+    <span class="prompt">~ $ <b>kubo</b> --compare</span>
+    <h2 lang="en">Kubo and the other tools.</h2>
+    <h2 lang="fr">Kubo et les autres outils.</h2>
+    <p class="muted" lang="en" style="margin-bottom:26px">Web panels run on the server. SSH clients give you a terminal. Kubo sits on your
+      computer and draws the server.</p>
+    <p class="muted" lang="fr" style="margin-bottom:26px">Les panneaux web tournent sur le serveur. Les clients SSH donnent un terminal. Kubo
+      reste sur votre ordinateur et dessine le serveur.</p>
+    <div class="scroll-x reveal">
+      <div class="grid-table" lang="en">
+        <span class="h"></span><span class="h us">kubo</span><span class="h">cockpit, webmin</span><span class="h">portainer</span><span class="h">putty, termius</span>
+        <span class="row">installed on the server</span><span class="us yes">nothing</span><span class="no">yes</span><span class="no">a container</span><span class="yes">nothing</span>
+        <span class="row">opens a port on the server</span><span class="us yes">no</span><span class="no">9090, 10000</span><span class="no">9443</span><span class="yes">no</span>
+        <span class="row">scope</span><span class="us">the whole server</span><span>the whole server</span><span>docker</span><span>a terminal</span>
+        <span class="row">ports, connections, root paths</span><span class="us yes">drawn</span><span>lists</span><span>containers only</span><span class="no">no</span>
+        <span class="row">flags malware names, sudo escapes</span><span class="us yes">yes</span><span class="no">no</span><span class="no">no</span><span class="no">no</span>
+        <span class="row">runs on</span><span class="us">windows, macos, linux</span><span>a browser</span><span>a browser</span><span>your computer</span>
+      </div>
+      <div class="grid-table" lang="fr">
+        <span class="h"></span><span class="h us">kubo</span><span class="h">cockpit, webmin</span><span class="h">portainer</span><span class="h">putty, termius</span>
+        <span class="row">installé sur le serveur</span><span class="us yes">rien</span><span class="no">oui</span><span class="no">un conteneur</span><span class="yes">rien</span>
+        <span class="row">ouvre un port sur le serveur</span><span class="us yes">non</span><span class="no">9090, 10000</span><span class="no">9443</span><span class="yes">non</span>
+        <span class="row">périmètre</span><span class="us">tout le serveur</span><span>tout le serveur</span><span>docker</span><span>un terminal</span>
+        <span class="row">ports, connexions, chemins vers root</span><span class="us yes">dessinés</span><span>listes</span><span>conteneurs seulement</span><span class="no">non</span>
+        <span class="row">repère malwares connus, évasions sudo</span><span class="us yes">oui</span><span class="no">non</span><span class="no">non</span><span class="no">non</span>
+        <span class="row">tourne sur</span><span class="us">windows, macos, linux</span><span>un navigateur</span><span>un navigateur</span><span>votre ordinateur</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- WHO -->
+  <section class="wrap section" id="who">
+    <span class="prompt">~ $ <b>whoami</b></span>
+    <h2 lang="en">Who it is for.</h2>
+    <h2 lang="fr">Pour qui.</h2>
+    <div class="who" style="margin-top:30px">
+      <div class="tile t-red reveal">
+        <span class="name" lang="en">your own server</span><span class="name" lang="fr">votre propre serveur</span>
+        <p lang="en">A VPS for a site, a bot, a game; a Raspberry Pi. You can type commands but do not want to break anything. Kubo shows
+          first, simulates changes, asks before acting, and refuses what would lock you out.</p>
+        <p lang="fr">Un VPS pour un site, un bot, un jeu ; un Raspberry Pi. Vous savez taper des commandes mais vous ne voulez rien casser.
+          Kubo montre d'abord, simule les changements, demande avant d'agir, et refuse ce qui vous enfermerait dehors.</p>
+      </div>
+      <div class="tile t-cyan reveal">
+        <span class="name" lang="en">developers</span><span class="name" lang="fr">développeurs</span>
+        <p lang="en">You deploy your own apps. Nginx sites, pm2 apps, systemd units, Compose stacks, cron jobs and the Git repositories on
+          the server, in one window, with the logs next to them.</p>
+        <p lang="fr">Vous déployez vos propres apps. Sites Nginx, apps pm2, unités systemd, piles Compose, tâches cron et dépôts Git du
+          serveur, dans une seule fenêtre, avec les logs à côté.</p>
+      </div>
+      <div class="tile t-green reveal">
+        <span class="name">devops, sysadmins</span>
+        <p lang="en">A server you do not know yet, read in a minute: what listens, what is exposed, who has root and how, what talks to what,
+          what will not survive a reboot. Every command Kubo runs is in the log.</p>
+        <p lang="fr">Un serveur que vous ne connaissez pas encore, lu en une minute : ce qui écoute, ce qui est exposé, qui a root et comment,
+          qui parle à qui, ce qui ne survivra pas au redémarrage. Chaque commande de Kubo est dans le journal.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRIVACY -->
+  <section class="wrap section" id="private">
+    <div class="tile t-green reveal">
+      <span class="name" lang="en">privacy</span><span class="name" lang="fr">confidentialité</span>
+      <h2 lang="en">Nothing on the server. Nothing in a cloud.</h2>
+      <h2 lang="fr">Rien sur le serveur. Rien dans un cloud.</h2>
+      <div class="log" lang="en">
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>no agent:</b> uninstalling Kubo leaves the server as it was</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>no account, no telemetry:</b> SSH to your server, and a GitHub release check you can turn off</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>saved servers, host keys, key list:</b> sealed with AES-256-GCM, under Windows DPAPI or this computer's id</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>session logs:</b> sealed with a key worked out from the server's machine id and your SSH key, never written anywhere</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>the log keeps commands,</b> never what they printed</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>root only when you ask,</b> and the window title says so while it is on</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>checkable:</b> the source is published, the jar is rebuilt from the tag, every file has its SHA-256</span></div>
+      </div>
+      <div class="log" lang="fr">
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>aucun agent :</b> désinstaller Kubo laisse le serveur tel qu'il était</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>ni compte, ni télémétrie :</b> SSH vers votre serveur, et une vérification de version sur GitHub que vous pouvez couper</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>serveurs enregistrés, clés d'hôte, liste des clés :</b> scellés en AES-256-GCM, sous DPAPI sur Windows ou l'identifiant de cet ordinateur</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>journaux de session :</b> scellés avec une clé tirée de l'identifiant machine du serveur et de votre clé SSH, jamais écrite nulle part</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>le journal garde les commandes,</b> jamais ce qu'elles ont affiché</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>root seulement quand vous le demandez,</b> et le titre de la fenêtre l'indique tant qu'il est actif</span></div>
+        <div class="ln"><span>[ <span class="ok">ok</span> ]</span><span><b>vérifiable :</b> le code source est publié, le jar se reconstruit depuis le tag, chaque fichier a son SHA-256</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIMITS -->
+  <section class="wrap section" id="limits">
+    <span class="prompt">~ $ <b>kubo</b> --limits</span>
+    <h2 lang="en">What Kubo does not do.</h2>
+    <h2 lang="fr">Ce que Kubo ne fait pas.</h2>
+    <ul class="flags" lang="en">
+      <li class="w">It is not an antivirus. It does not scan files; it shows what the server says about itself.</li>
+      <li class="w">Without root, some answers stay unknown: firewall rules, empty passwords, other users' processes. Kubo says "needs root" rather than guessing.</li>
+      <li class="w">Servers: mainstream Linux with SSH and the GNU tools. The packages screen needs apt. Not BSD, not Alpine without coreutils, not most routers or NAS.</li>
+      <li class="w">The Windows installer and the macOS packages are not signed yet.</li>
+    </ul>
+    <ul class="flags" lang="fr">
+      <li class="w">Ce n'est pas un antivirus. Kubo n'analyse pas les fichiers ; il montre ce que le serveur dit de lui-même.</li>
+      <li class="w">Sans root, certaines réponses restent inconnues : règles du pare-feu, mots de passe vides, processus des autres comptes. Kubo écrit « demande root » plutôt que de deviner.</li>
+      <li class="w">Serveurs : un Linux courant avec SSH et les outils GNU. L'écran paquets demande apt. Ni BSD, ni Alpine sans coreutils, ni la plupart des routeurs ou NAS.</li>
+      <li class="w">L'installeur Windows et les paquets macOS ne sont pas encore signés.</li>
+    </ul>
+  </section>
+
+  <!-- FAQ -->
+  <section class="wrap section" id="faq">
+    <span class="prompt">~ $ <b>kubo</b> --faq</span>
+    <h2>faq</h2>
+    <div lang="en">
+      <details><summary>Is Kubo free?</summary><p>Yes, on Windows, macOS and Linux. The source code is published so what this page says can be
+        checked; the licence is proprietary.</p></details>
+      <details><summary>Does Kubo install anything on the server?</summary><p>No. No agent, no web panel, no package, no open port. It
+        sends shell commands over SSH, the ones you could type yourself, and each one is in the log.</p></details>
+      <details><summary>Do I need root?</summary><p>No. Kubo reads what your account can read and marks the rest "needs root". The root
+        button asks for your sudo password once for the session, and forgets it when you leave root or disconnect.</p></details>
+      <details><summary>Can Kubo tell if my server is hacked?</summary><p>It shows the signs it can read: programs nobody installed, known
+        malware names, backdoor ports, exposed databases, unexpected connections, accounts without a password, sudo rules that give a root
+        shell. It does not scan files, so a clean screen is not a proof.</p></details>
+      <details><summary>Which servers does it work with?</summary><p>Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE,
+        with an SSH account. Firewalls: UFW, firewalld, nftables, iptables.</p></details>
+      <details><summary>Which languages?</summary><p>English and French, chosen on the connection screen.</p></details>
+      <details><summary>Is this the IPFS Kubo?</summary><p>No. This Kubo is a desktop app for Linux server management, made by Gemmie. It is
+        unrelated to the IPFS implementation also named Kubo.</p></details>
+    </div>
+    <div lang="fr">
+      <details><summary>Kubo est-il gratuit ?</summary><p>Oui, sur Windows, macOS et Linux. Le code source est publié pour que ce qui est écrit
+        ici puisse être vérifié ; la licence est propriétaire.</p></details>
+      <details><summary>Kubo installe-t-il quelque chose sur le serveur ?</summary><p>Non. Ni agent, ni panneau web, ni paquet, ni port ouvert.
+        Il envoie des commandes shell en SSH, celles que vous pourriez taper, et chacune est dans le journal.</p></details>
+      <details><summary>Faut-il être root ?</summary><p>Non. Kubo lit ce que votre compte peut lire et marque le reste « demande root ». Le bouton
+        root demande votre mot de passe sudo une fois pour la session, et l'oublie quand vous quittez root ou vous déconnectez.</p></details>
+      <details><summary>Kubo peut-il dire si mon serveur est piraté ?</summary><p>Il montre les signes qu'il peut lire : des programmes que
+        personne n'a installés, des noms de malwares connus, des ports de backdoor, des bases exposées, des connexions inattendues, des
+        comptes sans mot de passe, des règles sudo qui donnent un shell root. Il n'analyse pas les fichiers : un écran sans alerte n'est pas
+        une preuve.</p></details>
+      <details><summary>Avec quels serveurs ?</summary><p>Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, avec un
+        compte SSH. Pare-feu : UFW, firewalld, nftables, iptables.</p></details>
+      <details><summary>Quelles langues ?</summary><p>Français et anglais, au choix sur l'écran de connexion.</p></details>
+      <details><summary>Est-ce le Kubo d'IPFS ?</summary><p>Non. Ce Kubo est une application de bureau pour gérer des serveurs Linux, faite par
+        Gemmie. Il n'a aucun lien avec l'implémentation IPFS qui porte le même nom.</p></details>
+    </div>
+
+    <div class="end">
+      <a class="btn" href="./#download" lang="en">download kubo</a>
+      <a class="btn" href="./#download" lang="fr">télécharger kubo</a>
+      <a class="act" href="./" lang="en">back to the home page</a>
+      <a class="act" href="./" lang="fr">retour à l'accueil</a>
+      <a class="act" href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener" lang="en">source code</a>
+      <a class="act" href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener" lang="fr">code source</a>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span><b style="color:var(--ink)">Kubo<span class="cursor" style="color:var(--red)">_</span></b>
+      <span lang="en">a Gemmie product. © 2026 Gemmie</span><span lang="fr">un produit Gemmie. © 2026 Gemmie</span></span>
+    <span lang="en">Pictures rendered by Kubo from a sample server.</span>
+    <span lang="fr">Images rendues par Kubo à partir d'un serveur d'exemple.</span>
+  </div>
+</footer>
+
+<div class="zoom" id="zoom" hidden role="dialog" aria-modal="true">
+  <img id="zoom-img" alt="">
+  <p id="zoom-caption"></p>
+</div>
+
+<script>
+var TITLES = { en: "How Kubo works · Visual Linux server management over SSH", fr: "Comment fonctionne Kubo · votre serveur Linux en SSH, dessiné" };
+function retitle(){ document.title = document.documentElement.getAttribute('data-lang') === 'fr' ? TITLES.fr : TITLES.en; }
+retitle();
+document.querySelectorAll('[data-lang-switch]').forEach(function(button){
+  button.addEventListener('click', function(){
+    var next = document.documentElement.getAttribute('data-lang') === 'fr' ? 'en' : 'fr';
+    document.documentElement.setAttribute('data-lang', next);
+    document.documentElement.lang = next;
+    retitle();
+    try { localStorage.setItem('kubo-lang', next); } catch(e){}
+  });
+});
+
+/* A picture, full size. */
+(function(){
+  var zoom = document.getElementById('zoom'), img = document.getElementById('zoom-img');
+  var caption = document.getElementById('zoom-caption');
+  document.addEventListener('click', function(event){
+    var source = event.target.closest ? event.target.closest('[data-zoom]') : null;
+    if (!source) return;
+    var french = document.documentElement.getAttribute('data-lang') === 'fr';
+    img.src = (french && source.getAttribute('data-zoom-fr')) || source.getAttribute('data-zoom');
+    caption.textContent = source.getAttribute(french ? 'data-caption-fr' : 'data-caption-en') || '';
+    var shown = source.querySelector('img:not([lang]), img[lang="' + (french ? 'fr' : 'en') + '"]');
+    img.alt = shown ? shown.alt : '';
+    zoom.hidden = false;
+  });
+  zoom.addEventListener('click', function(){ zoom.hidden = true; });
+  document.addEventListener('keydown', function(event){ if (event.key === 'Escape') zoom.hidden = true; });
+})();
+
+/* Frames come in as they are reached. */
+(function(){
+  var tiles = document.querySelectorAll('.reveal');
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!('IntersectionObserver' in window) || calm) { tiles.forEach(function(t){ t.classList.add('in'); }); return; }
+  var seen = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){ if (e.isIntersecting) { e.target.classList.add('in'); seen.unobserve(e.target); } });
+  }, { rootMargin: '0px 0px -10% 0px' });
+  tiles.forEach(function(t){ seen.observe(t); });
+})();
+</script>
+</body>
+</html>

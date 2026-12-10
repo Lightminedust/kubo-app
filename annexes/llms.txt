@@ -1,0 +1,52 @@
+# Kubo
+
+> Kubo connects to your server over SSH, runs the commands an administrator would type, and draws the answers: open ports, firewall, Docker, nginx, files, scripts, cron, who can become root. Nothing is installed on the server and nothing is sent to a cloud. Free desktop app for Windows, macOS and Linux, in English and French. Made by Gemmie, a digital architecture studio run by one developer in Kigali.
+
+Kubo is not the IPFS implementation of the same name.
+
+- Version: 1.8.0
+- Platforms: Windows 10 and 11 (installer, portable zip), macOS (Apple Silicon, Intel), Linux (.deb, .rpm, .tar.gz)
+- Servers: Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, over SSH
+- Price: free, no account; source published, proprietary licence
+- Contact: nellawassi@gmail.com; studio: https://gemmi-e.com/contact
+
+## Pages
+
+- [Home](https://kubo.gemmi-e.com/): what Kubo is, the latest update, every screen, privacy, download, questions
+- [Library](https://kubo.gemmi-e.com/learn.html): how Kubo reads a server, what it keeps and how it is sealed, root and safety, every screen, every flaw it flags, limits
+- [What's new](https://kubo.gemmi-e.com/news.html): every version, newest first
+- [Version française](https://kubo.gemmi-e.com/fr/): the same site in French
+- [Download](https://github.com/Lightminedust/Kubo/releases/latest): every package with its SHA-256
+
+## Screens
+
+- network: What the internet really reaches: each port with its program, its rule, its container. With: ss, ufw, firewalld, nftables, iptables, fail2ban.
+- health: One sentence for the server, then one line per check, with its fix. With: systemd, pm2, cron, apt, df.
+- nginx: The route of a request, from the domain to the program that answers. With: nginx, TLS, openssl, PHP-FPM, upstream.
+- access and root: Who can sign in, and every way to root, through sudo or around it. With: OpenSSH, sudo, sudoers.d, groups, last.
+- keys and tokens: Every key and token on the server: who holds it, who else can read it, what it opens. With: SSH keys, .env, git credentials, gh, certificates.
+- docker: Each container on its network: what it publishes, to whom, what it mounts. With: Docker, Compose, networks, volumes.
+- services: Running now and started at boot: two different things, side by side. With: systemd, journalctl, cgroups.
+- apps: pm2 and supervisor: each app with its port, its workers, its restarts and its logs. With: pm2, supervisor, Node.js.
+- tasks: Cron jobs and systemd timers on one timeline, with missed and failed runs. With: cron, /etc/cron.d, systemd timers.
+- packages: apt, security first. Every change simulated before it is made. With: apt, dpkg, apt-mark.
+- scripts: A .sh is read before it runs: its steps, what it touches, what could go wrong. With: bash, sh, shellcheck, cron.
+- files: The whole filesystem as a tree. Archives open like folders. With: tar, zip, zstd, git, compose.
+- github: Repositories on the server: what to pull, branches, a commit graph. With: git, GitHub, gh, deploy keys.
+- redis: Keys by type, memory, slow queries, a live monitor. Never KEYS *. With: Redis, redis-cli, SCAN, SLOWLOG.
+- databases: PostgreSQL, MySQL, MariaDB: sizes, who is connected, the slowest queries. With: PostgreSQL, MySQL, MariaDB.
+- servers: Every server of the session on one network: links, WireGuard bridges, who enters where. With: SSH, WireGuard, ed25519.
+- machines: Proxmox and libvirt machines, and Kubernetes clusters, with what each one uses. With: Proxmox, libvirt, LXC, Kubernetes, kubectl.
+- logs: Every session and every command Kubo sent, sealed on your computer. With: AES-256-GCM, JSON.
+- terminal: A shell that logs what it sends and answers what a command asks. With: bash, sudo, vim, htop, journalctl.
+
+## Gemmie
+
+- [Studio](https://gemmi-e.com/contact): web and mobile apps, e-commerce, APIs, Linux servers, AI integration, technical audits
+- [Reddit](https://www.reddit.com/r/Gemmie/)
+- [YouTube](https://www.youtube.com/@gemmie_a)
+- [GitHub](https://github.com/Lightminedust/Kubo)
+
+## Optional
+
+- [Full text](https://kubo.gemmi-e.com/llms-full.txt): the library and every release note, in one file

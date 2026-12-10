@@ -344,13 +344,7 @@ final class ConnectionsMap extends Flow {
         gc.strokeLine(x, endY, x + 5, endY - 2 + head * 2);
         gc.strokeLine(x, endY, x + 5, endY + 2 + head * 2);
         int count = Math.min(4, Math.max(1, local.count()));
-        for (int i = 0; i < count; i++) {
-            double k = ((t * 0.4 + i / (double) count + index * 0.3) % 1 + 1) % 1;
-            double u = 1 - k;
-            double px = u * u * u * x + 3 * u * u * k * bulge + 3 * u * k * k * bulge + k * k * k * x;
-            double py = u * u * u * startY + 3 * u * u * k * startY + 3 * u * k * k * endY + k * k * k * endY;
-            traveller(gc, px, py, colour);
-        }
+        light(gc, Strand.cubic(x, startY, bulge, startY, bulge, endY, x, endY), colour, count, t, index * 0.3);
         String words = ":" + local.port();
         double middle = (startY + endY) / 2;
         gc.setFill(WELL);
@@ -372,17 +366,8 @@ final class ConnectionsMap extends Flow {
     private static void dots(GraphicsContext gc, double x1, double y1, double x2, double y2, int count, Color colour,
                              double t, double offset) {
         int shown = Math.min(4, Math.max(1, count));
-        double length = Math.hypot(x2 - x1, y2 - y1) + 1;
         double cx = (x1 + x2) / 2;
-        for (int i = 0; i < shown; i++) {
-            double k = ((t * SPEED / length + offset + i / (double) shown) % 1 + 1) % 1;
-            double u = 1 - k;
-            double x = u * u * u * x1 + 3 * u * u * k * cx + 3 * u * k * k * cx + k * k * k * x2;
-            double y = u * u * u * y1 + 3 * u * u * k * y1 + 3 * u * k * k * y2 + k * k * k * y2;
-            gc.setGlobalAlpha(Math.min(1, Math.min(k, 1 - k) * 8));
-            traveller(gc, x, y, colour);
-        }
-        gc.setGlobalAlpha(1);
+        light(gc, Strand.cubic(x1, y1, cx, y1, cx, y2, x2, y2), colour, shown, t * SPEED / LIGHT_SPEED, offset);
     }
 
     /** Red off the internet, cyan from this server, violet from a container. */

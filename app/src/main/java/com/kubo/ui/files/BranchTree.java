@@ -37,7 +37,12 @@ final class BranchTree {
 
     // World units: one row per entry, one gap per depth level.
     static final double ROW = 24;
-    static final double COLUMN_GAP = 330;
+    static final double COLUMN_GAP = 480;
+    /**
+     * How far right of its spine a column's rows reach, names and weights included: an opened folder's cable leaves
+     * from there, so no fibre ever crosses a name.
+     */
+    static final double LANE = 214;
     static final double LABEL_MIN_FONT = 6;
     // "Fit" frames at most this many rows around each opened folder.
     static final int FIT_ROWS = 40;
@@ -66,6 +71,10 @@ final class BranchTree {
         Map<String, Double> previousY = Map.of();
         double transitionStart = -1;
         double top;
+        /** For a column showing an archive or a folder inside one: what kind of archive, "tar.gz"; null otherwise. */
+        String tag;
+        /** While an archive is listed: its entries read so far, or -1. */
+        int counted = -1;
 
         Column(RemoteEntry directory) {
             this.directory = directory;
@@ -92,6 +101,8 @@ final class BranchTree {
     private final List<Column> columns = new ArrayList<>();
     private boolean showFiles = true;
     private boolean showHidden;
+    /** Files the tree opens like folders: archives. */
+    private java.util.function.Predicate<RemoteEntry> opensLikeFolder = entry -> false;
     private String homePath;
     private List<String> pendingChain = List.of();
 
@@ -139,13 +150,27 @@ final class BranchTree {
         return homePath;
     }
 
+    void setOpensLikeFolder(java.util.function.Predicate<RemoteEntry> opensLikeFolder) {
+        this.opensLikeFolder = Objects.requireNonNull(opensLikeFolder, "opensLikeFolder");
+    }
+
+    /** True for what opens into a column: a folder, or a file opened like one. */
+    boolean opens(RemoteEntry entry) {
+        return entry.isDirectory() || opensLikeFolder.test(entry);
+    }
+
+    /** True for a file opened like a folder. */
+    boolean opensLikeFolder(RemoteEntry entry) {
+        return !entry.isDirectory() && opensLikeFolder.test(entry);
+    }
+
     /**
      * Adds a loading column for a folder of column {@code column}, closing anything opened after it.
      *
      * @return false when it is not a folder or already open
      */
     boolean open(int column, RemoteEntry entry) {
-        if (!entry.isDirectory()) {
+        if (!opens(entry)) {
             return false;
         }
         Column source = columns.get(column);
@@ -200,6 +225,42 @@ final class BranchTree {
         while (columns.size() > column + 1) {
             columns.remove(columns.size() - 1);
         }
+    }
+
+    /**
+     * Marks every open column as being read again, as when root comes on and what was denied may now be readable.
+     *
+     * @return their folders, to read
+     */
+    List<RemoteEntry> markAllRefreshing() {
+        List<RemoteEntry> folders = new ArrayList<>();
+        for (int k = 1; k < columns.size(); k++) {
+            Column column = columns.get(k);
+            if (!column.loading && !column.refreshing) {
+                column.refreshing = true;
+                column.loadingStart = clock;
+                folders.add(column.directory);
+            }
+        }
+        return folders;
+    }
+
+    /**
+     * Marks the open columns inside a path as being read again, outermost first.
+     *
+     * @return their folders, to read
+     */
+    List<RemoteEntry> markRefreshingInside(String path) {
+        List<RemoteEntry> folders = new ArrayList<>();
+        for (int k = 1; k < columns.size(); k++) {
+            Column column = columns.get(k);
+            if (column.directory.path().startsWith(path + "/") && !column.loading && !column.refreshing) {
+                column.refreshing = true;
+                column.loadingStart = clock;
+                folders.add(column.directory);
+            }
+        }
+        return folders;
     }
 
     /**
@@ -358,7 +419,8 @@ final class BranchTree {
         // Folders stay above files whatever the order.
         Comparator<RemoteEntry> foldersFirst = Comparator.comparing((RemoteEntry entry) -> !entry.isDirectory());
         return column.entries.stream()
-                .filter(entry -> showFiles || entry.isDirectory())
+                // An archive opens like a folder: it stays when only folders are shown.
+                .filter(entry -> showFiles || opens(entry))
                 .filter(entry -> showHidden || !entry.isHidden())
                 .sorted(foldersFirst.thenComparing(order))
                 .toList();
@@ -466,12 +528,12 @@ final class BranchTree {
         for (int k = columns.size() - 1; k >= 0; k--) {
             Column column = columns.get(k);
             double x = columnX(k);
-            if (worldX < x - ROW * 0.8 || worldX > x + COLUMN_GAP - 50 || column.visible.isEmpty()) {
+            if (worldX < x - ROW * 0.8 || worldX > x + LANE || column.visible.isEmpty()) {
                 continue;
             }
             int index = (int) Math.round((worldY - column.top) / ROW);
             if (index >= 0 && index < column.visible.size() && Math.abs(worldY - nodeY(column, index)) <= ROW / 2
-                    && worldX <= x + rowReach(column.visible.get(index), zoom)) {
+                    && worldX <= x + rowReach(zoom)) {
                 return new Hit(column.visible.get(index), k);
             }
         }
@@ -479,26 +541,16 @@ final class BranchTree {
     }
 
     /**
-     * How far right of its node an entry can be clicked: the dot and its name, so the space beyond stays free.
+     * How far right of its mark an entry can be clicked: its whole row up to the end of the lane, or only its mark
+     * when zoomed too far out for names.
      */
-    static double rowReach(RemoteEntry entry, double zoom) {
-        double row = ROW * zoom;
-        double fontSize = Math.min(11, row * 0.5);
-        if (fontSize < LABEL_MIN_FONT) {
-            return ROW;
-        }
-        double maxRadius = Math.max(1.2, row * 0.42);
-        int maxCharacters = Math.max(6, (int) ((COLUMN_GAP * zoom - 60) / (fontSize * 0.55)));
-        double width = Math.min(maxRadius, 10) + 7 + Math.min(entry.name().length(), maxCharacters) * fontSize * 0.54;
-        if (entry.isDirectory() && entry.childCount() > 0) {
-            width += String.valueOf(entry.childCount()).length() * fontSize * 0.5 + 6;
-        }
-        return Math.max(ROW, (width + 12) / zoom);
+    static double rowReach(double zoom) {
+        return Math.min(11, ROW * zoom * 0.5) < LABEL_MIN_FONT ? ROW : LANE;
     }
 
     /**
-     * The folder whose branch lies under a world point: the fibers leading to a column and its dots belong to that
-     * column's folder, and everything right of the last column belongs to the last folder.
+     * The folder whose branch lies under a world point: the cable and the fibres leading to a column and its rows
+     * belong to that column's folder, and everything right of the last column belongs to the last folder.
      *
      * @return the column index, or -1
      */
@@ -507,7 +559,7 @@ final class BranchTree {
             return -1;
         }
         layout();
-        int k = Math.min(columns.size() - 1, (int) Math.ceil((worldX - ROW) / COLUMN_GAP));
+        int k = Math.min(columns.size() - 1, (int) Math.ceil((worldX - (LANE - 10)) / COLUMN_GAP));
         if (k < 1) {
             return -1;
         }
@@ -531,7 +583,7 @@ final class BranchTree {
     double[] fitBounds() {
         layout();
         double minX = -60;
-        double maxX = columnX(columns.size() - 1) + COLUMN_GAP * 0.8;
+        double maxX = columnX(columns.size() - 1) + LANE + 30;
         double minY = Double.MAX_VALUE;
         double maxY = -Double.MAX_VALUE;
         for (Column column : columns) {

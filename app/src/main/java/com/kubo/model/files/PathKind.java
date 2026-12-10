@@ -1,5 +1,7 @@
 package com.kubo.model.files;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.List;
 import java.util.Locale;
 
@@ -55,6 +57,42 @@ public enum PathKind {
     /** What it is called on a button: CHOOSE THIS CERTIFICATE. */
     public String label() {
         return label;
+    }
+
+    /** What it is, in the reader's words: "folder", "certificat". */
+    public String word() {
+        return switch (this) {
+            case FOLDER -> t("folder");
+            case CERTIFICATE -> t("certificate");
+            case PRIVATE_KEY -> t("private key");
+            case SOCKET -> t("socket");
+            case SCRIPT -> t("script");
+            case PROGRAM -> t("program");
+        };
+    }
+
+    /** The picker's button while nothing that fits is picked. */
+    public String pickWords() {
+        return switch (this) {
+            case FOLDER -> t("pick a folder");
+            case CERTIFICATE -> t("pick a certificate");
+            case PRIVATE_KEY -> t("pick a private key");
+            case SOCKET -> t("pick a socket");
+            case SCRIPT -> t("pick a script");
+            case PROGRAM -> t("pick a program");
+        };
+    }
+
+    /** Said of an entry that is something else. */
+    public String notWords() {
+        return switch (this) {
+            case FOLDER -> t("not a folder");
+            case CERTIFICATE -> t("not a certificate");
+            case PRIVATE_KEY -> t("not a private key");
+            case SOCKET -> t("not a socket");
+            case SCRIPT -> t("not a script");
+            case PROGRAM -> t("not a program");
+        };
     }
 
     /** Where a picker opens when the field says nothing yet. */
@@ -157,10 +195,10 @@ public enum PathKind {
         String what = armour == null ? "" : armour.strip().replace("-----BEGIN ", "").replace("-----", "")
                 .toLowerCase(Locale.ROOT);
         return switch (verdict) {
-            case FITS -> "its first line says " + what;
-            case WRONG -> "its first line says " + what + ", not a " + label.toLowerCase(Locale.ROOT);
-            case LOCKED -> "locked by a passphrase";
-            case UNKNOWN -> "unreadable";
+            case FITS -> t("its first line says {0}", what);
+            case WRONG -> t("its first line says {0}", what) + ", " + notWords();
+            case LOCKED -> t("locked by a passphrase");
+            case UNKNOWN -> t("unreadable");
         };
     }
 
@@ -176,13 +214,13 @@ public enum PathKind {
         if (this == CERTIFICATE) {
             switch (name) {
                 case "fullchain.pem" -> {
-                    return "the one Nginx wants";
+                    return t("the one Nginx wants");
                 }
                 case "cert.pem" -> {
-                    return "missing the intermediates";
+                    return t("missing the intermediates");
                 }
                 case "chain.pem" -> {
-                    return "the intermediates only";
+                    return t("the intermediates only");
                 }
                 default -> {
                     // Said below when the name says nothing either way.
@@ -190,7 +228,7 @@ public enum PathKind {
             }
         }
         return name.endsWith(".pem") && !saysKey(name) && !saysCertificate(name)
-                ? "the name does not say which" : "";
+                ? t("the name does not say which") : "";
     }
 
     /**

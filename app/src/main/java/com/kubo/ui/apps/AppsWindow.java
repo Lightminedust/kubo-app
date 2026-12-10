@@ -23,8 +23,8 @@ import javafx.stage.Stage;
  */
 public final class AppsWindow {
 
-    /** The one apps window of the session, so every screen that opens it opens the same one. */
-    private static AppsWindow shared;
+    /** One window per server, so every screen that opens it for that server opens the same one. */
+    private static final java.util.Map<SshConnection, AppsWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
     private final SshConnection connection;
@@ -42,21 +42,23 @@ public final class AppsWindow {
      */
     public static void open(SshConnection connection, CommandService commands, RootSession rootSession,
                             String app) {
-        if (shared == null || !shared.isShowing() || shared.connection != connection) {
+        AppsWindow shared = SHARED.get(connection);
+        if (shared == null || !shared.isShowing()) {
             if (shared != null) {
                 shared.close();
             }
             shared = new AppsWindow(connection, commands, rootSession);
+            SHARED.put(connection, shared);
         }
         shared.prefer(app);
         shared.show();
     }
 
-    /** Closes the session's apps window, when the server is left. */
-    public static void closeShared() {
+    /** Closes this server's apps window, when the server is left. */
+    public static void closeShared(SshConnection connection) {
+        AppsWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
-            shared = null;
         }
     }
 
@@ -74,6 +76,7 @@ public final class AppsWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — apps — " + connection.target());
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "apps");
         stage.setMinWidth(Math.min(1000, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         KuboWindow.maximize(stage);

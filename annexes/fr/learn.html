@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="fr" data-version="1.8.0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bibliothèque de Kubo : comment il lit un serveur, ce qu&#x27;il garde, chaque écran</title>
+<meta name="description" content="Comment Kubo lit un serveur Linux en SSH, comment vos données sont scellées, les règles qu&#x27;il respecte avec root, chaque écran et chaque faille qu&#x27;il repère.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://kubo.gemmi-e.com/fr/learn.html">
+<link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/learn.html">
+<link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/learn.html">
+<link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/learn.html">
+<meta name="theme-color" content="#08080d">
+<meta name="color-scheme" content="dark">
+<meta name="author" content="Gemmie">
+<meta name="application-name" content="Kubo">
+<meta name="keywords" content="interface serveur linux, client ssh, administration serveur, vps, ports ouverts, pare-feu, ufw, docker, nginx, fail2ban, sudo, cron, systemd, alternative à cockpit, alternative à webmin">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kubo">
+<meta property="og:title" content="Bibliothèque de Kubo : comment il lit un serveur, ce qu&#x27;il garde, chaque écran">
+<meta property="og:description" content="Comment Kubo lit un serveur Linux en SSH, comment vos données sont scellées, les règles qu&#x27;il respecte avec root, chaque écran et chaque faille qu&#x27;il repère.">
+<meta property="og:url" content="https://kubo.gemmi-e.com/fr/learn.html">
+<meta property="og:image" content="https://kubo.gemmi-e.com/assets/social-fr.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kubo : votre serveur Linux, dessiné">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bibliothèque de Kubo : comment il lit un serveur, ce qu&#x27;il garde, chaque écran">
+<meta name="twitter:description" content="Comment Kubo lit un serveur Linux en SSH, comment vos données sont scellées, les règles qu&#x27;il respecte avec root, chaque écran et chaque faille qu&#x27;il repère.">
+<meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social-fr.png">
+<meta name="twitter:image:alt" content="Kubo : votre serveur Linux, dessiné">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/icons/favicon-16x16.png">
+<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="application/atom+xml" title="Kubo" href="/fr/feed.xml">
+<link rel="stylesheet" href="/assets/site.css?v=5fc5cb9fba">
+<script>(function(){var h=document.documentElement.lang,a={"en": "/learn.html", "fr": "/fr/learn.html"},q=/[?&]lang=(en|fr)\b/.exec(location.search),w=q&&q[1],s=null,k=1;try{s=localStorage.getItem('kubo-lang');if(w)localStorage.setItem('kubo-lang',w);}catch(e){k=0;}if(!w&&k)w=s||(h==='en'&&/^fr\b/i.test(navigator.language||'')?'fr':null);if(w&&w!==h)location.replace(a[w]+location.hash);})();</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://kubo.gemmi-e.com/#gemmie",
+   "name": "Gemmie",
+   "alternateName": "GEMMIE/",
+   "url": "https://gemmi-e.com/contact",
+   "email": "nellawassi@gmail.com",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://kubo.gemmi-e.com/assets/gemmie.png",
+    "width": 512,
+    "height": 512
+   },
+   "description": "Studio d'architecture numérique : apps web et mobiles, e-commerce, API, serveurs Linux, intégration d'IA, audits techniques.",
+   "founder": {
+    "@type": "Person",
+    "name": "Awassi Nell Damas"
+   },
+   "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Kigali",
+    "addressCountry": "RW"
+   },
+   "sameAs": [
+    "https://www.reddit.com/r/Gemmie/",
+    "https://www.youtube.com/@gemmie_a",
+    "https://github.com/Lightminedust"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://kubo.gemmi-e.com/#website",
+   "url": "https://kubo.gemmi-e.com/",
+   "name": "Kubo",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "publisher": {
+    "@id": "https://kubo.gemmi-e.com/#gemmie"
+   }
+  },
+  {
+   "@type": "TechArticle",
+   "@id": "https://kubo.gemmi-e.com/fr/learn.html#article",
+   "headline": "Bibliothèque de Kubo : comment il lit un serveur, ce qu'il garde, chaque écran",
+   "description": "Comment Kubo lit un serveur Linux en SSH, comment vos données sont scellées, les règles qu'il respecte avec root, chaque écran et chaque faille qu'il repère.",
+   "inLanguage": "fr",
+   "url": "https://kubo.gemmi-e.com/fr/learn.html",
+   "image": "https://kubo.gemmi-e.com/assets/shots/fr/scope-full.webp",
+   "dateModified": "2026-12-10",
+   "author": {
+    "@id": "https://kubo.gemmi-e.com/#gemmie"
+   },
+   "publisher": {
+    "@id": "https://kubo.gemmi-e.com/#gemmie"
+   },
+   "about": {
+    "@id": "https://kubo.gemmi-e.com/#kubo"
+   },
+   "isPartOf": {
+    "@id": "https://kubo.gemmi-e.com/#website"
+   }
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://kubo.gemmi-e.com/fr/learn.html#questions",
+   "inLanguage": "fr",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "Kubo est-il gratuit ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Oui, sur Windows, macOS et Linux. Le code source est publié pour que ce qui est écrit ici puisse être vérifié ; la licence est propriétaire."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Kubo installe-t-il quelque chose sur le serveur ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Non. Ni agent, ni panneau web, ni paquet, ni port ouvert. Il envoie des commandes shell en SSH, celles que vous pourriez taper, et chacune est dans le journal."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Faut-il être root ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Non. Kubo lit ce que votre compte peut lire et marque le reste demande root. Le bouton root demande votre mot de passe sudo une fois pour la session, et l'oublie quand vous quittez root ou vous déconnectez."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Kubo peut-il dire si mon serveur est piraté ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Il montre les signes qu'il peut lire : des programmes que personne n'a installés, des noms de malwares connus, des ports de backdoor, des bases exposées, des connexions inattendues, des comptes sans mot de passe, des règles sudo qui donnent un shell root. Il n'analyse pas les fichiers : un écran sans alerte n'est pas une preuve."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Avec quels serveurs ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, avec un compte SSH. Pare-feu : UFW, firewalld, nftables, iptables."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Quelles langues ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Français et anglais, au choix dans la tuile « à propos » de l'écran de connexion."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Est-ce le Kubo d'IPFS ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Non. Ce Kubo est une application de bureau pour les serveurs Linux, faite par Gemmie. Il n'a aucun lien avec l'implémentation IPFS qui porte le même nom."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Kubo est-il un panneau web comme Cockpit ou Webmin ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Non. Cockpit et Webmin s'installent sur le serveur et y servent une page web. Kubo est une application de bureau sur votre ordinateur : il n'ouvre aucun port et ne laisse rien sur le serveur."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Fonctionne-t-il avec un VPS ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Oui : n'importe quel VPS ou serveur dédié sous un Linux courant avec SSH, chez n'importe quel hébergeur. Kubo a besoin de l'adresse, d'un compte, et de son mot de passe ou de sa clé."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Où signaler un bug, ou proposer une idée ?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Sur GitHub, ou par mail à nellawassi@gmail.com. Chaque message est lu."
+     }
+    }
+   ]
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Kubo",
+     "item": "https://kubo.gemmi-e.com/fr/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "La bibliothèque de Kubo",
+     "item": "https://kubo.gemmi-e.com/fr/learn.html"
+    }
+   ]
+  }
+ ]
+}
+</script>
+<script src="/assets/site.js?v=f523ac06b4" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">aller au contenu</a>
+<header class="bar"><div class="wrap">
+  <a class="wordmark" href="/fr/" aria-label="Kubo">kubo<i>_</i></a>
+  <a class="by" href="/fr/#gemmie"><span>par</span><span class="g" style="--s:20px" aria-hidden="true">G<i>/</i></span><span class="gw">GEMMIE<i>/</i></span></a>
+  <nav class="nav" aria-label="Kubo">
+    <a href="/fr/news.html">nouveautés</a>
+    <a href="/fr/#screens">écrans</a>
+    <a href="/fr/learn.html" aria-current="page">bibliothèque</a>
+    <a class="opt" href="/fr/#gemmie">gemmie</a>
+    <span class="langs"><a href="/learn.html" hreflang="en" lang="en" data-lang-to="en">en</a><a href="/fr/learn.html" hreflang="fr" lang="fr" data-lang-to="fr" aria-current="true">fr</a></span>
+  </nav>
+  <a class="btn small" href="#download">télécharger</a>
+  <button class="menu" type="button" aria-expanded="false">menu</button>
+</div></header>
+<main id="main">
+<div class="page-head"><div class="wrap">
+  <p class="crumbs"><a href="/fr/">kubo</a> / bibliothèque</p>
+  <h1>La bibliothèque de Kubo</h1>
+  <p class="lead">Comment Kubo fonctionne, ce qu&#x27;il garde et comment c&#x27;est scellé, chaque écran.</p>
+  <div class="cta" style="margin-top:22px"><a class="btn" href="#download">télécharger kubo</a>
+    <a class="btn ghost" href="#part-screens">chaque écran</a></div>
+</div></div>
+<div class="wrap book">
+  <nav class="toc" aria-label="sommaire"><p class="toc-h">commencer</p><a href="#fonctionnement">fonctionnement</a><a href="#confidentialite">confidentialité</a><a href="#vos-donnees">vos données</a><a href="#root-et-securite">root et sécurité</a><p class="toc-h">chaque écran</p><a href="#screen-network">réseau</a><a href="#screen-health">santé</a><a href="#screen-nginx">nginx</a><a href="#screen-access">accès et root</a><a href="#screen-keys">clés et jetons</a><a href="#screen-docker">docker</a><a href="#screen-services">services</a><a href="#screen-apps">apps</a><a href="#screen-tasks">tâches</a><a href="#screen-packages">paquets</a><a href="#screen-scripts" class="new">scripts</a><a href="#screen-files">fichiers</a><a href="#screen-github">github</a><a href="#screen-redis">redis</a><a href="#screen-databases">bases de données</a><a href="#screen-servers" class="new">serveurs</a><a href="#screen-machines">machines</a><a href="#screen-logs">journaux</a><a href="#screen-terminal">terminal</a><a href="#le-reste">le reste</a><p class="toc-h">référence</p><a href="#failles-reperees">failles repérées</a><a href="#limites">limites</a><a href="#questions">questions</a><a href="#versions">toutes les versions</a></nav>
+  <div>
+    <div class="part" id="part-start"><div class="head"><span class="word">commencer</span><span class="rule"></span><span class="n">01 / 03</span></div><article class="chapter prose t-red" id="fonctionnement">
+  <div class="label"><span class="word">fonctionnement</span></div>
+  <h2>Comment Kubo lit un serveur</h2><p class="k">ssh, commandes, dessins</p>
+  <p>Kubo est une application de bureau pour Windows, macOS et Linux. Elle se connecte à un serveur Linux en SSH, lance les commandes qu&#x27;un administrateur taperait, et dessine les réponses : ce qu&#x27;Internet atteint, qui parle à qui, qui peut se connecter et comment on devient root.</p>
+<ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>rien n&#x27;est installé sur le serveur</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>rien ne quitte votre ordinateur</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>chaque commande est dans le journal, au moment où elle part</span></li></ul>
+<h3>se connecter</h3>
+<p>Avec l&#x27;accès SSH que vous avez déjà : un mot de passe ou une clé (OpenSSH, PEM, PuTTY). La clé d&#x27;hôte du serveur est vérifiée la première fois, et refusée si elle change.</p>
+<h3>lire</h3>
+<p>Des commandes ordinaires : <code>ss</code>, <code>ufw</code>, <code>nginx -T</code>, <code>docker inspect</code>, <code>systemctl</code>, <code>getent</code>. Ni agent, ni paquet, ni port ouvert.</p>
+<h3>dessiner</h3>
+<p>Les réponses sont croisées : un port avec son programme, sa règle de pare-feu et son conteneur ; un compte avec ses clés, ses groupes et ses règles sudo. Ce qui ne va pas est signalé, sur l&#x27;écran où cela se corrige.</p>
+<figure class="frame"><img src="/assets/shots/fr/scope-full.webp" alt="La machine, lue toutes les deux secondes, et le journal de chaque commande envoyée" width="1280" height="800" loading="lazy" decoding="async" data-full="/assets/shots/fr/scope-full.webp"><figcaption>La machine, lue toutes les deux secondes, et le journal de chaque commande envoyée</figcaption></figure>
+<h3>ce que cela implique</h3>
+<ul class="dash"><li>Kubo marche sur un serveur que vous n&#x27;avez pas préparé : n&#x27;importe quel Linux courant avec un compte SSH.</li><li>Il voit ce que votre compte voit. Ce qui demande root affiche <b>demande root</b> tant que vous ne le donnez pas, et n&#x27;est jamais deviné.</li><li>Root, c&#x27;est vous qui le donnez. Kubo ne devient jamais root de lui-même.</li></ul>
+</article><article class="chapter prose t-red" id="confidentialite">
+  <div class="label"><span class="word">confidentialité</span></div>
+  <h2>Rien sur le serveur. Rien dans un cloud.</h2><p class="k">ce que Kubo ne fait jamais</p>
+  <ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>aucun compte : rien à créer, pas de clé de licence, pas d&#x27;écran de connexion</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>aucun cloud : Kubo n&#x27;a pas de serveur à nous avec qui parler, il n&#x27;y en a pas</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>aucune télémétrie : rien n&#x27;est compté, mesuré ni envoyé, pas de rapport de plantage</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>aucun agent : désinstaller Kubo laisse le serveur tel qu&#x27;il était</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>aucune lecture de vos autres fichiers : seulement la clé que vous choisissez, le fichier que vous glissez, le dossier que vous indiquez</span></li></ul>
+<h3>les connexions qu&#x27;il ouvre</h3>
+<table class="rows"><tbody><tr><td>SSH</td><td>vers l&#x27;adresse que vous avez tapée, avec les identifiants que vous avez donnés</td></tr><tr><td>GitHub</td><td>au démarrage, une vérification anonyme de la dernière version ; elle se coupe</td></tr><tr><td>téléchargements GitHub</td><td>seulement quand vous choisissez de télécharger une mise à jour</td></tr><tr><td>gh</td><td>sur l&#x27;écran GitHub, le GitHub CLI de votre ordinateur, avec sa propre connexion</td></tr></tbody></table>
+<p>Aucune adresse enregistrée, aucun identifiant, aucun journal n&#x27;est envoyé nulle part. La vérification de version est une requête HTTPS ordinaire : GitHub voit votre adresse IP, comme n&#x27;importe quel site.</p>
+<p>Certaines commandes font sortir <b>le serveur</b>, parce que vous l&#x27;avez demandé : <code>apt</code> télécharge des paquets sur les miroirs de votre distribution, <code>whois</code> demande à un registre public à qui appartient une adresse. Kubo le dit sur les outils concernés, avant qu&#x27;ils tournent.</p>
+<h3>le vérifier vous-même</h3>
+<ul class="dash"><li>Regardez les connexions de votre ordinateur pendant que Kubo tourne : SSH vers votre serveur, HTTPS vers GitHub pendant une vérification de version.</li><li>Lisez le journal : chaque commande envoyée par Kubo y est, avec son écran et son heure.</li><li>Lisez le code : <a href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener">github.com/Lightminedust/kubo-app</a>.</li><li>Vérifiez une version : le jar reconstruit depuis le tag est le même fichier, octet pour octet, et chaque paquet a son SHA-256.</li></ul>
+<pre class="cmds"><span>$</span> git checkout v1.7.0
+<span>$</span> ./gradlew jar -PappVersion=1.7.0
+<span>$</span> sha256sum app/build/libs/app-1.7.0.jar</pre><div class="panel t-violet" style="margin-top:20px"><h3>scellé sur votre ordinateur</h3><p>Les serveurs enregistrés, les clés d&#x27;hôte acceptées et la liste des clés sont scellés avec une clé de cet ordinateur : DPAPI sous Windows, l&#x27;identifiant machine sous Linux et macOS.</p><p>Les journaux de session sont scellés en AES-256-GCM, avec une clé calculée en mémoire à partir de l&#x27;identifiant machine du serveur et de votre clé SSH. Rien n&#x27;est écrit sur le serveur.</p><p>Un mot de passe sudo est gardé en mémoire et effacé dès qu&#x27;il a servi. Il n&#x27;est jamais écrit sur le disque.</p></div>
+</article><article class="chapter prose t-red" id="vos-donnees">
+  <div class="label"><span class="word">vos données</span></div>
+  <h2>Ce qu&#x27;il garde, et comment c&#x27;est scellé</h2><p class="k">aes-256-gcm, lisible par votre compte seul</p>
+  <p>Tout tient dans un dossier de votre répertoire personnel, <code>.kubo</code>. Ce qui dit quoi que ce soit de vos serveurs est scellé, et lisible par votre seul compte : 0600 sous Linux et macOS, une liste d&#x27;accès qui ne nomme que vous sous Windows.</p>
+<table class="rows"><tbody><tr><td>device.key</td><td>la clé qui scelle les trois fichiers suivants, gardée seulement sous la protection qui l&#x27;a scellée</td></tr><tr><td>known_hosts</td><td>l&#x27;empreinte de chaque serveur que vous avez accepté. Scellé</td></tr><tr><td>sessions.json</td><td>vos serveurs enregistrés : adresse, utilisateur, méthode, chemin d&#x27;une clé. Scellé</td></tr><tr><td>keys.json</td><td>les clés que Kubo connaît : nom, empreinte, moitié publique, emplacement de la privée. Scellé</td></tr><tr><td>vaults/</td><td>un fichier scellé par session : chaque commande, quand, depuis quel écran, son code de sortie</td></tr><tr><td>updates/</td><td>préférences de mise à jour et paquets téléchargés. Aucun identifiant</td></tr><tr><td>greeted.properties</td><td>quelle version a dit merci, et les dernières nouveautés montrées. Rien sur vos serveurs</td></tr></tbody></table>
+<p>Supprimez le dossier et Kubo a tout oublié.</p>
+<h3>scellé avec une clé de cet ordinateur</h3>
+<p>Les serveurs enregistrés, les clés d&#x27;hôte acceptées et la liste des clés sont scellés avec 256 bits aléatoires tirés au premier démarrage.</p>
+<ul class="dash"><li>Sous <b>Windows</b>, cette clé est protégée par DPAPI : quelqu&#x27;un qui a votre disque mais pas votre mot de passe Windows n&#x27;en lit rien.</li><li>Sous <b>Linux et macOS</b>, par une clé tirée de l&#x27;identifiant de cet ordinateur. Une copie du dossier emportée sur un autre ordinateur ne s&#x27;y ouvre pas. Le chiffrement du disque (LUKS, FileVault) protège le disque lui-même.</li></ul>
+<h3>verrouillé sur votre serveur</h3>
+<p>Les journaux de session sont scellés avec une clé qui n&#x27;est jamais écrite nulle part. À chaque connexion, Kubo la calcule à partir de l&#x27;identifiant machine du serveur, du compte, et du secret de votre clé privée quand vous vous connectez avec une clé. Rien n&#x27;est écrit sur le serveur. La clé reste en mémoire pendant la connexion, puis elle est effacée.</p>
+<ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>quelqu&#x27;un qui a votre disque mais aucun accès à votre serveur ne lit rien de son historique, pas même quels serveurs vous visitez</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>avec un mot de passe, quiconque peut se connecter à ce serveur peut lire son identifiant machine : préférez une clé, avec une phrase de passe</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un serveur réinstallé tire un nouvel identifiant machine, et l&#x27;historique d&#x27;avant ne s&#x27;ouvre plus</span></li></ul>
+<h3>mots de passe</h3>
+<p>Un mot de passe, une phrase de passe ou un mot de passe sudo est gardé en mémoire et effacé dès qu&#x27;il a servi. Il n&#x27;est écrit sur le disque que si vous cochez <b>se souvenir</b>, et alors seulement sous Windows, chiffré par DPAPI. Un mot de passe sudo n&#x27;est jamais écrit sur le disque.</p>
+<h3>le journal</h3>
+<ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>chaque commande que Kubo envoie, y compris celles qu&#x27;il envoie seul pour rafraîchir un écran</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>l&#x27;écran qui l&#x27;a demandée, si elle a tourné en root, combien de temps elle a pris</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>jamais ce qu&#x27;une commande a affiché, jamais le contenu d&#x27;un fichier</span></li></ul>
+</article><article class="chapter prose t-red" id="root-et-securite">
+  <div class="label"><span class="word">root et sécurité</span></div>
+  <h2>Root, et les règles que Kubo respecte</h2>
+  <p>Root, c&#x27;est vous qui le donnez. Le bouton <b>root</b> demande votre mot de passe sudo une fois pour la session. Tant que root est actif, le logo affiche <code>Kubo_root</code> dans chaque fenêtre. Quitter root, ou se déconnecter, efface le mot de passe aussitôt.</p>
+<h3>les règles du code</h3>
+<ul class="dash"><li>Les commandes qui demandent root sont des modèles fixes, jamais construits à partir de ce que vous tapez.</li><li>Une valeur que vous donnez est vérifiée contre un motif strict, puis mise entre guillemets. Le contenu d&#x27;un fichier passe par l&#x27;entrée standard, jamais par la ligne de commande.</li><li>Chaque chemin et chaque nom est mis entre guillemets avant d&#x27;arriver au shell.</li><li>Une clé d&#x27;hôte qui a changé est refusée. Pas signalée : refusée.</li><li>Les envois, téléchargements et enregistrements passent par un fichier temporaire, et ne prennent leur nom qu&#x27;une fois complets.</li><li>Un mot de passe Redis n&#x27;apparaît jamais sur une ligne de commande, où <code>ps</code> le montrerait.</li></ul>
+<h3>ce que Kubo refuse</h3>
+<ul><li class="st no"><span class="b">[<i> NON  </i>]</span><span>arrêter SSH ou le réseau : vous perdriez le serveur</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>un changement de pare-feu qui couperait votre propre session</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>détruire quelque chose avant que vous ayez tapé son nom</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>installer quoi que ce soit sur le serveur sans votre clic</span></li></ul>
+<h3>tout est lu d&#x27;abord</h3>
+<p>Chaque écran lit avant d&#x27;agir. Les paquets sont simulés avant d&#x27;être installés, et la fiche montre ce qui changerait vraiment, y compris ce qui partirait avec.</p>
+</article></div>
+    <div class="part" id="part-screens"><div class="head"><span class="word">chaque écran</span><span class="rule"></span><span class="n">02 / 03</span></div><p class="lead part-lead">Chaque écran avec ses images, ce qu&#x27;il fait, ce qu&#x27;il signale et les commandes qu&#x27;il envoie.</p><h2 class="part-sub">sécurité</h2><article class="chapter screen t-cyan" id="screen-network">
+  <div class="label"><span class="word">réseau</span></div>
+  <h2>réseau</h2><p class="k">Ce qu&#x27;Internet atteint vraiment : chaque port avec son programme, sa règle, son conteneur.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/network.webp" alt="La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network.webp"><figcaption class="cap">La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/network.webp" data-full="/assets/shots/fr/network.webp" data-cap="La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux" data-w="1400" data-h="860" aria-label="La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux" aria-current="true"><img src="/assets/shots/fr/t/network.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/network-port-card.webp" data-full="/assets/shots/fr/network-port-card.webp" data-cap="Un port, et qui peut l&#x27;atteindre : tout le monde, les adresses de confiance, ou personne" data-w="1400" data-h="860" aria-label="Un port, et qui peut l&#x27;atteindre : tout le monde, les adresses de confiance, ou personne" aria-current="false"><img src="/assets/shots/fr/t/network-port-card.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/network-connections.webp" data-full="/assets/shots/fr/network-connections.webp" data-cap="Les connexions rangées selon leur provenance" data-w="1400" data-h="860" aria-label="Les connexions rangées selon leur provenance" aria-current="false"><img src="/assets/shots/fr/t/network-connections.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/network-firewall.webp" data-full="/assets/shots/fr/network-firewall.webp" data-cap="Les règles du pare-feu, lues comme on les dirait" data-w="1400" data-h="860" aria-label="Les règles du pare-feu, lues comme on les dirait" aria-current="false"><img src="/assets/shots/fr/t/network-firewall.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/network-blocked.webp" data-full="/assets/shots/network-blocked.webp" data-cap="Chaque adresse refoulée par le serveur" data-w="1400" data-h="860" aria-label="Chaque adresse refoulée par le serveur" aria-current="false"><img src="/assets/shots/t/network-blocked.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/network-diagnose-route.webp" data-full="/assets/shots/fr/network-diagnose-route.webp" data-cap="La connexion du serveur lui-même : passerelle, DNS, la route vers l&#x27;extérieur" data-w="1400" data-h="860" aria-label="La connexion du serveur lui-même : passerelle, DNS, la route vers l&#x27;extérieur" aria-current="false"><img src="/assets/shots/fr/t/network-diagnose-route.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Un port qui écoute n&#x27;est pas un port joignable. La carte des ports croise chaque socket en écoute avec les règles du pare-feu et ce que Docker publie, puis range chacun : exposé, ouvert, autorisé, protégé, local.</p><p>Les connexions sont rangées selon leur provenance, chaque adresse avec son pays et son propriétaire, et se bannissent depuis la même ligne. Les règles du pare-feu font face au programme qui écoute derrière, pour UFW, firewalld, nftables et iptables. Un changement qui couperait votre propre session SSH est bloqué.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une base de données sur une adresse publique : MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un programme qui porte le nom d&#x27;un malware Linux connu : kinsing, kdevtmpfsi, xmrig</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un port utilisé par les backdoors et les outils d&#x27;attaque : 4444, 1337, 31337, 6667</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un port que Docker publie en passant à côté du pare-feu</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>aucun pare-feu devant : éteint, absent, ou illisible sans root</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">ss</span><span class="chip">ufw</span><span class="chip">firewalld</span><span class="chip">nftables</span><span class="chip">iptables</span><span class="chip">fail2ban</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">ss -tulpn</li><li class="out">tcp   LISTEN   0.0.0.0:6379   redis-server</li><li class="run">ufw status numbered</li><li class="out">[ 1] 22/tcp      ALLOW IN    Anywhere</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>redis sur 0.0.0.0:6379, rien devant : exposé</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>docker publie 27017 à côté du pare-feu</span></li><li class="run">fail2ban-client status sshd</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>4 adresses bloquées en ce moment</span></li></ol></div>
+<div class="deep prose" id="le-reseau"><p class="n">en détail</p><h3 class="deep-title">Ce qu&#x27;Internet atteint vraiment</h3><p>Un port qui écoute n&#x27;est pas un port joignable. La carte des ports croise chaque socket en écoute avec les règles du pare-feu et ce que Docker publie, puis range chacun : exposé, ouvert, autorisé, protégé, local.</p>
+<figure class="frame"><img src="/assets/shots/fr/network.webp" alt="La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network.webp"><figcaption>La carte des ports : Internet à gauche, le serveur à droite, le pare-feu entre les deux</figcaption></figure>
+<h3>ce qu&#x27;il signale</h3>
+<ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une base de données sur une adresse publique : MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un programme qui porte le nom d&#x27;un malware Linux connu : kinsing, kdevtmpfsi, xmrig</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un port utilisé par les backdoors et les outils d&#x27;attaque : 4444, 1337, 31337, 6667</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un port que Docker publie en passant à côté du pare-feu</span></li></ul>
+<h3>connexions</h3>
+<p>Qui est connecté en ce moment, sur quel port, à quel programme, et ce que le serveur appelle lui-même. Chaque adresse porte son pays et son propriétaire, et se bannit depuis la même ligne.</p>
+<figure class="frame"><img src="/assets/shots/fr/network-connections.webp" alt="Les connexions rangées selon leur provenance" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network-connections.webp"><figcaption>Les connexions rangées selon leur provenance</figcaption></figure>
+<h3>le pare-feu</h3>
+<p>Chaque règle face au programme qui écoute derrière, pour UFW, firewalld, nftables et iptables. Ouvrir, fermer, ou limiter un port à une adresse. Kubo bloque un changement qui couperait votre propre session SSH. Un pare-feu éteint, ou illisible sans root, est dit tel quel et jamais compté comme une protection.</p>
+<figure class="frame"><img src="/assets/shots/fr/network-firewall.webp" alt="Les règles du pare-feu, lues comme on les dirait" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network-firewall.webp"><figcaption>Les règles du pare-feu, lues comme on les dirait</figcaption></figure>
+<h3>adresses bloquées</h3>
+<p>Chaque adresse que fail2ban et le pare-feu ont refoulée : combien de fois, depuis quand, pour combien de temps, à qui elle appartient. Celles qui reviennent passent en premier.</p>
+<figure class="frame"><img src="/assets/shots/network-blocked.webp" alt="Chaque adresse refoulée par le serveur" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/network-blocked.webp"><figcaption>Chaque adresse refoulée par le serveur</figcaption></figure>
+<h3>ce qu&#x27;il lit</h3>
+<pre class="cmds"><span>$</span> ss -tulpn
+<span>$</span> ufw status numbered
+<span>$</span> nft list ruleset
+<span>$</span> fail2ban-client status</pre></div>
+</article><article class="chapter screen t-green" id="screen-health">
+  <div class="label"><span class="word">santé</span></div>
+  <h2>santé</h2><p class="k">Une phrase pour le serveur, puis une ligne par vérification, avec sa correction.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/health.webp" alt="Le tableau de santé : chaque vérification avec sa mesure et sa correction" width="1365" height="620" loading="lazy" decoding="async" data-full="/assets/shots/fr/health.webp"><figcaption class="cap">Le tableau de santé : chaque vérification avec sa mesure et sa correction</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/health.webp" data-full="/assets/shots/fr/health.webp" data-cap="Le tableau de santé : chaque vérification avec sa mesure et sa correction" data-w="1365" data-h="620" aria-label="Le tableau de santé : chaque vérification avec sa mesure et sa correction" aria-current="true"><img src="/assets/shots/fr/t/health.webp" alt="" width="640" height="291" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/health-no-root.webp" data-full="/assets/shots/fr/health-no-root.webp" data-cap="Sans root : ce qui n&#x27;a pas pu être lu est dit, jamais deviné" data-w="1365" data-h="620" aria-label="Sans root : ce qui n&#x27;a pas pu être lu est dit, jamais deviné" aria-current="false"><img src="/assets/shots/fr/t/health-no-root.webp" alt="" width="640" height="291" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Le premier écran après la connexion. Une phrase pour l&#x27;état du serveur, puis une ligne par vérification : ce qu&#x27;elle a mesuré, ce qu&#x27;elle a trouvé, et le bouton qui corrige, ou l&#x27;écran qui le fait.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>les services en échec, avec les lignes du journal qui disent pourquoi</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>les services qui ne reviendront pas après un redémarrage, les apps pm2 non enregistrées</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>les mises à jour de sécurité en attente</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un redémarrage demandé par le noyau ou une bibliothèque centrale</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un disque au-delà de 85 %, en rouge à partir de 95 %</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>les tâches planifiées qui n&#x27;ont pas tourné</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">systemd</span><span class="chip">pm2</span><span class="chip">cron</span><span class="chip">apt</span><span class="chip">df</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">df -h /</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>/ est plein à 91 %</span></li><li class="run">systemctl list-units --failed</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>2 services en échec, 1 non lancé au démarrage</span></li><li class="run">pm2 jlist</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>1 app absente de la liste enregistrée de pm2</span></li><li class="run">apt list --upgradable</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>3 mises à jour de sécurité en attente</span></li></ol></div>
+<div class="deep prose" id="sante"><p class="n">en détail</p><h3 class="deep-title">santé</h3><p>Une phrase pour l&#x27;état du serveur, puis une ligne par vérification : ce qu&#x27;elle a mesuré, ce qu&#x27;elle a trouvé, et le bouton qui corrige, ou l&#x27;écran qui le fait.</p>
+<figure class="frame"><img src="/assets/shots/fr/health.webp" alt="Le tableau de santé : chaque vérification avec sa mesure et sa correction" width="1365" height="620" loading="lazy" decoding="async" data-full="/assets/shots/fr/health.webp"><figcaption>Le tableau de santé : chaque vérification avec sa mesure et sa correction</figcaption></figure>
+<h3>ce qu&#x27;il signale</h3>
+<ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>les services en échec, avec les lignes du journal qui disent pourquoi</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>les services qui ne reviendront pas après un redémarrage, les apps pm2 non enregistrées</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>les mises à jour de sécurité en attente</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un redémarrage demandé par le noyau ou une bibliothèque centrale</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un disque au-delà de 85 %, en rouge à partir de 95 %</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>les tâches planifiées qui n&#x27;ont pas tourné</span></li></ul>
+<h3>ce qu&#x27;il lit</h3>
+<pre class="cmds"><span>$</span> df
+<span>$</span> systemctl list-units
+<span>$</span> pm2 jlist
+<span>$</span> crontab -l
+<span>$</span> apt list --upgradable</pre></div>
+</article><article class="chapter screen t-cyan" id="screen-nginx">
+  <div class="label"><span class="word">nginx</span></div>
+  <h2>nginx</h2><p class="k">Le trajet d&#x27;une requête, du domaine au programme qui répond.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/network-nginx.webp" alt="Comment une requête atteint un site, et où elle casse" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network-nginx.webp"><figcaption class="cap">Comment une requête atteint un site, et où elle casse</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/network-nginx.webp" data-full="/assets/shots/fr/network-nginx.webp" data-cap="Comment une requête atteint un site, et où elle casse" data-w="1400" data-h="860" aria-label="Comment une requête atteint un site, et où elle casse" aria-current="true"><img src="/assets/shots/fr/t/network-nginx.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/network-nginx-broken.webp" data-full="/assets/shots/fr/network-nginx-broken.webp" data-cap="Un upstream où rien n&#x27;écoute, et le 502 qu&#x27;il renvoie" data-w="1400" data-h="860" aria-label="Un upstream où rien n&#x27;écoute, et le 502 qu&#x27;il renvoie" aria-current="false"><img src="/assets/shots/fr/t/network-nginx-broken.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/network-new-site-https.webp" data-full="/assets/shots/fr/network-new-site-https.webp" data-cap="Un nouveau site écrit depuis un formulaire, vérifié par nginx -t" data-w="1400" data-h="860" aria-label="Un nouveau site écrit depuis un formulaire, vérifié par nginx -t" aria-current="false"><img src="/assets/shots/fr/t/network-new-site-https.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Domaine, bloc server, certificat, location, upstream, puis le programme ou le dossier qui répond. Quand un site ne répond pas, l&#x27;étape qui casse est nommée, avec le code HTTP qu&#x27;elle provoque.</p><p>Les nouveaux sites s&#x27;écrivent depuis un formulaire avec des modèles : un site statique, une application monopage, PHP, un programme sur un port, un pool. Chaque champ est vérifié, et nginx -t passe avant toute activation.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un upstream où rien n&#x27;écoute, et le 502 qu&#x27;il renvoie</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un certificat proche de l&#x27;expiration</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un pool avec des serveurs hors service</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">nginx</span><span class="chip">TLS</span><span class="chip">openssl</span><span class="chip">PHP-FPM</span><span class="chip">upstream</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">nginx -T</li><li class="out">server_name example.com;  proxy_pass http://127.0.0.1:3000;</li><li class="run">ss -tlnp</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>127.0.0.1:3000 : rien n&#x27;écoute, le site répond 502</span></li><li class="run">openssl x509 -enddate -noout</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>certificat de example.com : 27 jours restants</span></li><li class="run">nginx -t</li><li class="out">nginx: configuration file /etc/nginx/nginx.conf test is successful</li></ol></div>
+<div class="deep prose" id="nginx"><p class="n">en détail</p><h3 class="deep-title">Le trajet d&#x27;une requête</h3><p>Domaine, bloc server, certificat, location, upstream, puis le programme ou le dossier qui répond. Quand un site ne répond pas, l&#x27;étape qui casse est nommée, avec le code HTTP qu&#x27;elle provoque.</p>
+<figure class="frame"><img src="/assets/shots/fr/network-nginx.webp" alt="Comment une requête atteint un site, et où elle casse" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network-nginx.webp"><figcaption>Comment une requête atteint un site, et où elle casse</figcaption></figure>
+<h3>ce qu&#x27;il signale</h3>
+<ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un upstream où rien n&#x27;écoute, et le 502 qu&#x27;il renvoie</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un certificat proche de l&#x27;expiration</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un pool avec des serveurs hors service</span></li></ul>
+<p>Les nouveaux sites s&#x27;écrivent depuis un formulaire avec des modèles, chaque champ vérifié, et <code>nginx -t</code> passe avant toute activation.</p>
+<pre class="cmds"><span>$</span> nginx -T
+<span>$</span> ss -tlnp
+<span>$</span> openssl x509</pre></div>
+</article><article class="chapter screen t-red" id="screen-access">
+  <div class="label"><span class="word">accès</span></div>
+  <h2>accès et root</h2><p class="k">Qui peut se connecter, et chaque chemin vers root, par sudo ou à côté.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/users.webp" alt="Chaque compte avec ses entrées et ses chemins vers root" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/users.webp"><figcaption class="cap">Chaque compte avec ses entrées et ses chemins vers root</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/users.webp" data-full="/assets/shots/fr/users.webp" data-cap="Chaque compte avec ses entrées et ses chemins vers root" data-w="1400" data-h="860" aria-label="Chaque compte avec ses entrées et ses chemins vers root" aria-current="true"><img src="/assets/shots/fr/t/users.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/users-sudo-vim.webp" data-full="/assets/shots/fr/users-sudo-vim.webp" data-cap="Une règle sudo qui ouvre un shell root, signalée sur la règle même" data-w="1400" data-h="860" aria-label="Une règle sudo qui ouvre un shell root, signalée sur la règle même" aria-current="false"><img src="/assets/shots/fr/t/users-sudo-vim.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/users-groups.webp" data-full="/assets/shots/fr/users-groups.webp" data-cap="Les groupes par compte, et ce que chacun donne" data-w="1365" data-h="735" aria-label="Les groupes par compte, et ce que chacun donne" aria-current="false"><img src="/assets/shots/fr/t/users-groups.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Chaque compte avec ses entrées, clés SSH et mot de passe, et ses chemins vers root : sudo, mais aussi les groupes docker, lxd et disk, qui donnent root sans rien demander à sudo. Quatorze jours de connexions et les tentatives échouées sont à côté.</p><p>Les règles sudo se modifient sans écrire la syntaxe à la main. Une règle comme sudo vim /etc/nginx/nginx.conf paraît limitée, mais vim ouvre un shell : le compte est root. Kubo connaît environ soixante-dix programmes de ce genre.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>root atteint avec un simple mot de passe</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>root par un groupe, sans sudo</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un compte sans mot de passe, lu en root</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>SSH qui accepte les mots de passe, et les comptes qui n&#x27;ont rien d&#x27;autre</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">OpenSSH</span><span class="chip">sudo</span><span class="chip">sudoers.d</span><span class="chip">groups</span><span class="chip">last</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">getent passwd</li><li class="run">sshd -T</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>connexion par mot de passe acceptée : sam n&#x27;a pas de clé</span></li><li class="run">visudo -c</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>deploy : sudo vim /etc/nginx/nginx.conf ouvre un shell root</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>alex dans le groupe docker : root sans sudo</span></li><li class="run">last</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>67 tentatives échouées en 24 h</span></li></ol></div>
+<div class="deep prose" id="acces-et-root"><p class="n">en détail</p><h3 class="deep-title">Qui peut se connecter, et comment on devient root</h3><p>Chaque compte avec ses entrées, clés SSH et mot de passe, et ses chemins vers root : sudo, mais aussi les groupes <code>docker</code>, <code>lxd</code> et <code>disk</code>, qui donnent root sans rien demander à sudo. Quatorze jours de connexions et les tentatives échouées sont à côté.</p>
+<figure class="frame"><img src="/assets/shots/fr/users.webp" alt="Chaque compte avec ses entrées et ses chemins vers root" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/users.webp"><figcaption>Chaque compte avec ses entrées et ses chemins vers root</figcaption></figure>
+<h3>ce qu&#x27;il signale</h3>
+<ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>root atteint avec un simple mot de passe</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>root par un groupe, sans sudo</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un compte sans mot de passe, lu en root</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>SSH qui accepte les mots de passe, et les comptes qui n&#x27;ont rien d&#x27;autre</span></li></ul>
+<h3>règles sudo</h3>
+<p>Les règles de <code>/etc/sudoers</code> et <code>sudoers.d</code>, compte par compte, modifiées sans écrire la syntaxe à la main. Une règle comme <code>sudo vim /etc/nginx/nginx.conf</code> paraît limitée, mais vim ouvre un shell : le compte est root. Kubo connaît environ soixante-dix programmes de ce genre.</p>
+<figure class="frame"><img src="/assets/shots/fr/users-sudo-vim.webp" alt="Une règle sudo qui ouvre un shell root, signalée sur la règle même" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/users-sudo-vim.webp"><figcaption>Une règle sudo qui ouvre un shell root, signalée sur la règle même</figcaption></figure>
+<pre class="cmds"><span>$</span> getent passwd
+<span>$</span> sshd -T
+<span>$</span> last
+<span>$</span> visudo -c</pre></div>
+</article><article class="chapter screen t-amber" id="screen-keys">
+  <div class="label"><span class="word">clés</span></div>
+  <h2>clés et jetons</h2><p class="k">Chaque clé et chaque jeton du serveur : qui le détient, qui d&#x27;autre peut le lire, ce qu&#x27;il ouvre.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/keys.webp" alt="Où vivent les clés et les jetons, et ce qu&#x27;ils ouvrent" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/keys.webp"><figcaption class="cap">Où vivent les clés et les jetons, et ce qu&#x27;ils ouvrent</figcaption></figure>
+      
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Kubo trouve où vivent les clés, les jetons et les certificats du serveur : clés SSH, jetons dans des fichiers .env, identifiants git, la connexion du GitHub CLI. Le scan affiche des types, des droits et des empreintes, jamais un secret.</p><p>Un fichier qui en dit trop se resserre depuis la même ligne, réservé à son propriétaire. Sans root, le scan voit votre propre dossier et dit que le reste est fermé.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une clé privée ou un jeton que d&#x27;autres comptes peuvent lire</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>une clé SSH sans phrase de passe</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un jeton écrit en clair dans un fichier</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">SSH keys</span><span class="chip">.env</span><span class="chip">git credentials</span><span class="chip">gh</span><span class="chip">certificates</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>12 secrets trouvés : types, droits, empreintes</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>GITHUB_TOKEN de deploy : d&#x27;autres peuvent le lire</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>id_ed25519 de deploy : d&#x27;autres peuvent la lire</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>backup_rsa : pas de phrase de passe</span></li><li class="no"><span class="b">[<i> NON  </i>]</span><span>le secret lui-même : jamais affiché</span></li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>id_ed25519 réservée à son propriétaire</span></li></ol></div>
+</article><h2 class="part-sub">en marche</h2><article class="chapter screen t-cyan" id="screen-docker">
+  <div class="label"><span class="word">docker</span></div>
+  <h2>docker</h2><p class="k">Chaque conteneur sur son réseau : ce qu&#x27;il publie, pour qui, ce qu&#x27;il monte.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/docker.webp" alt="Les conteneurs par pile, avec leur état et ce qu&#x27;ils consomment" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/docker.webp"><figcaption class="cap">Les conteneurs par pile, avec leur état et ce qu&#x27;ils consomment</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/docker.webp" data-full="/assets/shots/fr/docker.webp" data-cap="Les conteneurs par pile, avec leur état et ce qu&#x27;ils consomment" data-w="1365" data-h="735" aria-label="Les conteneurs par pile, avec leur état et ce qu&#x27;ils consomment" aria-current="true"><img src="/assets/shots/fr/t/docker.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/docker-mounts.webp" data-full="/assets/shots/fr/docker-mounts.webp" data-cap="Les conteneurs sur leurs réseaux" data-w="1365" data-h="735" aria-label="Les conteneurs sur leurs réseaux" aria-current="false"><img src="/assets/shots/fr/t/docker-mounts.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/docker-unhealthy.webp" data-full="/assets/shots/fr/docker-unhealthy.webp" data-cap="Un conteneur en mauvaise santé, et la vérification qui a échoué" data-w="1365" data-h="735" aria-label="Un conteneur en mauvaise santé, et la vérification qui a échoué" aria-current="false"><img src="/assets/shots/fr/t/docker-unhealthy.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/docker-images-volumes.webp" data-full="/assets/shots/fr/docker-images-volumes.webp" data-cap="Images et volumes, et ce que rien n&#x27;utilise" data-w="1365" data-h="735" aria-label="Images et volumes, et ce que rien n&#x27;utilise" aria-current="false"><img src="/assets/shots/fr/t/docker-images-volumes.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/glance-compose.webp" data-full="/assets/shots/fr/glance-compose.webp" data-cap="Un dossier Compose, reconnu dans Fichiers" data-w="1365" data-h="735" aria-label="Un dossier Compose, reconnu dans Fichiers" aria-current="false"><img src="/assets/shots/fr/t/glance-compose.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Quel conteneur est sur quel réseau, ce qu&#x27;il publie et pour qui, ce qu&#x27;il monte depuis l&#x27;hôte. Conteneurs, images, volumes et piles Compose, avec les logs et un shell dans chaque conteneur.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un port publié sur toutes les adresses</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>des conteneurs qui redémarrent, en mauvaise santé ou arrêtés</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>le bridge par défaut, où les conteneurs ne se trouvent que par adresse</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">Docker</span><span class="chip">Compose</span><span class="chip">networks</span><span class="chip">volumes</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">docker ps -a</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>shop-worker redémarre en boucle</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>blog-web en mauvaise santé : sa vérification n&#x27;atteint pas le port 8080</span></li><li class="run">docker inspect shop-api</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>shop-api publie 8080 sur toutes les adresses</span></li><li class="run">docker logs --tail 50 blog-web</li><li class="out">curl: (7) Failed to connect to localhost port 8080: Connection refused</li></ol></div>
+<div class="deep prose" id="docker"><p class="n">en détail</p><h3 class="deep-title">docker</h3><p>Quel conteneur est sur quel réseau, ce qu&#x27;il publie et pour qui, ce qu&#x27;il monte depuis l&#x27;hôte. Conteneurs, images, volumes et piles Compose, avec les logs et un shell dans chaque conteneur.</p>
+<figure class="frame"><img src="/assets/shots/fr/docker-mounts.webp" alt="Les conteneurs sur leurs réseaux" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/docker-mounts.webp"><figcaption>Les conteneurs sur leurs réseaux</figcaption></figure>
+<h3>ce qu&#x27;il signale</h3>
+<ul><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un port publié sur toutes les adresses</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>des conteneurs qui redémarrent, en mauvaise santé ou arrêtés</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>le bridge par défaut, où les conteneurs ne se trouvent que par adresse</span></li></ul>
+<pre class="cmds"><span>$</span> docker ps
+<span>$</span> docker inspect
+<span>$</span> docker logs</pre></div>
+</article><article class="chapter screen t-green" id="screen-services">
+  <div class="label"><span class="word">services</span></div>
+  <h2>services</h2><p class="k">Actif maintenant et lancé au démarrage : deux choses différentes, côte à côte.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/services.webp" alt="Les services rangés selon ce qui ne va pas" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/services.webp"><figcaption class="cap">Les services rangés selon ce qui ne va pas</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/services.webp" data-full="/assets/shots/fr/services.webp" data-cap="Les services rangés selon ce qui ne va pas" data-w="1365" data-h="735" aria-label="Les services rangés selon ce qui ne va pas" aria-current="true"><img src="/assets/shots/fr/t/services.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/services-failed.webp" data-full="/assets/shots/fr/services-failed.webp" data-cap="Un service en échec, avec les lignes du journal qui disent pourquoi" data-w="1365" data-h="735" aria-label="Un service en échec, avec les lignes du journal qui disent pourquoi" aria-current="false"><img src="/assets/shots/fr/t/services-failed.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/services-limits.webp" data-full="/assets/shots/fr/services-limits.webp" data-cap="Une limite de mémoire ou de processeur, posée depuis une fiche" data-w="1365" data-h="735" aria-label="Une limite de mémoire ou de processeur, posée depuis une fiche" aria-current="false"><img src="/assets/shots/fr/t/services-limits.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Un service peut marcher aujourd&#x27;hui et disparaître au prochain redémarrage. Kubo lit les deux et range chaque unité en fonction : en échec, perdu au redémarrage, devrait tourner, actif, au repos.</p><p>Démarrer, arrêter, activer, limiter la mémoire ou le processeur, lire le journal, faire d&#x27;un script un service. Kubo refuse d&#x27;arrêter SSH ou le réseau.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>les services en échec, avec les lignes du journal qui disent pourquoi</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>actifs mais pas activés : perdus au prochain redémarrage</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>arrêter SSH ou le réseau : vous perdriez le serveur</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">systemd</span><span class="chip">journalctl</span><span class="chip">cgroups</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">systemctl list-units --type=service --all</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>redis-server.service en échec : code de sortie 1</span></li><li class="run">journalctl -u redis-server -n 20</li><li class="out">redis-server.service: Main process exited, code=exited, status=1/FAILURE</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>1 service perdu au redémarrage : actif, pas activé</span></li><li class="no"><span class="b">[<i> NON  </i>]</span><span>arrêter ssh.service : refusé</span></li></ol></div>
+<div class="deep prose" id="services"><p class="n">en détail</p><h3 class="deep-title">Actif maintenant, et lancé au démarrage</h3><p>Ce sont deux choses différentes. Un service peut marcher aujourd&#x27;hui et disparaître au prochain redémarrage. Kubo lit les deux et range chaque unité en fonction : en échec, perdu au redémarrage, devrait tourner, actif, au repos.</p>
+<figure class="frame"><img src="/assets/shots/fr/services.webp" alt="Les services rangés selon ce qui ne va pas" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/services.webp"><figcaption>Les services rangés selon ce qui ne va pas</figcaption></figure>
+<p>Démarrer, arrêter, activer, limiter la mémoire ou le processeur, lire le journal, faire d&#x27;un script un service. Kubo refuse d&#x27;arrêter SSH ou le réseau.</p>
+<pre class="cmds"><span>$</span> systemctl list-units
+<span>$</span> systemd-analyze blame
+<span>$</span> journalctl -u</pre></div>
+</article><article class="chapter screen t-green" id="screen-apps">
+  <div class="label"><span class="word">apps</span></div>
+  <h2>apps</h2><p class="k">pm2 et supervisor : chaque app avec son port, ses workers, ses redémarrages et ses logs.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/apps.webp" alt="Chaque app avec son port, ses processus et ses redémarrages" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/apps.webp"><figcaption class="cap">Chaque app avec son port, ses processus et ses redémarrages</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/apps.webp" data-full="/assets/shots/fr/apps.webp" data-cap="Chaque app avec son port, ses processus et ses redémarrages" data-w="1365" data-h="735" aria-label="Chaque app avec son port, ses processus et ses redémarrages" aria-current="true"><img src="/assets/shots/fr/t/apps.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/apps-workers.webp" data-full="/assets/shots/fr/apps-workers.webp" data-cap="Les workers d&#x27;une app en cluster, réglés depuis une fiche" data-w="1365" data-h="735" aria-label="Les workers d&#x27;une app en cluster, réglés depuis une fiche" aria-current="false"><img src="/assets/shots/fr/t/apps-workers.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/apps-log.webp" data-full="/assets/shots/fr/apps-log.webp" data-cap="La sortie d&#x27;une app, suivie" data-w="1365" data-h="735" aria-label="La sortie d&#x27;une app, suivie" aria-current="false"><img src="/assets/shots/fr/t/apps-log.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Les apps Node sous pm2 et les programmes sous supervisor, chacun avec son état, le port où il écoute, ses processus, sa mémoire et ses redémarrages. Démarrer, recharger, arrêter, régler le nombre de workers, lire les logs.</p><p>Une app absente de la liste enregistrée de pm2 ne reviendra pas après un redémarrage : Kubo le dit, et enregistre la liste depuis le même écran.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une app en erreur, ou qui redémarre en boucle</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>non enregistrée : perdue au prochain redémarrage</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un port d&#x27;app ouvert sur toutes les adresses</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">pm2</span><span class="chip">supervisor</span><span class="chip">Node.js</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">pm2 jlist</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>shop-web en ligne, 4 workers, port 3000</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>shop-worker en erreur : 8 redémarrages</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>shop-worker non enregistrée : perdue au redémarrage</span></li><li class="run">supervisorctl status</li><li class="out">celery        RUNNING   pid 812, uptime 3 days, 4:12:09</li><li class="run">pm2 save</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>la liste est enregistrée</span></li></ol></div>
+</article><article class="chapter screen t-amber" id="screen-tasks">
+  <div class="label"><span class="word">tâches</span></div>
+  <h2>tâches</h2><p class="k">Tâches cron et timers systemd sur une frise, avec les exécutions manquées ou échouées.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/tasks.webp" alt="Chaque tâche, quand elle tourne, et quand elle a tourné" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/tasks.webp"><figcaption class="cap">Chaque tâche, quand elle tourne, et quand elle a tourné</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/tasks.webp" data-full="/assets/shots/fr/tasks.webp" data-cap="Chaque tâche, quand elle tourne, et quand elle a tourné" data-w="1400" data-h="860" aria-label="Chaque tâche, quand elle tourne, et quand elle a tourné" aria-current="true"><img src="/assets/shots/fr/t/tasks.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/tasks-timeline.webp" data-full="/assets/shots/fr/tasks-timeline.webp" data-cap="Aujourd&#x27;hui, heure par heure : ce qui a tourné, ce qui a été manqué" data-w="1400" data-h="860" aria-label="Aujourd&#x27;hui, heure par heure : ce qui a tourné, ce qui a été manqué" aria-current="false"><img src="/assets/shots/fr/t/tasks-timeline.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/tasks-week.webp" data-full="/assets/shots/fr/tasks-week.webp" data-cap="Sept jours d&#x27;exécutions" data-w="1400" data-h="860" aria-label="Sept jours d&#x27;exécutions" aria-current="false"><img src="/assets/shots/fr/t/tasks-week.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Chaque crontab lisible, les fichiers cron du système, les dossiers quotidiens et hebdomadaires, et les timers systemd, sur une seule frise. Avec root, les crontabs des autres comptes aussi. Une exécution manquée ou échouée est marquée.</p><p>Les nouvelles tâches s&#x27;écrivent depuis un formulaire : chaque jour, en semaine, une fois par mois, en ligne cron ou en timer systemd.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une tâche qui a échoué</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>une tâche qui n&#x27;a pas tourné à son heure</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un timer éteint</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">cron</span><span class="chip">/etc/cron.d</span><span class="chip">systemd timers</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">crontab -l</li><li class="out">30 3 * * * /opt/backup/run.sh --full &gt;&gt; /var/log/backup.log 2&gt;&amp;1</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>sauvegarde de nuit : manquée deux fois</span></li><li class="run">systemctl list-timers --all</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>certs-renew : prochaine dans 13 h</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>1 tâche en échec</span></li></ol></div>
+</article><article class="chapter screen t-amber" id="screen-packages">
+  <div class="label"><span class="word">paquets</span></div>
+  <h2>paquets</h2><p class="k">apt, la sécurité d&#x27;abord. Chaque changement simulé avant d&#x27;être fait.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/packages.webp" alt="Paquets : ce qui est installé et ce qui attend, la sécurité d&#x27;abord" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/packages.webp"><figcaption class="cap">Paquets : ce qui est installé et ce qui attend, la sécurité d&#x27;abord</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/packages.webp" data-full="/assets/shots/fr/packages.webp" data-cap="Paquets : ce qui est installé et ce qui attend, la sécurité d&#x27;abord" data-w="1400" data-h="860" aria-label="Paquets : ce qui est installé et ce qui attend, la sécurité d&#x27;abord" aria-current="true"><img src="/assets/shots/fr/t/packages.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/packages-security.webp" data-full="/assets/shots/fr/packages-security.webp" data-cap="Les correctifs de sécurité en attente" data-w="1400" data-h="860" aria-label="Les correctifs de sécurité en attente" aria-current="false"><img src="/assets/shots/fr/t/packages-security.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/packages-upgrading.webp" data-full="/assets/shots/fr/packages-upgrading.webp" data-cap="Une mise à jour pendant qu&#x27;elle tourne : la phase, la vitesse, les dernières lignes d&#x27;apt" data-w="1400" data-h="860" aria-label="Une mise à jour pendant qu&#x27;elle tourne : la phase, la vitesse, les dernières lignes d&#x27;apt" aria-current="false"><img src="/assets/shots/fr/t/packages-upgrading.webp" alt="" width="640" height="393" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Ce qui est installé, ce qui attend une mise à jour, les correctifs de sécurité d&#x27;abord. Chaque installation et suppression est simulée avant que vous confirmiez, et la fiche dit ce qu&#x27;elle emporterait vraiment.</p><p>Les tâches apt sont montrées pendant qu&#x27;elles tournent : la phase, ce qui est descendu, à quelle vitesse, les dernières lignes d&#x27;apt. Les services qui tournent encore sur des bibliothèques remplacées sont listés, chacun avec le bouton qui le relance.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>les mises à jour de sécurité en attente</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un redémarrage en attente pour le noyau ou une bibliothèque centrale</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>des programmes qui tournent sur l&#x27;ancien code, mis à jour sur le disque mais pas relancés</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">apt</span><span class="chip">dpkg</span><span class="chip">apt-mark</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">apt list --upgradable</li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>17 correctifs de sécurité en attente</span></li><li class="run">apt-get -s autoremove</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>30 paquets devenus inutiles, simulés d&#x27;abord</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>un redémarrage attend</span></li></ol></div>
+</article><h2 class="part-sub">fichiers, code, données</h2><article class="chapter screen t-amber" id="screen-scripts">
+  <div class="label"><span class="word">scripts</span><span class="chip tone">nouveau</span></div>
+  <h2>scripts</h2><p class="k">Un .sh se lit avant de tourner : ses étapes, ce qu&#x27;il touche, ce qui pourrait mal tourner.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/editor-script-deploy-run.webp" alt="Un script de déploiement suivi pas à pas pendant qu&#x27;il tourne" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/editor-script-deploy-run.webp"><figcaption class="cap">Un script de déploiement suivi pas à pas pendant qu&#x27;il tourne</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/editor-script-deploy-run.webp" data-full="/assets/shots/fr/editor-script-deploy-run.webp" data-cap="Un script de déploiement suivi pas à pas pendant qu&#x27;il tourne" data-w="1365" data-h="735" aria-label="Un script de déploiement suivi pas à pas pendant qu&#x27;il tourne" aria-current="true"><img src="/assets/shots/fr/t/editor-script-deploy-run.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/editor-script-deploy-blocks.webp" data-full="/assets/shots/fr/editor-script-deploy-blocks.webp" data-cap="Chaque étape nommée par ses propres commentaires" data-w="1365" data-h="735" aria-label="Chaque étape nommée par ses propres commentaires" aria-current="false"><img src="/assets/shots/fr/t/editor-script-deploy-blocks.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/editor-script-deploy-checks.webp" data-full="/assets/shots/fr/editor-script-deploy-checks.webp" data-cap="Ce qu&#x27;il appelle, ce qu&#x27;il touche, ce qui pourrait mal tourner" data-w="1365" data-h="735" aria-label="Ce qu&#x27;il appelle, ce qu&#x27;il touche, ce qui pourrait mal tourner" aria-current="false"><img src="/assets/shots/fr/t/editor-script-deploy-checks.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/editor-script-cron.webp" data-full="/assets/shots/fr/editor-script-cron.webp" data-cap="Une ligne cron écrite depuis un formulaire" data-w="1365" data-h="735" aria-label="Une ligne cron écrite depuis un formulaire" aria-current="false"><img src="/assets/shots/fr/t/editor-script-cron.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Un script shell s&#x27;ouvre dans un éditeur qui le lit : chaque étape nommée par ses propres commentaires, les programmes qu&#x27;il appelle et si le serveur les a, les chemins qu&#x27;il écrit, supprime ou déplace, et qui peut lire le fichier.</p><p>L&#x27;exécution est suivie ligne par ligne : chaque étape s&#x27;allume quand elle est atteinte, une branche non prise reste éteinte. Les jetons et mots de passe écrits en clair sont masqués à l&#x27;écran, dans l&#x27;éditeur comme dans la sortie.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un jeton ou un mot de passe écrit en clair</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un script que chaque compte du serveur peut lire</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un programme qu&#x27;il appelle et que le serveur n&#x27;a pas</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un cd jamais vérifié</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">bash</span><span class="chip">sh</span><span class="chip">shellcheck</span><span class="chip">cron</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>bash le lit</span></li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>shellcheck ne trouve rien</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>ligne 4 : un jeton GitHub en clair, masqué à l&#x27;écran</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>ligne 25 : cd sans vérification</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>chaque compte du serveur peut le lire</span></li><li class="run">./dep.bash</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>étape 3 sur 6 : update existing</span></li></ol></div>
+<div class="deep prose" id="scripts"><p class="n">en détail</p><h3 class="deep-title">Un .sh se lit avant de tourner</h3><p>Un script shell s&#x27;ouvre dans un éditeur qui le lit : ce qu&#x27;il lance, ce qu&#x27;il touche, ce dont il a besoin, et ce qui pourrait mal tourner, avec les couleurs et la complétion.</p>
+<figure class="frame"><img src="/assets/shots/fr/editor-script-deploy-run.webp" alt="Un script de déploiement suivi pas à pas pendant qu&#x27;il tourne" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/editor-script-deploy-run.webp"><figcaption>Un script de déploiement suivi pas à pas pendant qu&#x27;il tourne</figcaption></figure>
+<h3>lecture</h3>
+<ul class="dash"><li>chaque étape nommée par ses propres commentaires, ses branches et ses boucles</li><li>les programmes qu&#x27;il appelle, et si le serveur les a</li><li>les chemins qu&#x27;il écrit, supprime ou déplace, et qui peut lire le fichier</li><li>les jetons et mots de passe écrits en clair, masqués à l&#x27;écran et signalés</li></ul>
+<h3>planifier</h3>
+<p>Une ligne cron écrite depuis un formulaire, qui lance le script depuis son propre dossier, avec les mêmes arguments que l&#x27;onglet exécuter.</p>
+<h3>exécuter</h3>
+<p>L&#x27;exécution est suivie ligne par ligne : chaque étape s&#x27;allume quand elle est atteinte, une branche non prise reste éteinte, et la ligne en cours est marquée dans l&#x27;éditeur. La sortie garde ses secrets masqués.</p></div>
+</article><article class="chapter screen t-violet" id="screen-files">
+  <div class="label"><span class="word">fichiers</span><span class="chip tone">archives : nouveau</span></div>
+  <h2>fichiers</h2><p class="k">Tout le système de fichiers en arbre. Les archives s&#x27;ouvrent comme des dossiers.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/files-tree.webp" alt="Fichiers : l&#x27;arbre, et le dossier choisi" width="1440" height="880" loading="lazy" decoding="async" data-full="/assets/shots/fr/files-tree.webp"><figcaption class="cap">Fichiers : l&#x27;arbre, et le dossier choisi</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/files-tree.webp" data-full="/assets/shots/fr/files-tree.webp" data-cap="Fichiers : l&#x27;arbre, et le dossier choisi" data-w="1440" data-h="880" aria-label="Fichiers : l&#x27;arbre, et le dossier choisi" aria-current="true"><img src="/assets/shots/fr/t/files-tree.webp" alt="" width="640" height="391" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/files-archive.webp" data-full="/assets/shots/fr/files-archive.webp" data-cap="Une archive ouverte comme un dossier" data-w="1365" data-h="735" aria-label="Une archive ouverte comme un dossier" aria-current="false"><img src="/assets/shots/fr/t/files-archive.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/files-properties.webp" data-full="/assets/shots/fr/files-properties.webp" data-cap="Les propriétés d&#x27;un fichier" data-w="1365" data-h="735" aria-label="Les propriétés d&#x27;un fichier" aria-current="false"><img src="/assets/shots/fr/t/files-properties.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/files-pack.webp" data-full="/assets/shots/fr/files-pack.webp" data-cap="Compresser un dossier" data-w="1365" data-h="735" aria-label="Compresser un dossier" aria-current="false"><img src="/assets/shots/fr/t/files-pack.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/files-find.webp" data-full="/assets/shots/fr/files-find.webp" data-cap="Chercher par nom, depuis n&#x27;importe quel dossier" data-w="1365" data-h="735" aria-label="Chercher par nom, depuis n&#x27;importe quel dossier" aria-current="false"><img src="/assets/shots/fr/t/files-find.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/files-download.webp" data-full="/assets/shots/fr/files-download.webp" data-cap="Les téléchargements vers cet ordinateur, au fil de la copie" data-w="1440" data-h="880" aria-label="Les téléchargements vers cet ordinateur, au fil de la copie" aria-current="false"><img src="/assets/shots/fr/t/files-download.webp" alt="" width="640" height="391" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/glance-repo.webp" data-full="/assets/shots/fr/glance-repo.webp" data-cap="Un dépôt Git, reconnu sur place" data-w="1365" data-h="735" aria-label="Un dépôt Git, reconnu sur place" aria-current="false"><img src="/assets/shots/fr/t/glance-repo.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Modifier un fichier, changer des droits écrits en mots, envoyer par glisser-déposer, télécharger. Un dépôt Git, un dossier Compose ou une base de données est reconnu, et ouvre une petite fiche sur place.</p><p>Un .tar.gz, .tar.bz2, .tar.xz, .zip ou .gz s&#x27;ouvre comme un dossier, lu sans copie temporaire. En sortir un fichier, tout extraire, ou compresser un dossier. Les propriétés dessinent le chemin depuis / jusqu&#x27;au fichier, chaque cadre avec son propriétaire et ses droits.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>les envois passent par un fichier temporaire, et ne prennent leur nom qu&#x27;une fois complets</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>écraser un fichier sans demander</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>un chemin d&#x27;archive qui sortirait du dossier</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">tar</span><span class="chip">zip</span><span class="chip">zstd</span><span class="chip">git</span><span class="chip">compose</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">find /home/alex -maxdepth 1 -printf &#x27;%y %s %p\n&#x27;</li><li class="run">tar -tzf site-2026-11.tar.gz</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>site-2026-11.tar.gz : 38 entrées, lues sans copie</span></li><li class="run">stat -c &#x27;%U %a %s&#x27; server-setup.sh</li><li class="out">alex 755 4120</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>/srv/shop : un dépôt Git, reconnu</span></li></ol></div>
+<div class="deep prose" id="fichiers"><p class="n">en détail</p><h3 class="deep-title">Tout le système de fichiers, en arbre</h3><p>Modifier un fichier, changer des droits écrits en mots, envoyer par glisser-déposer, télécharger. Un dépôt Git, un dossier Compose ou une base de données est reconnu, et ouvre une petite fiche sur place.</p>
+<figure class="frame"><img src="/assets/shots/fr/files-tree.webp" alt="Fichiers : l&#x27;arbre, et le dossier choisi" width="1440" height="880" loading="lazy" decoding="async" data-full="/assets/shots/fr/files-tree.webp"><figcaption>Fichiers : l&#x27;arbre, et le dossier choisi</figcaption></figure>
+<h3>archives</h3>
+<p>Un <code>.tar.gz</code>, <code>.tar.bz2</code>, <code>.tar.xz</code>, <code>.zip</code> ou <code>.gz</code> s&#x27;ouvre comme un dossier, lu sans copie temporaire. En sortir un fichier vers le serveur ou vers cet ordinateur, tout extraire, ou compresser un dossier : <code>.tar.gz</code> par défaut, <code>.zip</code>, et <code>.tar.xz</code> ou <code>.tar.zst</code> quand le serveur a l&#x27;outil. Rien n&#x27;est écrasé sans demander, et un chemin qui sortirait du dossier est refusé.</p>
+<figure class="frame"><img src="/assets/shots/fr/files-archive.webp" alt="Une archive ouverte comme un dossier" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/files-archive.webp"><figcaption>Une archive ouverte comme un dossier</figcaption></figure>
+<h3>propriétés</h3>
+<p>Taille, propriétaire, droits, dates, liens, et le chemin depuis <code>/</code> jusqu&#x27;au fichier dessiné en cadres emboîtés, chacun avec son propriétaire et ses droits, pour voir qui s&#x27;arrête où.</p>
+<figure class="frame"><img src="/assets/shots/fr/files-properties.webp" alt="Les propriétés d&#x27;un fichier" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/files-properties.webp"><figcaption>Les propriétés d&#x27;un fichier</figcaption></figure>
+<h3>raccourcis</h3>
+<table class="rows"><tbody><tr><td>Alt+Entrée</td><td>propriétés</td></tr><tr><td>Ctrl+F</td><td>chercher par nom</td></tr><tr><td>F5</td><td>relire le dossier</td></tr><tr><td>Ctrl+C</td><td>copier le chemin</td></tr></tbody></table></div>
+</article><article class="chapter screen t-violet" id="screen-github">
+  <div class="label"><span class="word">github</span></div>
+  <h2>github</h2><p class="k">Les dépôts du serveur : ce qu&#x27;il faut tirer, les branches, le graphe des commits.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/github.webp" alt="Chaque dépôt du serveur, et où il en est" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/github.webp"><figcaption class="cap">Chaque dépôt du serveur, et où il en est</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/github.webp" data-full="/assets/shots/fr/github.webp" data-cap="Chaque dépôt du serveur, et où il en est" data-w="1365" data-h="735" aria-label="Chaque dépôt du serveur, et où il en est" aria-current="true"><img src="/assets/shots/fr/t/github.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/github-graph.webp" data-full="/assets/shots/fr/github-graph.webp" data-cap="Le graphe des commits d&#x27;un dépôt" data-w="1500" data-h="900" aria-label="Le graphe des commits d&#x27;un dépôt" aria-current="false"><img src="/assets/shots/fr/t/github-graph.webp" alt="" width="640" height="384" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Chaque dépôt Git du serveur, trouvé tout seul : sa branche, ce qui est en avance ou en retard, ce qui a changé sur le serveur sans jamais être commité. Tirer, changer de branche, lire un commit et son diff.</p><p>Cloner depuis GitHub passe par une clé de déploiement faite pour le dépôt. L&#x27;écran GitHub utilise le GitHub CLI de votre ordinateur, avec sa propre connexion.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>des changements faits sur le serveur, jamais commités</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un dépôt en retard sur son origine</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un dépôt en conflit</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">git</span><span class="chip">GitHub</span><span class="chip">gh</span><span class="chip">deploy keys</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">git status --porcelain=v2 --branch</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>shop-api : 1 fichier modifié sur le serveur</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>shop-web : 5 commits à tirer</span></li><li class="alert"><span class="b">[<i>ALERTE</i>]</span><span>legacy : 1 en conflit</span></li><li class="run">git pull --ff-only</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>shop-web à jour</span></li></ol></div>
+</article><article class="chapter screen t-red" id="screen-redis">
+  <div class="label"><span class="word">redis</span></div>
+  <h2>redis</h2><p class="k">Les clés par type, la mémoire, les requêtes lentes, un moniteur en direct. Jamais KEYS *.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/redis.webp" alt="Les clés par type, et la valeur choisie" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/redis.webp"><figcaption class="cap">Les clés par type, et la valeur choisie</figcaption></figure>
+      
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Les clés comptées par type, lues avec SCAN pour ne jamais bloquer une grosse base. La mémoire, les clients, les commandes par seconde, les commandes les plus lentes, et le trafic en direct.</p><p>Un Redis dans un conteneur est atteint par le conteneur. Un mot de passe Redis n&#x27;apparaît jamais sur une ligne de commande, où ps le montrerait.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>une mémoire proche de sa limite : écritures refusées une fois pleine</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>SCAN seulement, jamais KEYS *</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>un mot de passe sur la ligne de commande</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">Redis</span><span class="chip">redis-cli</span><span class="chip">SCAN</span><span class="chip">SLOWLOG</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">redis-cli INFO</li><li class="out">used_memory_human:205.00M   connected_clients:12</li><li class="run">redis-cli SCAN 0 COUNT 1000</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>1430 clés lues, sans jamais bloquer la base</span></li><li class="run">redis-cli SLOWLOG GET 20</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>HGETALL cart:44 a pris 84 ms</span></li></ol></div>
+</article><article class="chapter screen t-violet" id="screen-databases">
+  <div class="label"><span class="word">bases</span></div>
+  <h2>bases de données</h2><p class="k">PostgreSQL, MySQL, MariaDB : les tailles, qui est connecté, les requêtes les plus lentes.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/databases.webp" alt="Bases, tables, connexions et requêtes lentes" width="1440" height="880" loading="lazy" decoding="async" data-full="/assets/shots/fr/databases.webp"><figcaption class="cap">Bases, tables, connexions et requêtes lentes</figcaption></figure>
+      
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Chaque base avec sa taille et ses tables, qui est connecté en ce moment et ce que chaque connexion exécute, et les requêtes qui ont pris le plus de temps au total.</p><p>Une connexion restée inactive dans une transaction est signalée, et se termine depuis sa ligne.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>une connexion inactive dans une transaction</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>lu avec le client de la base : psql, mysql</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">PostgreSQL</span><span class="chip">MySQL</span><span class="chip">MariaDB</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">psql -At -c &#x27;select state, query from pg_stat_activity&#x27;</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>3 bases, 8,2 Go</span></li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>1 connexion inactive dans une transaction</span></li><li class="out">UPDATE stock SET quantity = quantity - $1 WHERE product_id = $2</li></ol></div>
+</article><h2 class="part-sub">serveurs, machines, shell</h2><article class="chapter screen t-cyan" id="screen-servers">
+  <div class="label"><span class="word">serveurs</span><span class="chip tone">nouveau</span></div>
+  <h2>serveurs</h2><p class="k">Tous les serveurs de la session sur un seul réseau : liens, ponts WireGuard, qui entre où.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/servers.webp" alt="Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/servers.webp"><figcaption class="cap">Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/servers.webp" data-full="/assets/shots/fr/servers.webp" data-cap="Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts" data-w="1365" data-h="735" aria-label="Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts" aria-current="true"><img src="/assets/shots/fr/t/servers.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/servers-trust.webp" data-full="/assets/shots/fr/servers-trust.webp" data-cap="Qui entre où : les clés à gauche, les portes à droite" data-w="1365" data-h="735" aria-label="Qui entre où : les clés à gauche, les portes à droite" aria-current="false"><img src="/assets/shots/fr/t/servers-trust.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/servers-bridge-making.webp" data-full="/assets/shots/fr/servers-bridge-making.webp" data-cap="Monter un pont : chaque étape vérifiée des deux côtés" data-w="1365" data-h="735" aria-label="Monter un pont : chaque étape vérifiée des deux côtés" aria-current="false"><img src="/assets/shots/fr/t/servers-bridge-making.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/servers-link.webp" data-full="/assets/shots/fr/servers-link.webp" data-cap="Lier un serveur : un compte, ses droits, une clé" data-w="1365" data-h="735" aria-label="Lier un serveur : un compte, ses droits, une clé" aria-current="false"><img src="/assets/shots/fr/t/servers-link.webp" alt="" width="640" height="345" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Cet ordinateur, les serveurs qu&#x27;il atteint, ceux qu&#x27;on atteint par un lien, les comptes par lesquels d&#x27;autres serveurs entrent, et les ponts WireGuard entre eux, sur une seule image.</p><p>Un lien, c&#x27;est un compte sur un second serveur, avec des droits de lecture, d&#x27;écriture ou root, et une clé faite pour lui sur le premier. Un pont est un tunnel WireGuard entre deux serveurs, monté en SSH : seuls les ports que vous offrez s&#x27;ouvrent à travers.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>chaque paire de clés est faite sur son serveur et n&#x27;en sort jamais</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>le port UDP ne répond qu&#x27;à l&#x27;adresse de l&#x27;autre serveur</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>il est essayé des deux côtés, revient au démarrage, et s&#x27;enlève sans laisser de trace</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>des clés d&#x27;origine inconnue</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">SSH</span><span class="chip">WireGuard</span><span class="chip">ed25519</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">wg show</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>web-01 ⇄ db-01 : dernière réponse il y a 38 s</span></li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>5432 offert à web-01 seulement</span></li><li class="run">ssh-keygen -lf ~/.ssh/authorized_keys</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>2 clés d&#x27;origine inconnue</span></li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>les clés privées ne quittent jamais leur serveur</span></li></ol></div>
+<div class="deep prose" id="serveurs"><p class="n">en détail</p><h3 class="deep-title">Tous les serveurs de la session, sur un seul réseau</h3><p>Cet ordinateur, les serveurs qu&#x27;il atteint, ceux qu&#x27;on atteint par un lien, les comptes par lesquels d&#x27;autres serveurs entrent, et les ponts WireGuard entre eux, sur une seule image.</p>
+<figure class="frame"><img src="/assets/shots/fr/servers.webp" alt="Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/servers.webp"><figcaption>Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts</figcaption></figure>
+<h3>liens</h3>
+<p>Un lien, c&#x27;est un compte sur un second serveur, avec des droits de lecture, d&#x27;écriture ou root, et une clé faite pour lui sur le premier. Le second serveur s&#x27;ouvre alors à travers le premier. Dans Fichiers, c&#x27;est un bouton à côté de « cet ordinateur ».</p>
+<h3>ponts</h3>
+<p>Un pont est un tunnel WireGuard entre deux serveurs, monté en SSH avec le WireGuard du noyau.</p>
+<ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>chaque paire de clés est faite sur son serveur et n&#x27;en sort jamais</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>le port UDP ne répond qu&#x27;à l&#x27;adresse de l&#x27;autre serveur</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>dans le tunnel, seuls les ports que vous offrez s&#x27;ouvrent</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>il est essayé des deux côtés, revient au démarrage, et s&#x27;enlève sans laisser de trace</span></li></ul>
+<figure class="frame"><img src="/assets/shots/fr/servers-bridge-making.webp" alt="Monter un pont : les deux serveurs, et les ports que chacun ouvre" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/servers-bridge-making.webp"><figcaption>Monter un pont : les deux serveurs, et les ports que chacun ouvre</figcaption></figure>
+<h3>qui entre où</h3>
+<p>Les clés et les portes croisées entre cet ordinateur et chaque serveur ouvert : quelle clé ouvre quel compte, lesquelles mènent à root, lesquelles sont d&#x27;origine inconnue. De là, fermer une porte, ou verrouiller une clé que d&#x27;autres peuvent lire. Les clés privées ne quittent jamais leur serveur : seules les empreintes sont lues.</p>
+<figure class="frame"><img src="/assets/shots/fr/servers-trust.webp" alt="Qui entre où : les clés à gauche, les portes à droite" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/servers-trust.webp"><figcaption>Qui entre où : les clés à gauche, les portes à droite</figcaption></figure></div>
+</article><article class="chapter screen t-grey" id="screen-machines">
+  <div class="label"><span class="word">machines</span></div>
+  <h2>machines</h2><p class="k">Les machines Proxmox et libvirt, et les clusters Kubernetes, avec ce que chacun consomme.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/machines.webp" alt="Machines virtuelles et conteneurs d&#x27;un hôte Proxmox" width="1440" height="880" loading="lazy" decoding="async" data-full="/assets/shots/fr/machines.webp"><figcaption class="cap">Machines virtuelles et conteneurs d&#x27;un hôte Proxmox</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/machines.webp" data-full="/assets/shots/fr/machines.webp" data-cap="Machines virtuelles et conteneurs d&#x27;un hôte Proxmox" data-w="1440" data-h="880" aria-label="Machines virtuelles et conteneurs d&#x27;un hôte Proxmox" aria-current="true"><img src="/assets/shots/fr/t/machines.webp" alt="" width="640" height="391" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/kubernetes.webp" data-full="/assets/shots/fr/kubernetes.webp" data-cap="Charges, pods et nœuds d&#x27;un cluster" data-w="1440" data-h="880" aria-label="Charges, pods et nœuds d&#x27;un cluster" aria-current="false"><img src="/assets/shots/fr/t/kubernetes.webp" alt="" width="640" height="391" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Sur un hôte Proxmox, ses machines virtuelles et ses conteneurs LXC ; avec libvirt, ses domaines. Chacun avec son état, ses processeurs, sa mémoire et son disque. Démarrer, éteindre, redémarrer, mettre en pause.</p><p>Là où kubectl est configuré, les nœuds, les charges et les pods du cluster, avec ce que chacun consomme et ce qui redémarre en boucle.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>des pods qui redémarrent en boucle</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>une machine arrêtée</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">Proxmox</span><span class="chip">libvirt</span><span class="chip">LXC</span><span class="chip">Kubernetes</span><span class="chip">kubectl</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">virsh -c qemu:///system list --all</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>5 en marche, 1 arrêtée</span></li><li class="run">kubectl get pods -A -o json</li><li class="warn"><span class="b">[<i> ATTN </i>]</span><span>2 pods en échec, 17 redémarrages</span></li></ol></div>
+</article><article class="chapter screen t-grey" id="screen-logs">
+  <div class="label"><span class="word">journaux</span></div>
+  <h2>journaux</h2><p class="k">Chaque session et chaque commande envoyée par Kubo, scellées sur votre ordinateur.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/logs.webp" alt="Chaque commande d&#x27;une session, par écran" width="1260" height="820" loading="lazy" decoding="async" data-full="/assets/shots/logs.webp"><figcaption class="cap">Chaque commande d&#x27;une session, par écran</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/logs.webp" data-full="/assets/shots/logs.webp" data-cap="Chaque commande d&#x27;une session, par écran" data-w="1260" data-h="820" aria-label="Chaque commande d&#x27;une session, par écran" aria-current="true"><img src="/assets/shots/t/logs.webp" alt="" width="640" height="417" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/scope-console-logs.webp" data-full="/assets/shots/fr/scope-console-logs.webp" data-cap="Le journal sous la machine, au fil des commandes" data-w="1280" data-h="800" aria-label="Le journal sous la machine, au fil des commandes" aria-current="false"><img src="/assets/shots/fr/t/scope-console-logs.webp" alt="" width="640" height="400" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Chaque commande envoyée par Kubo est dans le journal, y compris celles qu&#x27;il envoie seul pour rafraîchir un écran : l&#x27;écran qui l&#x27;a demandée, si elle a tourné en root, combien de temps elle a pris, son code de sortie. Jamais ce qu&#x27;une commande a affiché, jamais le contenu d&#x27;un fichier.</p><p>Les journaux sont scellés en AES-256-GCM, avec une clé calculée en mémoire à partir de l&#x27;identifiant machine du serveur et de votre clé SSH. Rien n&#x27;est écrit sur le serveur. Une session s&#x27;exporte en JSON.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>chaque commande que Kubo envoie, y compris celles qu&#x27;il envoie seul</span></li><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>l&#x27;écran qui l&#x27;a demandée, si elle a tourné en root, combien de temps elle a pris</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>jamais ce qu&#x27;une commande a affiché, jamais le contenu d&#x27;un fichier</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">AES-256-GCM</span><span class="chip">JSON</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="out">12:41:02  network   ss -tulpn              0   41 ms</li><li class="out">12:41:03  network   ufw status numbered    0   38 ms   root</li><li class="out">12:41:09  docker    docker ps -a           0   52 ms</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>412 commandes, chacune avec son écran et son heure</span></li><li class="no"><span class="b">[<i> NON  </i>]</span><span>la sortie d&#x27;une commande : jamais gardée</span></li></ol></div>
+</article><article class="chapter screen t-green" id="screen-terminal">
+  <div class="label"><span class="word">shell</span></div>
+  <h2>terminal</h2><p class="k">Un shell qui note ce qu&#x27;il envoie et répond à ce qu&#x27;une commande demande.</p>
+  <div class="screen-grid">
+    <div class="release-gallery" data-gallery>
+      <figure class="frame main"><img src="/assets/shots/fr/scope-terminal.webp" alt="Le shell, sous la machine" width="1280" height="800" loading="lazy" decoding="async" data-full="/assets/shots/fr/scope-terminal.webp"><figcaption class="cap">Le shell, sous la machine</figcaption></figure>
+      <div class="thumbs"><button type="button" data-src="/assets/shots/fr/scope-terminal.webp" data-full="/assets/shots/fr/scope-terminal.webp" data-cap="Le shell, sous la machine" data-w="1280" data-h="800" aria-label="Le shell, sous la machine" aria-current="true"><img src="/assets/shots/fr/t/scope-terminal.webp" alt="" width="640" height="400" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/fr/shell-top.webp" data-full="/assets/shots/fr/shell-top.webp" data-cap="La table des processus" data-w="1320" data-h="620" aria-label="La table des processus" aria-current="false"><img src="/assets/shots/fr/t/shell-top.webp" alt="" width="640" height="301" loading="lazy" decoding="async"></button><button type="button" data-src="/assets/shots/shell-stream.webp" data-full="/assets/shots/shell-stream.webp" data-cap="pm2 logs, dans une fenêtre qui continue de se remplir" data-w="1080" data-h="620" aria-label="pm2 logs, dans une fenêtre qui continue de se remplir" aria-current="false"><img src="/assets/shots/t/shell-stream.webp" alt="" width="640" height="367" loading="lazy" decoding="async"></button></div>
+    </div>
+    <div class="screen-text">
+      <h3>ce qu&#x27;il fait</h3><p>Un shell pour creuser quand il le faut. Il peut répondre : git peut demander un mot de passe, ssh-keygen une phrase de passe, sudo le sien. Ce qui est tapé en réponse n&#x27;est jamais noté.</p><p>Certaines commandes ouvrent mieux que du texte : nano et vim ouvrent le fichier dans l&#x27;éditeur de Kubo, htop et top la table des processus, tail -f et journalctl -f un journal qui continue de se remplir.</p>
+      <h3>ce qu&#x27;il signale</h3><ul><li class="st ok"><span class="b">[<i>  OK  </i>]</span><span>chaque commande dans le journal</span></li><li class="st no"><span class="b">[<i> NON  </i>]</span><span>une réponse tapée à une invite : jamais notée</span></li></ul>
+      <h3>avec</h3><div class="chips"><span class="chip">bash</span><span class="chip">sudo</span><span class="chip">vim</span><span class="chip">htop</span><span class="chip">journalctl</span></div>
+    </div>
+  </div>
+  <h3>ce qu&#x27;il envoie</h3>
+  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · serveur d&#x27;exemple</span></div><ol><li class="run">sudo systemctl restart nginx</li><li class="out">[sudo] password for alex:</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>répondu, jamais noté</span></li><li class="run">vim /etc/nginx/nginx.conf</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>ouvert dans l&#x27;éditeur de Kubo</span></li><li class="run">journalctl -f -u nginx</li><li class="ok"><span class="b">[<i>  OK  </i>]</span><span>une fenêtre de journal qui continue de se remplir</span></li></ol></div>
+</article><article class="chapter prose t-red" id="le-reste">
+  <div class="label"><span class="word">le reste</span></div>
+  <h2>Et aussi</h2>
+  <table class="rows"><tbody><tr><td>apps</td><td>pm2 et supervisor, avec leurs logs et leurs ports</td></tr><tr><td>tâches</td><td>tâches cron et timers systemd sur une frise, avec les exécutions manquées ou échouées</td></tr><tr><td>paquets</td><td>apt, la sécurité d&#x27;abord ; chaque changement simulé avant d&#x27;être fait</td></tr><tr><td>redis</td><td>clés par type, mémoire, requêtes lentes, moniteur en direct ; jamais <code>KEYS *</code></td></tr><tr><td>bases de données</td><td>PostgreSQL, MySQL, MariaDB : tailles, qui est connecté, les requêtes les plus lentes</td></tr><tr><td>github</td><td>dépôts du serveur, pull, branches, graphe des commits</td></tr><tr><td>kubernetes</td><td>nœuds, charges, pods, avec ce que chacun consomme</td></tr><tr><td>machines</td><td>machines virtuelles et conteneurs Proxmox et libvirt</td></tr><tr><td>journaux</td><td>chaque session, chaque commande, filtrables, exportables en JSON</td></tr><tr><td>terminal</td><td>un shell qui note ce qu&#x27;il envoie, et répond à ce qu&#x27;une commande demande</td></tr></tbody></table>
+<figure class="frame"><img src="/assets/shots/fr/packages.webp" alt="Paquets : ce qui est installé et ce qui attend, la sécurité d&#x27;abord" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/packages.webp"><figcaption>Paquets : ce qui est installé et ce qui attend, la sécurité d&#x27;abord</figcaption></figure>
+<h3>le shell, et ce qu&#x27;il fait au lieu de dessiner</h3>
+<table class="rows"><tbody><tr><td>nano, vim</td><td>le fichier s&#x27;ouvre dans l&#x27;éditeur de Kubo</td></tr><tr><td>htop, top</td><td>la table des processus, rafraîchie toutes les trois secondes</td></tr><tr><td>tail -f, journalctl -f</td><td>le journal s&#x27;ouvre et continue de se remplir</td></tr></tbody></table>
+<figure class="frame"><img src="/assets/shots/fr/shell-top.webp" alt="La table des processus" width="1320" height="620" loading="lazy" decoding="async" data-full="/assets/shots/fr/shell-top.webp"><figcaption>La table des processus</figcaption></figure>
+</article></div>
+    <div class="part" id="part-reference"><div class="head"><span class="word">référence</span><span class="rule"></span><span class="n">03 / 03</span></div><article class="chapter prose t-red" id="failles-reperees">
+  <div class="label"><span class="word">failles repérées</span></div>
+  <h2>Toutes les failles que Kubo repère</h2>
+  <p>Lues sur le serveur, chacune sur l&#x27;écran où elle se corrige. Ce qui demande root pour être lu affiche <b>demande root</b> tant que vous ne le donnez pas.</p>
+  <div class="flags two"><div class="panel t-red"><h3>exposition</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une base de données ouverte sur Internet : MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, Memcached, l&#x27;API Docker</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un nom de malware connu en écoute : kinsing, kdevtmpfsi, xmrig et d&#x27;autres mineurs vus sur des serveurs Linux</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un port de backdoor : 4444, 1337, 31337, 12345, 6666, 6667</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>Docker à côté du pare-feu : un port publié que les règles ne voient pas</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>aucun pare-feu devant : éteint, absent, ou illisible sans root</span></li></ul></div><div class="panel t-red"><h3>accès</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>une règle sudo qui ouvre un shell root : vim, less, python, find, tar, git, docker et environ soixante-dix autres</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>root sans mot de passe : NOPASSWD sur tout</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un compte au mot de passe vide, lu dans <code>/etc/shadow</code> en root</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>root par un groupe : docker, lxd ou disk</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>mots de passe acceptés en SSH, et les comptes qui n&#x27;ont pas de clé</span></li></ul></div><div class="panel t-red"><h3>fonctionnement</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>services en échec, avec les lignes du journal qui disent pourquoi</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>perdu au prochain redémarrage : services actifs mais pas activés, apps pm2 non enregistrées</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>tâches qui n&#x27;ont pas tourné</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un disque qui se remplit, dès 85 %</span></li></ul></div><div class="panel t-red"><h3>entretien</h3><ul><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>mises à jour de sécurité en attente</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>un redémarrage en attente pour le noyau ou une bibliothèque centrale</span></li><li class="st warn"><span class="b">[<i> ATTN </i>]</span><span>des programmes qui tournent sur l&#x27;ancien code, mis à jour sur le disque mais pas relancés</span></li><li class="st alert"><span class="b">[<i>ALERTE</i>]</span><span>un site qui ne répond pas : un upstream où rien n&#x27;écoute, un certificat expiré</span></li></ul></div></div>
+</article><article class="chapter prose t-red" id="limites">
+  <div class="label"><span class="word">limites</span></div>
+  <h2>Ce que Kubo ne fait pas</h2>
+  <ul class="dash"><li>Ce n&#x27;est pas un antivirus. Kubo n&#x27;analyse pas les fichiers : il montre ce que le serveur dit de lui-même.</li><li>Sans root, certaines réponses restent inconnues : règles du pare-feu, mots de passe vides, processus des autres comptes. Kubo écrit <b>demande root</b> plutôt que de deviner.</li><li>Serveurs : un Linux courant avec SSH et les outils GNU. L&#x27;écran paquets demande apt. Ni BSD, ni Alpine sans coreutils, ni la plupart des routeurs ou NAS.</li><li>L&#x27;installeur Windows et les paquets macOS ne sont pas encore signés.</li></ul>
+</article><article class="chapter t-red" id="questions">
+  <div class="label"><span class="word">questions</span></div>
+  <h2>Questions</h2>
+  <div class="faq" style="margin-top:18px"><details><summary><h3>Kubo est-il gratuit ?</h3></summary><div><p>Oui, sur Windows, macOS et Linux. Le code source est publié pour que ce qui est écrit ici puisse être vérifié ; la licence est propriétaire.</p></div></details><details><summary><h3>Kubo installe-t-il quelque chose sur le serveur ?</h3></summary><div><p>Non. Ni agent, ni panneau web, ni paquet, ni port ouvert. Il envoie des commandes shell en SSH, celles que vous pourriez taper, et chacune est dans le journal.</p></div></details><details><summary><h3>Faut-il être root ?</h3></summary><div><p>Non. Kubo lit ce que votre compte peut lire et marque le reste <b>demande root</b>. Le bouton root demande votre mot de passe sudo une fois pour la session, et l&#x27;oublie quand vous quittez root ou vous déconnectez.</p></div></details><details><summary><h3>Kubo peut-il dire si mon serveur est piraté ?</h3></summary><div><p>Il montre les signes qu&#x27;il peut lire : des programmes que personne n&#x27;a installés, des noms de malwares connus, des ports de backdoor, des bases exposées, des connexions inattendues, des comptes sans mot de passe, des règles sudo qui donnent un shell root. Il n&#x27;analyse pas les fichiers : un écran sans alerte n&#x27;est pas une preuve.</p></div></details><details><summary><h3>Avec quels serveurs ?</h3></summary><div><p>Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, avec un compte SSH. Pare-feu : UFW, firewalld, nftables, iptables.</p></div></details><details><summary><h3>Quelles langues ?</h3></summary><div><p>Français et anglais, au choix dans la tuile « à propos » de l&#x27;écran de connexion.</p></div></details><details><summary><h3>Est-ce le Kubo d&#x27;IPFS ?</h3></summary><div><p>Non. Ce Kubo est une application de bureau pour les serveurs Linux, faite par Gemmie. Il n&#x27;a aucun lien avec l&#x27;implémentation IPFS qui porte le même nom.</p></div></details><details><summary><h3>Kubo est-il un panneau web comme Cockpit ou Webmin ?</h3></summary><div><p>Non. Cockpit et Webmin s&#x27;installent sur le serveur et y servent une page web. Kubo est une application de bureau sur votre ordinateur : il n&#x27;ouvre aucun port et ne laisse rien sur le serveur.</p></div></details><details><summary><h3>Fonctionne-t-il avec un VPS ?</h3></summary><div><p>Oui : n&#x27;importe quel VPS ou serveur dédié sous un Linux courant avec SSH, chez n&#x27;importe quel hébergeur. Kubo a besoin de l&#x27;adresse, d&#x27;un compte, et de son mot de passe ou de sa clé.</p></div></details><details><summary><h3>Où signaler un bug, ou proposer une idée ?</h3></summary><div><p>Sur <a href="https://github.com/Lightminedust/Kubo/issues" target="_blank" rel="noopener">GitHub</a>, ou par mail à <a href="mailto:nellawassi@gmail.com">nellawassi@gmail.com</a>. Chaque message est lu.</p></div></details></div>
+</article><article class="chapter t-green" id="versions">
+  <div class="label"><span class="word">nouveautés</span></div>
+  <h2>Toutes les versions</h2><p class="k">notes de version, la plus récente d&#x27;abord</p>
+  <div class="vers"><a class="ver t-green" href="/fr/news.html#v1-8-0"><span class="word">1.8.0</span><span class="kick">les serveurs ensemble, les scripts lus avant de tourner, les archives ouvertes</span><time datetime="2026-12">décembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-7-0"><span class="word">1.7.0</span><span class="kick">des inconnus sur la carte, les chemins vers root, un tableau de santé</span><time datetime="2026-12-03">3 décembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-6-0"><span class="word">1.6.0</span><span class="kick">données locales scellées, le français, des écrans plus rapides</span><time datetime="2026-11-20">20 novembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-5-0"><span class="word">1.5.0</span><span class="kick">la mise à jour intégrée, macOS, un bureau rafraîchi</span><time datetime="2026-11-12">12 novembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-4-0"><span class="word">1.4.0</span><span class="kick">images, sons et films</span><time datetime="2026-10-16">16 octobre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-3-0"><span class="word">1.3.0</span><span class="kick">un shell qui peut répondre</span><time datetime="2026-09-25">25 septembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-2-0"><span class="word">1.2.0</span><span class="kick">les paquets, l&#x27;interrupteur du pare-feu, les adresses bloquées</span><time datetime="2026-09-24">24 septembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-1-0"><span class="word">1.1.0</span><span class="kick">nginx, le pare-feu, les connexions</span><time datetime="2026-09-23">23 septembre 2026</time></a><a class="ver t-green" href="/fr/news.html#v1-0-0"><span class="word">1.0.0</span><span class="kick">la première version</span><time datetime="2026-09-21">21 septembre 2026</time></a></div>
+</article></div>
+  </div>
+</div>
+</main>
+<footer><div class="wrap">
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <div class="row"><a class="wordmark" href="/fr/" aria-label="Kubo">kubo<i>_</i></a><span>un produit Gemmie. © 2026 Gemmie</span></div>
+      <a class="row" href="https://gemmi-e.com/contact" target="_blank" rel="noopener"><span class="g" style="--s:30px" aria-hidden="true">G<i>/</i></span><span class="gw">GEMMIE<i>/</i></span></a>
+      <p>Kubo est la propriété intellectuelle de Gemmie.</p>
+    </div>
+    <div><h4>kubo</h4><ul>
+      <li><a href="/fr/news.html">nouveautés</a></li>
+      <li><a href="/fr/#screens">écrans</a></li>
+      <li><a href="/fr/learn.html">bibliothèque</a></li>
+      <li><a href="#download">télécharger</a></li>
+      <li><a href="/fr/learn.html#questions">questions</a></li>
+    </ul></div>
+    <div><h4>gemmie</h4><ul>
+      <li><a href="https://gemmi-e.com/contact" target="_blank" rel="noopener">gemmi-e.com</a></li>
+      <li><a href="https://www.reddit.com/r/Gemmie/" target="_blank" rel="noopener">r/Gemmie</a></li>
+      <li><a href="https://www.youtube.com/@gemmie_a" target="_blank" rel="noopener">youtube @gemmie_a</a></li>
+      <li><a href="mailto:nellawassi@gmail.com?subject=Kubo">nellawassi@gmail.com</a></li>
+    </ul></div>
+    <div><h4>code</h4><ul>
+      <li><a href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener">code source</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">versions</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/issues" target="_blank" rel="noopener">tickets</a></li>
+      <li><a href="/fr/feed.xml">flux des versions</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul></div>
+  </div>
+  <div class="foot-legal"><span>Ce site compte les téléchargements et les clics vers GitHub et Gemmie. Des nombres seulement : aucun cookie, aucune adresse gardée.</span><span>Sans lien avec l&#x27;implémentation IPFS du même nom.</span></div>
+</div></footer>
+<dialog class="zoom" id="zoom"><img alt=""><p></p></dialog>
+<dialog class="getbox t-red" id="download" aria-labelledby="get-title">
+  <div class="sheet-head"><span class="word">kubo</span><h2 id="get-title" data-version>v1.8.0</h2>
+    <span class="count">gratuit · sans compte</span>
+    <span class="total" data-dl-total hidden><b data-dl-total-n></b> téléchargements à ce jour</span>
+    <button class="x" type="button" aria-label="fermer">×</button></div>
+  <div class="get-body">
+    <p class="step"><b>1</b>votre système</p>
+    <div class="systems" role="tablist">
+      <button type="button" class="sys" role="tab" id="tab-win" data-tab="win" aria-controls="pane-win" aria-selected="false"><b>windows</b><span>windows 10 · 11</span><span class="here" hidden>cet ordinateur</span></button>
+      <button type="button" class="sys" role="tab" id="tab-mac" data-tab="mac" aria-controls="pane-mac" aria-selected="false"><b>macos</b><span>apple silicon · intel</span><span class="here" hidden>cet ordinateur</span></button>
+      <button type="button" class="sys" role="tab" id="tab-linux" data-tab="linux" aria-controls="pane-linux" aria-selected="false"><b>linux</b><span>deb · rpm · tar.gz</span><span class="here" hidden>cet ordinateur</span></button>
+    </div>
+    <div class="files">
+      <p class="step"><b>2</b>le fichier</p>
+      <div class="pane" id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+        <div class="gets">
+          <div class="get lead"><span class="n">installeur</span><h4>Kubo-Setup.exe</h4><div class="foot"><a class="btn" href="/download/Kubo-Setup.exe" data-explain="exe">télécharger</a><span data-size="exe">81,6 Mo</span><span class=count data-count=exe hidden></span></div></div>
+          <div class="get"><span class="n">portable</span><h4>Kubo-windows-portable.zip</h4><div class="foot"><a class="act" href="/download/Kubo-windows-portable.zip" data-explain="zip">télécharger</a><span data-size="zip">79,9 Mo</span><span class=count data-count=zip hidden></span></div></div>
+          <div class="get"><span class="n">paquet msi</span><h4>Kubo.msi</h4><div class="foot"><a class="act" href="/download/Kubo.msi" data-explain="msi">télécharger</a><span data-size="msi">81,0 Mo</span><span class=count data-count=msi hidden></span></div></div>
+          <div class="get" data-winget-card hidden><span class="n">winget</span>
+            <div class="cmd"><code data-winget-command>winget install Gemmie.Kubo</code><button type="button" data-copy="[data-winget-command]" data-explain="winget">copier</button></div></div>
+        </div>
+        <p class="note">Pas encore signé : si Windows prévient, <b>Informations complémentaires → Exécuter quand même</b>.</p>
+      </div>
+      <div class="pane" id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+        <div class="gets">
+          <div class="get lead"><span class="n">apple silicon · M1 M2 M3 M4</span><h4>Kubo-macos-aarch64.dmg</h4><div class="foot"><a class="btn" href="/download/Kubo-macos-aarch64.dmg" data-explain="macarm">télécharger</a><span data-size="macarm">83,2 Mo</span><span class=count data-count=macarm hidden></span></div></div>
+          <div class="get"><span class="n">intel</span><h4>Kubo-macos-x86_64.dmg</h4><div class="foot"><a class="act" href="/download/Kubo-macos-x86_64.dmg" data-explain="macintel">télécharger</a><span data-size="macintel">84,9 Mo</span><span class=count data-count=macintel hidden></span></div></div>
+        </div>
+        <p class="note">Pas encore notarisé : la première fois, clic avec Contrôle sur Kubo, puis <b>Ouvrir</b>.</p>
+      </div>
+      <div class="pane" id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+        <div class="gets">
+          <div class="get lead"><span class="n">debian · ubuntu</span><h4>.deb</h4><div class="foot"><a class="btn" href="/download/kubo_amd64.deb" data-explain="deb">télécharger</a><span data-size="deb">62,8 Mo</span><span class=count data-count=deb hidden></span></div></div>
+          <div class="get"><span class="n">fedora · rhel · opensuse</span><h4>.rpm</h4><div class="foot"><a class="act" href="/download/kubo.x86_64.rpm" data-explain="rpm">télécharger</a><span data-size="rpm">62,9 Mo</span><span class=count data-count=rpm hidden></span></div></div>
+          <div class="get"><span class="n">toute distribution</span><h4>.tar.gz</h4><div class="foot"><a class="act" href="/download/Kubo-linux-x86_64.tar.gz" data-explain="targz">télécharger</a><span data-size="targz">81,9 Mo</span><span class=count data-count=targz hidden></span></div></div>
+        </div>
+        <p class="note">x86-64, GTK 3. Kubo tourne sur votre ordinateur, pas sur le serveur.</p>
+      </div>
+    </div>
+    <div class="after" hidden>
+      <p class="step"><b>3</b>ensuite</p>
+      <div class="install"><span class="kind"></span><h3></h3><p class="started">le téléchargement a commencé · <span class="size"></span></p><ol></ol></div>
+      <button class="act" type="button" data-back>‹ autres fichiers</button>
+    </div>
+  </div>
+  <div class="sheet-foot"><a class="act" href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">chaque fichier, avec son SHA-256, sur GitHub ›</a></div>
+</dialog>
+</body>
+</html>

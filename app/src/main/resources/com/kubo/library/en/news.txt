@@ -1,0 +1,126 @@
+=== 1.8.0 | 2026-12
+# Kubo 1.8.0
+@ servers together, scripts read before they run, archives opened
+
+## one network
+Every server of the session in one picture: this computer, the servers it reaches, the servers reached through a link, and the WireGuard bridges between them.
+
+![One network: this computer, the servers, their links and bridges](servers-network.png)
+
+- **links**: an account on a second server with read, write or root rights, and a key made for it on the first. The second server opens through the first.
+- **bridges**: a WireGuard tunnel between two servers, made over SSH. Each key stays on its server, and only the ports you offer open.
+- **who enters where**: every key and every door, across this computer and every open server. Close a door, or lock down a key others can read.
+
+![Who enters where: the keys on the left, the doors on the right](servers-trust.png)
+
+## scripts
+A `.sh` opens in an editor that reads it: its steps, the programs it calls, the paths it touches, what could go wrong.
+
+![A deploy script followed step by step](script-run.png)
+
+- tokens and passwords written in clear are hidden on screen and flagged
+- a cron line written from a form, run from the script's own folder
+- a run followed line by line: each step lights up when it is reached
+
+## archives and properties
+![An archive opened like a folder](files-archive.png)
+
+- an archive opens like a folder; take one file out without unpacking the rest
+- pack a folder as `.tar.gz`, `.zip`, `.tar.xz` or `.tar.zst`
+- properties: size, owner, rights, dates, and the path from `/` drawn frame by frame
+- find by name from any folder, with Ctrl+F
+
+## in this window
+- the **library**: how Kubo works, how your data is sealed, every screen
+- **what's new**, shown once after each update
+- **help and support**, and Gemmie, the studio that makes Kubo
+
+=== 1.7.0 | 2026-12-03
+# Kubo 1.7.0
+@ strangers on the map, paths to root, a health board
+
+- Programs named like known Linux malware (kinsing, kdevtmpfsi, xmrig) or listening on backdoor ports (4444, 31337) are flagged as exposed on the port map, in the firewall and in health.
+- Each account drawn with its ways in and its ways to root. Root through the docker or disk group goes around sudo; a sudo rule on an editor is marked as a root shell.
+- Health redrawn as a board: one line per check, with what it measured and its fix.
+- Rights told apart: a wrong sudo password, an account not in sudoers, a server that does not answer; Docker without access, stopped, or silent.
+- Cards in place for Git repositories, Compose folders and database containers.
+- The GitHub and Redis screens redrawn, and more screens in French.
+
+![The health board](health-check.png)
+
+![Each account with its ways in and its ways to root](ssh-access-map.png)
+
+=== 1.6.0 | 2026-11-20
+# Kubo 1.6.0
+@ sealed local data, French, faster screens
+
+- Session logs sealed with AES-256-GCM, with a key worked out in memory from the server's machine id and your SSH key. Nothing is written on the server.
+- Saved servers, trusted host keys and the key list sealed with a key of this computer: DPAPI on Windows, the machine id on Linux and macOS. Every sensitive file readable by your account alone.
+- A changed host key can be forgotten from the app, for a server you reinstalled.
+- Kubo in French, chosen in the about tile.
+- Pictures stop behind other windows, the journal no longer rebuilds on every command.
+- Without root, health and network say what they could not read instead of calling ports open.
+- A reproducible jar, published checksums, and readable code: no obfuscation.
+
+![The machine, read every two seconds](server-overview.png)
+
+=== 1.5.0 | 2026-11-12
+# Kubo 1.5.0
+@ the updater, macOS, a refreshed desktop
+
+- Kubo checks for a new version at startup, asks before downloading, and again before installing. The check can be turned off.
+- Packages for macOS, Apple Silicon and Intel.
+- The desktop app refreshed.
+
+![Services sorted by what is wrong with them](services.png)
+
+=== 1.4.0 | 2026-10-16
+# Kubo 1.4.0
+@ pictures, sounds and films
+
+- A picture, a sound or a film on the server opens in a window of its own, with a bar while it is copied across. The arrows walk through the other files of the same kind in its folder.
+- Above 64 MB nothing is fetched until you say so; above 4 GB it is refused, with the reason.
+- A format Kubo cannot play is named as such, and the copy can be opened with another player.
+- Downloading a file as root works.
+
+![Files](file-manager.png)
+
+=== 1.3.0 | 2026-09-25
+# Kubo 1.3.0
+@ a shell that can answer
+
+- The console can be answered: git can ask for a password, ssh-keygen for a passphrase, sudo for its word. What is typed as an answer is never logged.
+- nano, vim and the other editors open the file in Kubo's editor.
+- `pm2 logs`, `tail -f` and `journalctl -f` open a log window of their own.
+
+![The process table](shell-top.png)
+
+=== 1.2.0 | 2026-09-24
+# Kubo 1.2.0
+@ packages, the firewall's switch, blocked addresses
+
+- apt jobs shown as they happen: the phase, what came down, how fast, apt's own last lines. Security updates first.
+- What a removal would really take with it, said before you confirm.
+- Services running on replaced libraries, and the button that restarts each.
+- Every address the server shut out, in one screen.
+
+![Packages, security first](packages.png)
+
+=== 1.1.0 | 2026-09-23
+# Kubo 1.1.0
+@ nginx, the firewall, connections
+
+- nginx as a screen: how a request reaches each site, drawn as a chain that goes red where it breaks. New sites written from a form.
+- The firewall read the way a person would say it. Deleting a rule that would cut SSH asks for the port first.
+- Connections grouped by where they come from, with who owns each address.
+- Every path field opens a picker on the server.
+- A session exported as JSON, with no output of any kind in it.
+
+![The route of a request](nginx-route.png)
+
+=== 1.0.0 | 2026-09-21
+# Kubo 1.0.0
+@ the first version
+
+- The first numbered version of Kubo.
+- The services screen: running now and started at boot, side by side.

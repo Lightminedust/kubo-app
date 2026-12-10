@@ -198,8 +198,8 @@ public final class UsersScope extends StackPane {
         rootSession = session;
         rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session, verification(), this::showOverlay,
                 this::hideOverlay));
-        RootSession.elevatedProperty().removeListener(rootWatch);
-        RootSession.elevatedProperty().addListener(rootWatch);
+        session.elevatedProperty().removeListener(rootWatch);
+        session.elevatedProperty().addListener(rootWatch);
     }
 
     /** The keys of this computer, and where this window is connected to. */
@@ -288,7 +288,9 @@ public final class UsersScope extends StackPane {
 
     public void shutdown() {
         closed = true;
-        RootSession.elevatedProperty().removeListener(rootWatch);
+        if (rootSession != null) {
+            rootSession.elevatedProperty().removeListener(rootWatch);
+        }
         poll.stop();
         samplePoll.stop();
         board.stop();

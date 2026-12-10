@@ -116,16 +116,43 @@ public final class KuboWindow extends BorderPane {
         if (!frame.expanded) frame.toggleMaximized();
     }
 
+    /** True when the window fills its screen's work area. */
+    public static boolean isExpanded(Stage stage) {
+        KuboWindow frame = (KuboWindow) stage.getProperties().get(KuboWindow.class);
+        return frame != null && frame.expanded;
+    }
+
+    /** Puts the window at these bounds, out of the expanded state: to stand where another stood, or beside it. */
+    public static void placeAt(Stage stage, javafx.geometry.Rectangle2D bounds) {
+        KuboWindow frame = (KuboWindow) stage.getProperties().get(KuboWindow.class);
+        if (frame == null) {
+            return;
+        }
+        if (frame.expanded) {
+            frame.expanded = false;
+            frame.updateMaximizeButton();
+        }
+        frame.place(bounds);
+        frame.rememberBounds();
+    }
+
+    /** The work area of the screen the window is mostly on. */
+    public static javafx.geometry.Rectangle2D workArea(Stage stage) {
+        KuboWindow frame = (KuboWindow) stage.getProperties().get(KuboWindow.class);
+        javafx.stage.Screen screen = frame == null ? javafx.stage.Screen.getPrimary() : frame.currentScreen();
+        return screen.getVisualBounds();
+    }
+
     private HBox titleBar(boolean full) {
         ImageView icon = new ImageView(AppIcons.mark());
         icon.setFitWidth(16);
         icon.setFitHeight(16);
         icon.setPreserveRatio(true);
 
-        Label mark = new Label(com.kubo.privilege.RootSession.wordmark());
+        Label mark = new Label("Kubo_");
         mark.getStyleClass().add("window-mark");
-        com.kubo.privilege.RootSession.elevatedProperty().addListener((observable, before, value) -> {
-            mark.setText(com.kubo.privilege.RootSession.wordmark());
+        RootWatch.follow(mark, value -> {
+            mark.setText(value ? "Kubo_root" : "Kubo_");
             mark.getStyleClass().remove("window-mark-root");
             if (value) {
                 mark.getStyleClass().add("window-mark-root");
@@ -146,7 +173,7 @@ public final class KuboWindow extends BorderPane {
                 javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST)));
 
         HBox bar = full
-                ? new HBox(10, icon, mark, title, spacer, minimize, maximize, close)
+                ? new HBox(10, icon, mark, title, new ServerChips(stage), spacer, minimize, maximize, close)
                 : new HBox(10, icon, mark, title, spacer, close);
         bar.getStyleClass().add("window-title-bar");
         bar.setAlignment(Pos.CENTER_LEFT);

@@ -75,6 +75,8 @@ public final class ConnectionView extends StackPane {
 
     private final ConnectionLink link = new ConnectionLink();
     private final StudioPanel studio = new StudioPanel();
+    /** The library, the news, help and support, the studio: cards over this screen. */
+    private final com.kubo.ui.gemmie.GemmieSheets gemmie = new com.kubo.ui.gemmie.GemmieSheets(this);
     private final StatusLine statusLine = new StatusLine();
     private Tile savedTile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -270,6 +272,7 @@ public final class ConnectionView extends StackPane {
         savedTile = new Tile(t("saved"), sessionScroll).accent("tile-cyan");
         VBox.setVgrow(savedTile, Priority.ALWAYS);
 
+        studio.setOnStudio(gemmie::studio);
         Tile about = new Tile(t("about"), studio).accent("tile-violet");
         about.setMinHeight(Region.USE_PREF_SIZE);
 
@@ -315,6 +318,7 @@ public final class ConnectionView extends StackPane {
      */
     public void shutdown() {
         closed = true;
+        gemmie.close();
         link.stop();
         if (connection != null) {
             connection.close();
@@ -399,8 +403,19 @@ public final class ConnectionView extends StackPane {
         keys.setOnAction(event -> showKeys());
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
+        Button library = action(t("library"));
+        library.setOnAction(event -> gemmie.library());
+        Button news = action(t("what's new"));
+        news.setOnAction(event -> gemmie.news(com.kubo.ui.gemmie.GemmieSheets.version()));
+        Button support = action(t("help and support"));
+        support.getStyleClass().add("redis-action-lit");
+        support.setOnAction(event -> gemmie.support());
+        Region divider = new Region();
+        divider.getStyleClass().add("nav-divider");
+        divider.setMinSize(1, 14);
+        divider.setMaxSize(1, 14);
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(18, fresh, keys, gap, tally);
+        HBox row = new HBox(18, fresh, keys, gap, library, news, support, divider, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
         return new VBox(bar, row);
@@ -1239,6 +1254,12 @@ public final class ConnectionView extends StackPane {
         java.util.List<com.kubo.ui.Palette.Entry> all = new java.util.ArrayList<>();
         all.add(new com.kubo.ui.Palette.Entry(t("new connection"), "", t("action"), this::clearForm));
         all.add(new com.kubo.ui.Palette.Entry(t("my keys"), "", t("screen"), this::showKeys));
+        all.add(new com.kubo.ui.Palette.Entry(t("library"), t("how Kubo works"), t("screen"), gemmie::library));
+        all.add(new com.kubo.ui.Palette.Entry(t("what's new"), "", t("screen"),
+                () -> gemmie.news(com.kubo.ui.gemmie.GemmieSheets.version())));
+        all.add(new com.kubo.ui.Palette.Entry(t("help and support"), "reddit · youtube · github · mail", t("screen"),
+                gemmie::support));
+        all.add(new com.kubo.ui.Palette.Entry(t("about Gemmie"), "gemmi-e.com/contact", t("screen"), gemmie::studio));
         for (com.kubo.connection.SshConfig.Host host : configHosts()) {
             all.add(new com.kubo.ui.Palette.Entry(host.alias(), host.target() + "  ·  ~/.ssh/config", t("server"),
                     () -> fillFromConfig(host)));
@@ -1276,6 +1297,19 @@ public final class ConnectionView extends StackPane {
         keysOverlay = new StackPane(card);
         keysOverlay.getStyleClass().add("picker-scrim");
         getChildren().add(keysOverlay);
+    }
+
+    /**
+     * What this start has to show once, over the screen: the thank-you message the first time, the news after an
+     * update. Called on the first screen of a start only, never when the screen is built again.
+     */
+    public void greet() {
+        gemmie.greet(com.kubo.library.Greeting.here());
+    }
+
+    /** For the previews: the cards about Kubo and its studio. */
+    com.kubo.ui.gemmie.GemmieSheets gemmieForPreview() {
+        return gemmie;
     }
 
     /** Only for the previews: a host of ~/.ssh/config in the form. */

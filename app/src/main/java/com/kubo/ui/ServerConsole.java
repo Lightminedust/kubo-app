@@ -250,7 +250,9 @@ public final class ServerConsole extends VBox {
                 Platform.runLater(() -> appendLog(logged));
             }
         });
-        RootSession.elevatedProperty().addListener((observable, before, value) -> updateRootMark());
+        if (root != null) {
+            root.elevatedProperty().addListener((observable, before, value) -> updateRootMark());
+        }
         updateRootMark();
         show(Page.LOGS);
     }

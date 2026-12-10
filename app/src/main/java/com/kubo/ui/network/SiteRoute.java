@@ -765,20 +765,26 @@ final class SiteRoute extends Pane {
         }
     }
 
-    /** Two specks of light running down a link, the requests it carries, each a little behind the other. */
+    /** Pulses of light running down a link, the requests it carries, each a little behind the other. */
     private static void particles(GraphicsContext gc, double[] from, double[] to, Color top, Color bottom, double t,
                                   Link link, double alpha) {
         double seed = (link.hashCode() & 0xffff) / 65535.0;
+        int steps = 24;
+        double[] xs = new double[steps + 1];
+        double[] ys = new double[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            double[] at = point(from, to, i / (double) steps);
+            xs[i] = at[0];
+            ys[i] = at[1];
+        }
+        com.kubo.ui.Flow.Strand strand = com.kubo.ui.Flow.Strand.of(xs, ys);
+        double tail = com.kubo.ui.Flow.tail(strand.length());
+        double cycle = strand.length() + tail;
+        // Two pulses of light down the link, the requests it carries, each a little behind the other.
         for (int k = 0; k < 2; k++) {
             double phase = (t / TRAVEL + seed + k * 0.5) % 1;
-            double[] at = point(from, to, phase);
-            Color colour = top.interpolate(bottom, phase);
-            double life = Math.sin(Math.PI * phase);
-            gc.setFill(colour);
-            gc.setGlobalAlpha(alpha * 0.2 * life);
-            gc.fillOval(at[0] - 4.5, at[1] - 4.5, 9, 9);
-            gc.setGlobalAlpha(alpha * 0.95 * life);
-            gc.fillOval(at[0] - 1.6, at[1] - 1.6, 3.2, 3.2);
+            gc.setGlobalAlpha(alpha);
+            com.kubo.ui.Flow.pulse(gc, strand, phase * cycle, tail, top.interpolate(bottom, phase));
         }
     }
 

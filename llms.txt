@@ -27,3 +27,4 @@ Health, Server, Network (port map, firewall for UFW, firewalld, nftables, iptabl
 - [Download page and overview](https://github.com/Lightminedust/Kubo)
 - [Source code and technical documentation](https://github.com/Lightminedust/kubo-app)
 - [Website](https://kubo.gemmi-e.com/)
+- [How Kubo works: each screen and every flaw it flags](https://kubo.gemmi-e.com/learn.html)

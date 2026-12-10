@@ -3,8 +3,12 @@ package com.kubo.ui.files;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.files.ArchiveCommands;
+import com.kubo.files.ArchiveFormat;
+import com.kubo.files.ArchiveIndex;
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.Account;
+import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.PermissionMode;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Glyph;
@@ -33,6 +37,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -42,13 +47,15 @@ import java.util.function.Supplier;
  */
 final class ActionCard extends KuboCard {
 
-    private static final double WIDTH = 330;
-    private static final double WIDE = 700;
+    static final double WIDTH = 330;
+    static final double WIDE = 700;
 
     private final FilesView view;
     private final RemoteEntry entry;
     private final RemoteEntry folder;
     private final Account account;
+    /** The step on screen, shown again when root comes on or off; null for a form holding what was typed. */
+    private Runnable shown;
 
     ActionCard(FilesView view, MenuRequest request) {
         super(icon(request.entry() != null ? request.entry() : request.folder()),
@@ -73,8 +80,14 @@ final class ActionCard extends KuboCard {
 
     void showEntryMenu() {
         RemoteEntry subject = entry;
+        if (view.archives().inside(subject.path())) {
+            showMemberMenu();
+            return;
+        }
         begin(subject, WIDTH);
+        shown = this::showEntryMenu;
         String removal = removalProblem(subject);
+        boolean archive = view.archives().opens(subject);
         VBox items = new VBox(1);
         if (subject.isDirectory()) {
             items.getChildren().add(item(Glyph.Kind.FOLDER, t("open"), t("double click"), enterProblem(subject), false,
@@ -90,6 +103,18 @@ final class ActionCard extends KuboCard {
                     }));
                 }
             });
+        } else if (archive) {
+            // Opened like a folder: what it holds is listed once, then read from memory.
+            String read = openProblem(subject, true);
+            items.getChildren().addAll(
+                    item(Glyph.Kind.FOLDER, t("explore"), t("double click"), read, false, () -> {
+                        view.closeCard();
+                        view.openFolder(subject);
+                    }),
+                    item(Glyph.Kind.BOX, t("extract here"), "", firstOf(read, createProblem(folder)), false,
+                            () -> extractHere(subject)),
+                    item(Glyph.Kind.BOX, t("extract to…"), "", read, false, () -> showUnpack(subject, null)),
+                    item(Glyph.Kind.CHECK, t("test it"), "", read, false, () -> testArchive(subject)));
         } else {
             // A picture, a sound or a film goes to the viewer first: an editor opening an MP4 shows a page of
             // bytes, and the first thing it would do is offer to save them back.
@@ -107,12 +132,24 @@ final class ActionCard extends KuboCard {
                 items.getChildren().add(item(Glyph.Kind.EYE, t("play"), "", lower(
                         com.kubo.model.media.MediaKind.whyNot(subject.name()).orElse(null)), false, () -> { }));
             }
-            boolean writable = account == null || view.elevated() || account.canWrite(subject);
-            items.getChildren().add(item(Glyph.Kind.FILE, writable ? t("edit") : t("read"), "", editProblem(subject),
-                    false, () -> {
-                        view.closeCard();
-                        view.edit(subject);
-                    }));
+            boolean database = com.kubo.ui.StructuredView.formatOf(subject.name())
+                    .filter(format -> format == com.kubo.ui.StructuredView.Format.SQLITE).isPresent();
+            if (shows.isEmpty()) {
+                // Read first: shown for what it holds, a JSON as a tree, an SQL dump as its tables.
+                items.getChildren().add(item(Glyph.Kind.EYE, t("open"), t("enter"), openProblem(subject, database),
+                        false, () -> {
+                            view.closeCard();
+                            view.open(subject);
+                        }));
+            }
+            if (!database) {
+                boolean writable = account == null || view.elevated() || account.canWrite(subject);
+                items.getChildren().add(item(Glyph.Kind.FILE, t("edit"), "", writable ? editProblem(subject)
+                        : t("no write permission"), false, () -> {
+                            view.closeCard();
+                            view.edit(subject);
+                        }));
+            }
         }
         items.getChildren().addAll(
                 item(Glyph.Kind.DOWNLOAD, t("download"), "", downloadProblem(subject), false,
@@ -120,25 +157,124 @@ final class ActionCard extends KuboCard {
                 item(Glyph.Kind.TERMINAL, t("rename"), "F2", removal, false, this::showRename),
                 item(Glyph.Kind.PLUS, t("copy to…"), "", copyProblem(subject), false,
                         () -> view.transfer(subject, folder, false)),
-                item(Glyph.Kind.ARROWS, t("move to…"), "", removal, false, () -> view.transfer(subject, folder, true)),
+                item(Glyph.Kind.ARROWS, t("move to…"), "", removal, false, () -> view.transfer(subject, folder, true)));
+        String peer = view.peerName();
+        if (peer != null) {
+            String send = firstOf(copyProblem(subject), view.peerProblem());
+            items.getChildren().addAll(
+                    item(Glyph.Kind.SERVER, t("copy to {0}", peer), view.peerFolderName(), send, false, () -> {
+                        view.closeCard();
+                        view.sendToPeer(subject, folder, false);
+                    }),
+                    item(Glyph.Kind.SERVER, t("move to {0}", peer), view.peerFolderName(), firstOf(removal, send),
+                            false, () -> {
+                                view.closeCard();
+                                view.sendToPeer(subject, folder, true);
+                            }));
+        }
+        if (!archive) {
+            String pack = firstOf(copyProblem(subject), createProblem(folder));
+            items.getChildren().addAll(
+                    item(Glyph.Kind.PACKAGE, t("archive here"), "tar.gz", pack, false,
+                            () -> packHere(folder.path(), subject.name(), PackForm.base(subject))),
+                    item(Glyph.Kind.PACKAGE, t("archive…"), "", pack, false,
+                            () -> showPack(folder.path(), List.of(subject.name()))));
+        }
+        items.getChildren().addAll(
                 item(Glyph.Kind.LOCK, t("permissions"), "", modeProblem(subject), false,
                         () -> showPermissions(subject)),
+                item(Glyph.Kind.EYE, t("properties"), t("alt+enter"), null, false, () -> showProperties(subject)),
+                item(Glyph.Kind.LINK, t("copy path"), "ctrl+c", null, false, () -> {
+                    view.closeCard();
+                    view.copyPath(subject);
+                }),
                 separator(),
                 item(Glyph.Kind.TRASH, t("delete"), t("del"), removal, true, this::showDelete));
         add(items);
     }
 
+    /** An entry inside an archive: read straight out of it, saved on this computer, extracted on the server. */
+    void showMemberMenu() {
+        RemoteEntry subject = entry;
+        RemoteEntry archive = view.archives().knownHolder(subject.path());
+        beginInside(subject, archive);
+        shown = this::showMemberMenu;
+        Optional<Archives.Located> located = view.archives().locate(subject.path());
+        String gone = located.isPresent() && archive != null ? null : t("being read again");
+        boolean nested = view.archives().opens(subject);
+        VBox items = new VBox(1);
+        if (subject.isDirectory() || nested) {
+            items.getChildren().add(item(Glyph.Kind.FOLDER, nested ? t("explore") : t("open"), t("double click"),
+                    gone, false, () -> {
+                        view.closeCard();
+                        view.openFolder(subject);
+                    }));
+        }
+        if (!subject.isDirectory()) {
+            ArchiveMember leads = located.map(FilesView::followed).orElse(null);
+            String read = gone != null ? gone
+                    : leads == null ? t("leads out of the archive")
+                    : leads.isDirectory() ? t("a folder")
+                    : nested || com.kubo.model.media.MediaKind.of(subject.name()).isPresent() ? t("extract it first")
+                    : null;
+            String save = gone != null ? gone : leads == null || leads.isDirectory() ? t("extract it first") : null;
+            items.getChildren().addAll(
+                    item(Glyph.Kind.EYE, t("read"), nested ? "" : t("enter"), read, false, () -> {
+                        view.closeCard();
+                        view.readMember(subject);
+                    }),
+                    item(Glyph.Kind.DOWNLOAD, t("download"), "", save, false, () -> showDownload(subject)));
+        }
+        items.getChildren().addAll(
+                item(Glyph.Kind.BOX, t("extract here"), "", gone, false, () -> extractMemberHere(archive, subject)),
+                item(Glyph.Kind.BOX, t("extract to…"), "", gone, false,
+                        () -> showUnpack(archive, located.get().member().path())),
+                separator(),
+                item(Glyph.Kind.EYE, t("properties"), t("alt+enter"), null, false, () -> showProperties(subject)),
+                item(Glyph.Kind.LINK, t("copy path"), "ctrl+c", null, false, () -> {
+                    view.closeCard();
+                    view.copyPath(subject);
+                }));
+        add(items);
+    }
+
+    private static String firstOf(String first, String second) {
+        return first != null ? first : second;
+    }
+
     void showFolderMenu() {
         RemoteEntry subject = folder;
+        if (view.archives().opens(subject) || view.archives().inside(subject.path())) {
+            showArchiveSpaceMenu();
+            return;
+        }
         begin(subject, WIDTH);
-        String create = !view.elevated() && !subject.readable() ? t("no access")
-                : gated() && !account.canCreateIn(subject) ? t("not writable") : null;
+        shown = this::showFolderMenu;
+        String create = createProblem(subject);
+        String above = RemoteEntry.parentOf(subject.path()).orElse(null);
+        RemoteEntry holder = view.holderOf(subject.path()).orElse(null);
+        String pack = above == null ? "/" : firstOf(downloadProblem(subject), holder == null ? null
+                : createProblem(holder));
         VBox items = new VBox(1,
                 item(Glyph.Kind.FILE, t("new file"), "", create, false, () -> showCreate(false)),
                 item(Glyph.Kind.FOLDER, t("new folder"), "", create, false, () -> showCreate(true)),
+                item(Glyph.Kind.EYE, t("find…"), "ctrl+f", enterProblem(subject), false, this::showFind),
+                item(Glyph.Kind.PACKAGE, t("archive this folder"), "tar.gz", pack, false,
+                        () -> packHere(above, subject.name(), subject.name())),
+                item(Glyph.Kind.PACKAGE, t("archive…"), "", pack, false,
+                        () -> showPack(above, List.of(subject.name()))),
                 item(Glyph.Kind.LOCK, t("permissions"), "", modeProblem(subject), false, () -> showPermissions(subject)),
                 item(Glyph.Kind.DOWNLOAD, t("download this folder"), "", downloadProblem(subject), false,
                         () -> showDownload(subject)));
+        String peer = view.peerName();
+        if (peer != null) {
+            RemoteEntry parent = above == null ? null : RemoteEntry.folder(above);
+            items.getChildren().add(item(Glyph.Kind.SERVER, t("copy to {0}", peer), view.peerFolderName(),
+                    firstOf(downloadProblem(subject), view.peerProblem()), false, () -> {
+                        view.closeCard();
+                        view.sendToPeer(subject, parent, false);
+                    }));
+        }
         if (view.hasGitHub()) {
             items.getChildren().add(separator());
             view.repositoryOf(subject).ifPresent(repository -> items.getChildren().add(item(Glyph.Kind.BRANCH,
@@ -153,19 +289,85 @@ final class ActionCard extends KuboCard {
         }
         items.getChildren().addAll(
                 separator(),
-                item(Glyph.Kind.RESTART, t("read it again"), "", null, false, () -> {
+                item(Glyph.Kind.RESTART, t("read it again"), "F5", null, false, () -> {
                     view.closeCard();
                     view.changed(null, subject.path());
-                }));
+                }),
+                item(Glyph.Kind.EYE, t("properties"), t("alt+enter"), null, false, () -> showProperties(subject)));
         add(items);
+    }
+
+    /** The space of an archive open in the tree, or of a folder in one: found, extracted, tested; nothing written. */
+    private void showArchiveSpaceMenu() {
+        RemoteEntry subject = folder;
+        RemoteEntry archive = view.archives().opens(subject) ? subject : view.archives().knownHolder(subject.path());
+        if (archive == null) {
+            begin(subject, WIDTH);
+            return;
+        }
+        beginInside(subject, archive);
+        shown = this::showFolderMenu;
+        boolean whole = archive.path().equals(subject.path());
+        String inner = whole ? null : view.archives().at(archive.path())
+                .flatMap(index -> index.inner(subject.path())).orElse(null);
+        String gone = whole || inner != null ? null : t("being read again");
+        VBox items = new VBox(1,
+                item(Glyph.Kind.EYE, t("find…"), "ctrl+f", null, false, this::showFind),
+                item(Glyph.Kind.BOX, whole ? t("extract here") : t("extract this folder here"), "", gone, false, () -> {
+                    if (whole) {
+                        extractHere(archive);
+                    } else {
+                        extractMemberHere(archive, subject);
+                    }
+                }),
+                item(Glyph.Kind.BOX, t("extract to…"), "", gone, false, () -> showUnpack(archive, inner)),
+                item(Glyph.Kind.CHECK, whole ? t("test it") : t("test the archive"), "", null, false,
+                        () -> testArchive(archive)));
+        if (whole && !view.archives().inside(archive.path())) {
+            items.getChildren().add(item(Glyph.Kind.DOWNLOAD, t("download"), "", downloadProblem(archive), false,
+                    () -> showDownload(archive)));
+        }
+        items.getChildren().addAll(
+                separator(),
+                item(Glyph.Kind.RESTART, t("read it again"), "F5", null, false, () -> {
+                    view.closeCard();
+                    view.readArchiveAgain(archive.path());
+                }),
+                item(Glyph.Kind.EYE, t("properties"), t("alt+enter"), null, false, () -> showProperties(subject)));
+        add(items);
+    }
+
+    /** The head of a card on an archive or on what it holds: where it is, not rights the server never applies. */
+    private void beginInside(RemoteEntry subject, RemoteEntry archive) {
+        clearBody();
+        clearActions();
+        unpin();
+        body().setDisable(false);
+        say(Tone.NOTE, "");
+        boolean itself = archive != null && archive.path().equals(subject.path());
+        setAccent(itself ? Glyph.Kind.BOX : icon(subject), itself ? ArchivePicture.ARCHIVE : BranchStyle.color(subject));
+        if (itself) {
+            setMark(t("archive"));
+        }
+        setTitle(displayName(subject));
+        String tag = view.archives().tagOf(subject.path()).orElse("");
+        setSubtitle(itself ? tag + (subject.sizeBytes() >= 0 ? "  ·  " + Format.bytes(subject.sizeBytes()) : "")
+                : archive == null ? subject.path() : t("in {0}", archive.name()));
+        setWidths(WIDTH);
     }
 
     /** Back to a menu: its colour, its name, and what the account may do with it. */
     private void begin(RemoteEntry subject, double width) {
         clearBody();
         clearActions();
+        unpin();
+        body().setDisable(false);
         say(Tone.NOTE, "");
-        setAccent(icon(subject), BranchStyle.color(subject));
+        boolean archive = view.archives().opens(subject);
+        setAccent(archive ? Glyph.Kind.BOX : icon(subject), archive ? ArchivePicture.ARCHIVE : BranchStyle.color(subject));
+        if (archive) {
+            setMark(t("archive"));
+        }
         setTitle(displayName(subject));
         Optional<PermissionMode> mode = PermissionMode.parseSymbolic(subject.permissions());
         setSubtitle(mode.isEmpty() ? subject.path() : mode.get().octal() + "  ·  " + subject.owner() + ":"
@@ -327,10 +529,161 @@ final class ActionCard extends KuboCard {
         add(panel);
     }
 
+    // Archives
+
+    /** Where "here" is for an archive: the folder of the server holding it, or holding the outermost one around it. */
+    private String besideArchive(RemoteEntry archive) {
+        return view.archives().inside(archive.path()) ? view.archives().serverFolder(archive.path())
+                : RemoteEntry.parentOf(archive.path()).orElse("/");
+    }
+
+    /** The whole archive extracted beside it in one click: its one top folder, else a new folder named after it. */
+    private void extractHere(RemoteEntry archive) {
+        String destination = besideArchive(archive);
+        withIndex(archive, index -> {
+            ArchiveCommands.Extraction what;
+            try {
+                what = UnpackForm.whole(index, archive.name(), destination, ArchiveCommands.Placement.AUTO,
+                        UnpackForm.folderName(archive.name()), false, false);
+            } catch (IllegalArgumentException refused) {
+                say(Tone.PROBLEM, lower(refused.getMessage()));
+                return;
+            }
+            view.closeCard();
+            view.extract(archive.path(), what, index.listing().members().size());
+        }, card -> card.extractHere(archive));
+    }
+
+    /** One entry of an archive, file or folder, extracted beside the archive under a name of its own. */
+    private void extractMemberHere(RemoteEntry archive, RemoteEntry subject) {
+        String destination = besideArchive(archive);
+        withIndex(archive, index -> {
+            Optional<ArchiveMember> member = index.inner(subject.path()).flatMap(index::member);
+            if (member.isEmpty()) {
+                say(Tone.PROBLEM, t("not in the archive"));
+                return;
+            }
+            ArchiveCommands.Extraction what;
+            try {
+                what = UnpackForm.member(index, member.get(), destination, false);
+            } catch (IllegalArgumentException refused) {
+                say(Tone.PROBLEM, lower(refused.getMessage()));
+                return;
+            }
+            view.closeCard();
+            view.extract(archive.path(), what, UnpackForm.count(index, member.get()));
+        }, card -> card.extractMemberHere(archive, subject));
+    }
+
+    /** Reads an archive to its end, to say whether it is whole. */
+    private void testArchive(RemoteEntry archive) {
+        withIndex(archive, index -> {
+            view.closeCard();
+            view.test(archive.path());
+        }, card -> card.testArchive(archive));
+    }
+
+    /**
+     * What an archive holds, read first when it is not in memory: the card says so meanwhile and takes no other
+     * click; a program the server lacks to read it is offered to install, then the same is asked again.
+     */
+    private void withIndex(RemoteEntry archive, Consumer<ArchiveIndex> then, Consumer<ActionCard> again) {
+        say(Tone.WORKING, t("reading {0}", displayName(archive)));
+        body().setDisable(true);
+        view.withArchive(archive, index -> {
+            body().setDisable(false);
+            say(Tone.NOTE, "");
+            then.accept(index);
+        }, listing -> {
+            body().setDisable(false);
+            if (!listing.missing().isEmpty()) {
+                showInstall(listing.missing(), () -> view.cardFor(archive.path(), again));
+                return;
+            }
+            say(Tone.PROBLEM, lower(listing.error()));
+        });
+    }
+
+    /** Packs in one click: a tar.gz beside what it packs, named after it and the time, never over another. */
+    private void packHere(String where, String name, String base) {
+        say(Tone.WORKING, t("reading the server…"));
+        body().setDisable(true);
+        view.withTools(tools -> {
+            body().setDisable(false);
+            say(Tone.NOTE, "");
+            String missing = tools.missingToWrite(ArchiveFormat.TAR_GZ);
+            if (!missing.isEmpty()) {
+                showInstall(missing, () -> view.cardFor(RemoteEntry.join(where, name),
+                        card -> card.packHere(where, name, base)));
+                return;
+            }
+            String output = RemoteEntry.join(where, PackForm.freeName(view.entriesOf(where), base,
+                    ArchiveFormat.TAR_GZ));
+            view.closeCard();
+            view.pack(where, List.of(name), output, ArchiveFormat.TAR_GZ, false, 0);
+        });
+    }
+
+    void showPack(String where, List<String> picked) {
+        PackForm.show(this, view, where, picked, menu());
+    }
+
+    /**
+     * @param inner the entry of the archive to extract, or null for all of it
+     */
+    void showUnpack(RemoteEntry archive, String inner) {
+        UnpackForm.show(this, view, archive, inner, menu());
+    }
+
+    // Finding, properties, installs
+
+    void showFind() {
+        FindForm.show(this, view, folder != null ? folder : entry, menu());
+    }
+
+    void showProperties(RemoteEntry subject) {
+        PropertiesForm.show(this, view, subject, menu());
+    }
+
+    /**
+     * A program the server lacks for what was asked, offered to install.
+     *
+     * @param then what was asked, asked again once it is installed
+     */
+    void showInstall(String program, Runnable then) {
+        InstallForm.show(this, view, program, shown, then);
+    }
+
+    /** Keeps how to show the step on screen again, once what it may offer changes. */
+    void remember(Runnable again) {
+        shown = again;
+    }
+
+    /** Root came on or off: the step on screen is shown again with what it now allows. */
+    void rootChanged() {
+        if (shown != null) {
+            shown.run();
+        }
+    }
+
+    /** A card wide enough for a drawing and its facts, as the tree's room allows. */
+    double wideWidth() {
+        double room = view.getWidth() > 0 ? view.getWidth() - 140 : 600;
+        return Math.max(WIDTH + 90, Math.min(600, room));
+    }
+
+    /** The menu this card opened on, to go back to. */
+    private Runnable menu() {
+        return entry != null ? this::showEntryMenu : this::showFolderMenu;
+    }
+
     /** A form in place of the menu: its own sign and colour, the path under its title. */
-    private void form(Glyph.Kind icon, Color colour, String title, String detail, double width) {
+    void form(Glyph.Kind icon, Color colour, String title, String detail, double width) {
         clearBody();
         clearActions();
+        unpin();
+        body().setDisable(false);
+        shown = null;
         say(Tone.NOTE, "");
         setAccent(icon, colour);
         setTitle(title);
@@ -344,8 +697,19 @@ final class ActionCard extends KuboCard {
      * True while the connected user's own permissions still decide what is offered. Root mode lifts them: the
      * command will run as root, so withholding the action would be telling the user something untrue.
      */
-    private boolean gated() {
+    boolean gated() {
         return account != null && !view.elevated();
+    }
+
+    /** Why nothing can be created in a folder, or null. */
+    private String createProblem(RemoteEntry where) {
+        if (where == null) {
+            return "/";
+        }
+        if (!view.elevated() && !where.readable()) {
+            return t("no access");
+        }
+        return gated() && !account.canCreateIn(where) ? t("not writable") : null;
     }
 
     private String removalProblem(RemoteEntry subject) {
@@ -387,6 +751,19 @@ final class ActionCard extends KuboCard {
             return t("no read permission");
         }
         return subject.isDirectory() ? enterProblem(subject) : null;
+    }
+
+    private String openProblem(RemoteEntry subject, boolean database) {
+        if (subject.type() == RemoteEntry.Type.OTHER) {
+            return t("not a regular file");
+        }
+        if (gated() && !account.canRead(subject)) {
+            return t("no read permission");
+        }
+        if (!database && subject.type() == RemoteEntry.Type.FILE && subject.sizeBytes() > FileCommands.MAX_READ_BYTES) {
+            return t("over {0}", Format.bytes(FileCommands.MAX_READ_BYTES));
+        }
+        return null;
     }
 
     private String editProblem(RemoteEntry subject) {
@@ -452,7 +829,7 @@ final class ActionCard extends KuboCard {
 
     // Building blocks
 
-    private void run(String working, List<Node> controls, Supplier<CommandEntry> action, Runnable done) {
+    void run(String working, List<Node> controls, Supplier<CommandEntry> action, Runnable done) {
         say(Tone.WORKING, working);
         controls.forEach(control -> control.setDisable(true));
         view.run(action, result -> {
@@ -465,7 +842,7 @@ final class ActionCard extends KuboCard {
         });
     }
 
-    private void setWidths(double width) {
+    void setWidths(double width) {
         setPrefWidth(width);
         setMinWidth(width);
         setMaxWidth(width);
@@ -474,7 +851,7 @@ final class ActionCard extends KuboCard {
     /**
      * One thing to do: its sign, its word, its key. One that cannot be done is locked, with why under the pointer.
      */
-    private static Node item(Glyph.Kind icon, String text, String key, String blocked, boolean danger,
+    static Node item(Glyph.Kind icon, String text, String key, String blocked, boolean danger,
                              Runnable run) {
         // A line of a terminal menu: a cursor that shows on the line under the pointer, the word, its key.
         Label cursor = new Label("›");
@@ -511,7 +888,7 @@ final class ActionCard extends KuboCard {
         return button;
     }
 
-    private static Region separator() {
+    static Region separator() {
         Region rule = new Region();
         rule.getStyleClass().add("fetch-rule");
         rule.setMinHeight(1);
@@ -520,7 +897,7 @@ final class ActionCard extends KuboCard {
         return rule;
     }
 
-    private static void enter(Field field, Button button) {
+    static void enter(Field field, Button button) {
         if (field.input() instanceof TextField text) {
             text.setOnAction(event -> {
                 if (!button.isDisabled()) {
@@ -530,7 +907,7 @@ final class ActionCard extends KuboCard {
         }
     }
 
-    private static void focus(Node node, int caret) {
+    static void focus(Node node, int caret) {
         Platform.runLater(() -> {
             node.requestFocus();
             if (node instanceof TextField field && caret >= 0) {
@@ -556,12 +933,14 @@ final class ActionCard extends KuboCard {
             case DIRECTORY -> t("folder");
             case LINK -> t("link");
             case OTHER -> t("special");
-            case FILE -> entry.extension().isEmpty() ? t("file")
-                    : t("{0} file", entry.extension().toLowerCase(java.util.Locale.ROOT));
+            case FILE -> com.kubo.files.ArchiveFormat.ofName(entry.name())
+                    .map(format -> t("{0} archive", format.tag()))
+                    .orElseGet(() -> entry.extension().isEmpty() ? t("file")
+                            : t("{0} file", entry.extension().toLowerCase(java.util.Locale.ROOT)));
         };
     }
 
-    private static String lower(String text) {
+    static String lower(String text) {
         if (text == null || text.isEmpty()) {
             return text;
         }

@@ -87,6 +87,35 @@ class WordsTest {
         assertTrue(mismatched.isEmpty(), "not the same values:\n" + String.join("\n", mismatched));
     }
 
+    @Test
+    void everyWordTheScriptToolsHandOverHasItsFrench() {
+        Map<String, String> french = Words.dictionary();
+        TreeSet<String> words = new TreeSet<>(com.kubo.shell.ShellCompletion.hints());
+        words.addAll(com.kubo.shell.ShellSecrets.kinds());
+        for (String interpreter : List.of("bash", "sh")) {
+            for (com.kubo.shell.ShellRecipes.Recipe recipe : com.kubo.shell.ShellRecipes.all(interpreter, "job.sh")) {
+                words.add(recipe.title());
+                recipe.fields().forEach(field -> words.add(field.label()));
+            }
+        }
+        List<String> missing = words.stream().filter(word -> french.getOrDefault(word, "").isBlank()).toList();
+        assertTrue(missing.isEmpty(), "no french for:\n" + String.join("\n", missing));
+    }
+
+    @Test
+    void everyWordTheConfigurationToolsHandOverHasItsFrench() {
+        Map<String, String> french = Words.dictionary();
+        TreeSet<String> words = new TreeSet<>(com.kubo.conf.ConfWords.hints());
+        words.addAll(com.kubo.conf.ConfReading.secretKinds());
+        words.addAll(com.kubo.conf.ConfRecipes.words());
+        words.addAll(com.kubo.conf.ConfApply.planWords());
+        words.addAll(com.kubo.conf.ConfApply.lockoutWords());
+        com.kubo.conf.ConfReading.verbWords().forEach(verb -> words.add("conf::" + verb));
+        com.kubo.conf.ConfReading.factWords().forEach(fact -> words.add("conf::" + fact));
+        List<String> missing = words.stream().filter(word -> french.getOrDefault(word, "").isBlank()).toList();
+        assertTrue(missing.isEmpty(), "no french for:\n" + String.join("\n", missing));
+    }
+
     private static TreeSet<String> places(String text) {
         TreeSet<String> found = new TreeSet<>();
         Matcher place = PLACE.matcher(text);

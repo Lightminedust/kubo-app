@@ -99,7 +99,7 @@ public final class GitHubScope extends StackPane {
     public record FollowUp(String path, String words, Runnable run) {
     }
 
-    private enum Mode { SERVER, ACCOUNT, GRAPH }
+    private enum Mode { SERVER, ACCOUNT, GRAPH, KEYS }
 
     private enum Panel { CHANGES, HISTORY, BRANCHES, GITHUB }
 
@@ -141,6 +141,16 @@ public final class GitHubScope extends StackPane {
     private final Button serverTab = bar(t("on the server"));
     private final Button accountTab = bar(t("my github"));
     private final Button graphTab = bar(t("graph"));
+    /** The keys and tokens that reach GitHub from this server, and who commits as whom. */
+    private final Button keysTab = bar(t("keys and tokens"));
+    private final VBox keysScreen = new VBox(14);
+    private final VBox keysTop = new VBox(10);
+    private com.kubo.ui.secrets.KeysBoard keysBoard;
+    private com.kubo.secrets.SecretsService secrets;
+    private Runnable allKeys = () -> { };
+    private com.kubo.model.secrets.Secrets secretsRead;
+    private String secretsProblem;
+    private boolean secretsReading;
     private HBox mainBody;
     private GraphScreen graphScreen;
     private final Button findButton = bar(t("search again"));
@@ -172,6 +182,13 @@ public final class GitHubScope extends StackPane {
     private final ToggleButton issuesView = filter(t("issues"), GitHubCommands.View.ISSUES);
     private final ToggleButton runsView = filter(t("runs"), GitHubCommands.View.ACTIONS);
     private final ToggleButton releasesView = filter(t("releases"), GitHubCommands.View.RELEASES);
+    /** Stars, forks, languages, visits: GitHub's numbers about the repository. */
+    private final ToggleButton statsView = statsFilter();
+    private boolean showingStats = true;
+    private GitHubService.Stats stats;
+    private String statsFor = "";
+    private String statsProblem;
+    private boolean statsLoading;
 
     private final Label statusMode = new Label("github");
     private final Label statusMessage = new Label();
@@ -320,13 +337,19 @@ public final class GitHubScope extends StackPane {
                 this::hideOverlay));
         // Root changes whose files git works on, and which repositories it can see: read again.
         ChangeListener<Boolean> listener = (observable, before, elevated) -> {
-            if (closed || gitVersion == null || gitVersion.isEmpty()) {
+            if (closed) {
+                return;
+            }
+            if (secretsRead != null || secretsProblem != null) {
+                readKeys(true);
+            }
+            if (gitVersion == null || gitVersion.isEmpty()) {
                 return;
             }
             refind();
         };
-        RootSession.elevatedProperty().addListener(listener);
-        dropRootListener = () -> RootSession.elevatedProperty().removeListener(listener);
+        session.elevatedProperty().addListener(listener);
+        dropRootListener = () -> session.elevatedProperty().removeListener(listener);
     }
 
     /**
@@ -401,6 +424,8 @@ public final class GitHubScope extends StackPane {
         accountTab.setOnAction(event -> setMode(Mode.ACCOUNT));
         graphTab.setOnAction(event -> setMode(Mode.GRAPH));
         graphTab.setDisable(true);
+        keysTab.setOnAction(event -> setMode(Mode.KEYS));
+        show(keysTab, false);
         findButton.setOnAction(event -> refind());
         Button clone = bar(t("clone from github"));
         clone.getStyleClass().add("apps-lit");
@@ -416,7 +441,7 @@ public final class GitHubScope extends StackPane {
         working.setRunning(false);
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(18, serverTab, accountTab, graphTab, rule, findButton, clone, openPath, spacer,
+        HBox row = new HBox(18, serverTab, accountTab, graphTab, keysTab, rule, findButton, clone, openPath, spacer,
                 working, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
@@ -554,7 +579,10 @@ public final class GitHubScope extends StackPane {
         mainBody.getStyleClass().addAll("home-body", "tiles");
         graphScreen = new GraphScreen(git, worker, hands::browse, () -> setMode(Mode.SERVER));
         show(graphScreen, false);
-        return new StackPane(mainBody, graphScreen);
+        keysScreen.getStyleClass().addAll("home-body", "tiles");
+        keysScreen.setMinHeight(0);
+        show(keysScreen, false);
+        return new StackPane(mainBody, graphScreen, keysScreen);
     }
 
     private HBox buildStatus() {
@@ -579,13 +607,24 @@ public final class GitHubScope extends StackPane {
         }
         mode = wanted;
         boolean graph = wanted == Mode.GRAPH;
-        show(mainBody, !graph);
+        boolean keys = wanted == Mode.KEYS;
+        show(mainBody, !graph && !keys);
         show(graphScreen, graph);
+        show(keysScreen, keys);
         serverTab.getStyleClass().remove("tab-on");
         accountTab.getStyleClass().remove("tab-on");
         graphTab.getStyleClass().remove("tab-on");
-        (graph ? graphTab : wanted == Mode.SERVER ? serverTab : accountTab).getStyleClass().add("tab-on");
+        keysTab.getStyleClass().remove("tab-on");
+        (graph ? graphTab : keys ? keysTab : wanted == Mode.SERVER ? serverTab : accountTab).getStyleClass()
+                .add("tab-on");
         show(findButton, wanted == Mode.SERVER);
+        if (keys) {
+            if (secretsRead == null && !secretsReading) {
+                readKeys(false);
+            }
+            drawKeys();
+            return;
+        }
         if (graph) {
             graphScreen.show(repo);
             notice(t("the history of {0}", repo.path()), false);
@@ -609,6 +648,155 @@ public final class GitHubScope extends StackPane {
         drawDetail();
         drawPanel();
         drawTally();
+    }
+
+    // Keys and tokens
+
+    /**
+     * Lets the screen show the keys and tokens that reach GitHub: the tab appears.
+     *
+     * @param hands   what the board opens elsewhere; its restrict is done here
+     * @param allKeys opens the keys screen, with every secret of the server
+     */
+    public void setKeys(com.kubo.secrets.SecretsService service, com.kubo.ui.secrets.KeysBoard.Hands hands,
+                        Runnable allKeys) {
+        secrets = service;
+        this.allKeys = allKeys == null ? () -> { } : allKeys;
+        keysBoard = new com.kubo.ui.secrets.KeysBoard(new com.kubo.ui.secrets.KeysBoard.Hands() {
+            @Override
+            public void reveal(String path, boolean folder) {
+                hands.reveal(path, folder);
+            }
+
+            @Override
+            public void read(String path) {
+                hands.read(path);
+            }
+
+            @Override
+            public void repository(String path) {
+                open(path);
+            }
+
+            @Override
+            public void restrict(String path) {
+                restrictKey(path);
+            }
+        }, t("what reaches github"));
+        VBox.setVgrow(keysBoard, Priority.ALWAYS);
+        keysScreen.getChildren().setAll(keysTop, keysBoard);
+        show(keysTab, true);
+    }
+
+    private void readKeys(boolean quiet) {
+        if (secrets == null || secretsReading || closed) {
+            return;
+        }
+        secretsReading = true;
+        if (!quiet) {
+            begin(t("looking for keys"));
+        }
+        drawKeys();
+        worker.execute(() -> {
+            com.kubo.model.secrets.Secrets answer = null;
+            String trouble = null;
+            try {
+                answer = secrets.read();
+            } catch (RuntimeException failed) {
+                trouble = failed.getMessage() == null ? t("the server did not answer") : failed.getMessage();
+            }
+            com.kubo.model.secrets.Secrets found = answer;
+            String said = trouble;
+            Platform.runLater(() -> {
+                secretsReading = false;
+                if (!quiet) {
+                    end();
+                }
+                if (closed) {
+                    return;
+                }
+                if (found != null) {
+                    secretsRead = found;
+                    secretsProblem = null;
+                } else {
+                    secretsProblem = said;
+                    if (mode == Mode.KEYS) {
+                        notice(lower(said), true);
+                    }
+                }
+                drawKeys();
+            });
+        });
+    }
+
+    private void restrictKey(String path) {
+        begin(t("keeping it to its owner"));
+        worker.execute(() -> {
+            com.kubo.command.CommandEntry entry;
+            try {
+                entry = secrets.restrict(path);
+            } catch (RuntimeException failed) {
+                entry = null;
+            }
+            com.kubo.command.CommandEntry done = entry;
+            Platform.runLater(() -> {
+                end();
+                boolean ok = done != null && done.success();
+                notice(ok ? t("only its owner can read it now") : done == null ? t("the server did not answer")
+                        : done.error().isBlank() ? t("it said no (exit {0})", done.exitCode())
+                        : lower(done.error().strip().lines().findFirst().orElse("")), !ok);
+                readKeys(true);
+            });
+        });
+    }
+
+    private void drawKeys() {
+        if (keysBoard == null) {
+            return;
+        }
+        keysTop.getChildren().clear();
+        com.kubo.model.secrets.Secrets read = secretsRead;
+        List<com.kubo.model.secrets.Secrets.Secret> shown = read == null ? List.of() : read.github();
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox line = new HBox(12);
+        line.setAlignment(Pos.CENTER_LEFT);
+        if (read != null) {
+            long risky = shown.stream().filter(one -> one.tone() == com.kubo.model.secrets.Secrets.Tone.BAD).count();
+            line.getChildren().add(KuboCard.pill(shown.size() == 1 ? t("1 secret") : t("{0} secrets", shown.size()),
+                    KuboCard.VIOLET));
+            if (risky > 0) {
+                line.getChildren().add(KuboCard.pill(t("{0} at risk", risky), KuboCard.RED));
+            }
+            line.getChildren().add(KuboCard.line(read.me().equals("root")
+                    ? com.kubo.i18n.Words.context("state", "read as root") : t("read as {0}", read.me())));
+        } else if (secretsProblem != null) {
+            line.getChildren().addAll(KuboCard.pill(t("failed"), KuboCard.RED), KuboCard.line(lower(secretsProblem)));
+        }
+        line.getChildren().addAll(gap, KuboCard.smallQuiet(t("re-read"), () -> readKeys(false)),
+                KuboCard.smallQuiet(t("every key of the server"), allKeys));
+        keysTop.getChildren().add(line);
+        if (read != null && !read.closed().isEmpty()) {
+            // What could not be opened is unknown, not empty.
+            List<String> paths = read.closed().size() > 4 ? read.closed().subList(0, 4) : read.closed();
+            String more = read.closed().size() > 4 ? "  +" + (read.closed().size() - 4) : "";
+            Label words = KuboCard.line(String.join("  ·  ", paths) + more);
+            HBox row = new HBox(12, Glyph.of(Glyph.Kind.LOCK, 13, KuboCard.terminal(KuboCard.AMBER)),
+                    KuboCard.pill(t("needs root"), KuboCard.AMBER), words);
+            row.setAlignment(Pos.CENTER_LEFT);
+            keysTop.getChildren().add(row);
+        }
+        keysBoard.show(read, shown, secretsReading, t("no key or token for github on this server"));
+        if (mode == Mode.KEYS) {
+            notice(read == null ? "" : t("keys and tokens that reach github"), false);
+        }
+    }
+
+    /** Only for the previews: the keys tab, with what a scan found and one secret picked. */
+    void showKeysForPreview(com.kubo.model.secrets.Secrets found, String pickedName) {
+        secretsRead = found;
+        setMode(Mode.KEYS);
+        keysBoard.pick(pickedName);
     }
 
     private void setPanel(Panel wanted) {
@@ -1512,9 +1700,13 @@ public final class GitHubScope extends StackPane {
             }
             return;
         }
-        HBox filters = new HBox(8, prsView, issuesView, runsView, releasesView);
+        HBox filters = new HBox(8, statsView, prsView, issuesView, runsView, releasesView);
         filters.setAlignment(Pos.CENTER_LEFT);
         panelBody.getChildren().add(filters);
+        if (showingStats) {
+            drawStats(name);
+            return;
+        }
         if (activity == null && activityProblem == null && !activityLoading
                 || !name.equals(activityFor) || view != activityView) {
             loadActivity(name, view);
@@ -1548,6 +1740,60 @@ public final class GitHubScope extends StackPane {
         for (GitHubService.Item item : activity.items()) {
             panelBody.getChildren().add(itemRow(item));
         }
+    }
+
+    private void drawStats(String name) {
+        if (!name.equals(statsFor) || stats == null && statsProblem == null && !statsLoading) {
+            loadStats(name);
+        }
+        if (statsLoading) {
+            panelBody.getChildren().add(Pulse.waiting(t("asking github")));
+            return;
+        }
+        if (statsProblem != null) {
+            boolean missing = statsProblem.contains("not installed");
+            HBox actions = new HBox(10, KuboCard.smallQuiet(t("try again"), () -> loadStats(name)));
+            if (missing) {
+                actions.getChildren().add(0, KuboCard.small(t("get gh"), () -> hands.browse("https://cli.github.com")));
+            }
+            panelBody.getChildren().add(KuboCard.block(KuboCard.AMBER, KuboCard.line(lower(statsProblem)), actions));
+            return;
+        }
+        if (stats != null) {
+            panelBody.getChildren().add(new RepoStats(stats, now, hands::browse));
+        }
+    }
+
+    private void loadStats(String name) {
+        if (hub == null || closed) {
+            return;
+        }
+        statsFor = name;
+        stats = null;
+        statsProblem = null;
+        statsLoading = true;
+        hubWorker.execute(() -> {
+            GitHubService.Stats read = null;
+            String trouble = null;
+            try {
+                read = hub.stats(name);
+            } catch (RuntimeException failed) {
+                trouble = failed.getMessage() == null ? t("github did not answer") : failed.getMessage();
+            }
+            GitHubService.Stats answer = read;
+            String said = trouble;
+            Platform.runLater(() -> {
+                if (!name.equals(statsFor)) {
+                    return;
+                }
+                statsLoading = false;
+                stats = answer;
+                statsProblem = said;
+                if (panel == Panel.GITHUB) {
+                    drawPanel();
+                }
+            });
+        });
     }
 
     private Node itemRow(GitHubService.Item item) {
@@ -2037,6 +2283,25 @@ public final class GitHubScope extends StackPane {
         return parts.isEmpty() ? "level" : String.join("  ", parts);
     }
 
+    private ToggleButton statsFilter() {
+        ToggleButton button = new ToggleButton(t("stats"));
+        button.getStyleClass().add("kfilter");
+        button.setFocusTraversable(false);
+        button.setMinWidth(Region.USE_PREF_SIZE);
+        button.setToggleGroup(viewGroup);
+        button.setSelected(true);
+        button.setOnAction(event -> {
+            if (!button.isSelected()) {
+                button.setSelected(true);
+            }
+            if (!showingStats) {
+                showingStats = true;
+                drawPanel();
+            }
+        });
+        return button;
+    }
+
     private ToggleButton filter(String text, GitHubCommands.View value) {
         ToggleButton button = new ToggleButton(text);
         button.getStyleClass().add("kfilter");
@@ -2048,8 +2313,9 @@ public final class GitHubScope extends StackPane {
             if (!button.isSelected()) {
                 button.setSelected(true);
             }
-            if (view != value) {
+            if (view != value || showingStats) {
                 view = value;
+                showingStats = false;
                 drawPanel();
             }
         });
@@ -2196,8 +2462,19 @@ public final class GitHubScope extends StackPane {
             activityFor = picked.github();
             activityView = view;
             activity = listing;
+            showingStats = false;
+            prsView.setSelected(true);
         }
         panel = Panel.valueOf(panelName);
+        drawPanel();
+    }
+
+    /** Only for the previews: GitHub's numbers about the repository picked. */
+    void previewStats(GitHubService.Stats read) {
+        statsFor = read.name();
+        stats = read;
+        showingStats = true;
+        statsView.setSelected(true);
         drawPanel();
     }
 

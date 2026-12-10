@@ -23,8 +23,8 @@ import static com.kubo.i18n.Words.t;
  * What this program is and who made it, read out the way fastfetch reads out a machine: the mark on the
  * left, one fact per line on the right, every value on the same column, and the palette underneath.
  *
- * <p>It is also the only place in Kubo that points outside it. Every link here is handed to this computer's
- * browser; none of them is fetched by Kubo.
+ * <p>With the cards about Kubo and its studio (com.kubo.ui.gemmie), it is the only place in Kubo that points outside
+ * it. Every link here is handed to this computer's browser; none of them is fetched by Kubo.
  */
 final class StudioPanel extends VBox {
 
@@ -34,7 +34,13 @@ final class StudioPanel extends VBox {
     private final PauseTransition feedback = new PauseTransition(Duration.seconds(5));
     private final Button updates = link(t("check now"), "");
     private Runnable onLanguage = () -> { };
+    private Runnable onStudio = () -> { };
     private int row;
+
+    /** What the studio's line opens: the card about Gemmie. */
+    void setOnStudio(Runnable open) {
+        onStudio = open == null ? () -> { } : open;
+    }
 
     /** What to do once another language is picked: build the screen again, in it. */
     void setOnLanguage(Runnable then) {
@@ -84,7 +90,36 @@ final class StudioPanel extends VBox {
             note.setVisible(false);
             note.setManaged(false);
         });
-        getChildren().addAll(block, note);
+        getChildren().addAll(block, studio(), note);
+    }
+
+    /**
+     * Who makes Kubo, on one line under the facts: the studio's sign, its name, and the way to the card about it.
+     * Small on purpose: the screen is for connecting.
+     */
+    private javafx.scene.Node studio() {
+        Region rule = new Region();
+        rule.getStyleClass().add("fetch-rule");
+        rule.setMinHeight(1);
+        rule.setMaxHeight(1);
+        javafx.scene.layout.StackPane sign = com.kubo.ui.gemmie.GemmieMark.square(30);
+        javafx.scene.text.TextFlow name = com.kubo.ui.gemmie.GemmieMark.word(13);
+        Label kind = new Label(t("made by an independent studio"));
+        kind.getStyleClass().add("home-muted");
+        kind.setMinWidth(0);
+        VBox names = new VBox(2, name, kind);
+        names.setMinWidth(0);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        Button about = link(t("about Gemmie") + " ›", "");
+        about.setOnAction(event -> onStudio.run());
+        about.setMinWidth(Region.USE_PREF_SIZE);
+        HBox line = new HBox(12, sign, names, gap, about);
+        line.setAlignment(Pos.CENTER_LEFT);
+        line.getStyleClass().add("studio-line");
+        line.setCursor(javafx.scene.Cursor.HAND);
+        line.setOnMouseClicked(event -> onStudio.run());
+        return new VBox(12, rule, line);
     }
 
     private static String version() {

@@ -163,7 +163,7 @@ public final class LostView extends StackPane {
                     for (int i = 0; i < 3; i++) {
                         double k = ((t * 0.3 + i / 3.0) % 1 + 1) % 1;
                         double x = gapFrom + (gapTo - gapFrom) * k;
-                        traveller(gc, x, mid, amber.deriveColor(0, 1, 1, 1 - k));
+                        spark(gc, Math.max(gapFrom, x - 26), mid, x, mid, amber.deriveColor(0, 1, 1, 1 - k));
                     }
                     centred(gc, Words.context("link", "no answer"), (gapFrom + gapTo) / 2, mid - 22, amber);
                 }

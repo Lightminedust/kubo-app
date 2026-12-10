@@ -146,6 +146,54 @@ public final class GitHubCommands {
         return List.of("repo", "deploy-key", "add", "-", "--title", title, "--repo", "github.com/" + repository);
     }
 
+    /** A repository's numbers: stars, forks, watchers, issues, its licence, topics and dates. */
+    public static List<String> stats(String repository) {
+        requireRepository(repository);
+        return List.of("api", "--hostname", "github.com", "--method", "GET", "repos/" + repository, "--jq",
+                "{stars:.stargazers_count,forks:.forks_count,watchers:.subscribers_count,issues:.open_issues_count,"
+                        + "size:.size,license:(.license.spdx_id // \"\"),topics:(.topics // []),"
+                        + "visibility:(.visibility // \"\"),created:.created_at,pushed:.pushed_at,"
+                        + "homepage:(.homepage // \"\"),parent:(.parent.full_name // \"\"),archived:.archived,"
+                        + "push:(.permissions.push // false)}");
+    }
+
+    /** Bytes of code per language, as GitHub counts them. */
+    public static List<String> languages(String repository) {
+        requireRepository(repository);
+        return List.of("api", "--hostname", "github.com", "--method", "GET", "repos/" + repository + "/languages");
+    }
+
+    /** How many people gave code to it. */
+    public static List<String> contributors(String repository) {
+        requireRepository(repository);
+        return List.of("api", "--hostname", "github.com", "--method", "GET",
+                "repos/" + repository + "/contributors?per_page=100", "--jq", "length");
+    }
+
+    /**
+     * Views or clones over the last fourteen days. GitHub answers only to those who may push to the repository.
+     *
+     * @param what "views" or "clones"
+     */
+    public static List<String> traffic(String repository, String what) {
+        requireRepository(repository);
+        if (!what.equals("views") && !what.equals("clones")) {
+            throw new IllegalArgumentException("Not a traffic kind: " + what);
+        }
+        return List.of("api", "--hostname", "github.com", "--method", "GET",
+                "repos/" + repository + "/traffic/" + what, "--jq",
+                "{count,uniques,days:[." + what + "[] | .count]}");
+    }
+
+    /** The same request for gh on the server, every argument quoted. */
+    public static String onServer(List<String> arguments) {
+        StringBuilder line = new StringBuilder("GH_PROMPT_DISABLED=1 GH_PAGER=cat NO_COLOR=1 gh");
+        for (String argument : arguments) {
+            line.append(' ').append(ShellQuote.quote(argument));
+        }
+        return line.toString();
+    }
+
     /** Whether gh is installed and signed in, without reaching anything but GitHub. */
     public static List<String> status() {
         return List.of("auth", "status", "--hostname", "github.com");

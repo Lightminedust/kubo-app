@@ -14,12 +14,12 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * One window per screen and per session: opening a screen that is already open brings it to the front instead of
- * opening a second one, and leaving the server closes them all.
+ * One window per screen and per server: opening a screen that is already open for that server brings it to the
+ * front instead of opening a second one, and leaving the server closes them all. Two servers may each have theirs.
  */
 public final class ScreenWindow {
 
-    private static final Map<String, ScreenWindow> OPEN = new HashMap<>();
+    private static final Map<SshConnection, Map<String, ScreenWindow>> OPEN = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
     private final SshConnection connection;
@@ -37,8 +37,12 @@ public final class ScreenWindow {
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(640, screen.getHeight() - 48));
         KuboWindow.maximize(stage);
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), name);
         stage.setOnHidden(event -> {
-            OPEN.remove(name);
+            Map<String, ScreenWindow> windows = OPEN.get(connection);
+            if (windows != null && windows.get(name) == this) {
+                windows.remove(name);
+            }
             onHidden.run();
         });
         Attentive.bind(stage, attention);
@@ -54,25 +58,29 @@ public final class ScreenWindow {
     @SuppressWarnings("unchecked")
     public static <T extends Region> T open(String name, SshConnection connection, String attention, Supplier<T> build,
                                             java.util.function.Consumer<T> onHidden) {
-        ScreenWindow window = OPEN.get(name);
-        if (window == null || !window.stage.isShowing() || window.connection != connection) {
+        Map<String, ScreenWindow> windows = OPEN.computeIfAbsent(connection, key -> new HashMap<>());
+        ScreenWindow window = windows.get(name);
+        if (window == null || !window.stage.isShowing()) {
             if (window != null) {
                 window.stage.close();
             }
             T content = build.get();
             window = new ScreenWindow(name, connection, content, attention, () -> onHidden.accept(content));
-            OPEN.put(name, window);
+            windows.put(name, window);
         }
         window.stage.show();
         window.stage.toFront();
         return (T) window.content;
     }
 
-    /** Closes every screen opened this way: called when the server is left. */
-    public static void closeAll() {
-        for (ScreenWindow window : java.util.List.copyOf(OPEN.values())) {
+    /** Closes every screen opened this way for one server: called when that server is left. */
+    public static void closeAll(SshConnection connection) {
+        Map<String, ScreenWindow> windows = OPEN.remove(connection);
+        if (windows == null) {
+            return;
+        }
+        for (ScreenWindow window : java.util.List.copyOf(windows.values())) {
             window.stage.close();
         }
-        OPEN.clear();
     }
 }

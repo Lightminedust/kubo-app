@@ -57,6 +57,9 @@ public class KuboCard extends VBox {
     private HBox head;
     private Region rule;
     private Button primary;
+    /** The drawing pinned, or scrolled with the body while the card is too short to keep it in sight. */
+    private Node drawing;
+    private boolean drawingScrolls;
 
     public KuboCard(Glyph.Kind icon, Color accent, String title, String subtitle, Runnable onClose) {
         this.accent = accent;
@@ -301,12 +304,63 @@ public class KuboCard extends VBox {
 
     /** The drawing held above the body, or null. */
     public Node pinnedPicture() {
-        return pinned.getChildren().isEmpty() ? null : pinned.getChildren().get(0);
+        return drawing;
     }
 
     /** Holds a drawing above the scrolling body, in sight whatever is scrolled under it. */
     public void pin(Node picture) {
-        pinned.getChildren().setAll(picture);
+        if (drawing != null) {
+            body.getChildren().remove(drawing);
+        }
+        drawing = picture;
+        placeDrawing();
+    }
+
+    /** Takes the pinned drawing away, for a card turning into a step without one. */
+    public void unpin() {
+        if (drawing != null) {
+            body.getChildren().remove(drawing);
+        }
+        drawing = null;
+        placeDrawing();
+    }
+
+    /**
+     * The tallest the card may be, from whoever places it: a pinned drawing that would leave the questions under
+     * it too little room scrolls with them instead, and comes back once there is room again.
+     */
+    public void fitHeight(double limit) {
+        if (drawing == null) {
+            return;
+        }
+        double width = getWidth() > 0 ? getWidth() : getPrefWidth();
+        double around = head.prefHeight(width) + rule.prefHeight(-1) + pinned.getPadding().getTop()
+                + (footer.isManaged() ? footer.prefHeight(width) : 0);
+        boolean scrolls = limit - around - drawing.prefHeight(-1) < 170;
+        if (scrolls != drawingScrolls) {
+            drawingScrolls = scrolls;
+            placeDrawing();
+        }
+    }
+
+    private void placeDrawing() {
+        if (drawing == null) {
+            pinned.getChildren().clear();
+            pinned.setVisible(false);
+            pinned.setManaged(false);
+            return;
+        }
+        if (drawingScrolls) {
+            pinned.getChildren().clear();
+            pinned.setVisible(false);
+            pinned.setManaged(false);
+            if (!body.getChildren().contains(drawing)) {
+                body.getChildren().add(0, drawing);
+            }
+            return;
+        }
+        body.getChildren().remove(drawing);
+        pinned.getChildren().setAll(drawing);
         pinned.setVisible(true);
         pinned.setManaged(true);
     }
@@ -320,6 +374,9 @@ public class KuboCard extends VBox {
     /** Replaces everything in the body: for a card that turns into its next step. */
     public void clearBody() {
         body.getChildren().clear();
+        if (drawing != null && drawingScrolls) {
+            body.getChildren().add(drawing);
+        }
     }
 
     /** The one button that does what the card is for, on the right of the footer. */

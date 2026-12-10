@@ -1,0 +1,126 @@
+=== 1.8.0 | 2026-12
+# Kubo 1.8.0
+@ les serveurs ensemble, les scripts lus avant de tourner, les archives ouvertes
+
+## un seul réseau
+Tous les serveurs de la session sur une seule image : cet ordinateur, les serveurs qu'il atteint, ceux qu'on atteint par un lien, et les ponts WireGuard entre eux.
+
+![Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts](servers-network.png)
+
+- **liens** : un compte sur un second serveur avec des droits de lecture, d'écriture ou root, et une clé faite pour lui sur le premier. Le second serveur s'ouvre à travers le premier.
+- **ponts** : un tunnel WireGuard entre deux serveurs, monté en SSH. Chaque clé reste sur son serveur, et seuls les ports que vous offrez s'ouvrent.
+- **qui entre où** : chaque clé et chaque porte, entre cet ordinateur et chaque serveur ouvert. Fermer une porte, ou verrouiller une clé que d'autres peuvent lire.
+
+![Qui entre où : les clés à gauche, les portes à droite](servers-trust.png)
+
+## scripts
+Un `.sh` s'ouvre dans un éditeur qui le lit : ses étapes, les programmes qu'il appelle, les chemins qu'il touche, ce qui pourrait mal tourner.
+
+![Un script de déploiement suivi pas à pas](script-run.png)
+
+- les jetons et mots de passe écrits en clair sont masqués à l'écran et signalés
+- une ligne cron écrite depuis un formulaire, lancée depuis le dossier du script
+- une exécution suivie ligne par ligne : chaque étape s'allume quand elle est atteinte
+
+## archives et propriétés
+![Une archive ouverte comme un dossier](files-archive.png)
+
+- une archive s'ouvre comme un dossier ; en sortir un fichier sans extraire le reste
+- compresser un dossier en `.tar.gz`, `.zip`, `.tar.xz` ou `.tar.zst`
+- propriétés : taille, propriétaire, droits, dates, et le chemin depuis `/` dessiné cadre par cadre
+- chercher par nom depuis n'importe quel dossier, avec Ctrl+F
+
+## dans cette fenêtre
+- la **bibliothèque** : comment Kubo fonctionne, comment vos données sont scellées, chaque écran
+- les **nouveautés**, affichées une fois après chaque mise à jour
+- **aide et soutien**, et Gemmie, le studio qui fait Kubo
+
+=== 1.7.0 | 2026-12-03
+# Kubo 1.7.0
+@ des inconnus sur la carte, les chemins vers root, un tableau de santé
+
+- Les programmes qui portent le nom d'un malware Linux connu (kinsing, kdevtmpfsi, xmrig) ou qui écoutent sur un port de backdoor (4444, 31337) sont signalés comme exposés sur la carte des ports, dans le pare-feu et dans santé.
+- Chaque compte dessiné avec ses entrées et ses chemins vers root. Root par le groupe docker ou disk passe à côté de sudo ; une règle sudo sur un éditeur est marquée comme un shell root.
+- Santé redessinée en tableau : une ligne par vérification, avec sa mesure et sa correction.
+- Les droits distingués : mauvais mot de passe sudo, compte absent de sudoers, serveur qui ne répond pas ; Docker sans accès, arrêté, ou muet.
+- Des fiches sur place pour les dépôts Git, les dossiers Compose et les conteneurs de bases de données.
+- Les écrans GitHub et Redis redessinés, et davantage d'écrans en français.
+
+![Le tableau de santé](health-check.png)
+
+![Chaque compte avec ses entrées et ses chemins vers root](ssh-access-map.png)
+
+=== 1.6.0 | 2026-11-20
+# Kubo 1.6.0
+@ données locales scellées, le français, des écrans plus rapides
+
+- Les journaux de session scellés en AES-256-GCM, avec une clé calculée en mémoire à partir de l'identifiant machine du serveur et de votre clé SSH. Rien n'est écrit sur le serveur.
+- Serveurs enregistrés, clés d'hôte acceptées et liste des clés scellés avec une clé de cet ordinateur : DPAPI sous Windows, l'identifiant machine sous Linux et macOS. Chaque fichier sensible lisible par votre seul compte.
+- Une clé d'hôte qui a changé peut être oubliée depuis l'application, pour un serveur réinstallé.
+- Kubo en français, au choix dans la tuile « à propos ».
+- Les images s'arrêtent derrière les autres fenêtres, le journal ne se reconstruit plus à chaque commande.
+- Sans root, santé et réseau disent ce qu'ils n'ont pas pu lire au lieu d'annoncer des ports ouverts.
+- Un jar reproductible, des sommes de contrôle publiées, et un code lisible : aucune obfuscation.
+
+![La machine, lue toutes les deux secondes](server-overview.png)
+
+=== 1.5.0 | 2026-11-12
+# Kubo 1.5.0
+@ la mise à jour intégrée, macOS, un bureau rafraîchi
+
+- Kubo vérifie au démarrage s'il existe une nouvelle version, demande avant de télécharger, puis avant d'installer. La vérification se coupe.
+- Des paquets pour macOS, Apple Silicon et Intel.
+- L'application de bureau rafraîchie.
+
+![Les services rangés selon ce qui ne va pas](services.png)
+
+=== 1.4.0 | 2026-10-16
+# Kubo 1.4.0
+@ images, sons et films
+
+- Une image, un son ou un film du serveur s'ouvre dans sa propre fenêtre, avec une barre pendant la copie. Les flèches passent aux autres fichiers du même genre dans son dossier.
+- Au-delà de 64 Mo, rien n'est récupéré sans votre accord ; au-delà de 4 Go, c'est refusé, avec la raison.
+- Un format que Kubo ne sait pas lire est nommé comme tel, et la copie peut s'ouvrir dans un autre lecteur.
+- Télécharger un fichier en root fonctionne.
+
+![Fichiers](file-manager.png)
+
+=== 1.3.0 | 2026-09-25
+# Kubo 1.3.0
+@ un shell qui peut répondre
+
+- La console peut répondre : git peut demander un mot de passe, ssh-keygen une phrase de passe, sudo le sien. Ce qui est tapé en réponse n'est jamais noté.
+- nano, vim et les autres éditeurs ouvrent le fichier dans l'éditeur de Kubo.
+- `pm2 logs`, `tail -f` et `journalctl -f` ouvrent leur propre fenêtre de journal.
+
+![La table des processus](shell-top.png)
+
+=== 1.2.0 | 2026-09-24
+# Kubo 1.2.0
+@ les paquets, l'interrupteur du pare-feu, les adresses bloquées
+
+- Les tâches apt montrées pendant qu'elles tournent : la phase, ce qui est descendu, à quelle vitesse, les dernières lignes d'apt. La sécurité d'abord.
+- Ce qu'une suppression emporterait vraiment, dit avant que vous confirmiez.
+- Les services qui tournent sur des bibliothèques remplacées, et le bouton qui relance chacun.
+- Chaque adresse refoulée par le serveur, sur un seul écran.
+
+![Les paquets, la sécurité d'abord](packages.png)
+
+=== 1.1.0 | 2026-09-23
+# Kubo 1.1.0
+@ nginx, le pare-feu, les connexions
+
+- nginx devient un écran : le trajet d'une requête vers chaque site, dessiné en chaîne qui rougit là où elle casse. Les nouveaux sites s'écrivent depuis un formulaire.
+- Le pare-feu lu comme on le dirait. Supprimer une règle qui couperait SSH demande d'abord de taper le port.
+- Les connexions rangées selon leur provenance, avec le propriétaire de chaque adresse.
+- Chaque champ de chemin ouvre un sélecteur sur le serveur.
+- Une session exportée en JSON, sans aucune sortie de commande dedans.
+
+![Le trajet d'une requête](nginx-route.png)
+
+=== 1.0.0 | 2026-09-21
+# Kubo 1.0.0
+@ la première version
+
+- La première version numérotée de Kubo.
+- L'écran des services : actif maintenant et lancé au démarrage, côte à côte.

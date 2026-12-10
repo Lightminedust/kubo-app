@@ -1,0 +1,831 @@
+# Kubo
+
+> Kubo connects to your server over SSH, runs the commands an administrator would type, and draws the answers: open ports, firewall, Docker, nginx, files, scripts, cron, who can become root. Nothing is installed on the server and nothing is sent to a cloud. Free desktop app for Windows, macOS and Linux, in English and French. Made by Gemmie, a digital architecture studio run by one developer in Kigali.
+
+Kubo is not the IPFS implementation of the same name.
+
+- Version: 1.8.0
+- Platforms: Windows 10 and 11 (installer, portable zip), macOS (Apple Silicon, Intel), Linux (.deb, .rpm, .tar.gz)
+- Servers: Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, over SSH
+- Price: free, no account; source published, proprietary licence
+- Contact: nellawassi@gmail.com; studio: https://gemmi-e.com/contact
+
+## Pages
+
+- [Home](https://kubo.gemmi-e.com/): what Kubo is, the latest update, every screen, privacy, download, questions
+- [Library](https://kubo.gemmi-e.com/learn.html): how Kubo reads a server, what it keeps and how it is sealed, root and safety, every screen, every flaw it flags, limits
+- [What's new](https://kubo.gemmi-e.com/news.html): every version, newest first
+- [Version française](https://kubo.gemmi-e.com/fr/): the same site in French
+- [Download](https://github.com/Lightminedust/Kubo/releases/latest): every package with its SHA-256
+
+## Screens
+
+- network: What the internet really reaches: each port with its program, its rule, its container. With: ss, ufw, firewalld, nftables, iptables, fail2ban.
+- health: One sentence for the server, then one line per check, with its fix. With: systemd, pm2, cron, apt, df.
+- nginx: The route of a request, from the domain to the program that answers. With: nginx, TLS, openssl, PHP-FPM, upstream.
+- access and root: Who can sign in, and every way to root, through sudo or around it. With: OpenSSH, sudo, sudoers.d, groups, last.
+- keys and tokens: Every key and token on the server: who holds it, who else can read it, what it opens. With: SSH keys, .env, git credentials, gh, certificates.
+- docker: Each container on its network: what it publishes, to whom, what it mounts. With: Docker, Compose, networks, volumes.
+- services: Running now and started at boot: two different things, side by side. With: systemd, journalctl, cgroups.
+- apps: pm2 and supervisor: each app with its port, its workers, its restarts and its logs. With: pm2, supervisor, Node.js.
+- tasks: Cron jobs and systemd timers on one timeline, with missed and failed runs. With: cron, /etc/cron.d, systemd timers.
+- packages: apt, security first. Every change simulated before it is made. With: apt, dpkg, apt-mark.
+- scripts: A .sh is read before it runs: its steps, what it touches, what could go wrong. With: bash, sh, shellcheck, cron.
+- files: The whole filesystem as a tree. Archives open like folders. With: tar, zip, zstd, git, compose.
+- github: Repositories on the server: what to pull, branches, a commit graph. With: git, GitHub, gh, deploy keys.
+- redis: Keys by type, memory, slow queries, a live monitor. Never KEYS *. With: Redis, redis-cli, SCAN, SLOWLOG.
+- databases: PostgreSQL, MySQL, MariaDB: sizes, who is connected, the slowest queries. With: PostgreSQL, MySQL, MariaDB.
+- servers: Every server of the session on one network: links, WireGuard bridges, who enters where. With: SSH, WireGuard, ed25519.
+- machines: Proxmox and libvirt machines, and Kubernetes clusters, with what each one uses. With: Proxmox, libvirt, LXC, Kubernetes, kubectl.
+- logs: Every session and every command Kubo sent, sealed on your computer. With: AES-256-GCM, JSON.
+- terminal: A shell that logs what it sends and answers what a command asks. With: bash, sudo, vim, htop, journalctl.
+
+## Gemmie
+
+- [Studio](https://gemmi-e.com/contact): web and mobile apps, e-commerce, APIs, Linux servers, AI integration, technical audits
+- [Reddit](https://www.reddit.com/r/Gemmie/)
+- [YouTube](https://www.youtube.com/@gemmie_a)
+- [GitHub](https://github.com/Lightminedust/Kubo)
+
+---
+
+# Library
+
+## How Kubo reads a server
+
+_ssh, commands, drawings_
+
+Kubo is a desktop app for Windows, macOS and Linux. It connects to a Linux server over SSH, runs the commands an administrator would type, and draws the answers: what the internet reaches, who talks to whom, who can sign in and how they become root.
+
+- [ok] nothing is installed on the server
+- [ok] nothing leaves your computer
+- [ok] every command is in the log, as it is sent
+
+### connect
+
+With the SSH access you already have: a password or a key (OpenSSH, PEM, PuTTY). The server's host key is checked the first time, and refused if it ever changes.
+
+### read
+
+Ordinary commands: `ss`, `ufw`, `nginx -T`, `docker inspect`, `systemctl`, `getent`. No agent, no package, no open port.
+
+### draw
+
+The answers are matched with each other: a port with its program, its firewall rule and its container; an account with its keys, its groups and its sudo rules. What is wrong is flagged, on the screen where it can be fixed.
+
+![The machine, read every two seconds, and the log of each command sent](https://kubo.gemmi-e.com/assets/shots/scope-full.webp)
+
+### what follows from it
+
+- It works on a server you did not prepare: any mainstream Linux with an SSH account.
+- It sees what your account can see. What needs root says **needs root** until you give it, and is never guessed.
+- Root is yours to give. Kubo never becomes root on its own.
+
+## Nothing on the server. Nothing in a cloud.
+
+_what Kubo never does_
+
+- [ok] no account: nothing to sign up for, no licence key, no login screen
+- [ok] no cloud: Kubo has no backend, there is no server of ours for it to talk to
+- [ok] no telemetry: nothing counted, measured or reported, no crash reports
+- [ok] no agent: uninstalling Kubo leaves the server exactly as it was
+- [ok] no reading your other files: only a key you pick, a file you drag in, a folder you choose
+
+### the connections it makes
+
+- SSH: to the address you typed, with the credentials you gave
+- GitHub: at startup, an anonymous check of the latest release; it can be turned off
+- GitHub downloads: only when you choose to download an update
+- gh: on the GitHub screen, the GitHub CLI of your computer, with its own login
+
+No saved address, no credential and no log is ever sent anywhere. The update check is an ordinary HTTPS request: GitHub sees your IP address, as any website would.
+
+Some commands make **the server** reach out, because you asked: `apt` downloads packages from your distribution's mirrors, `whois` asks a public registry who owns an address. Kubo says so on the tools that do it, before they run.
+
+### check it yourself
+
+- Watch your computer's connections while Kubo runs: SSH to your server, HTTPS to GitHub during an update check.
+- Read the log: every command Kubo sent is in it, with its screen and its time.
+- Read the source: [github.com/Lightminedust/kubo-app](https://github.com/Lightminedust/kubo-app).
+- Check a release: the jar built from the tag is the same file, byte for byte, and every package has its SHA-256.
+
+```
+git checkout v1.7.0
+./gradlew jar -PappVersion=1.7.0
+sha256sum app/build/libs/app-1.7.0.jar
+```
+
+## What it keeps, and how it is sealed
+
+_aes-256-gcm, under your account only_
+
+Everything is in one folder of your home, `.kubo`. What says anything about your servers is sealed, and readable by your account alone: 0600 on Linux and macOS, an access list naming only you on Windows.
+
+- device.key: the key that seals the three files below, kept only as its guard sealed it
+- known_hosts: the fingerprint of each server you chose to trust. Sealed
+- sessions.json: your saved servers: address, user, method, path to a key file. Sealed
+- keys.json: the keys Kubo knows: name, fingerprint, public half, where the private one is. Sealed
+- vaults/: one sealed file per session: every command, when, from which screen, its exit code
+- updates/: update preferences and downloaded packages. No credentials
+- greeted.properties: which version said thank you, and the last news shown. Nothing about your servers
+
+Delete the folder and Kubo has forgotten everything.
+
+### sealed with a key of this computer
+
+The saved servers, the trusted host keys and the key list are sealed with 256 random bits drawn on first start.
+
+- On **Windows**, that key is guarded by DPAPI: someone with your disk but without your Windows password reads none of it.
+- On **Linux and macOS**, by a key worked out from this computer's id. A copy of the folder taken to another computer does not open there. Disk encryption (LUKS, FileVault) protects the disk itself.
+
+### locked to your server
+
+The session logs are sealed with a key that is never written anywhere. Each time Kubo connects, it works the key out from the server's machine id, the account, and the secret of your private key when you sign in with one. Nothing is written on the server. The key stays in memory while you are connected, and is wiped when you leave.
+
+- [ok] someone with your disk but no way onto your server reads none of its history, not even which servers you visit
+- [warn] after a password, anyone who can sign in to that server can read its machine id: prefer a key, with a passphrase
+- [warn] a server installed again draws a new machine id, and the history kept before no longer opens
+
+### passwords
+
+A password, a passphrase or a sudo password is held in memory and wiped as soon as it is used. It is written to disk only if you tick **remember**, and then only on Windows, encrypted with DPAPI. A sudo password is never written to disk.
+
+### the log
+
+- [ok] every command Kubo sends, including the ones it sends by itself to refresh a screen
+- [ok] which screen asked for it, whether it ran as root, how long it took
+- [no] never what a command printed, never the content of a file
+
+## Root, and the rules Kubo keeps
+
+Root is yours to give. The **root** button asks for your sudo password once for the session. While root is on, the wordmark reads `Kubo_root` in every window. Leaving root, or disconnecting, wipes the password at once.
+
+### the rules the code follows
+
+- Commands that need root are fixed templates, never assembled from what you typed.
+- A value you give is checked against a strict pattern, then quoted. File contents go in through standard input, never on the command line.
+- Every path and every name is quoted before it reaches the shell.
+- A changed host key is refused. Not warned about: refused.
+- Uploads, downloads and saves land in a temporary file, and take their name once complete.
+- A Redis password never appears on a command line, where `ps` would show it.
+
+### what Kubo refuses
+
+- [no] stopping SSH or the network: you would lose the server
+- [no] a firewall change that would cut your own session
+- [no] destroying something before you typed its name
+- [no] installing anything on the server without your click
+
+### everything is read first
+
+Every screen reads before it acts. Packages are simulated before they are installed, and the card shows what would really change, including what it would take away with it.
+
+## health
+
+_the first screen after connecting_
+
+One sentence for the state of the server, then one line per check: what it measured, what it found, and the button that fixes it, or the screen that does.
+
+![The health board: each check with what it measured and its fix](https://kubo.gemmi-e.com/assets/shots/health.webp)
+
+### what it flags
+
+- [alert] failed services, with the journal lines that say why
+- [warn] services that will not come back after a reboot, pm2 apps not saved
+- [alert] security updates waiting
+- [warn] a reboot the kernel or a core library needs
+- [warn] a disk above 85 %, in red from 95 %
+- [warn] scheduled tasks that did not run
+
+### what it reads
+
+```
+df
+systemctl list-units
+pm2 jlist
+crontab -l
+apt list --upgradable
+```
+
+## What the internet really reaches
+
+A port that listens is not a port that can be reached. The port map matches every listening socket with the firewall rules and with what Docker publishes, then sorts each one: exposed, open, trusted, shielded, local.
+
+![The port map: the internet on the left, the server on the right, the firewall between](https://kubo.gemmi-e.com/assets/shots/network.webp)
+
+### what it flags
+
+- [alert] a database on a public address: MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch
+- [alert] a program named like known Linux malware: kinsing, kdevtmpfsi, xmrig
+- [alert] a port used by backdoors and attack tools: 4444, 1337, 31337, 6667
+- [warn] a port Docker publishes past the firewall
+
+### connections
+
+Who is connected right now, on which port, to which program, and what the server itself calls. Each address carries its country and its owner, and can be banned from the same line.
+
+![Connections grouped by where they come from](https://kubo.gemmi-e.com/assets/shots/network-connections.webp)
+
+### the firewall
+
+Every rule faces the program that listens behind it, for UFW, firewalld, nftables and iptables. Open, close, or limit a port to one address. Kubo stops a change that would cut your own SSH session. A firewall that is off, or unreadable without root, is said as such and never counted as protection.
+
+![Firewall rules read the way a person would say them](https://kubo.gemmi-e.com/assets/shots/network-firewall.webp)
+
+### blocked addresses
+
+Every address fail2ban and the firewall shut out: how many times, since when, for how long, who owns it. The ones that keep coming back come first.
+
+![Every address the server shut out](https://kubo.gemmi-e.com/assets/shots/network-blocked.webp)
+
+### what it reads
+
+```
+ss -tulpn
+ufw status numbered
+nft list ruleset
+fail2ban-client status
+```
+
+## The route of a request
+
+Domain, server block, certificate, location, upstream, then the program or folder that answers. When a site does not answer, the step that breaks is named, with the HTTP code it causes.
+
+![How a request reaches a site, and where it breaks](https://kubo.gemmi-e.com/assets/shots/network-nginx.webp)
+
+### what it flags
+
+- [alert] an upstream where nothing listens, and the 502 it gives
+- [warn] a certificate close to expiry
+- [warn] a pool with servers out of service
+
+New sites are written from a form with presets, every field checked, and `nginx -t` runs before anything is switched on.
+
+```
+nginx -T
+ss -tlnp
+openssl x509
+```
+
+## Who can sign in, and how they become root
+
+Each account with its ways in, SSH keys and password, and its ways to root: sudo, but also the `docker`, `lxd` and `disk` groups, which give root without asking sudo. Fourteen days of sign-ins and failed attempts sit beside them.
+
+![Each account drawn with its ways in and its ways to root](https://kubo.gemmi-e.com/assets/shots/users.webp)
+
+### what it flags
+
+- [alert] root reached with a password alone
+- [warn] root through a group, without sudo
+- [alert] an account without a password, read as root
+- [warn] SSH accepting passwords, and the accounts that have nothing else
+
+### sudo rules
+
+The rules of `/etc/sudoers` and `sudoers.d`, account by account, changed without writing the syntax by hand. A rule like `sudo vim /etc/nginx/nginx.conf` looks narrow, but vim opens a shell: the account is root. Kubo knows about seventy programs that do this.
+
+![A sudo rule that opens a root shell, flagged on the rule itself](https://kubo.gemmi-e.com/assets/shots/users-sudo-vim.webp)
+
+```
+getent passwd
+sshd -T
+last
+visudo -c
+```
+
+## Every server of the session, on one network
+
+_new in 1.8_
+
+This computer, the servers it reaches, the servers reached through links, the accounts other servers come in with, and the WireGuard bridges between them, in one picture.
+
+![One network: this computer, the servers, their links and bridges](https://kubo.gemmi-e.com/assets/shots/servers.webp)
+
+### links
+
+A link is an account on a second server, with read, write or root rights, and a key made for it on the first. The second server then opens through the first. In Files, it is a button beside "this computer".
+
+### bridges
+
+A bridge is a WireGuard tunnel between two servers, made over SSH with the kernel's own WireGuard.
+
+- [ok] each key pair is made on its server and never leaves it
+- [ok] the UDP port answers the other server's address only
+- [ok] through the tunnel, only the ports you offer open
+- [ok] it is tried from both sides, comes back at boot, and is taken away without a trace
+
+![Making a bridge: the two servers, and the ports each one opens](https://kubo.gemmi-e.com/assets/shots/servers-bridge-making.webp)
+
+### who enters where
+
+Keys and doors matched across this computer and every open server: which key opens which account, which ones lead to root, which keys nobody can place. From there, close a door, or lock down a key others can read. Private keys never leave their server: only fingerprints are read.
+
+![Who enters where: the keys on the left, the doors on the right](https://kubo.gemmi-e.com/assets/shots/servers-trust.webp)
+
+## docker
+
+Which container is on which network, what it publishes and to whom, what it mounts from the host. Containers, images, volumes and Compose stacks, with logs and a shell inside each container.
+
+![Containers on their networks](https://kubo.gemmi-e.com/assets/shots/docker-mounts.webp)
+
+### what it flags
+
+- [warn] a port published on every address
+- [alert] containers restarting, unhealthy or stopped
+- [warn] the default bridge, where containers find each other by address only
+
+```
+docker ps
+docker inspect
+docker logs
+```
+
+## Running now, and started at boot
+
+These are two different things. A service can work today and be gone after the next reboot. Kubo reads both and sorts every unit by them: failed, lost at reboot, should be up, running, at rest.
+
+![Services sorted by what is wrong with them](https://kubo.gemmi-e.com/assets/shots/services.webp)
+
+Start, stop, enable, set a memory or processor limit, read the journal, turn a script into a service. Kubo refuses to stop SSH or the network.
+
+```
+systemctl list-units
+systemd-analyze blame
+journalctl -u
+```
+
+## The whole filesystem, as a tree
+
+Edit a file, change permissions written in words, upload by drag and drop, download. A Git repository, a Compose folder or a database is recognised, and opens a short card in place.
+
+![Files: the tree, and the folder picked](https://kubo.gemmi-e.com/assets/shots/files-tree.webp)
+
+### archives
+
+A `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.zip` or `.gz` opens like a folder, read without a temporary copy. Take one file out to the server or to this computer, unpack it all, or pack a folder: `.tar.gz` by default, `.zip`, and `.tar.xz` or `.tar.zst` when the server has the tool. Nothing is written over without asking, and a path that would leave the folder is refused.
+
+![An archive opened like a folder](https://kubo.gemmi-e.com/assets/shots/files-archive.webp)
+
+### properties
+
+Size, owner, rights, dates, links, and the path from `/` to the file drawn as nested frames, each with its owner and its rights, so you see who stops where.
+
+![The properties of a file](https://kubo.gemmi-e.com/assets/shots/files-properties.webp)
+
+### shortcuts
+
+- Alt+Enter: properties
+- Ctrl+F: find by name
+- F5: read the folder again
+- Ctrl+C: copy the path
+
+## A .sh is read before it runs
+
+_new in 1.8_
+
+A shell script opens in an editor that reads it: what it runs, what it touches, what it needs, and what could go wrong, with colours and completion.
+
+![A deploy script followed step by step while it runs](https://kubo.gemmi-e.com/assets/shots/editor-script-deploy-run.webp)
+
+### reading
+
+- each step named by its own comments, its branches and its loops
+- the programs it calls, and whether the server has them
+- the paths it writes, deletes or moves, and who may read the file
+- tokens and passwords written in clear, hidden on screen and flagged
+
+### schedule
+
+A cron line written from a form, which runs the script from its own folder, with the same arguments as the run tab.
+
+### run
+
+The run is followed line by line: each step lights up when it is reached, a branch not taken stays dim, and the line running is marked in the editor. The output keeps its secrets hidden.
+
+## And also
+
+- apps: pm2 and supervisor, with their logs and ports
+- tasks: cron jobs and systemd timers on a timeline, with missed and failed runs
+- packages: apt, security first; every change simulated before it is made
+- redis: keys by type, memory, slow queries, a live monitor; never `KEYS *`
+- databases: PostgreSQL, MySQL, MariaDB: sizes, who is connected, the slowest queries
+- github: repositories on the server, pull, branches, a commit graph
+- kubernetes: nodes, workloads, pods, with what each uses
+- machines: Proxmox and libvirt virtual machines and containers
+- logs: every session, every command, filterable, exportable as JSON
+- terminal: a shell that logs what it sends, and answers what a command asks
+
+![Packages: what is installed and what waits, security first](https://kubo.gemmi-e.com/assets/shots/packages.webp)
+
+### the shell, and what it does instead of drawing
+
+- nano, vim: the file opens in Kubo's editor
+- htop, top: the process table, refreshed every three seconds
+- tail -f, journalctl -f: the log opens and keeps filling
+
+![The process table](https://kubo.gemmi-e.com/assets/shots/shell-top.webp)
+
+## Every flaw Kubo flags
+
+Read from the server, each one on the screen where it can be fixed. What needs root to be read says **needs root** until you give it.
+
+### exposure
+
+- [alert] a database open to the internet: MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch, Memcached, the Docker API
+- [alert] a known malware name listening: kinsing, kdevtmpfsi, xmrig and other miners seen on Linux servers
+- [alert] a backdoor port: 4444, 1337, 31337, 12345, 6666, 6667
+- [warn] Docker past the firewall: a published port the rules never see
+- [warn] no firewall in front: off, absent, or unreadable without root
+
+### access
+
+- [alert] a sudo rule that opens a root shell: vim, less, python, find, tar, git, docker and about seventy more
+- [alert] root without a password: NOPASSWD on everything
+- [alert] an account with an empty password, read in `/etc/shadow` as root
+- [warn] root through a group: docker, lxd or disk
+- [warn] passwords accepted over SSH, and the accounts that have no key
+
+### running
+
+- [alert] failed services, with the journal lines that say why
+- [warn] lost at the next reboot: services running but not enabled, pm2 apps not saved
+- [warn] tasks that did not run
+- [warn] a disk filling up, from 85 %
+
+### upkeep
+
+- [alert] security updates waiting
+- [warn] a reboot waiting for the kernel or a core library
+- [warn] programs still running old code, updated on disk but not restarted
+- [alert] a site that does not answer: an upstream where nothing listens, an expired certificate
+
+## What Kubo does not do
+
+- It is not an antivirus. It does not scan files: it shows what the server says about itself.
+- Without root, some answers stay unknown: firewall rules, empty passwords, other users' processes. Kubo writes **needs root** rather than guessing.
+- Servers: mainstream Linux with SSH and the GNU tools. The packages screen needs apt. Not BSD, not Alpine without coreutils, not most routers or NAS.
+- The Windows installer and the macOS packages are not signed yet.
+
+## Questions
+
+### Is Kubo free?
+
+Yes, on Windows, macOS and Linux. The source code is published so that what is written here can be checked; the licence is proprietary.
+
+### Does Kubo install anything on the server?
+
+No. No agent, no web panel, no package, no open port. It sends shell commands over SSH, the ones you could type yourself, and each one is in the log.
+
+### Do I need root?
+
+No. Kubo reads what your account can read and marks the rest **needs root**. The root button asks for your sudo password once for the session, and forgets it when you leave root or disconnect.
+
+### Can Kubo tell if my server is hacked?
+
+It shows the signs it can read: programs nobody installed, known malware names, backdoor ports, exposed databases, unexpected connections, accounts without a password, sudo rules that give a root shell. It does not scan files, so a clean screen is not a proof.
+
+### Which servers does it work with?
+
+Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, with an SSH account. Firewalls: UFW, firewalld, nftables, iptables.
+
+### Which languages?
+
+English and French, chosen in the about tile of the connection screen.
+
+### Is this the IPFS Kubo?
+
+No. This Kubo is a desktop app for Linux servers, made by Gemmie. It is unrelated to the IPFS implementation of the same name.
+
+### Where do I report a bug, or suggest something?
+
+On [GitHub](https://github.com/Lightminedust/Kubo/issues), or by mail at [nellawassi@gmail.com](mailto:nellawassi@gmail.com). Every message is read.
+
+---
+
+# Release notes
+
+## Kubo 1.8.0, December 2026
+
+_servers together, scripts read before they run, archives opened_
+
+### one network
+
+Every server of the session in one picture: this computer, the servers it reaches, the servers reached through a link, and the WireGuard bridges between them.
+
+![One network: this computer, the servers, their links and bridges](https://kubo.gemmi-e.com/assets/shots/servers.webp)
+
+- **links**: an account on a second server with read, write or root rights, and a key made for it on the first. The second server opens through the first.
+- **bridges**: a WireGuard tunnel between two servers, made over SSH. Each key stays on its server, and only the ports you offer open.
+- **who enters where**: every key and every door, across this computer and every open server. Close a door, or lock down a key others can read.
+
+![Who enters where: the keys on the left, the doors on the right](https://kubo.gemmi-e.com/assets/shots/servers-trust.webp)
+
+### scripts
+
+A `.sh` opens in an editor that reads it: its steps, the programs it calls, the paths it touches, what could go wrong.
+
+![A deploy script followed step by step](https://kubo.gemmi-e.com/assets/shots/editor-script-deploy-run.webp)
+
+- tokens and passwords written in clear are hidden on screen and flagged
+- a cron line written from a form, run from the script's own folder
+- a run followed line by line: each step lights up when it is reached
+
+### archives and properties
+
+![An archive opened like a folder](https://kubo.gemmi-e.com/assets/shots/files-archive.webp)
+
+- an archive opens like a folder; take one file out without unpacking the rest
+- pack a folder as `.tar.gz`, `.zip`, `.tar.xz` or `.tar.zst`
+- properties: size, owner, rights, dates, and the path from `/` drawn frame by frame
+- find by name from any folder, with Ctrl+F
+
+### in this window
+
+- the **library**: how Kubo works, how your data is sealed, every screen
+- **what's new**, shown once after each update
+- **help and support**, and Gemmie, the studio that makes Kubo
+
+## Kubo 1.7.0, 3 December 2026
+
+_strangers on the map, paths to root, a health board_
+
+- Programs named like known Linux malware (kinsing, kdevtmpfsi, xmrig) or listening on backdoor ports (4444, 31337) are flagged as exposed on the port map, in the firewall and in health.
+- Each account drawn with its ways in and its ways to root. Root through the docker or disk group goes around sudo; a sudo rule on an editor is marked as a root shell.
+- Health redrawn as a board: one line per check, with what it measured and its fix.
+- Rights told apart: a wrong sudo password, an account not in sudoers, a server that does not answer; Docker without access, stopped, or silent.
+- Cards in place for Git repositories, Compose folders and database containers.
+- The GitHub and Redis screens redrawn, and more screens in French.
+
+![The health board](https://kubo.gemmi-e.com/assets/shots/health.webp)
+
+![Each account with its ways in and its ways to root](https://kubo.gemmi-e.com/assets/shots/users.webp)
+
+## Kubo 1.6.0, 20 November 2026
+
+_sealed local data, French, faster screens_
+
+- Session logs sealed with AES-256-GCM, with a key worked out in memory from the server's machine id and your SSH key. Nothing is written on the server.
+- Saved servers, trusted host keys and the key list sealed with a key of this computer: DPAPI on Windows, the machine id on Linux and macOS. Every sensitive file readable by your account alone.
+- A changed host key can be forgotten from the app, for a server you reinstalled.
+- Kubo in French, chosen in the about tile.
+- Pictures stop behind other windows, the journal no longer rebuilds on every command.
+- Without root, health and network say what they could not read instead of calling ports open.
+- A reproducible jar, published checksums, and readable code: no obfuscation.
+
+![The machine, read every two seconds](https://kubo.gemmi-e.com/assets/shots/scope-full.webp)
+
+## Kubo 1.5.0, 12 November 2026
+
+_the updater, macOS, a refreshed desktop_
+
+- Kubo checks for a new version at startup, asks before downloading, and again before installing. The check can be turned off.
+- Packages for macOS, Apple Silicon and Intel.
+- The desktop app refreshed.
+
+![Services sorted by what is wrong with them](https://kubo.gemmi-e.com/assets/shots/services.webp)
+
+## Kubo 1.4.0, 16 October 2026
+
+_pictures, sounds and films_
+
+- A picture, a sound or a film on the server opens in a window of its own, with a bar while it is copied across. The arrows walk through the other files of the same kind in its folder.
+- Above 64 MB nothing is fetched until you say so; above 4 GB it is refused, with the reason.
+- A format Kubo cannot play is named as such, and the copy can be opened with another player.
+- Downloading a file as root works.
+
+![Files](https://kubo.gemmi-e.com/assets/shots/files-tree.webp)
+
+## Kubo 1.3.0, 25 September 2026
+
+_a shell that can answer_
+
+- The console can be answered: git can ask for a password, ssh-keygen for a passphrase, sudo for its word. What is typed as an answer is never logged.
+- nano, vim and the other editors open the file in Kubo's editor.
+- `pm2 logs`, `tail -f` and `journalctl -f` open a log window of their own.
+
+![The process table](https://kubo.gemmi-e.com/assets/shots/shell-top.webp)
+
+## Kubo 1.2.0, 24 September 2026
+
+_packages, the firewall's switch, blocked addresses_
+
+- apt jobs shown as they happen: the phase, what came down, how fast, apt's own last lines. Security updates first.
+- What a removal would really take with it, said before you confirm.
+- Services running on replaced libraries, and the button that restarts each.
+- Every address the server shut out, in one screen.
+
+![Packages, security first](https://kubo.gemmi-e.com/assets/shots/packages.webp)
+
+## Kubo 1.1.0, 23 September 2026
+
+_nginx, the firewall, connections_
+
+- nginx as a screen: how a request reaches each site, drawn as a chain that goes red where it breaks. New sites written from a form.
+- The firewall read the way a person would say it. Deleting a rule that would cut SSH asks for the port first.
+- Connections grouped by where they come from, with who owns each address.
+- Every path field opens a picker on the server.
+- A session exported as JSON, with no output of any kind in it.
+
+![The route of a request](https://kubo.gemmi-e.com/assets/shots/network-nginx.webp)
+
+## Kubo 1.0.0, 21 September 2026
+
+_the first version_
+
+- The first numbered version of Kubo.
+- The services screen: running now and started at boot, side by side.
+
+---
+
+# Screens in detail
+
+## network
+
+A port that listens is not a port that can be reached. The port map matches every listening socket with the firewall rules and with what Docker publishes, then sorts each one: exposed, open, trusted, shielded, local.
+
+Connections are grouped by where they come from, each address with its country and its owner, and banned from the same line. Firewall rules face the program behind them, for UFW, firewalld, nftables and iptables. A change that would cut your own SSH session is stopped.
+
+- [alert] a database on a public address: MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch
+- [alert] a program named like known Linux malware: kinsing, kdevtmpfsi, xmrig
+- [alert] a port used by backdoors and attack tools: 4444, 1337, 31337, 6667
+- [warn] a port Docker publishes past the firewall
+- [warn] no firewall in front: off, absent, or unreadable without root
+
+## health
+
+The first screen after connecting. One sentence for the state of the server, then one line per check: what it measured, what it found, and the button that fixes it, or the screen that does.
+
+- [alert] failed services, with the journal lines that say why
+- [warn] services that will not come back after a reboot, pm2 apps not saved
+- [alert] security updates waiting
+- [warn] a reboot the kernel or a core library needs
+- [warn] a disk above 85 %, in red from 95 %
+- [warn] scheduled tasks that did not run
+
+## nginx
+
+Domain, server block, certificate, location, upstream, then the program or folder that answers. When a site does not answer, the step that breaks is named, with the HTTP code it causes.
+
+New sites are written from a form with presets: a static site, a single page app, PHP, a program on a port, a pool. Every field is checked, and nginx -t runs before anything is switched on.
+
+- [alert] an upstream where nothing listens, and the 502 it gives
+- [warn] a certificate close to expiry
+- [warn] a pool with servers out of service
+
+## access and root
+
+Each account with its ways in, SSH keys and password, and its ways to root: sudo, but also the docker, lxd and disk groups, which give root without asking sudo. Fourteen days of sign-ins and failed attempts sit beside them.
+
+Sudo rules are changed without writing the syntax by hand. A rule like sudo vim /etc/nginx/nginx.conf looks narrow, but vim opens a shell: the account is root. Kubo knows about seventy programs that do this.
+
+- [alert] root reached with a password alone
+- [warn] root through a group, without sudo
+- [alert] an account without a password, read as root
+- [warn] SSH accepting passwords, and the accounts that have nothing else
+
+## keys and tokens
+
+Kubo finds where keys, tokens and certificates live on the server: SSH keys, tokens in .env files, git credentials, the GitHub CLI's login. The scan prints kinds, modes and fingerprints, never a secret.
+
+A file that says too much is tightened from the same line, kept to its owner. Without root, the scan sees your own home and says the rest is closed.
+
+- [alert] a private key or a token other accounts can read
+- [warn] an SSH key without a passphrase
+- [warn] a token written in clear in a file
+
+## docker
+
+Which container is on which network, what it publishes and to whom, what it mounts from the host. Containers, images, volumes and Compose stacks, with logs and a shell inside each container.
+
+- [warn] a port published on every address
+- [alert] containers restarting, unhealthy or stopped
+- [warn] the default bridge, where containers find each other by address only
+
+## services
+
+A service can work today and be gone after the next reboot. Kubo reads both and sorts every unit by them: failed, lost at reboot, should be up, running, at rest.
+
+Start, stop, enable, set a memory or processor limit, read the journal, turn a script into a service. Kubo refuses to stop SSH or the network.
+
+- [alert] failed services, with the journal lines that say why
+- [warn] running but not enabled: lost at the next reboot
+- [no] stopping SSH or the network: you would lose the server
+
+## apps
+
+Node apps under pm2 and programs under supervisor, each with its state, the port it listens on, its processes, memory and restarts. Start, reload, stop, set the number of workers, read the logs.
+
+An app missing from pm2's saved list will not come back after a reboot: Kubo says so, and saves the list from the same screen.
+
+- [alert] an app errored, or restarting in a loop
+- [warn] not saved: lost at the next reboot
+- [warn] an app port open on every address
+
+## tasks
+
+Every crontab that can be read, the system cron files, the daily and weekly folders, and the systemd timers, on one timeline. With root, other accounts' crontabs too. A run that was missed or failed is marked.
+
+New tasks are written from a form: every day, on weekdays, once a month, as a cron line or a systemd timer.
+
+- [alert] a task that failed
+- [warn] a task that did not run when it should have
+- [warn] a timer turned off
+
+## packages
+
+What is installed, what waits for an update, security fixes first. Every install and removal is simulated before you confirm, and the card says what it would really take with it.
+
+apt jobs are shown as they happen: the phase, what came down, how fast, apt's own last lines. Services still running on replaced libraries are listed, each with the button that restarts it.
+
+- [alert] security updates waiting
+- [warn] a reboot waiting for the kernel or a core library
+- [warn] programs still running old code, updated on disk but not restarted
+
+## scripts
+
+A shell script opens in an editor that reads it: each step named by its own comments, the programs it calls and whether the server has them, the paths it writes, deletes or moves, and who may read the file.
+
+The run is followed line by line: each step lights up when it is reached, a branch not taken stays dim. Tokens and passwords written in clear are hidden on screen, in the editor and in the output.
+
+- [alert] a token or a password written in clear
+- [alert] a script every account of the server can read
+- [warn] a program it calls that the server does not have
+- [warn] a cd that is never checked
+
+## files
+
+Edit a file, change permissions written in words, upload by drag and drop, download. A Git repository, a Compose folder or a database is recognised, and opens a short card in place.
+
+A .tar.gz, .tar.bz2, .tar.xz, .zip or .gz opens like a folder, read without a temporary copy. Take one file out, unpack it all, or pack a folder. Properties draw the path from / to the file, each frame with its owner and its rights.
+
+- [ok] uploads land in a temporary file, and take their name once complete
+- [no] writing over a file without asking
+- [no] a path in an archive that would leave the folder
+
+## github
+
+Every Git repository on the server, found by itself: its branch, what is ahead or behind, what changed on the server and was never committed. Pull, switch branch, read a commit and its diff.
+
+Cloning from GitHub goes through a deploy key made for the repository. The GitHub screen uses the GitHub CLI of your computer, with its own login.
+
+- [warn] changes made on the server, never committed
+- [warn] a repository behind its remote
+- [alert] a repository in conflict
+
+## redis
+
+Keys counted by type, read with SCAN so a large database is never blocked. Memory, clients, commands per second, the slowest commands, and the traffic live.
+
+A Redis in a container is reached through the container. A Redis password never appears on a command line, where ps would show it.
+
+- [warn] memory close to its limit: writes refused when full
+- [ok] SCAN only, never KEYS *
+- [no] a password on the command line
+
+## databases
+
+Each database with its size and its tables, who is connected right now and what each connection runs, and the queries that took the most time in all.
+
+A connection left idle in a transaction is flagged, and can be ended from its line.
+
+- [warn] a connection idle in a transaction
+- [ok] read with the database's own client: psql, mysql
+
+## servers
+
+This computer, the servers it reaches, the servers reached through links, the accounts other servers come in with, and the WireGuard bridges between them, in one picture.
+
+A link is an account on a second server, with read, write or root rights, and a key made for it on the first. A bridge is a WireGuard tunnel between two servers, made over SSH: only the ports you offer open through it.
+
+- [ok] each key pair is made on its server and never leaves it
+- [ok] the UDP port answers the other server's address only
+- [ok] it is tried from both sides, comes back at boot, and is taken away without a trace
+- [warn] keys nobody can place
+
+## machines
+
+On a Proxmox host, its virtual machines and LXC containers; with libvirt, its domains. Each one with its state, processors, memory and disk. Start, shut down, reboot, pause.
+
+Where kubectl is set up, the cluster's nodes, workloads and pods, with what each one uses and what keeps restarting.
+
+- [warn] pods restarting in a loop
+- [warn] a machine stopped
+
+## logs
+
+Every command Kubo sends is in the log, including the ones it sends by itself to refresh a screen: which screen asked for it, whether it ran as root, how long it took, its exit code. Never what a command printed, never the content of a file.
+
+Logs are sealed with AES-256-GCM, with a key worked out in memory from the server's machine id and your SSH key. Nothing is written on the server. A session exports as JSON.
+
+- [ok] every command Kubo sends, including the ones it sends by itself
+- [ok] which screen asked for it, whether it ran as root, how long it took
+- [no] never what a command printed, never the content of a file
+
+## terminal
+
+A shell for when you need to dig. It can be answered: git can ask for a password, ssh-keygen for a passphrase, sudo for its word. What is typed as an answer is never logged.
+
+Some commands open something better than text: nano and vim open the file in Kubo's editor, htop and top the process table, tail -f and journalctl -f a log that keeps filling.
+
+- [ok] every command in the log
+- [no] an answer typed to a prompt: never logged

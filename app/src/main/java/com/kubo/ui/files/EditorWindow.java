@@ -25,8 +25,29 @@ public final class EditorWindow {
     private final FileEditor editor;
 
     public EditorWindow(FileBrowser browser, String path, Consumer<String> onSaved) {
-        editor = new FileEditor(browser, path);
+        this(browser, path, onSaved, false);
+    }
+
+    /**
+     * @param reading true to open the file to read it; "edit" in the window turns it into an editor
+     */
+    public EditorWindow(FileBrowser browser, String path, Consumer<String> onSaved, boolean reading) {
+        this(browser, new FileEditor(browser, path, reading));
         editor.setOnSaved(onSaved);
+    }
+
+    /**
+     * A file of an archive, read straight out of it; nothing is written back.
+     *
+     * @param source reads the file, its end when given true
+     */
+    public EditorWindow(FileBrowser browser, String path,
+                        java.util.function.Function<Boolean, com.kubo.model.files.FileText> source) {
+        this(browser, new FileEditor(browser, path, source));
+    }
+
+    private EditorWindow(FileBrowser browser, FileEditor editor) {
+        this.editor = editor;
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
         Scene scene = new Scene(KuboWindow.install(stage, editor),
@@ -37,7 +58,8 @@ public final class EditorWindow {
         stage.setMinHeight(Math.min(480, screen.getHeight() - 48));
         com.kubo.ui.KuboWindow.maximize(stage);
 
-        editor.setOnTitle(title -> stage.setTitle(title + t(" — Kubo Edit — ") + browser.target()));
+        editor.setOnTitle(title -> stage.setTitle(title + " — Kubo — " + browser.target()));
+        com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(browser.connection()), null);
         editor.setOnClose(stage::close);
         stage.setOnCloseRequest(event -> {
             if (editor.isDirty()) {

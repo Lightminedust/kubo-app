@@ -4,6 +4,7 @@ import com.kubo.connection.ssh.SshConnection;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.connection.ConnectionView;
 import com.kubo.ui.scope.ScopeView;
+import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Application;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -26,11 +27,13 @@ public final class KuboApp extends Application {
     private com.kubo.ui.UpdateController updates;
     private Runnable closeCurrentView = () -> {
     };
-    /** The screen owning the live SSH connection, or null on the connection screen. */
-    private ScopeView scope;
+    /** The servers of the session, each with its screen, or null on the connection screen. */
+    private ServerDeck deck;
+    private Stage stage;
 
     @Override
     public void start(Stage stage) {
+        this.stage = stage;
         // Fit small laptop screens, where 800 px plus the title bar would overflow.
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
         double width = Math.min(WIDTH, screen.getWidth() - 32);
@@ -47,17 +50,19 @@ public final class KuboApp extends Application {
         com.kubo.ui.KuboWindow.maximize(stage);
         stage.setOnHidden(event -> closeCurrentView.run());
         com.kubo.ui.Attentive.bind(stage, ScopeView.ATTENTION, () -> {
-            if (scope != null) {
-                scope.resume();
+            if (deck != null) {
+                deck.resume();
             }
         });
         updates = new com.kubo.ui.UpdateController(stage);
-        showConnection();
+        ConnectionView first = showConnection();
         stage.show();
+        // Once per start, on its first screen: the thank-you message the first time, the news after an update.
+        first.greet();
         updates.start();
     }
 
-    private void showConnection() {
+    private ConnectionView showConnection() {
         closeCurrentView.run();
         ConnectionView view = new ConnectionView();
         view.setOnCheckUpdates(updates::checkManually);
@@ -65,18 +70,19 @@ public final class KuboApp extends Application {
         view.setOnConnected(this::showScope);
         closeCurrentView = view::shutdown;
         window.setContent(view);
+        return view;
     }
 
     private void showScope(SshConnection connection) {
         closeCurrentView.run();
-        ScopeView view = new ScopeView();
-        scope = view;
-        closeCurrentView = view::shutdown;
-        window.setContent(view);
-        view.attach(connection, () -> {
-            scope = null;
+        ServerDeck servers = new ServerDeck(stage, () -> {
+            deck = null;
             showConnection();
         });
+        deck = servers;
+        closeCurrentView = servers::shutdown;
+        window.setContent(servers);
+        servers.start(connection);
     }
 
     /**
@@ -88,9 +94,9 @@ public final class KuboApp extends Application {
     public void stop() {
         if (updates != null) updates.close();
         closeCurrentView.run();
-        if (scope != null) {
-            scope.awaitDisconnect(3000);
-            scope = null;
+        if (deck != null) {
+            deck.awaitDisconnect(3000);
+            deck = null;
         }
     }
 }

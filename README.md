@@ -44,6 +44,7 @@ built in, and it logs what it sends.
 | What can the internet really reach? | Each listening port sorted by reach (exposed, open, trusted, shielded, local), checked against the firewall and Docker |
 | Who talks to the server, and to whom does it talk? | Live connections per port and program, each address with its country, owner and a ban button |
 | Who can sign in, and how do they get root? | Each account's keys and password through SSH, then every path to root: sudo, the docker group, the disk group |
+| Which key opens which server? | Every authorized_keys line of every open server, matched by fingerprint to the private key that opens it, on this PC or on another server. Keys nobody known holds stand apart. A door that lands on root is red, one sshd keeps shut is dashed |
 | Is something there that should not be? | Known malware names (kinsing, kdevtmpfsi, xmrig…) and backdoor ports (4444, 31337…) flagged with exposed databases |
 | Why does the site not answer? | The route of a request from domain to program, the failing step in red |
 | How are the containers wired? | Docker networks, published ports, mounts and volumes |
@@ -68,7 +69,7 @@ lot of trust.
 | **No telemetry** | Nothing is counted, measured or reported. No crash reports, no usage statistics, no "anonymous" anything. |
 | **No silent installation** | Kubo checks the public GitHub release at startup, then asks before downloading and again before closing to install. You can disable startup checks. |
 | **No reading your other files** | Kubo opens files on your computer only when you pick them: a key file you choose, a file you drag in to upload, a folder you choose to download into. |
-| **Nothing installed on the server** | No agent, no daemon, no package. Kubo sends ordinary shell commands through SSH, the same ones you could type yourself. Uninstalling Kubo leaves the server exactly as it was. |
+| **Nothing installed on the server** | No agent, no daemon. Kubo sends ordinary shell commands through SSH, the same ones you could type yourself. The one package it may add is your distribution's own `wireguard-tools` (and `nftables` if missing), only when you build a bridge, and the bridge card shows it before you press build. Uninstalling Kubo leaves the server exactly as it was. |
 
 ### The connections it makes
 
@@ -124,9 +125,9 @@ You do not have to take any of the above on faith.
    and of that jar in `SHA256SUMS-*.txt`. To compare:
 
    ```bash
-   git checkout v1.7.0
-   ./gradlew jar -PappVersion=1.7.0
-   sha256sum app/build/libs/app-1.7.0.jar
+   git checkout v1.8.0
+   ./gradlew jar -PappVersion=1.8.0
+   sha256sum app/build/libs/app-1.8.0.jar
    ```
 
    The jar inside an installed Kubo is in its `app` folder (`lib/app` on Linux, `Contents/app` on macOS). Build
@@ -151,6 +152,7 @@ Windows, which shuts out the other accounts and groups that can often read a hom
 | `.kubo/logs/*.json` | Logs written before they were sealed. Each moves into its server's vault the next time Kubo reaches that server, and the clear file is deleted. |
 | `.kubo/media/` | Only while a picture, sound or film is open. Kubo copies the file here to play it and deletes it when the window closes. |
 | `.kubo/updates/` | Update preferences, downloaded packages and installer logs; contains no SSH credentials |
+| `.kubo/greeted.properties` | Which version showed the thank-you message, and the last version whose news was shown. Nothing about your servers |
 
 On Windows that is `%USERPROFILE%\.kubo`. On Linux, `~/.kubo`. Delete the folder and Kubo has forgotten
 everything.
@@ -347,6 +349,7 @@ they were for:
 | **Network** | Which ports are listening, and for each one whether it is really reachable from the internet, blocked, or local only. Kubo reads your firewall (UFW, firewalld, nftables or iptables) and compares. It names the program, PM2 app or Docker container behind each port. Open and close ports, switch the firewall on and off. Nginx has its own screen that draws how a request reaches each site and turns red at the step that breaks. A separate screen lists every address fail2ban and the firewall have shut out. |
 | **Packages** | What is installed and what is waiting to be updated, security updates first. Every install and removal is simulated first and shows what would really change, including anything it would drag out with it. |
 | **Users** | Accounts, SSH keys, sudo rules, groups, sign-in history and failed attempts, sshd settings. Each account is drawn with the ways in and the ways to root. |
+| **Servers** | Every server of the session on one network: this PC, the servers it reaches, the servers reached through links, the accounts other servers come in with, and the WireGuard bridges between them. A link is an account on the second server with read, write or root rights, and a key made for it on the first; the second server opens through the first, and in Files it is a button beside "this computer". A bridge is a WireGuard tunnel between two servers, made over SSH with the kernel's own WireGuard: each key pair is made on its server and never leaves it, the UDP port answers the other server's address only, and through the tunnel only the ports you offer open. It is tried from both sides, comes back at boot, and is taken away without a trace. "Who enters where" matches keys and doors across this PC and every open server, and closes a door or locks down a key others can read. Private keys never leave their server: only fingerprints are read. |
 | **Docker** | Containers, networks, images, volumes and Compose stacks: state, processor and memory use, ports, mounts. Start, stop, restart, delete, read logs, open a terminal inside a container, browse its filesystem. |
 | **Apps**, **Tasks** | pm2 and supervisor apps with their logs and ports; cron jobs and systemd timers on a timeline, with missed and failed runs. |
 | **GitHub** | Git repositories on the server: fetch, pull, branches, a commit graph, clone with a deploy key. |
@@ -441,6 +444,30 @@ both on a tag. Add `-PappVersion=1.4.0` to stamp a version.
 
 The integration tests are not mocks. They start an Apache MINA SSHD server in the test process and talk to it over
 a real SSH connection.
+
+```powershell
+.\gradlew.bat serverTest           # Kubo's own windows against two throwaway Debian servers in Docker
+```
+
+`serverTest` needs Docker and a screen, takes a few minutes, and is not part of `check`: run it before a release. It
+starts two servers, web-01 on a free local port and db-01 reachable from web-01 only. Then it drives the real
+windows through linking db-01, opening it through web-01 and opening db-01's card in the files of web-01. It sends
+files both ways, and gives the link write then root rights. It checks who enters where, closes a stranger's door, and removes
+the link. Each step is checked on screen and on the servers. The pictures and `result.txt` land in
+`app/build/reports/server-test`. The servers are deleted at the end unless
+`-PkeepServers` is given. The test uses its own home folder, so your saved sessions and logs are never touched.
+
+```powershell
+.\gradlew.bat bridgeTest  -PbridgeA=user@host -PbridgeB=user@host -PbridgePassword=...
+.\gradlew.bat networkTest -PvmA=user@host -PvmB=user@host -PvmPassword=...
+```
+
+Bridges need real kernels, so these two run against two Linux virtual machines rather than Docker. Both accounts
+need sudo without a password. `bridgeTest` makes, tries and takes away a bridge without the screens, and checks
+each side on the servers. `networkTest` signs in to the first machine through Kubo's windows, opens the second
+through the link the first holds, builds a bridge from the card with the second's PostgreSQL offered, tries it,
+opens the second server's card in Files, then removes the bridge. Its pictures land in
+`app/build/reports/network-test`. Each run first takes away what an earlier run left.
 
 The screens are checked by rendering them. Each `preview…` task (`previewScope`, `previewNetwork`, `previewUsers`,
 `previewDocker`, `previewHealth` and the others) draws every state with sample data and no server, into the folder

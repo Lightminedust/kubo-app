@@ -178,8 +178,9 @@ final class SignInMap extends Flow {
                 double k = ((t * 0.5 + i / (double) dots) % 1 + 1) % 1;
                 double x = 24 + k * (doorX - 34);
                 double y = failY + Math.sin((k + i) * 9) * 3;
+                double back = Math.max(0, k - 0.06);
                 gc.setGlobalAlpha(Math.min(1, (1 - k) * 4));
-                traveller(gc, x, y, KuboCard.RED);
+                spark(gc, 24 + back * (doorX - 34), failY + Math.sin((back + i) * 9) * 3, x, y, KuboCard.RED);
                 gc.setGlobalAlpha(1);
             }
             gc.setStroke(KuboCard.RED.deriveColor(0, 1, 1, 0.2));

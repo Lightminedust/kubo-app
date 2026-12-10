@@ -81,7 +81,8 @@ public final class TaskService {
                 sources.add(new CronSource(CronSource.Kind.USER, me.isEmpty() ? login : me, own));
             }
         }
-        spool.forEach((user, text) -> sources.add(new CronSource(CronSource.Kind.USER, user, text)));
+        spool.forEach((user, text) -> sources.add(new CronSource(CronSource.Kind.USER, user,
+                TaskCommands.withoutHeader(text))));
         if (!spool.containsKey(login) && !login.equals(me) && !login.isEmpty()) {
             // Root is on, and the account's own crontab is empty or unreadable: still where a new task goes.
             sources.add(new CronSource(CronSource.Kind.USER, login, ""));

@@ -23,8 +23,9 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 
 /**
- * A list hanging off a spine: one line down the left, a branch to every row, a ring for a row that opens onto
- * more and a dot for one that does not.
+ * A list hanging off a spine: one line down the left, a branch to every row, a square for a row that opens onto
+ * more and a dot for one that does not, as the file tree marks a folder and a file. What is picked is in inverse
+ * video, as a terminal shows it.
  *
  * <p>The look of LOCAL.SCOPE, which is now drawn by this and nothing else: anything with a list of things to
  * walk through has it, folders on this computer, paths on the server, whatever comes next. It knows nothing about
@@ -48,11 +49,11 @@ public final class SpineList extends Pane {
      * One row.
      *
      * @param detail what goes on the right, muted: a size, a state, a word of advice. Empty for nothing.
-     * @param opens  true for a row that leads somewhere, drawn as a ring with a chevron, false for a dot
+     * @param opens  true for a row that leads somewhere, drawn as a square with a chevron, false for a dot
      * @param color  the row's own colour, or null for the list's accent
-     * @param radius the dot's radius, so a heavier thing can be drawn bigger; 0 for the usual size
-     * @param weight where this row stands among its neighbours between 0 and 1, drawn as a short trail of light
-     *               beside its detail; negative for no trail
+     * @param radius the mark's half size, so a heavier thing can be drawn bigger; 0 for the usual size
+     * @param weight where this row stands among its neighbours between 0 and 1, drawn as a hairline gauge beside
+     *               its detail; negative for none
      */
     public record Row(String name, String detail, boolean opens, Color color, double radius, double weight) {
 
@@ -76,8 +77,14 @@ public final class SpineList extends Pane {
     private static final Color MUTED = Color.web("#6e6e7d");
     private static final Color FAINT = Color.web("#24242d");
     private static final Color PROBLEM = Color.web("#ff5a6e");
-    private static final Font NAME_FONT = Font.font("Segoe UI", 12);
-    private static final Font BOLD_FONT = Font.font("Segoe UI", FontWeight.SEMI_BOLD, 12);
+    private static final Font NAME_FONT = Font.font("Consolas", 11.5);
+    private static final Font BOLD_FONT = Font.font("Consolas", FontWeight.BOLD, 11.5);
+    /** What is picked: light ground, dark words. */
+    private static final Color SELECTION = Color.web("#d8d8e2");
+    private static final Color SELECTED_TEXT = Color.web("#08080d");
+    private static final Color HOVER = Color.web("#ffffff", 0.035);
+    /** How long a weight's gauge is when it is the heaviest of the list. */
+    private static final double GAUGE = 48;
     private static final Font SMALL_FONT = Font.font("Consolas", 10);
     private static final Font JOURNAL_FONT = Font.font("Consolas", 11.5);
     private static final Font JOURNAL_BOLD = Font.font("Consolas", FontWeight.BOLD, 11.5);
@@ -590,8 +597,8 @@ public final class SpineList extends Pane {
     }
 
     /**
-     * A light running down the spine while the folder is read: a bright head with a tail, the way a cursor runs
-     * down a listing.
+     * A light running down the spine while the folder is read, fading along its tail, the way a cursor runs down a
+     * listing.
      */
     private void drawScan(GraphicsContext gc, double height, double since) {
         double travel = height + 90;
@@ -604,13 +611,6 @@ public final class SpineList extends Pane {
         gc.setGlobalAlpha(0.9);
         gc.strokeLine(SPINE + 0.5, Math.max(0, head - tail), SPINE + 0.5, Math.min(height, head));
         gc.setLineWidth(1);
-        if (head > 0 && head < height) {
-            gc.setFill(accent);
-            gc.setGlobalAlpha(0.22);
-            gc.fillOval(SPINE + 0.5 - 6, head - 6, 12, 12);
-            gc.setGlobalAlpha(1);
-            gc.fillOval(SPINE + 0.5 - 2.2, head - 2.2, 4.4, 4.4);
-        }
     }
 
     /**
@@ -658,7 +658,7 @@ public final class SpineList extends Pane {
     }
 
     private double measure(String text, Font font) {
-        if (widths.size() > 400) {
+        if (widths.size() > 2000) {
             widths.clear();
         }
         return widths.computeIfAbsent(font.getName() + font.getSize() + "|" + text, key -> {
@@ -690,9 +690,11 @@ public final class SpineList extends Pane {
         }
         double y = 6 + i * ROW - scroll;
         double center = y + ROW / 2;
+        double line = Math.floor(center) + 0.5;
         double offset = (1 - reveal) * 24;
         boolean picked = selection.contains(i);
         Color color = row.color() == null ? accent : row.color();
+        gc.setLineWidth(1);
 
         if (row.name().equals(flashName) && flashStart >= 0 && t - flashStart < FLASH) {
             // Just arrived here.
@@ -706,71 +708,86 @@ public final class SpineList extends Pane {
             gc.setStroke(dropColor);
             gc.strokeRect(SPINE + 6.5, y + 2.5, width - SPINE - 11, ROW - 5);
         }
-        if (picked || i == hovered) {
-            gc.setGlobalAlpha(picked ? 0.12 : 0.05);
-            gc.setFill(accent);
+        if (i == hovered && !picked) {
+            gc.setGlobalAlpha(1);
+            gc.setFill(HOVER);
             gc.fillRect(SPINE + 6, y + 2, width - SPINE - 10, ROW - 4);
         }
-        if (picked) {
-            gc.setGlobalAlpha(1);
-            gc.setFill(accent);
-            gc.fillRect(width - 4, y + 3, 2, ROW - 6);
-        }
 
-        // The branch from the spine, then the mark: a ring for a row that leads somewhere, a dot for one that
-        // does not.
+        // The branch from the spine, then the mark: a square for a row that leads somewhere, filled once picked;
+        // a dot for one that does not, ringed once picked.
         gc.setGlobalAlpha(0.35 * reveal);
         gc.setStroke(color);
-        gc.strokeLine(SPINE, center, SPINE + 14 + offset, center);
-        double radius = row.radius() > 0 ? row.radius() : row.opens() ? 4.5 : 2.4;
+        gc.strokeLine(SPINE, line, SPINE + 14 + offset, line);
         double markX = SPINE + 20 + offset;
         gc.setGlobalAlpha(reveal);
         if (row.opens()) {
+            double side = row.radius() > 0 ? Math.max(5, Math.round(row.radius() * 2)) : 8;
+            double left = Math.floor(markX - side / 2) + 0.5;
+            double top = Math.floor(center - side / 2) + 0.5;
+            gc.setFill(picked ? color : BACKGROUND);
+            gc.fillRect(left - 0.5, top - 0.5, side + 1, side + 1);
             gc.setStroke(color);
-            gc.setLineWidth(1.4);
-            gc.strokeOval(markX - radius, center - radius, radius * 2, radius * 2);
-            gc.setLineWidth(1);
+            gc.strokeRect(left, top, side, side);
         } else {
+            double radius = row.radius() > 0 ? row.radius() : 2.4;
             gc.setFill(color);
             gc.fillOval(markX - radius, center - radius, radius * 2, radius * 2);
+            if (picked) {
+                double ring = radius + 2.5;
+                gc.setStroke(color);
+                gc.strokeOval(markX - ring, center - ring, ring * 2, ring * 2);
+            }
         }
-
-        double nameX = SPINE + 34 + offset;
-        double room = row.weight() >= 0 ? 150
-                : (row.detail().isEmpty() ? 0 : Math.min(160, row.detail().length() * 6.2 + 16)) + 34;
-        String name = row.name();
-        int maxCharacters = (int) Math.max(6, (width - nameX - room) / 6.4);
-        if (name.length() > maxCharacters) {
-            name = name.substring(0, maxCharacters - 1) + "…";
-        }
-        text(gc, name, nameX, center, picked ? Color.WHITE : row.opens() ? TEXT : SOFT,
-                picked ? BOLD_FONT : NAME_FONT, TextAlignment.LEFT, reveal);
 
         double right = width - 16;
         if (row.opens()) {
             text(gc, "›", right, center, MUTED, SMALL_FONT, TextAlignment.RIGHT, reveal);
             right -= 18;
         }
+        double detailLeft = right - measure(row.detail(), SMALL_FONT);
         if (!row.detail().isEmpty()) {
             text(gc, row.detail(), right, center, MUTED, SMALL_FONT, TextAlignment.RIGHT, reveal);
         }
+        double gaugeLeft = width - 80 - GAUGE;
         if (row.weight() >= 0) {
-            // The row's weight among its neighbours, as a short trail of particles.
-            int dots = (int) Math.round(1 + 9 * clamp(row.weight(), 0, 1));
-            double dotsRight = width - 80;
-            for (int d = 0; d < dots; d++) {
-                gc.setFill(color);
-                gc.setGlobalAlpha(reveal * (0.25 + 0.75 * d / Math.max(1, dots - 1)));
-                gc.fillOval(dotsRight - d * 5 - 1.2, center - 1.2, 2.4, 2.4);
-            }
+            // The row's weight among its neighbours: a hairline gauge, every gauge of the list starting at the same
+            // place, so the heavy ones are seen down the list without reading a number.
+            double filled = Math.max(2, Math.round(GAUGE * clamp(row.weight(), 0, 1)));
+            gc.setGlobalAlpha(reveal);
+            gc.setStroke(FAINT);
+            gc.strokeLine(gaugeLeft, line, gaugeLeft + GAUGE, line);
+            gc.setGlobalAlpha(reveal * 0.85);
+            gc.setStroke(color);
+            gc.strokeLine(gaugeLeft, line, gaugeLeft + filled, line);
         }
+
+        double nameX = SPINE + 34 + offset;
+        double room = (row.weight() >= 0 ? gaugeLeft : row.detail().isEmpty() ? right : detailLeft) - 12 - nameX;
+        Font font = picked ? BOLD_FONT : NAME_FONT;
+        String name = fit(row.name(), room, font);
         if (picked) {
-            gc.setGlobalAlpha(1);
-            gc.setStroke(Color.WHITE);
-            gc.setLineWidth(1.2);
-            gc.strokeOval(markX - radius - 4, center - radius - 4, (radius + 4) * 2, (radius + 4) * 2);
-            gc.setLineWidth(1);
+            gc.setGlobalAlpha(reveal);
+            gc.setFill(SELECTION);
+            gc.fillRect(nameX - 4, center - 9, measure(name, font) + 8, 18);
         }
+        text(gc, name, nameX, center, picked ? SELECTED_TEXT : row.opens() ? TEXT : SOFT, font, TextAlignment.LEFT,
+                reveal);
+    }
+
+    /** A name cut at its end with an ellipsis to the room it has. */
+    private String fit(String name, double room, Font font) {
+        double whole = measure(name, font);
+        if (whole <= room || name.length() <= 4) {
+            return name;
+        }
+        // Cut by the average letter first, so a long name costs one or two measures and not one per letter.
+        int most = Math.max(3, (int) Math.floor(room / (whole / name.length())) - 1);
+        String cut = name.substring(0, Math.min(name.length() - 1, most));
+        while (cut.length() > 3 && measure(cut + "\u2026", font) > room) {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+        return cut + "\u2026";
     }
 
     private void drawDrop(GraphicsContext gc, double width, double height) {

@@ -293,6 +293,8 @@ public final class DockerScope extends StackPane {
      * Starts polling and reads the containers once now.
      */
     public void start() {
+        // Root on or off: what was read through the account is read again through root.
+        com.kubo.ui.RootWatch.attach(this, () -> refresh(true));
         refresh(true);
         poll.play();
     }

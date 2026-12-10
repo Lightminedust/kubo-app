@@ -5,13 +5,16 @@ import com.kubo.ui.Fibers;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
+import javafx.scene.text.Text;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * The look shared by the file manager: colours by kind of entry, fonts, dot sizes and the small maths used to draw
- * fibers and particles.
+ * The look shared by the file manager: colours by kind of entry, the lines of the tree, its type, and the small
+ * maths used to draw it.
  */
 final class BranchStyle {
 
@@ -31,13 +34,19 @@ final class BranchStyle {
     static final Color FAINT = Color.web("#1c1c24");
     static final Color ALERT = Color.web("#ff2d55");
     static final Color DENIED_TEXT = Color.web("#ff6b81");
+    /** A system column's spine, and the rule under the titles. */
+    static final Color SPINE = Color.web("#262633");
+    static final Color RULE = FAINT;
+    /** A fibre's plain grey, before it takes the colour of what it reaches. */
+    static final Color STRAND = Color.web("#3a3a4e");
+    /** What is picked, in inverse video: light ground, dark words, as a terminal shows it. */
+    static final Color SELECTION = Color.web("#d8d8e2");
+    static final Color SELECTED_TEXT = Color.web("#08080d");
 
-    static final Font SMALL_FONT = Font.font("Consolas", 9);
-    static final Font CHIP_FONT = Font.font("Consolas", FontWeight.SEMI_BOLD, 9);
-    static final Font HEADER_FONT = Font.font("Consolas", FontWeight.SEMI_BOLD, 10.5);
+    static final Font SMALL_FONT = Font.font("Consolas", 9.5);
+    static final Font CHIP_FONT = Font.font("Consolas", FontWeight.SEMI_BOLD, 9.5);
+    static final Font HEADER_FONT = Font.font("Consolas", FontWeight.BOLD, 11.5);
     static final Font TOOLTIP_FONT = Font.font("Consolas", 11);
-
-    static final double TAU = Fibers.TAU;
 
     private static final Set<String> CODE_EXTENSIONS = Set.of("java", "kt", "kts", "py", "js", "mjs", "cjs", "ts",
             "tsx", "jsx", "vue", "go", "rs", "c", "h", "cpp", "cs", "php", "rb", "sh", "bash", "zsh", "json", "yml",
@@ -46,9 +55,31 @@ final class BranchStyle {
     private static final Set<String> MEDIA_EXTENSIONS = Set.of("png", "jpg", "jpeg", "gif", "webp", "svg", "ico",
             "bmp", "mp4", "mkv", "mov", "avi", "webm", "mp3", "wav", "flac", "ogg", "pdf", "woff", "woff2", "ttf");
     private static final Set<String> ARCHIVE_EXTENSIONS = Set.of("zip", "tar", "gz", "tgz", "xz", "bz2", "7z", "rar",
-            "jar", "war", "deb", "rpm", "iso", "img", "bin", "so", "exe", "dll", "db", "sqlite", "dump", "bak", "node");
+            "jar", "war", "deb", "rpm", "iso", "img", "bin", "so", "exe", "dll", "db", "sqlite", "dump", "bak", "node",
+            "zst", "tzst", "txz", "tbz", "tbz2", "ear", "whl");
+
+    private static final Text RULER = new Text();
+    private static final Map<String, Double> WIDTHS = new HashMap<>();
 
     private BranchStyle() {
+    }
+
+    /**
+     * How wide a text is in a font, measured once and kept: where the font is missing, another stands in for it,
+     * and its letters are not all as wide.
+     */
+    static double textWidth(String text, Font font) {
+        if (text.isEmpty()) {
+            return 0;
+        }
+        if (WIDTHS.size() > 8_000) {
+            WIDTHS.clear();
+        }
+        return WIDTHS.computeIfAbsent(font.getName() + '|' + font.getSize() + '|' + text, key -> {
+            RULER.setFont(font);
+            RULER.setText(text);
+            return RULER.getLayoutBounds().getWidth();
+        });
     }
 
     static Color color(RemoteEntry entry) {
@@ -74,31 +105,7 @@ final class BranchStyle {
     }
 
     /**
-     * Folders by entry count, files by weight; both logarithmic so one huge item does not dwarf the rest.
-     */
-    static double radius(RemoteEntry entry) {
-        return switch (entry.type()) {
-            case DIRECTORY -> entry.childCount() < 0
-                    ? 4
-                    : 3.2 + Math.min(10.5, 1.9 * Math.log(1 + entry.childCount()) / Math.log(2));
-            case LINK -> 3.5;
-            default -> 1.8 + Math.min(10, Math.log10(1 + entry.sizeBytes()));
-        };
-    }
-
-    /**
-     * A point on the fiber between two nodes; {@code jitter} bends it so parallel strands stay apart.
-     */
-    static double[] bezier(double x1, double y1, double x2, double y2, double jitter, double t) {
-        return Fibers.bezier(x1, y1, x2, y2, jitter, t);
-    }
-
-    static double easeOutBack(double t) {
-        return Fibers.easeOutBack(t);
-    }
-
-    /**
-     * A stable pseudo-random number in [0, 1] for a text, so particles and strands keep their place from frame to frame.
+     * A stable pseudo-random number in [0, 1] for a text, so what is drawn for it keeps its place from frame to frame.
      */
     static double hash(String text, int salt) {
         return Fibers.hash(text, salt);

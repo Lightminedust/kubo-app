@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="fr" data-version="1.8.0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nouveautés de Kubo : toutes les versions</title>
+<meta name="description" content="Les notes de version de Kubo, l&#x27;application de bureau qui dessine un serveur Linux en SSH : un seul réseau de serveurs, des scripts lus avant de tourner, les archives, la santé, le pare-feu, sudo.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://kubo.gemmi-e.com/fr/news.html">
+<link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/news.html">
+<link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/news.html">
+<link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/news.html">
+<meta name="theme-color" content="#08080d">
+<meta name="color-scheme" content="dark">
+<meta name="author" content="Gemmie">
+<meta name="application-name" content="Kubo">
+<meta name="keywords" content="interface serveur linux, client ssh, administration serveur, vps, ports ouverts, pare-feu, ufw, docker, nginx, fail2ban, sudo, cron, systemd, alternative à cockpit, alternative à webmin">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kubo">
+<meta property="og:title" content="Nouveautés de Kubo : toutes les versions">
+<meta property="og:description" content="Les notes de version de Kubo, l&#x27;application de bureau qui dessine un serveur Linux en SSH : un seul réseau de serveurs, des scripts lus avant de tourner, les archives, la santé, le pare-feu, sudo.">
+<meta property="og:url" content="https://kubo.gemmi-e.com/fr/news.html">
+<meta property="og:image" content="https://kubo.gemmi-e.com/assets/social-fr.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kubo : votre serveur Linux, dessiné">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Nouveautés de Kubo : toutes les versions">
+<meta name="twitter:description" content="Les notes de version de Kubo, l&#x27;application de bureau qui dessine un serveur Linux en SSH : un seul réseau de serveurs, des scripts lus avant de tourner, les archives, la santé, le pare-feu, sudo.">
+<meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social-fr.png">
+<meta name="twitter:image:alt" content="Kubo : votre serveur Linux, dessiné">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/icons/favicon-16x16.png">
+<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="application/atom+xml" title="Kubo" href="/fr/feed.xml">
+<link rel="stylesheet" href="/assets/site.css?v=5fc5cb9fba">
+<script>(function(){var h=document.documentElement.lang,a={"en": "/news.html", "fr": "/fr/news.html"},q=/[?&]lang=(en|fr)\b/.exec(location.search),w=q&&q[1],s=null,k=1;try{s=localStorage.getItem('kubo-lang');if(w)localStorage.setItem('kubo-lang',w);}catch(e){k=0;}if(!w&&k)w=s||(h==='en'&&/^fr\b/i.test(navigator.language||'')?'fr':null);if(w&&w!==h)location.replace(a[w]+location.hash);})();</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://kubo.gemmi-e.com/#gemmie",
+   "name": "Gemmie",
+   "alternateName": "GEMMIE/",
+   "url": "https://gemmi-e.com/contact",
+   "email": "nellawassi@gmail.com",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://kubo.gemmi-e.com/assets/gemmie.png",
+    "width": 512,
+    "height": 512
+   },
+   "description": "Studio d'architecture numérique : apps web et mobiles, e-commerce, API, serveurs Linux, intégration d'IA, audits techniques.",
+   "founder": {
+    "@type": "Person",
+    "name": "Awassi Nell Damas"
+   },
+   "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Kigali",
+    "addressCountry": "RW"
+   },
+   "sameAs": [
+    "https://www.reddit.com/r/Gemmie/",
+    "https://www.youtube.com/@gemmie_a",
+    "https://github.com/Lightminedust"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://kubo.gemmi-e.com/#website",
+   "url": "https://kubo.gemmi-e.com/",
+   "name": "Kubo",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "publisher": {
+    "@id": "https://kubo.gemmi-e.com/#gemmie"
+   }
+  },
+  {
+   "@type": "CollectionPage",
+   "@id": "https://kubo.gemmi-e.com/fr/news.html#page",
+   "name": "Nouveautés de Kubo : toutes les versions",
+   "description": "Les notes de version de Kubo, l'application de bureau qui dessine un serveur Linux en SSH : un seul réseau de serveurs, des scripts lus avant de tourner, les archives, la santé, le pare-feu, sudo.",
+   "inLanguage": "fr",
+   "url": "https://kubo.gemmi-e.com/fr/news.html",
+   "about": {
+    "@id": "https://kubo.gemmi-e.com/#kubo"
+   },
+   "isPartOf": {
+    "@id": "https://kubo.gemmi-e.com/#website"
+   },
+   "dateModified": "2026-12-10"
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Kubo",
+     "item": "https://kubo.gemmi-e.com/fr/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "nouveautés",
+     "item": "https://kubo.gemmi-e.com/fr/news.html"
+    }
+   ]
+  }
+ ]
+}
+</script>
+<script src="/assets/site.js?v=f523ac06b4" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">aller au contenu</a>
+<header class="bar"><div class="wrap">
+  <a class="wordmark" href="/fr/" aria-label="Kubo">kubo<i>_</i></a>
+  <a class="by" href="/fr/#gemmie"><span>par</span><span class="g" style="--s:20px" aria-hidden="true">G<i>/</i></span><span class="gw">GEMMIE<i>/</i></span></a>
+  <nav class="nav" aria-label="Kubo">
+    <a href="/fr/news.html" aria-current="page">nouveautés</a>
+    <a href="/fr/#screens">écrans</a>
+    <a href="/fr/learn.html">bibliothèque</a>
+    <a class="opt" href="/fr/#gemmie">gemmie</a>
+    <span class="langs"><a href="/news.html" hreflang="en" lang="en" data-lang-to="en">en</a><a href="/fr/news.html" hreflang="fr" lang="fr" data-lang-to="fr" aria-current="true">fr</a></span>
+  </nav>
+  <a class="btn small" href="#download">télécharger</a>
+  <button class="menu" type="button" aria-expanded="false">menu</button>
+</div></header>
+<main id="main">
+<div class="page-head"><div class="wrap">
+  <p class="crumbs"><a href="/fr/">kubo</a> / nouveautés</p>
+  <h1>Nouveautés de Kubo</h1>
+  <p class="lead">Chaque version de Kubo, la plus récente d&#x27;abord.</p>
+</div></div>
+<div class="wrap book">
+  <nav class="toc" aria-label="sommaire"><a href="#v1-8-0">1.8.0</a><a href="#v1-7-0">1.7.0</a><a href="#v1-6-0">1.6.0</a><a href="#v1-5-0">1.5.0</a><a href="#v1-4-0">1.4.0</a><a href="#v1-3-0">1.3.0</a><a href="#v1-2-0">1.2.0</a><a href="#v1-1-0">1.1.0</a><a href="#v1-0-0">1.0.0</a></nav>
+  <div><article class="chapter prose" id="v1-8-0">
+  <div class="label"><span class="word t-green">1.8.0</span><span class="note"><time datetime="2026-12">décembre 2026</time></span></div>
+  <h2>Kubo 1.8.0</h2><p class="k">les serveurs ensemble, les scripts lus avant de tourner, les archives ouvertes</p>
+  <h3>un seul réseau</h3>
+<p>Tous les serveurs de la session sur une seule image : cet ordinateur, les serveurs qu&#x27;il atteint, ceux qu&#x27;on atteint par un lien, et les ponts WireGuard entre eux.</p>
+<figure class="frame"><img src="/assets/shots/fr/servers.webp" alt="Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/servers.webp"><figcaption>Un seul réseau : cet ordinateur, les serveurs, leurs liens et leurs ponts</figcaption></figure>
+<ul class="dash"><li><b>liens</b> : un compte sur un second serveur avec des droits de lecture, d&#x27;écriture ou root, et une clé faite pour lui sur le premier. Le second serveur s&#x27;ouvre à travers le premier.</li><li><b>ponts</b> : un tunnel WireGuard entre deux serveurs, monté en SSH. Chaque clé reste sur son serveur, et seuls les ports que vous offrez s&#x27;ouvrent.</li><li><b>qui entre où</b> : chaque clé et chaque porte, entre cet ordinateur et chaque serveur ouvert. Fermer une porte, ou verrouiller une clé que d&#x27;autres peuvent lire.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/servers-trust.webp" alt="Qui entre où : les clés à gauche, les portes à droite" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/servers-trust.webp"><figcaption>Qui entre où : les clés à gauche, les portes à droite</figcaption></figure>
+<h3>scripts</h3>
+<p>Un <code>.sh</code> s&#x27;ouvre dans un éditeur qui le lit : ses étapes, les programmes qu&#x27;il appelle, les chemins qu&#x27;il touche, ce qui pourrait mal tourner.</p>
+<figure class="frame"><img src="/assets/shots/fr/editor-script-deploy-run.webp" alt="Un script de déploiement suivi pas à pas" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/editor-script-deploy-run.webp"><figcaption>Un script de déploiement suivi pas à pas</figcaption></figure>
+<ul class="dash"><li>les jetons et mots de passe écrits en clair sont masqués à l&#x27;écran et signalés</li><li>une ligne cron écrite depuis un formulaire, lancée depuis le dossier du script</li><li>une exécution suivie ligne par ligne : chaque étape s&#x27;allume quand elle est atteinte</li></ul>
+<h3>archives et propriétés</h3>
+<figure class="frame"><img src="/assets/shots/fr/files-archive.webp" alt="Une archive ouverte comme un dossier" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/files-archive.webp"><figcaption>Une archive ouverte comme un dossier</figcaption></figure>
+<ul class="dash"><li>une archive s&#x27;ouvre comme un dossier ; en sortir un fichier sans extraire le reste</li><li>compresser un dossier en <code>.tar.gz</code>, <code>.zip</code>, <code>.tar.xz</code> ou <code>.tar.zst</code></li><li>propriétés : taille, propriétaire, droits, dates, et le chemin depuis <code>/</code> dessiné cadre par cadre</li><li>chercher par nom depuis n&#x27;importe quel dossier, avec Ctrl+F</li></ul>
+<h3>dans cette fenêtre</h3>
+<ul class="dash"><li>la <b>bibliothèque</b> : comment Kubo fonctionne, comment vos données sont scellées, chaque écran</li><li>les <b>nouveautés</b>, affichées une fois après chaque mise à jour</li><li><b>aide et soutien</b>, et Gemmie, le studio qui fait Kubo</li></ul>
+</article><article class="chapter prose" id="v1-7-0">
+  <div class="label"><span class="word t-green">1.7.0</span><span class="note"><time datetime="2026-12-03">3 décembre 2026</time></span></div>
+  <h2>Kubo 1.7.0</h2><p class="k">des inconnus sur la carte, les chemins vers root, un tableau de santé</p>
+  <ul class="dash"><li>Les programmes qui portent le nom d&#x27;un malware Linux connu (kinsing, kdevtmpfsi, xmrig) ou qui écoutent sur un port de backdoor (4444, 31337) sont signalés comme exposés sur la carte des ports, dans le pare-feu et dans santé.</li><li>Chaque compte dessiné avec ses entrées et ses chemins vers root. Root par le groupe docker ou disk passe à côté de sudo ; une règle sudo sur un éditeur est marquée comme un shell root.</li><li>Santé redessinée en tableau : une ligne par vérification, avec sa mesure et sa correction.</li><li>Les droits distingués : mauvais mot de passe sudo, compte absent de sudoers, serveur qui ne répond pas ; Docker sans accès, arrêté, ou muet.</li><li>Des fiches sur place pour les dépôts Git, les dossiers Compose et les conteneurs de bases de données.</li><li>Les écrans GitHub et Redis redessinés, et davantage d&#x27;écrans en français.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/health.webp" alt="Le tableau de santé" width="1365" height="620" loading="lazy" decoding="async" data-full="/assets/shots/fr/health.webp"><figcaption>Le tableau de santé</figcaption></figure>
+<figure class="frame"><img src="/assets/shots/fr/users.webp" alt="Chaque compte avec ses entrées et ses chemins vers root" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/users.webp"><figcaption>Chaque compte avec ses entrées et ses chemins vers root</figcaption></figure>
+</article><article class="chapter prose" id="v1-6-0">
+  <div class="label"><span class="word t-green">1.6.0</span><span class="note"><time datetime="2026-11-20">20 novembre 2026</time></span></div>
+  <h2>Kubo 1.6.0</h2><p class="k">données locales scellées, le français, des écrans plus rapides</p>
+  <ul class="dash"><li>Les journaux de session scellés en AES-256-GCM, avec une clé calculée en mémoire à partir de l&#x27;identifiant machine du serveur et de votre clé SSH. Rien n&#x27;est écrit sur le serveur.</li><li>Serveurs enregistrés, clés d&#x27;hôte acceptées et liste des clés scellés avec une clé de cet ordinateur : DPAPI sous Windows, l&#x27;identifiant machine sous Linux et macOS. Chaque fichier sensible lisible par votre seul compte.</li><li>Une clé d&#x27;hôte qui a changé peut être oubliée depuis l&#x27;application, pour un serveur réinstallé.</li><li>Kubo en français, au choix dans la tuile « à propos ».</li><li>Les images s&#x27;arrêtent derrière les autres fenêtres, le journal ne se reconstruit plus à chaque commande.</li><li>Sans root, santé et réseau disent ce qu&#x27;ils n&#x27;ont pas pu lire au lieu d&#x27;annoncer des ports ouverts.</li><li>Un jar reproductible, des sommes de contrôle publiées, et un code lisible : aucune obfuscation.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/scope-full.webp" alt="La machine, lue toutes les deux secondes" width="1280" height="800" loading="lazy" decoding="async" data-full="/assets/shots/fr/scope-full.webp"><figcaption>La machine, lue toutes les deux secondes</figcaption></figure>
+</article><article class="chapter prose" id="v1-5-0">
+  <div class="label"><span class="word t-green">1.5.0</span><span class="note"><time datetime="2026-11-12">12 novembre 2026</time></span></div>
+  <h2>Kubo 1.5.0</h2><p class="k">la mise à jour intégrée, macOS, un bureau rafraîchi</p>
+  <ul class="dash"><li>Kubo vérifie au démarrage s&#x27;il existe une nouvelle version, demande avant de télécharger, puis avant d&#x27;installer. La vérification se coupe.</li><li>Des paquets pour macOS, Apple Silicon et Intel.</li><li>L&#x27;application de bureau rafraîchie.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/services.webp" alt="Les services rangés selon ce qui ne va pas" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/fr/services.webp"><figcaption>Les services rangés selon ce qui ne va pas</figcaption></figure>
+</article><article class="chapter prose" id="v1-4-0">
+  <div class="label"><span class="word t-green">1.4.0</span><span class="note"><time datetime="2026-10-16">16 octobre 2026</time></span></div>
+  <h2>Kubo 1.4.0</h2><p class="k">images, sons et films</p>
+  <ul class="dash"><li>Une image, un son ou un film du serveur s&#x27;ouvre dans sa propre fenêtre, avec une barre pendant la copie. Les flèches passent aux autres fichiers du même genre dans son dossier.</li><li>Au-delà de 64 Mo, rien n&#x27;est récupéré sans votre accord ; au-delà de 4 Go, c&#x27;est refusé, avec la raison.</li><li>Un format que Kubo ne sait pas lire est nommé comme tel, et la copie peut s&#x27;ouvrir dans un autre lecteur.</li><li>Télécharger un fichier en root fonctionne.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/files-tree.webp" alt="Fichiers" width="1440" height="880" loading="lazy" decoding="async" data-full="/assets/shots/fr/files-tree.webp"><figcaption>Fichiers</figcaption></figure>
+</article><article class="chapter prose" id="v1-3-0">
+  <div class="label"><span class="word t-green">1.3.0</span><span class="note"><time datetime="2026-09-25">25 septembre 2026</time></span></div>
+  <h2>Kubo 1.3.0</h2><p class="k">un shell qui peut répondre</p>
+  <ul class="dash"><li>La console peut répondre : git peut demander un mot de passe, ssh-keygen une phrase de passe, sudo le sien. Ce qui est tapé en réponse n&#x27;est jamais noté.</li><li>nano, vim et les autres éditeurs ouvrent le fichier dans l&#x27;éditeur de Kubo.</li><li><code>pm2 logs</code>, <code>tail -f</code> et <code>journalctl -f</code> ouvrent leur propre fenêtre de journal.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/shell-top.webp" alt="La table des processus" width="1320" height="620" loading="lazy" decoding="async" data-full="/assets/shots/fr/shell-top.webp"><figcaption>La table des processus</figcaption></figure>
+</article><article class="chapter prose" id="v1-2-0">
+  <div class="label"><span class="word t-green">1.2.0</span><span class="note"><time datetime="2026-09-24">24 septembre 2026</time></span></div>
+  <h2>Kubo 1.2.0</h2><p class="k">les paquets, l&#x27;interrupteur du pare-feu, les adresses bloquées</p>
+  <ul class="dash"><li>Les tâches apt montrées pendant qu&#x27;elles tournent : la phase, ce qui est descendu, à quelle vitesse, les dernières lignes d&#x27;apt. La sécurité d&#x27;abord.</li><li>Ce qu&#x27;une suppression emporterait vraiment, dit avant que vous confirmiez.</li><li>Les services qui tournent sur des bibliothèques remplacées, et le bouton qui relance chacun.</li><li>Chaque adresse refoulée par le serveur, sur un seul écran.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/packages.webp" alt="Les paquets, la sécurité d&#x27;abord" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/packages.webp"><figcaption>Les paquets, la sécurité d&#x27;abord</figcaption></figure>
+</article><article class="chapter prose" id="v1-1-0">
+  <div class="label"><span class="word t-green">1.1.0</span><span class="note"><time datetime="2026-09-23">23 septembre 2026</time></span></div>
+  <h2>Kubo 1.1.0</h2><p class="k">nginx, le pare-feu, les connexions</p>
+  <ul class="dash"><li>nginx devient un écran : le trajet d&#x27;une requête vers chaque site, dessiné en chaîne qui rougit là où elle casse. Les nouveaux sites s&#x27;écrivent depuis un formulaire.</li><li>Le pare-feu lu comme on le dirait. Supprimer une règle qui couperait SSH demande d&#x27;abord de taper le port.</li><li>Les connexions rangées selon leur provenance, avec le propriétaire de chaque adresse.</li><li>Chaque champ de chemin ouvre un sélecteur sur le serveur.</li><li>Une session exportée en JSON, sans aucune sortie de commande dedans.</li></ul>
+<figure class="frame"><img src="/assets/shots/fr/network-nginx.webp" alt="Le trajet d&#x27;une requête" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/fr/network-nginx.webp"><figcaption>Le trajet d&#x27;une requête</figcaption></figure>
+</article><article class="chapter prose" id="v1-0-0">
+  <div class="label"><span class="word t-green">1.0.0</span><span class="note"><time datetime="2026-09-21">21 septembre 2026</time></span></div>
+  <h2>Kubo 1.0.0</h2><p class="k">la première version</p>
+  <ul class="dash"><li>La première version numérotée de Kubo.</li><li>L&#x27;écran des services : actif maintenant et lancé au démarrage, côte à côte.</li></ul>
+</article></div>
+</div>
+</main>
+<footer><div class="wrap">
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <div class="row"><a class="wordmark" href="/fr/" aria-label="Kubo">kubo<i>_</i></a><span>un produit Gemmie. © 2026 Gemmie</span></div>
+      <a class="row" href="https://gemmi-e.com/contact" target="_blank" rel="noopener"><span class="g" style="--s:30px" aria-hidden="true">G<i>/</i></span><span class="gw">GEMMIE<i>/</i></span></a>
+      <p>Kubo est la propriété intellectuelle de Gemmie.</p>
+    </div>
+    <div><h4>kubo</h4><ul>
+      <li><a href="/fr/news.html">nouveautés</a></li>
+      <li><a href="/fr/#screens">écrans</a></li>
+      <li><a href="/fr/learn.html">bibliothèque</a></li>
+      <li><a href="#download">télécharger</a></li>
+      <li><a href="/fr/learn.html#questions">questions</a></li>
+    </ul></div>
+    <div><h4>gemmie</h4><ul>
+      <li><a href="https://gemmi-e.com/contact" target="_blank" rel="noopener">gemmi-e.com</a></li>
+      <li><a href="https://www.reddit.com/r/Gemmie/" target="_blank" rel="noopener">r/Gemmie</a></li>
+      <li><a href="https://www.youtube.com/@gemmie_a" target="_blank" rel="noopener">youtube @gemmie_a</a></li>
+      <li><a href="mailto:nellawassi@gmail.com?subject=Kubo">nellawassi@gmail.com</a></li>
+    </ul></div>
+    <div><h4>code</h4><ul>
+      <li><a href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener">code source</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">versions</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/issues" target="_blank" rel="noopener">tickets</a></li>
+      <li><a href="/fr/feed.xml">flux des versions</a></li>
+      <li><a href="/llms.txt">llms.txt</a></li>
+    </ul></div>
+  </div>
+  <div class="foot-legal"><span>Ce site compte les téléchargements et les clics vers GitHub et Gemmie. Des nombres seulement : aucun cookie, aucune adresse gardée.</span><span>Sans lien avec l&#x27;implémentation IPFS du même nom.</span></div>
+</div></footer>
+<dialog class="zoom" id="zoom"><img alt=""><p></p></dialog>
+<dialog class="getbox t-red" id="download" aria-labelledby="get-title">
+  <div class="sheet-head"><span class="word">kubo</span><h2 id="get-title" data-version>v1.8.0</h2>
+    <span class="count">gratuit · sans compte</span>
+    <span class="total" data-dl-total hidden><b data-dl-total-n></b> téléchargements à ce jour</span>
+    <button class="x" type="button" aria-label="fermer">×</button></div>
+  <div class="get-body">
+    <p class="step"><b>1</b>votre système</p>
+    <div class="systems" role="tablist">
+      <button type="button" class="sys" role="tab" id="tab-win" data-tab="win" aria-controls="pane-win" aria-selected="false"><b>windows</b><span>windows 10 · 11</span><span class="here" hidden>cet ordinateur</span></button>
+      <button type="button" class="sys" role="tab" id="tab-mac" data-tab="mac" aria-controls="pane-mac" aria-selected="false"><b>macos</b><span>apple silicon · intel</span><span class="here" hidden>cet ordinateur</span></button>
+      <button type="button" class="sys" role="tab" id="tab-linux" data-tab="linux" aria-controls="pane-linux" aria-selected="false"><b>linux</b><span>deb · rpm · tar.gz</span><span class="here" hidden>cet ordinateur</span></button>
+    </div>
+    <div class="files">
+      <p class="step"><b>2</b>le fichier</p>
+      <div class="pane" id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+        <div class="gets">
+          <div class="get lead"><span class="n">installeur</span><h4>Kubo-Setup.exe</h4><div class="foot"><a class="btn" href="/download/Kubo-Setup.exe" data-explain="exe">télécharger</a><span data-size="exe">81,6 Mo</span><span class=count data-count=exe hidden></span></div></div>
+          <div class="get"><span class="n">portable</span><h4>Kubo-windows-portable.zip</h4><div class="foot"><a class="act" href="/download/Kubo-windows-portable.zip" data-explain="zip">télécharger</a><span data-size="zip">79,9 Mo</span><span class=count data-count=zip hidden></span></div></div>
+          <div class="get"><span class="n">paquet msi</span><h4>Kubo.msi</h4><div class="foot"><a class="act" href="/download/Kubo.msi" data-explain="msi">télécharger</a><span data-size="msi">81,0 Mo</span><span class=count data-count=msi hidden></span></div></div>
+          <div class="get" data-winget-card hidden><span class="n">winget</span>
+            <div class="cmd"><code data-winget-command>winget install Gemmie.Kubo</code><button type="button" data-copy="[data-winget-command]" data-explain="winget">copier</button></div></div>
+        </div>
+        <p class="note">Pas encore signé : si Windows prévient, <b>Informations complémentaires → Exécuter quand même</b>.</p>
+      </div>
+      <div class="pane" id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+        <div class="gets">
+          <div class="get lead"><span class="n">apple silicon · M1 M2 M3 M4</span><h4>Kubo-macos-aarch64.dmg</h4><div class="foot"><a class="btn" href="/download/Kubo-macos-aarch64.dmg" data-explain="macarm">télécharger</a><span data-size="macarm">83,2 Mo</span><span class=count data-count=macarm hidden></span></div></div>
+          <div class="get"><span class="n">intel</span><h4>Kubo-macos-x86_64.dmg</h4><div class="foot"><a class="act" href="/download/Kubo-macos-x86_64.dmg" data-explain="macintel">télécharger</a><span data-size="macintel">84,9 Mo</span><span class=count data-count=macintel hidden></span></div></div>
+        </div>
+        <p class="note">Pas encore notarisé : la première fois, clic avec Contrôle sur Kubo, puis <b>Ouvrir</b>.</p>
+      </div>
+      <div class="pane" id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+        <div class="gets">
+          <div class="get lead"><span class="n">debian · ubuntu</span><h4>.deb</h4><div class="foot"><a class="btn" href="/download/kubo_amd64.deb" data-explain="deb">télécharger</a><span data-size="deb">62,8 Mo</span><span class=count data-count=deb hidden></span></div></div>
+          <div class="get"><span class="n">fedora · rhel · opensuse</span><h4>.rpm</h4><div class="foot"><a class="act" href="/download/kubo.x86_64.rpm" data-explain="rpm">télécharger</a><span data-size="rpm">62,9 Mo</span><span class=count data-count=rpm hidden></span></div></div>
+          <div class="get"><span class="n">toute distribution</span><h4>.tar.gz</h4><div class="foot"><a class="act" href="/download/Kubo-linux-x86_64.tar.gz" data-explain="targz">télécharger</a><span data-size="targz">81,9 Mo</span><span class=count data-count=targz hidden></span></div></div>
+        </div>
+        <p class="note">x86-64, GTK 3. Kubo tourne sur votre ordinateur, pas sur le serveur.</p>
+      </div>
+    </div>
+    <div class="after" hidden>
+      <p class="step"><b>3</b>ensuite</p>
+      <div class="install"><span class="kind"></span><h3></h3><p class="started">le téléchargement a commencé · <span class="size"></span></p><ol></ol></div>
+      <button class="act" type="button" data-back>‹ autres fichiers</button>
+    </div>
+  </div>
+  <div class="sheet-foot"><a class="act" href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">chaque fichier, avec son SHA-256, sur GitHub ›</a></div>
+</dialog>
+</body>
+</html>

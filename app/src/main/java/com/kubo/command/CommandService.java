@@ -45,7 +45,11 @@ public class CommandService {
         /** Kubernetes: what kubectl reports about nodes, workloads and pods, and the changes asked of them. */
         KUBERNETES,
         /** Virtual machines: what Proxmox or libvirt report, and the starts and stops asked of them. */
-        MACHINES
+        MACHINES,
+        /** Keys and secrets: where each key, token and certificate lives, read without ever reading the secret. */
+        KEYS,
+        /** Links between servers: the ones made from here, the accounts made here for others, and their rights. */
+        LINKS
     }
 
     /**

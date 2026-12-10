@@ -1,5 +1,7 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.PathKind;
 import com.kubo.model.files.RemoteEntry;
@@ -84,7 +86,7 @@ public final class PathPicker extends VBox {
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button close = new Button("close");
+        Button close = new Button(t("close"));
         close.getStyleClass().add("ghost-button");
         close.setFocusTraversable(false);
         close.setOnAction(event -> onClose.run());
@@ -104,7 +106,7 @@ public final class PathPicker extends VBox {
 
         list.setPrefHeight(300);
         list.setMinHeight(220);
-        list.setWaitingText("waiting for the server");
+        list.setWaitingText(t("waiting for the server"));
         VBox.setVgrow(list, Priority.ALWAYS);
         list.setOnPick(this::picked);
         list.setOnOpen(index -> open(shown.get(index).path()));
@@ -130,7 +132,7 @@ public final class PathPicker extends VBox {
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         picked.setMinWidth(0);
-        HBox pickedLine = new HBox(10, label("picked", "fetch-key"), picked);
+        HBox pickedLine = new HBox(10, label(t("picked"), "fetch-key"), picked);
         pickedLine.setAlignment(Pos.CENTER_LEFT);
         VBox what = new VBox(3, pickedLine, into);
         what.setMinWidth(0);
@@ -140,6 +142,12 @@ public final class PathPicker extends VBox {
         getChildren().addAll(top, shortcuts, crumbs, list, bottom);
         showPicked();
         open(start == null || !start.startsWith("/") ? kind.start() : start);
+        // A folder read before root came on said "denied": read it again as root.
+        RootWatch.attach(this, () -> {
+            if (current != null) {
+                open(current);
+            }
+        });
     }
 
     /** Goes into a folder. */
@@ -156,13 +164,16 @@ public final class PathPicker extends VBox {
             if (listing.failed()) {
                 fill(List.of());
                 String error = listing.error().toLowerCase(Locale.ROOT);
-                list.setMessage(error + (error.contains("denied") ? "  \u00b7  turn root on" : ""), true);
+                boolean denied = error.contains("denied");
+                boolean rootOn = RootWatch.on(this);
+                list.setMessage((denied ? t("permission denied") : error)
+                        + (denied && !rootOn ? "  \u00b7  " + t("turn root on") : ""), true);
                 return;
             }
             List<RemoteEntry> entries = new ArrayList<>(listing.entries());
             entries.removeIf(entry -> entry.name().startsWith("."));
             fill(entries);
-            list.setMessage("empty folder", false);
+            list.setMessage(t("empty folder"), false);
             list.focus();
         });
     }
@@ -206,15 +217,14 @@ public final class PathPicker extends VBox {
         }
         if (!kind.wantsFolder() && kind.accepts(entry)) {
             String advice = kind.advice(entry);
-            return new SpineList.Row(entry.name(), advice.isEmpty() ? kind.label().toLowerCase(Locale.ROOT)
-                    : advice, false, FITS);
+            return new SpineList.Row(entry.name(), advice.isEmpty() ? kind.word() : advice, false, FITS);
         }
-        String what = kind == PathKind.CERTIFICATE && PathKind.PRIVATE_KEY.accepts(entry) ? "a key, not a certificate"
-                : kind == PathKind.PRIVATE_KEY && PathKind.CERTIFICATE.accepts(entry) ? "a certificate, not a key"
+        String what = kind == PathKind.CERTIFICATE && PathKind.PRIVATE_KEY.accepts(entry) ? t("a key, not a certificate")
+                : kind == PathKind.PRIVATE_KEY && PathKind.CERTIFICATE.accepts(entry) ? t("a certificate, not a key")
                 : switch (entry.type()) {
-                    case LINK -> "link";
-                    case OTHER -> "not a file";
-                    default -> "file";
+                    case LINK -> t("link");
+                    case OTHER -> t("not a file");
+                    default -> t("file");
                 };
         return new SpineList.Row(entry.name(), what, false, OTHER);
     }
@@ -255,25 +265,24 @@ public final class PathPicker extends VBox {
         RemoteEntry entry = index >= 0 && index < shown.size() ? shown.get(index) : null;
         String path = chosen();
         boolean fits = entry != null && kind.accepts(entry);
-        String what = kind.label().toLowerCase(Locale.ROOT);
         if (entry == null) {
-            picked.setText(kind.wantsFolder() ? "this folder" : "nothing yet");
+            picked.setText(kind.wantsFolder() ? t("this folder") : t("nothing yet"));
         } else if (fits) {
             picked.setText(entry.name());
         } else {
-            picked.setText(entry.name() + " is not a " + what);
+            picked.setText(entry.name() + "  \u00b7  " + kind.notWords());
         }
         into.setText(path == null ? "" : path);
         choose.setDisable(path == null);
         // The name is already on the left. The button says what it does, and stays whole.
-        choose.setText(fits && !kind.wantsFolder() ? "choose it"
-                : kind.wantsFolder() ? "choose this folder" : "pick a " + what);
+        choose.setText(fits && !kind.wantsFolder() ? t("choose it")
+                : kind.wantsFolder() ? t("choose this folder") : kind.pickWords());
 
         // The name got it offered; its first line decides whether it can be taken.
         if (fits && peeker != null && kind.readsFirstLine()) {
             String armour = armours.get(entry.path());
             if (armour == null) {
-                picked.setText(entry.name() + "  \u00b7  reading its first line\u2026");
+                picked.setText(entry.name() + "  \u00b7  " + t("reading its first line\u2026"));
                 choose.setDisable(true);
                 return;
             }

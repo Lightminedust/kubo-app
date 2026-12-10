@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -48,6 +49,7 @@ public final class FilesPreview {
                 renderDenied(output);
                 renderTree(output, "files-tree", false);
                 renderTree(output, "files-loading", true);
+                renderOpening(output);
                 renderLargeFolder(output, "files-large", false);
                 renderLargeFolder(output, "files-fit", true);
                 renderEntryMenu(output);
@@ -60,14 +62,46 @@ public final class FilesPreview {
                 renderDownload(output);
                 renderDownloadCard(output);
                 renderExpandedShell(output);
+                renderArchive(output, "files-archive", 1365, 735, Step.TREE);
+                renderArchive(output, "files-archive-menu", 1365, 735, Step.ARCHIVE_MENU);
+                renderArchive(output, "files-archive-member", 1365, 735, Step.MEMBER_MENU);
+                renderArchive(output, "files-archive-space", 1100, 640, Step.SPACE_MENU);
+                renderArchive(output, "files-unpack", 1365, 735, Step.UNPACK);
+                renderArchive(output, "files-unpack-small", 1100, 640, Step.UNPACK_MEMBER);
+                renderArchive(output, "files-find", 1365, 735, Step.FIND);
+                renderArchive(output, "files-pack", 1365, 735, Step.PACK);
+                renderArchive(output, "files-pack-small", 1100, 640, Step.PACK);
+                renderArchive(output, "files-properties", 1365, 735, Step.PROPERTIES);
+                renderArchive(output, "files-properties-small", 1100, 640, Step.PROPERTIES);
+                renderArchive(output, "files-properties-member", 1365, 735, Step.MEMBER_PROPERTIES);
+                renderServerCard(output, "files-server", 1365, 735, false);
+                renderServerCard(output, "files-server-small", 1100, 640, false);
+                renderServerCard(output, "files-server-menu", 1365, 735, true);
                 com.kubo.ui.logs.LogsPreview.render(output);
                 renderEditor(output, "editor", false);
                 renderEditor(output, "editor-readonly", true);
+                renderScript(output, "editor-script", 1365, 735, 0, 21, -1);
+                renderScript(output, "editor-script-small", 1100, 640, 0, 14, -1);
+                renderScript(output, "editor-script-complete", 1365, 735, 0, 14, 1);
+                renderScript(output, "editor-script-path", 1365, 735, 0, 14, 2);
+                renderScript(output, "editor-script-checks", 1365, 735, 0, 21, 3);
+                renderScript(output, "editor-script-cron", 1365, 735, 1, 7, -1);
+                renderScript(output, "editor-script-blocks", 1365, 735, 2, 7, -1);
+                renderScript(output, "editor-script-run", 1365, 735, 3, 7, -1);
+                renderDeploy(output, "editor-script-deploy", 1365, 735, 0, 0);
+                renderDeploy(output, "editor-script-deploy-checks", 1365, 735, 0, 1);
+                renderDeploy(output, "editor-script-deploy-run", 1365, 735, 3, -1);
+                renderDeploy(output, "editor-script-deploy-run-small", 1100, 640, 3, 1);
+                renderDeploy(output, "editor-script-deploy-blocks", 1365, 735, 2, 0);
                 renderView(output, "editor-view-json", "/srv/shop/package.json", PACKAGE_JSON);
                 renderView(output, "editor-view-yaml", "/srv/k8s/shop-api.yaml", MANIFEST);
                 renderView(output, "editor-view-invalid", "/home/alex/docker/compose.yml", composeFile());
                 renderView(output, "editor-view-csv", "/srv/shop/exports/orders.csv", ORDERS_CSV);
                 renderView(output, "editor-view-env", "/srv/shop/.env", SHOP_ENV);
+                renderView(output, "editor-view-sql", "/srv/shop/backups/shop-2026-12.sql", SHOP_SQL);
+                renderView(output, "editor-view-pem", "/etc/letsencrypt/live/shop.example.com/fullchain.pem",
+                        FULLCHAIN);
+                renderView(output, "editor-view-keys", "/home/alex/.ssh/authorized_keys", AUTHORIZED_KEYS);
             } catch (IOException e) {
                 e.printStackTrace();
             } finally {
@@ -157,6 +191,47 @@ public final class FilesPreview {
         });
     }
 
+    /**
+     * A folder opening, frame by frame: read, then its listing coming in, so the animation is judged as a strip.
+     */
+    private static void renderOpening(Path output) throws IOException {
+        Path frames = output.resolve("files-open");
+        Files.createDirectories(frames);
+        FilesView view = new FilesView(null);
+        view.setRootSession(new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.SUDO_PASSWORD));
+        Scene scene = new Scene(view, 1440, 880, Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        BranchCanvas canvas = view.canvas();
+        canvas.stop();
+        view.applyCss();
+        view.layout();
+        view.choose(true);
+        openHome(canvas);
+        canvas.open(3, "/home/alex/projects");
+        canvas.simulate(2.4, 2.8);
+        canvas.setListing(listing("/home/alex/projects", projects()));
+        canvas.simulate(2.8, 4.0);
+        canvas.open(4, "/home/alex/projects/kubo");
+        double[] times = {4.05, 4.2, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0, 5.15, 5.3, 5.6, 6.2, 6.6};
+        double last = 4.0;
+        for (int i = 0; i < times.length; i++) {
+            if (last < 4.4 && times[i] >= 4.4) {
+                canvas.simulate(last, 4.4);
+                canvas.setListing(listing("/home/alex/projects/kubo", kubo()));
+                last = 4.4;
+            }
+            canvas.simulate(last, times[i]);
+            last = times[i];
+            view.applyCss();
+            view.layout();
+            WritableImage image = scene.snapshot(null);
+            Path file = frames.resolve(String.format(Locale.ROOT, "open-%02d.png", i));
+            ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        }
+        view.shutdown();
+        System.out.println("Wrote " + frames.toAbsolutePath());
+    }
+
     private static void renderLargeFolder(Path output, String name, boolean fit) throws IOException {
         FilesView view = new FilesView(null);
         write(view, output, name, () -> {
@@ -187,6 +262,82 @@ public final class FilesPreview {
 
     private static final Account ALEX = new Account(1000, "alex", Set.of("alex", "sudo", "docker"), "/home/alex");
 
+    /**
+     * Another server of the session over this one's tree, as its button beside "this computer" opens it: entries of
+     * db-01 picked and on their way into web-01, one of web-01 on its way to db-01, or the menu that sends it.
+     */
+    private static void renderServerCard(Path output, String name, int width, int height, boolean menu)
+            throws IOException {
+        FilesView view = homeView();
+        view.setRootSession(new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.SUDO_PASSWORD));
+        view.setServerName("web-01");
+        javafx.scene.control.Button db = new javafx.scene.control.Button("db-01");
+        db.getStyleClass().addAll("ghost-button", "files-server-button", "apps-lit");
+        javafx.scene.control.Button backup = new javafx.scene.control.Button("backup-01");
+        backup.getStyleClass().addAll("ghost-button", "files-server-button", "files-server-closed");
+        view.setServerButtons(List.of(db, backup));
+        Scene scene = new Scene(view, width, height, Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        view.canvas().stop();
+        view.applyCss();
+        view.layout();
+        BranchCanvas canvas = view.canvas();
+        view.choose(true);
+        openHome(canvas);
+        canvas.open(3, "/home/alex/projects");
+        canvas.setListing(listing("/home/alex/projects", projects()));
+        canvas.simulate(2.4, 3.6);
+
+        ServerCard card = new ServerCard(view, "db-01", null, com.kubo.links.Access.WRITE, new ServerCard.Hands() {
+            @Override
+            public void close() {
+            }
+
+            @Override
+            public void swap(String folder) {
+            }
+        });
+        view.showServerCard(card);
+        view.applyCss();
+        view.layout();
+        List<RemoteEntry> backups = listing("/srv/backups", List.of(folder("shop", 4), folder("old", 12),
+                file("shop-2026-12-06.sql.gz", 18_500_000), file("shop-2026-12-07.sql.gz", 18_700_000),
+                file("analytics-2026-12-07.sql.gz", 4_200_000), file("redis-dump.rdb", 2_400_000),
+                file("restore.sh", 1_900), file("README.md", 640))).entries();
+        card.showSample("/srv/backups", backups, Set.of("shop-2026-12-07.sql.gz", "restore.sh"),
+                List.of("/home/kubo-web-01", "/", "/srv/backups", "/var/backups/db"));
+        card.setDestination(canvas.currentDirectory());
+        settle(card);
+        if (menu) {
+            view.showCard(canvas.menuFor("/home/alex/dump-2026-09.sql.gz").orElseThrow());
+            canvas.simulate(3.6, 4.2);
+            view.applyCss();
+            view.layout();
+            settle(view.card());
+        } else {
+            RemoteEntry projects = canvas.currentDirectory();
+            RemoteEntry dump = canvas.menuFor("/home/alex/dump-2026-09.sql.gz").orElseThrow().entry();
+            java.util.function.Function<String, RemoteEntry> named = wanted -> backups.stream()
+                    .filter(entry -> entry.name().equals(wanted)).findFirst().orElseThrow();
+            view.transfers().addCopySample("db-01", named.apply("shop-2026-12-07.sql.gz"), projects, false,
+                    Transfer.State.SENDING, 7_300_000, 18_700_000, 9_400_000, "");
+            view.transfers().addCopySample("db-01", named.apply("restore.sh"), projects, false, Transfer.State.DONE, 1_900,
+                    1_900, 0, "COPIED OVER TO /home/alex/projects/restore.sh");
+            view.transfers().addCopySample("web-01", dump, RemoteEntry.folder("/srv/backups"), false,
+                    Transfer.State.DONE, 812_000_000, 812_000_000, 0, "COPIED OVER TO db-01:/srv/backups/dump-2026-09.sql.gz");
+            canvas.setDropTarget(RemoteEntry.folder("/home/alex/projects/shop"), null);
+            canvas.simulate(3.6, 4.4);
+        }
+        view.applyCss();
+        view.layout();
+        card.renderFrame();
+        WritableImage image = scene.snapshot(null);
+        Path file = output.resolve(name + ".png");
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        view.shutdown();
+        System.out.println("Wrote " + file.toAbsolutePath());
+    }
+
     private static FilesView homeView() {
         FilesView view = new FilesView(null);
         view.setAccount(ALEX);
@@ -196,6 +347,131 @@ public final class FilesPreview {
     private static void settle(Node node) {
         node.setOpacity(1);
         node.setTranslateY(0);
+    }
+
+    // Archives, packing, properties
+
+    private enum Step { TREE, ARCHIVE_MENU, MEMBER_MENU, SPACE_MENU, UNPACK, UNPACK_MEMBER, FIND, PACK, PROPERTIES,
+        MEMBER_PROPERTIES }
+
+    private static final String SITE = "/home/alex/site-2026-11.tar.gz";
+
+    private static com.kubo.files.ArchiveIndex siteIndex() {
+        List<com.kubo.model.files.ArchiveMember> members = new ArrayList<>();
+        String[] files = {"site/index.html", "site/about.html", "site/robots.txt", "site/css/main.css",
+                "site/css/print.css", "site/js/app.js", "site/js/vendor.js", "site/img/logo.svg",
+                "site/img/hero.jpg", "site/nginx/site.conf", "site/.env.example", "site/README.md"};
+        long[] sizes = {14_200, 6_800, 120, 48_000, 3_100, 212_000, 880_000, 9_400, 1_400_000, 1_900, 640, 4_200};
+        for (String folder : new String[]{"site", "site/css", "site/js", "site/img", "site/nginx"}) {
+            members.add(new com.kubo.model.files.ArchiveMember(folder, folder + "/", Type.DIRECTORY, 0, true,
+                    MODIFIED, "drwxr-xr-x", "alex", "alex", "", false, false, -1));
+        }
+        for (int i = 0; i < files.length; i++) {
+            members.add(new com.kubo.model.files.ArchiveMember(files[i], files[i], Type.FILE, sizes[i], true,
+                    MODIFIED, "-rw-r--r--", "alex", "alex", "", false, false, -1));
+        }
+        members.add(new com.kubo.model.files.ArchiveMember("site/current", "site/current", Type.LINK, 0, true,
+                MODIFIED, "lrwxrwxrwx", "alex", "alex", "/etc/passwd", false, false, -1));
+        members.add(new com.kubo.model.files.ArchiveMember("../evil.sh", "../evil.sh", Type.FILE, 90, true,
+                MODIFIED, "-rwxr-xr-x", "root", "root", "", false, false, -1));
+        return com.kubo.files.ArchiveIndex.of(SITE, new com.kubo.files.ArchiveListing(
+                com.kubo.files.ArchiveFormat.TAR_GZ, "gnu", members, false, 0, "", "", ""));
+    }
+
+    /** What the server says about server-setup.sh, as FileFacts reads it. */
+    private static final String SETUP_FACTS = String.join("\n",
+            "@@stat",
+            "regular file|2204|8|4096|755|-rwxr-xr-x|alex|alex|1000|1000|393311|1|fd01|1765280000|1765190000"
+                    + "|1765190400|1757700000",
+            "@@kind", "Bourne-Again shell script, ASCII text executable", "text/x-shellscript", "us-ascii",
+            "@@text", "68|0|232120|0a",
+            "@@shebang #!/usr/bin/env bash",
+            "@@mount", "TARGET=\"/\" SOURCE=\"/dev/sda1\" FSTYPE=\"ext4\" OPTIONS=\"rw,relatime\"",
+            "@@df 81000000 9100000",
+            "@@acl", "user::rwx", "group::r-x", "other::r-x",
+            "@@attr", "--------------e------- /home/alex/server-setup.sh",
+            "@@cap",
+            "@@selinux ?",
+            "@@walk",
+            "/|755|root|root|0|0|directory|",
+            "/home|755|root|root|0|0|directory|",
+            "/home/alex|750|alex|alex|1000|1000|directory|",
+            "/home/alex/server-setup.sh|755|alex|alex|1000|1000|regular file|",
+            "@@me alex",
+            "@@who",
+            "alex|1000|alex,sudo,docker",
+            "www-data|33|www-data",
+            "postgres|111|postgres,ssl-cert",
+            "nobody|65534|nogroup",
+            "");
+
+    private static void renderArchive(Path output, String name, int width, int height, Step step)
+            throws IOException {
+        FilesView view = homeView();
+        write(view, output, name, width, height, () -> {
+            view.choose(true);
+            BranchCanvas canvas = view.canvas();
+            openHome(canvas);
+            RemoteEntry site = canvas.menuFor(SITE).orElseThrow().entry();
+            com.kubo.files.ArchiveIndex index = siteIndex();
+            view.archives().know(site);
+            view.archives().keep(SITE, index, com.kubo.files.ArchiveSource.onDisk(SITE,
+                    com.kubo.files.ArchiveFormat.TAR_GZ), site);
+            canvas.markArchive(SITE, "tar.gz");
+            if (step != Step.PACK && step != Step.PROPERTIES && step != Step.ARCHIVE_MENU) {
+                canvas.open(3, SITE);
+                canvas.setListing(index.listing(""));
+                canvas.simulate(2.4, 3.2);
+                canvas.open(4, SITE + "/site");
+                canvas.setListing(index.listing("site"));
+                canvas.simulate(3.2, 4.4);
+            } else if (step == Step.PACK) {
+                canvas.open(3, "/home/alex/projects");
+                canvas.setListing(listing("/home/alex/projects", projects()));
+                canvas.simulate(2.4, 3.6);
+            }
+            switch (step) {
+                case TREE -> {
+                    return;
+                }
+                case ARCHIVE_MENU -> view.showCard(canvas.menuFor(SITE).orElseThrow());
+                case MEMBER_MENU, MEMBER_PROPERTIES -> view.showCard(canvas.menuFor(SITE + "/site/index.html")
+                        .orElseThrow());
+                case SPACE_MENU, FIND -> view.showCard(canvas.spaceMenuFor(SITE + "/site").orElseThrow());
+                case UNPACK, UNPACK_MEMBER -> view.showCard(canvas.menuFor(SITE + "/site/css").orElseThrow());
+                case PACK -> view.showCard(canvas.menuFor("/home/alex/projects").orElseThrow());
+                case PROPERTIES -> view.showCard(canvas.menuFor("/home/alex/server-setup.sh").orElseThrow());
+            }
+            ActionCard card = view.card();
+            switch (step) {
+                case UNPACK -> card.showUnpack(site, null);
+                case UNPACK_MEMBER -> card.showUnpack(site, "site/css");
+                case FIND -> {
+                    card.showFind();
+                    view.applyCss();
+                    view.layout();
+                    javafx.scene.control.TextField field = (javafx.scene.control.TextField) card.lookup(".kfield");
+                    if (field != null) {
+                        field.setText("css");
+                    }
+                }
+                case PACK -> card.showPack("/home/alex", List.of("projects", "notes.md", "server-setup.sh"));
+                case PROPERTIES -> {
+                    RemoteEntry setup = canvas.menuFor("/home/alex/server-setup.sh").orElseThrow().entry();
+                    card.showProperties(setup);
+                    PropertiesForm.fill(card, view, setup, com.kubo.files.FileFacts.parse(setup.path(),
+                            SETUP_FACTS).orElseThrow(), () -> { });
+                }
+                case MEMBER_PROPERTIES -> card.showProperties(canvas.menuFor(SITE + "/site/index.html")
+                        .orElseThrow().entry());
+                default -> {
+                }
+            }
+            canvas.simulate(4.4, 5.0);
+            view.applyCss();
+            view.layout();
+            settle(card);
+        });
     }
 
     private static void renderEntryMenu(Path output) throws IOException {
@@ -450,7 +726,7 @@ public final class FilesPreview {
 
     /** The editor opened on a file it shows for what it holds. */
     private static void renderView(Path output, String name, String path, String text) throws IOException {
-        FileEditor editor = new FileEditor(null, path);
+        FileEditor editor = new FileEditor(null, path, true);
         Scene scene = new Scene(editor, 1180, 820, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         editor.show(new FileText(path, text, "1726400000.123456789:7412:393221", false, "", ""));
@@ -462,6 +738,315 @@ public final class FilesPreview {
         editor.shutdown();
         System.out.println("Wrote " + file.toAbsolutePath());
     }
+
+    static final String BACKUP_SCRIPT = """
+            #!/usr/bin/env bash
+            # Nightly backup of the shop: files, database, then a copy off the server.
+            set -euo pipefail
+
+            SRC=/var/www/shop
+            DEST=/srv/backups
+            KEEP=7
+            NOW=$(date +%F)
+
+            log() { echo "$(date '+%T') $*"; }
+
+            mkdir -p "$DEST"
+            log "packing $SRC"
+            tar -czf "$DEST/shop-$NOW.tar.gz" -C "$SRC" .
+
+            log "saving the database"
+            mysqldump --single-transaction shop | gzip > "$DEST/shop-$NOW.sql.gz"
+
+            log "keeping the last $KEEP days"
+            find "$DEST" -name 'shop-*' -mtime +$KEEP -delete
+            rm -f $DEST/tmp/*
+
+            rsync -az "$DEST/" backup@store.example.com:/backups/shop/
+            systemctl reload nginx
+
+            curl -fsS -o /dev/null "https://hc.example.com/ping/$HC_TOKEN"
+            log "done"
+            """;
+
+    /**
+     * A script in the editor, with its workbench on one tab.
+     *
+     * @param propose -1 for none; 1 proposals for a command being typed; 2 for a path
+     */
+    private static void renderScript(Path output, String name, double width, double height, int tab, int caretLine,
+                                     int propose) throws IOException {
+        String path = "/home/alex/backup.sh";
+        FileEditor editor = new FileEditor(null, path);
+        Scene scene = new Scene(editor, width, height, Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        editor.applyCss();
+        editor.layout();
+        String text = BACKUP_SCRIPT;
+        if (propose == 3) {
+            text = text.replace("set -euo pipefail\n", "").replace("mkdir -p \"$DEST\"\n",
+                    "mkdir -p \"$DEST\"\ncd $DEST/tmp\n");
+        } else if (propose == 1) {
+            text = text.replace("log \"packing $SRC\"\n", "log \"packing $SRC\"\nrs\n");
+        } else if (propose == 2) {
+            text = text.replace("log \"packing $SRC\"\n", "log \"packing $SRC\"\ncp /etc/ng\n");
+        }
+        editor.show(new FileText(path, text, "1726400000.123456789:7412:393221", false, "", ""));
+        com.kubo.shell.ScriptCheck.Result check = new com.kubo.shell.ScriptCheck.Result(true, List.of(),
+                Set.of("date", "mkdir", "tar", "mysqldump", "gzip", "find", "rm", "rsync", "systemctl"),
+                java.util.Map.of("/var/www/shop", "d", "/srv/backups", "d"),
+                List.of("crontab: 30 3 * * * bash /home/alex/backup.sh >> $HOME/backup.log 2>&1"), List.of(), true,
+                List.of(new com.kubo.shell.ScriptCheck.Problem(propose == 1 || propose == 2 ? 22 : 21, 7, "info", "SC2086",
+                        "Double quote to prevent globbing and word splitting.")),
+                "644 alex", Set.of("rsync", "rsyslogd", "rs-tool", "systemctl", "systemd-run"), "yes");
+        editor.settleScript(check, tab, caretLine);
+        ScriptPanel panel = editor.scriptPanel();
+        if (tab == 1) {
+            Instant now = Instant.parse("2026-12-10T14:20:00Z");
+            com.kubo.model.tasks.CronSource own = new com.kubo.model.tasks.CronSource(
+                    com.kubo.model.tasks.CronSource.Kind.USER, "alex",
+                    "# backup.sh\n30 3 * * * bash /home/alex/backup.sh >> $HOME/backup.log 2>&1\n");
+            com.kubo.model.tasks.CronJob job = new com.kubo.model.tasks.CronJob(own, 1, "alex", "30 3 * * *",
+                    "bash /home/alex/backup.sh >> $HOME/backup.log 2>&1", "backup.sh", false);
+            panel.schedule().showReport(new com.kubo.model.tasks.TasksReport(now, java.time.ZoneOffset.ofHours(1),
+                    "alex", List.of(own), List.of(job), List.of(), List.of(), null, false, List.of(), List.of()));
+            panel.schedule().choose("weekly", "04:15", "--full");
+        } else if (tab == 2) {
+            panel.blocksForPreview().openBlock("older");
+        } else if (tab == 3) {
+            panel.runner().showSample(String.join("\n", "14:20:01 packing /var/www/shop",
+                    "14:20:07 saving the database", "14:20:12 keeping the last 7 days",
+                    "14:20:31 done"), 0, 30.4);
+        }
+        if (propose == 1) {
+            editor.proposeAt(text.indexOf("\nrs\n") + 3);
+        } else if (propose == 2) {
+            editor.knowFolder("/etc/", List.of(folder("nginx", 9), folder("netplan", 2), file("networks", 91),
+                    folder("ssh", 14), file("hosts", 220)));
+            editor.proposeAt(text.indexOf("/etc/ng") + 7);
+        }
+        editor.paintScript();
+        editor.applyCss();
+        editor.layout();
+        if (propose == 3) {
+            panel.scrollForPreview();
+        }
+        editor.paintScript();
+
+        WritableImage image = scene.snapshot(null);
+        Path file = output.resolve(name + ".png");
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        editor.shutdown();
+        System.out.println("Wrote " + file.toAbsolutePath());
+    }
+
+    /** Made up, and put together here so no scanner takes the file for a leak. */
+    private static final String FAKE_TOKEN = "gh" + "p_" + "Fake0123456789abcdefFAKE0123456789ab";
+
+    static final String DEPLOY_SCRIPT = String.join("\n",
+            "",
+            "#!/bin/bash",
+            "# deploy the shop from GitHub",
+            "REPO=shop",
+            "OWNER=example",
+            "TOKEN=" + FAKE_TOKEN,
+            "",
+            "# init",
+            "mkdir -p /var/www",
+            "cd /var/www || exit 1",
+            "",
+            "if [ -d \"$REPO/.git\" ]; then",
+            "  # update existing",
+            "  cd \"$REPO\" || exit 1",
+            "  git fetch origin",
+            "  git reset --hard origin/main",
+            "else",
+            "  # fresh clone",
+            "  git clone \"https://$TOKEN@github.com/$OWNER/$REPO.git\"",
+            "  cd \"$REPO\" || exit 1",
+            "fi",
+            "",
+            "# build and restart",
+            "npm ci --omit=dev",
+            "cd ..",
+            "systemctl restart shop",
+            "echo \"deployed\"",
+            "");
+
+    /**
+     * A deploy script with a token written in it and its #! on line 2: what the reading says of it, and a run
+     * followed step by step.
+     *
+     * @param state on the reading, 1 scrolled to its checks; on the run, -1 still going, 0 ended, 1 failed; on the
+     *              blocks, the steps after a run that ended
+     */
+    private static void renderDeploy(Path output, String name, double width, double height, int tab, int state)
+            throws IOException {
+        String path = "/home/alex/dep.bash";
+        FileEditor editor = new FileEditor(null, path);
+        Scene scene = new Scene(editor, width, height, Color.web("#050508"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        editor.applyCss();
+        editor.layout();
+        editor.show(new FileText(path, DEPLOY_SCRIPT, "1726400000.123456789:7412:393221", false, "", ""));
+        com.kubo.shell.ScriptCheck.Result check = new com.kubo.shell.ScriptCheck.Result(true, List.of(),
+                Set.of("mkdir", "git", "npm", "systemctl"),
+                java.util.Map.of("/var/www", "d", "/var/www/shop", "d"), List.of(), List.of(), true, List.of(),
+                "755 alex", Set.of("git", "npm", "systemctl"), "yes");
+        editor.settleScript(check, tab, 6);
+        ScriptPanel panel = editor.scriptPanel();
+        List<Integer> updated = List.of(4, 5, 6, 9, 10, 12, 14, 15);
+        String fetched = String.join("\n", "From https://github.com/example/shop",
+                "   3f2a1c9..8d04b7e  main       -> origin/main");
+        if (tab == 3 && state < 0) {
+            panel.runner().showTrace(updated, fetched, -1, 0);
+        } else if (tab == 3 && state == 1) {
+            List<Integer> lines = new java.util.ArrayList<>(updated);
+            lines.addAll(List.of(16, 24));
+            panel.runner().showTrace(lines, String.join("\n", fetched,
+                    "HEAD is now at 8d04b7e checkout: pay with saved cards",
+                    "npm ERR! code ENOTEMPTY", "npm ERR! syscall rename"), 1, 41.7);
+        } else if (tab == 2 || tab == 3) {
+            List<Integer> lines = new java.util.ArrayList<>(updated);
+            lines.addAll(List.of(16, 24, 25, 26, 27));
+            panel.runner().showTrace(lines, String.join("\n", fetched,
+                    "HEAD is now at 8d04b7e checkout: pay with saved cards", "added 312 packages in 38s",
+                    "deployed"), 0, 52.3);
+        }
+        editor.paintScript();
+        editor.applyCss();
+        editor.layout();
+        if (tab == 0 && state == 1) {
+            panel.scrollForPreview();
+        }
+        if (tab == 3) {
+            panel.runner().keepInSight();
+            editor.applyCss();
+            editor.layout();
+        }
+        editor.paintScript();
+
+        WritableImage image = scene.snapshot(null);
+        Path file = output.resolve(name + ".png");
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        editor.shutdown();
+        System.out.println("Wrote " + file.toAbsolutePath());
+    }
+
+    private static final String SHOP_SQL = """
+            -- MySQL dump 10.13  Distrib 8.0.36
+            CREATE TABLE `customers` (
+              `id` int unsigned NOT NULL AUTO_INCREMENT,
+              `email` varchar(255) NOT NULL,
+              `name` varchar(120) DEFAULT NULL,
+              `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `customers_email` (`email`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `products` (
+              `id` int unsigned NOT NULL AUTO_INCREMENT,
+              `sku` varchar(40) NOT NULL,
+              `title` varchar(200) NOT NULL,
+              `price` decimal(10,2) NOT NULL,
+              `stock` int NOT NULL DEFAULT 0,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `products_sku` (`sku`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `orders` (
+              `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+              `customer_id` int unsigned NOT NULL,
+              `status` enum('new','paid','sent','refunded') NOT NULL,
+              `total` decimal(10,2) NOT NULL,
+              `placed_at` datetime NOT NULL,
+              PRIMARY KEY (`id`),
+              CONSTRAINT `orders_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `order_lines` (
+              `order_id` bigint unsigned NOT NULL,
+              `product_id` int unsigned NOT NULL,
+              `quantity` int NOT NULL,
+              `unit_price` decimal(10,2) NOT NULL,
+              PRIMARY KEY (`order_id`,`product_id`),
+              CONSTRAINT `lines_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
+              CONSTRAINT `lines_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `payments` (
+              `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+              `order_id` bigint unsigned NOT NULL,
+              `provider` varchar(30) NOT NULL,
+              `reference` varchar(80) NOT NULL,
+              `amount` decimal(10,2) NOT NULL,
+              PRIMARY KEY (`id`),
+              CONSTRAINT `payments_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `reviews` (
+              `id` int unsigned NOT NULL AUTO_INCREMENT,
+              `product_id` int unsigned NOT NULL,
+              `customer_id` int unsigned NOT NULL,
+              `stars` tinyint NOT NULL,
+              `body` text,
+              PRIMARY KEY (`id`),
+              CONSTRAINT `reviews_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`),
+              CONSTRAINT `reviews_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `settings` (
+              `name` varchar(64) NOT NULL,
+              `value` text,
+              PRIMARY KEY (`name`)
+            ) ENGINE=InnoDB;
+            CREATE TABLE `sessions` (
+              `id` char(64) NOT NULL,
+              `payload` longtext NOT NULL,
+              `last_activity` int NOT NULL,
+              PRIMARY KEY (`id`)
+            ) ENGINE=InnoDB;
+            INSERT INTO `customers` VALUES (1,'ann@example.com','Ann','2026-01-02 10:00:00'),(2,'bo@example.com','Bo','2026-01-03 11:00:00'),(3,'cy@example.com',NULL,'2026-02-01 09:30:00');
+            INSERT INTO `products` VALUES (1,'MUG-01','Mug',12.00,40),(2,'TEE-02','T-shirt',24.00,12);
+            INSERT INTO `orders` VALUES (10,1,'paid',36.00,'2026-03-01 12:00:00'),(11,2,'new',24.00,'2026-03-02 08:00:00');
+            INSERT INTO `order_lines` VALUES (10,1,1,12.00),(10,2,1,24.00),(11,2,1,24.00);
+            INSERT INTO `settings` VALUES ('currency','EUR');
+            CREATE INDEX orders_placed ON orders (placed_at);
+            """;
+
+    private static final String FULLCHAIN = """
+            -----BEGIN CERTIFICATE-----
+            MIICxjCCAkugAwIBAgIICCMAu8eFujQwCgYIKoZIzj0EAwMwPDEWMBQGA1UEChMN
+            RXhhbXBsZSBUcnVzdDEiMCAGA1UEAxMZRXhhbXBsZSBUZXN0IEF1dGhvcml0eSBS
+            MzAeFw0yNjEwMDQxODI1MTFaFw0yNzAxMDIxODI1MTFaMBsxGTAXBgNVBAMTEHNo
+            b3AuZXhhbXBsZS5jb20wggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC2
+            SOB+UT6UJ2KpZNak7tJYHrEIRTkUfTflmcQ09fE9CsBG7BJ8Yqx1Nd0qerbiVKQi
+            7z4wH52llve6mQHt/X6+OHiFuOMAbS+Jc5XTLThTR4kwYZJIXG/r1SHZo91mf5I9
+            wW4GtMizxh6YJ0Pu+uiSOLsZLLCirJXvER9Cmqy50JdAmWEEU5HX2wrPsDrh298C
+            1KQSl6pLVLy314yAUDTnwB6OByN+drztd74VccCM00Km/uQZ1LUhOI6p/4MP8dIs
+            jAmpVs+U8xuPdSTGw4bDqihjfBX9ztQVAr2IFKPDenULevcSY5FDrKDrUWi6u75X
+            1Nz1YET7dtaG8MSfCOudAgMBAAGjgYwwgYkwHQYDVR0OBBYEFK1oVDotumERgEnk
+            hNo4ZHGx+Yc9MEcGA1UdEQRAMD6CEHNob3AuZXhhbXBsZS5jb22CFHd3dy5zaG9w
+            LmV4YW1wbGUuY29tghRhcGkuc2hvcC5leGFtcGxlLmNvbTAfBgNVHSMEGDAWgBQf
+            ZirFQbSofBxW1Mmqw0F8qHCgoTAKBggqhkjOPQQDAwNpADBmAjEAhF9MXeQInQZa
+            DDSQGh3qRJlqZy5WroO+NpK6iDOMqqI6SMmGwX/l2vRBd3bJzketAjEA78A8tALw
+            mLGfdYwnjaHy6K/Vs24pHqFI924s94K+8PN06nbhMro1lm/2RCwH+HNr
+            -----END CERTIFICATE-----
+            -----BEGIN CERTIFICATE-----
+            MIIB3zCCAWSgAwIBAgIJAP4lqmJi7w3FMAoGCCqGSM49BAMDMDwxFjAUBgNVBAoT
+            DUV4YW1wbGUgVHJ1c3QxIjAgBgNVBAMTGUV4YW1wbGUgVGVzdCBBdXRob3JpdHkg
+            UjMwHhcNMjYxMjA3MTgyNTA5WhcNMzYxMjA0MTgyNTA5WjA8MRYwFAYDVQQKEw1F
+            eGFtcGxlIFRydXN0MSIwIAYDVQQDExlFeGFtcGxlIFRlc3QgQXV0aG9yaXR5IFIz
+            MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE+7FXmJ5TZMG0BLWU6Yek0vVIz1l+C6Nn
+            JE3KDYMxGKKx71IRmlPsu8i2Yxk6Z1PHPLSu89dqe/ARabSTRki6gjzJQp6KbpGC
+            HWWDX26KDgQuLlPhMiM4qUlZM8KP5/31ozIwMDAdBgNVHQ4EFgQUH2YqxUG0qHwc
+            VtTJqsNBfKhwoKEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNpADBmAjEA
+            83hT3fay74QXCW3KAxvjjm4PQ6l5Jc1QVQadoDLsI5hryC7M32fKokPskntzSu/A
+            AjEAw1rrOYPCQX5pRDj8MgVUcc6UyKayf7E3mR4QKW8rMOkQwjPIoedvjOE85OD4
+            ci4/
+            -----END CERTIFICATE-----
+            """;
+
+    private static final String AUTHORIZED_KEYS = """
+            ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPZHsiXHW4wwG7lEp9XYdVHQ1wSjNGi/lDjkBXVyFw7w alex@laptop
+            ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQCxZme8k6ugTRXzY6HgMYK6bl6ehKpGGx3hiuti9mUAW5DFbL9UEpkKU96MMTHZlVBvXmecJIZbvZwtTReJ2J1eAhWU1GHJOAFkLkhuJ9lkmPmLTGcvRvpQZc/ZZpiOjwpG0F3mRxA8OdVQ37W9yE2HXjfZFi2hOaDoYdKCVCtkqw== old-backup-box
+            from="192.0.2.0/24",command="/usr/local/bin/deploy",no-pty ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFYjSe6Mhg2uWVrXFQJc6NJBNQVcA5Q9aoiG1gxk2/iRmrnlj3bVAsxSWekiM6F6l6KGcxvDPwxWBf18tp4Ph0w= deploy@ci
+            ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCwgMVbdBdYxJhkAReuYr7M23ciK8UVBp+B4EpVIVIDubanqNLnUBMPf9f9C+8aXF+anGIu/QqmstKiC/0joHB3scCc4jlyDdPhJdqA6a4QE9i+8QG5Jsx4AuVLhAF6BY2nUKCKPLfGwBGPPz6l7TYk1KPXN7KLt0nlclj/r7CpscCyhh8NNU6Wvd9RbPsvHDu9P67wRipYy1jadBpHupB0P/cTplInhGWRm+DGpT3e/6MbC1mruERABs9EBSjMrKIdGeB01OUbotYqOlCn9X9zDrSx8uw/I2VRZj+1+WGM63yORZKjQ5ORm+ETCgZ29XGyn26FuzrLGWKgS0sRRFrtsGLOAA/fhsyeeqUP+h4BUp4eav5pSOg1Lsr9JzmlbEMoI5KmJu8BQic5IIDIU7DNVesI8ELj8LhieEXjwbRyUBklbtYkus/YAbJMXST7UVNt+D7HiZXcSFQTEe87M3wz3pDtoqI1sQYF1NSYygyIyEfvUXjGee0E/D0sbLFnb8qVXZZqfD0CJ5OmNPcQb86rOGgPM7q5eO6mHyr8S6SaIrhTLixMRlvYfZPwm31dLPkAWMnINoEsrjPETEu++kfNjdgslVH3rbJvp5pYj9o+vBtjHfg4lwVrEFEvy48PD3+9xJFmz29UL2ZBTcNuD3/IQ9mOHpKBoiOr8zYkn7uTTw== sam@desk
+            """;
 
     private static final String PACKAGE_JSON = """
             {
@@ -625,16 +1210,24 @@ public final class FilesPreview {
     }
 
     private static void write(FilesView view, Path output, String name, Runnable prepare) throws IOException {
+        write(view, output, name, 1440, 880, prepare);
+    }
+
+    private static void write(FilesView view, Path output, String name, int width, int height, Runnable prepare)
+            throws IOException {
         // Previews show the ROOT button, so its place in the header is checked like everything else.
         view.setRootSession(new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.SUDO_PASSWORD));
-        Scene scene = new Scene(view, 1440, 880, Color.web("#050508"));
+        Scene scene = new Scene(view, width, height, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         view.canvas().stop();
         view.applyCss();
         view.layout();
         prepare.run();
-        view.applyCss();
-        view.layout();
+        // Twice: a card placed once laid out can change its own layout, as on the window's next pulse.
+        for (int pass = 0; pass < 2; pass++) {
+            view.applyCss();
+            view.layout();
+        }
 
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
@@ -659,6 +1252,7 @@ public final class FilesPreview {
                 folder("projects", 9), folder("backups", 42), folder("docker", 6), folder("downloads", 138),
                 folder("scripts", 17), folder(".ssh", 4), folder(".config", 23), lockedFolder("private"),
                 file("notes.md", 4_812), file("server-setup.sh", 2_204), file("dump-2026-09.sql.gz", 812_000_000),
+                file("site-2026-11.tar.gz", 2_480_000),
                 file(".bashrc", 3_771), link("logs", "/var/log/kubo"), file("wallpaper.png", 2_400_000));
     }
 

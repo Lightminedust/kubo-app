@@ -5,17 +5,24 @@ import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Stop;
+import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * A live drawing above a card's choices: what the choice means, redrawn on every change.
  *
- * <p>One language for every drawing of this kind, first made for the port card: things that get through travel
- * along their line as small lit dots, a cross stops a line where something is refused, a wall stands where a
- * decision is taken, and a rounded box is the thing reached. A line drawn dashed is one that does not exist yet:
- * what the change on screen would add.
+ * <p>One language for every drawing of this kind, first made for the port card: a line is a strand of fibre, and
+ * what gets through runs along it as pulses of light; a cross stops a line where something is refused, a wall stands
+ * where a decision is taken, and a rounded box is the thing reached. A line drawn dashed is one that does not exist
+ * yet: what the change on screen would add.
  *
  * <p>Subclasses only paint. The clock runs at the ambient rate while the card is in front, and stops behind,
  * like every other moving picture in Kubo.
@@ -48,7 +55,7 @@ public abstract class Flow extends Pane {
         }
     }
 
-    /** Only for the previews: the travellers stopped where they are at this many seconds. */
+    /** Only for the previews: the light stopped where it is at this many seconds. */
     public void freeze(double seconds) {
         frozen = seconds;
         paint();
@@ -77,59 +84,31 @@ public abstract class Flow extends Pane {
         paint(gc, w, h, frozen >= 0 ? frozen : System.nanoTime() / 1e9);
     }
 
-    /** @param t seconds, for the travellers */
+    /** @param t seconds, for the light running along the lines */
     protected abstract void paint(GraphicsContext gc, double w, double h, double t);
 
     // The pieces
 
-    /** A line, with travellers on it when something goes through. */
+    /** How fast light runs along every line, in pixels a second, whatever the line's length. */
+    public static final double LIGHT_SPEED = 110;
+
+    /** A line that goes through: a strand of fibre, with light running along it when something goes through. */
     public static void path(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
                             boolean flowing, double t, double offset) {
-        gc.setStroke(colour.deriveColor(0, 1, 1, flowing ? 0.45 : 0.25));
-        gc.setLineWidth(1);
         double cx = (x1 + x2) / 2;
-        gc.beginPath();
-        gc.moveTo(x1, y1);
-        gc.bezierCurveTo(cx, y1, cx, y2, x2, y2);
-        gc.stroke();
-        if (!flowing) {
-            return;
-        }
-        for (int i = 0; i < 3; i++) {
-            double k = ((t * 0.35 + offset + i / 3.0) % 1 + 1) % 1;
-            double u = 1 - k;
-            double x = u * u * u * x1 + 3 * u * u * k * cx + 3 * u * k * k * cx + k * k * k * x2;
-            double y = u * u * u * y1 + 3 * u * u * k * y1 + 3 * u * k * k * y2 + k * k * k * y2;
-            traveller(gc, x, y, colour);
-        }
+        fibre(gc, Strand.cubic(x1, y1, cx, y1, cx, y2, x2, y2), colour, flowing, t, offset);
     }
 
     /**
      * A line that goes over something rather than through it, such as traffic Docker sends around a firewall: a
-     * curve raised to {@code over}, with travellers when something goes through.
+     * curve raised to {@code over}, with light running along it when something goes through.
      */
     public static void arc(GraphicsContext gc, double x1, double y1, double x2, double y2, double over,
                            Color colour, boolean flowing, double t, double offset) {
-        double cx = (x1 + x2) / 2;
-        gc.setStroke(colour.deriveColor(0, 1, 1, flowing ? 0.45 : 0.25));
-        gc.setLineWidth(1);
-        gc.beginPath();
-        gc.moveTo(x1, y1);
-        gc.quadraticCurveTo(cx, over, x2, y2);
-        gc.stroke();
-        if (!flowing) {
-            return;
-        }
-        for (int i = 0; i < 3; i++) {
-            double k = ((t * 0.35 + offset + i / 3.0) % 1 + 1) % 1;
-            double u = 1 - k;
-            double x = u * u * x1 + 2 * u * k * cx + k * k * x2;
-            double y = u * u * y1 + 2 * u * k * over + k * k * y2;
-            traveller(gc, x, y, colour);
-        }
+        fibre(gc, Strand.quad(x1, y1, (x1 + x2) / 2, over, x2, y2), colour, flowing, t, offset);
     }
 
-    /** A line that the change on screen would make: dashed, with no traveller until it exists. */
+    /** A line that the change on screen would make: dashed, with no light until it exists. */
     public static void proposed(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
         gc.setStroke(colour.deriveColor(0, 1, 1, 0.7));
         gc.setLineWidth(1);
@@ -142,12 +121,223 @@ public abstract class Flow extends Pane {
         gc.setLineDashes();
     }
 
-    /** Something going through: a small lit dot in a faint halo. */
-    public static void traveller(GraphicsContext gc, double x, double y, Color colour) {
-        gc.setFill(colour.deriveColor(0, 1, 1, 0.2));
-        gc.fillOval(x - 3.5, y - 3.5, 7, 7);
-        gc.setFill(colour);
-        gc.fillOval(x - 1.6, y - 1.6, 3.2, 3.2);
+    /**
+     * A strand of fibre: a faint sheath, a thin core, and when something goes through, pulses of light running along
+     * the core. The longer the strand, the more pulses on it at once.
+     */
+    public static void fibre(GraphicsContext gc, Strand strand, Color colour, boolean flowing, double t,
+                             double offset) {
+        gc.setLineDashes();
+        gc.setStroke(colour.deriveColor(0, 1, 1, flowing ? 0.09 : 0.05));
+        gc.setLineWidth(3.4);
+        strand.stroke(gc);
+        gc.setStroke(colour.deriveColor(0, 1, 1, flowing ? 0.5 : 0.25));
+        gc.setLineWidth(1);
+        strand.stroke(gc);
+        if (flowing) {
+            light(gc, strand, colour, (int) Math.max(1, Math.min(3, Math.round(strand.length() / 180))), t, offset);
+        }
+    }
+
+    /** Pulses of light running along a line at one speed, spread evenly; offset moves them along, 0 to 1. */
+    public static void light(GraphicsContext gc, Along line, Color colour, int count, double t, double offset) {
+        double length = line.length();
+        if (length < 4) {
+            return;
+        }
+        double tail = tail(length);
+        double cycle = length + tail;
+        int shown = Math.max(1, count);
+        for (int i = 0; i < shown; i++) {
+            double head = ((t * LIGHT_SPEED + offset * cycle + i * cycle / shown) % cycle + cycle) % cycle;
+            pulse(gc, line, head, tail, colour);
+        }
+    }
+
+    /** How long a pulse is on a line of this length. */
+    public static double tail(double length) {
+        return Math.max(8, Math.min(52, length * 0.3));
+    }
+
+    /**
+     * One pulse of light, its head this far along the line: a little brighter than the line's colour at the head,
+     * fading to nothing along its tail. It is one stroke with its light in a gradient, so no seam shows where the
+     * pieces of a curve meet. What is outside the line is not drawn, so a pulse comes in and goes out at the ends.
+     */
+    public static void pulse(GraphicsContext gc, Along line, double head, double tail, Color colour) {
+        double from = Math.max(0, head - tail);
+        double to = Math.min(line.length(), head);
+        if (to - from < 0.5) {
+            return;
+        }
+        double[] start = line.at(from);
+        double[] end = line.at(to);
+        int pieces = Math.max(2, (int) Math.ceil((to - from) / 3));
+        gc.beginPath();
+        gc.moveTo(start[0], start[1]);
+        for (int p = 1; p <= pieces; p++) {
+            double[] next = line.at(from + (to - from) * p / pieces);
+            gc.lineTo(next[0], next[1]);
+        }
+        List<Stop> stops = new ArrayList<>();
+        for (int s = 0; s <= 6; s++) {
+            double d = from + (to - from) * s / 6;
+            double k = Math.max(0, Math.min(1, (d - (head - tail)) / tail));
+            stops.add(new Stop(s / 6.0, colour.interpolate(Color.WHITE, 0.45 * k * k * k).deriveColor(0, 1, 1,
+                    k * k)));
+        }
+        boolean apart = Math.hypot(end[0] - start[0], end[1] - start[1]) > 0.5;
+        gc.setStroke(apart ? new LinearGradient(start[0], start[1], end[0], end[1], false, CycleMethod.NO_CYCLE,
+                stops) : stops.get(stops.size() - 1).getColor());
+        gc.setLineDashes();
+        gc.setLineWidth(1.5);
+        gc.setLineCap(StrokeLineCap.BUTT);
+        gc.stroke();
+        gc.setLineCap(StrokeLineCap.SQUARE);
+    }
+
+    /** A short straight pulse that ends at x, y coming from fromX, fromY: light on a line the caller draws. */
+    public static void spark(GraphicsContext gc, double fromX, double fromY, double x, double y, Color colour) {
+        Strand line = Strand.line(fromX, fromY, x, y);
+        pulse(gc, line, line.length(), line.length(), colour);
+    }
+
+    /** Something light runs along: its length, and the point this far along it. */
+    public interface Along {
+        double length();
+
+        double[] at(double distance);
+    }
+
+    /** A line sampled into short straight pieces, so light runs along it at one speed whatever its shape. */
+    public static final class Strand implements Along {
+
+        private final double[] xs;
+        private final double[] ys;
+        private final double[] lengths;
+
+        private Strand(double[] xs, double[] ys) {
+            this.xs = xs;
+            this.ys = ys;
+            this.lengths = new double[xs.length];
+            for (int i = 1; i < xs.length; i++) {
+                lengths[i] = lengths[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
+            }
+        }
+
+        public static Strand of(double[] xs, double[] ys) {
+            return new Strand(xs.clone(), ys.clone());
+        }
+
+        public static Strand line(double x1, double y1, double x2, double y2) {
+            return new Strand(new double[]{x1, x2}, new double[]{y1, y2});
+        }
+
+        public static Strand cubic(double x1, double y1, double ax, double ay, double bx, double by, double x2,
+                                   double y2) {
+            int steps = 26;
+            double[] xs = new double[steps + 1];
+            double[] ys = new double[steps + 1];
+            for (int i = 0; i <= steps; i++) {
+                double k = i / (double) steps;
+                double u = 1 - k;
+                xs[i] = u * u * u * x1 + 3 * u * u * k * ax + 3 * u * k * k * bx + k * k * k * x2;
+                ys[i] = u * u * u * y1 + 3 * u * u * k * ay + 3 * u * k * k * by + k * k * k * y2;
+            }
+            return new Strand(xs, ys);
+        }
+
+        public static Strand quad(double x1, double y1, double cx, double cy, double x2, double y2) {
+            int steps = 22;
+            double[] xs = new double[steps + 1];
+            double[] ys = new double[steps + 1];
+            for (int i = 0; i <= steps; i++) {
+                double k = i / (double) steps;
+                double u = 1 - k;
+                xs[i] = u * u * x1 + 2 * u * k * cx + k * k * x2;
+                ys[i] = u * u * y1 + 2 * u * k * cy + k * k * y2;
+            }
+            return new Strand(xs, ys);
+        }
+
+        @Override
+        public double length() {
+            return lengths[lengths.length - 1];
+        }
+
+        @Override
+        public double[] at(double distance) {
+            if (distance <= 0) {
+                return new double[]{xs[0], ys[0]};
+            }
+            int last = xs.length - 1;
+            if (distance >= lengths[last]) {
+                return new double[]{xs[last], ys[last]};
+            }
+            int low = 0;
+            int high = last;
+            while (high - low > 1) {
+                int middle = (low + high) >>> 1;
+                if (lengths[middle] < distance) {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            double piece = lengths[high] - lengths[low];
+            double k = piece <= 0 ? 0 : (distance - lengths[low]) / piece;
+            return new double[]{xs[low] + (xs[high] - xs[low]) * k, ys[low] + (ys[high] - ys[low]) * k};
+        }
+
+        /** The same line moved sideways by this much at every point, for a second core beside the first. */
+        public Strand offset(double by) {
+            int last = xs.length - 1;
+            double[] ox = new double[xs.length];
+            double[] oy = new double[ys.length];
+            for (int i = 0; i <= last; i++) {
+                double dx = xs[Math.min(last, i + 1)] - xs[Math.max(0, i - 1)];
+                double dy = ys[Math.min(last, i + 1)] - ys[Math.max(0, i - 1)];
+                double length = Math.hypot(dx, dy);
+                ox[i] = xs[i] + (length == 0 ? 0 : -dy / length * by);
+                oy[i] = ys[i] + (length == 0 ? 0 : dx / length * by);
+            }
+            return new Strand(ox, oy);
+        }
+
+        /** The same line run from its other end. */
+        public Strand reversed() {
+            double[] rx = new double[xs.length];
+            double[] ry = new double[ys.length];
+            for (int i = 0; i < xs.length; i++) {
+                rx[i] = xs[xs.length - 1 - i];
+                ry[i] = ys[ys.length - 1 - i];
+            }
+            return new Strand(rx, ry);
+        }
+
+        /** The point halfway along. */
+        public double[] middle() {
+            return at(length() / 2);
+        }
+
+        /** Draws the whole line in the stroke set. */
+        public void stroke(GraphicsContext gc) {
+            gc.strokePolyline(xs, ys, xs.length);
+        }
+
+        /** The nearest the line comes to a point, for picking it with the pointer. */
+        public double distanceTo(double x, double y) {
+            double best = Double.MAX_VALUE;
+            for (int i = 1; i < xs.length; i++) {
+                double dx = xs[i] - xs[i - 1];
+                double dy = ys[i] - ys[i - 1];
+                double square = dx * dx + dy * dy;
+                double k = square == 0 ? 0 : Math.max(0, Math.min(1, ((x - xs[i - 1]) * dx + (y - ys[i - 1]) * dy)
+                        / square));
+                best = Math.min(best, Math.hypot(x - xs[i - 1] - dx * k, y - ys[i - 1] - dy * k));
+            }
+            return best;
+        }
     }
 
     /** Where a line is stopped: a cross. */

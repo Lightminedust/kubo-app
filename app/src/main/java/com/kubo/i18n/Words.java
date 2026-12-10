@@ -92,8 +92,9 @@ public final class Words {
     public static Language language() {
         Language chosen = current;
         if (chosen == null) {
-            chosen = read();
-            current = chosen;
+            // Through use(), so a preview rendered with KUBO_PREVIEW_LANG speaks that language too.
+            use(read());
+            chosen = current;
         }
         return chosen;
     }

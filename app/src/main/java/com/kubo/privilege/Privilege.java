@@ -21,17 +21,35 @@ public final class Privilege {
     public record Command(String command, byte[] input) {
     }
 
-    private final RootAccess access;
+    private volatile RootAccess access;
     private char[] password;
     /** Sudo said no to this account with the right password: it is not in the sudoers. */
     private boolean refused;
 
+    /** Told when sudo refuses this account, so the session's root button can say so. */
+    private final Runnable onRefused;
+
     public Privilege(RootAccess access) {
+        this(access, () -> { });
+    }
+
+    public Privilege(RootAccess access, Runnable onRefused) {
         this.access = Objects.requireNonNull(access, "access");
+        this.onRefused = Objects.requireNonNull(onRefused, "onRefused");
     }
 
     public RootAccess access() {
         return access;
+    }
+
+    /**
+     * The account's way to root changed on the server while connected, as when a link's rights change. A password
+     * typed for the old way is forgotten, and a refusal is no longer taken as the last word.
+     */
+    void reaccess(RootAccess now) {
+        access = Objects.requireNonNull(now, "now");
+        refused = false;
+        wipe();
     }
 
     public boolean available() {
@@ -45,7 +63,7 @@ public final class Privilege {
     public void refuse() {
         refused = true;
         wipe();
-        RootSession.noteRefused();
+        onRefused.run();
     }
 
     public boolean refused() {

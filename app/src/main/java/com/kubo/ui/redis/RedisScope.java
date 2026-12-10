@@ -247,6 +247,10 @@ public final class RedisScope extends StackPane {
     }
 
     public void start() {
+        com.kubo.ui.RootWatch.attach(this, () -> {
+            loadInfo();
+            reload();
+        });
         loadInfo();
         reload();
         poll.play();

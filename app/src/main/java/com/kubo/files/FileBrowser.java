@@ -2,23 +2,28 @@ package com.kubo.files;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.privilege.Privilege;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.files.Account;
+import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.FileText;
 import com.kubo.model.files.PermissionMode;
 import com.kubo.model.files.RemoteEntry;
+import com.kubo.model.tools.PackageManager;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -32,6 +37,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
 
 /**
@@ -44,6 +50,8 @@ public final class FileBrowser {
     private static final Duration SAVE = Duration.ofSeconds(60);
     // Copying, moving across disks or deleting a large folder can take a while.
     private static final Duration LONG = Duration.ofMinutes(10);
+    // Packages install while the package manager updates its lists first.
+    private static final Duration INSTALL = Duration.ofMinutes(8);
 
     private final SshConnection connection;
     private final CommandService commands;
@@ -76,6 +84,11 @@ public final class FileBrowser {
      */
     public CommandEntry verify(Privilege.Command command) {
         return connection.exec(command.command(), command.input(), QUICK);
+    }
+
+    /** The connection this browser reads and writes through. */
+    public SshConnection connection() {
+        return connection;
     }
 
     public FileBrowser(SshConnection connection, CommandService commands) {
@@ -130,8 +143,188 @@ public final class FileBrowser {
         }
     }
 
+    /** The size of a file, links followed, empty when it cannot be read. */
+    public OptionalLong sizeOf(String path) {
+        CommandEntry entry = run("stat -L -c %s -- " + ShellQuote.quote(path), Origin.FILES);
+        String value = entry.output().strip();
+        try {
+            return entry.success() && !value.isEmpty() ? OptionalLong.of(Long.parseLong(value)) : OptionalLong.empty();
+        } catch (NumberFormatException e) {
+            return OptionalLong.empty();
+        }
+    }
+
+    /**
+     * Receives a file or a folder of another server into a folder of this one. What the other server sends is
+     * streamed straight into what this one writes, through this computer and never onto its disk; it lands under a
+     * hidden name and takes its own only once whole, as an upload does.
+     *
+     * @param size     the file's size, for a file; ignored for a folder
+     * @param onSent   bytes received here so far
+     * @return how the writing here went; what went wrong over there is added to its error
+     */
+    public CommandEntry receiveFrom(FileBrowser from, RemoteEntry entry, long size, String folder, String name,
+                                    UploadCommands.Conflict conflict, LongConsumer onSent, BooleanSupplier cancelled) {
+        PipedInputStream input = new PipedInputStream(1024 * 1024);
+        // Over: the other server is told to stop. Drained: this side has it whole, what still comes (the padding
+        // at the end of a tar) is read and dropped, so the other server's own exit says whether it read it all.
+        java.util.concurrent.atomic.AtomicBoolean over = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean drained = new java.util.concurrent.atomic.AtomicBoolean();
+        CommandEntry[] sent = {null};
+        Thread producer;
+        try {
+            PipedOutputStream pipe = new PipedOutputStream(input);
+            OutputStream sink = new OutputStream() {
+                @Override
+                public void write(int b) throws IOException {
+                    if (!drained.get()) {
+                        pipe.write(b);
+                    }
+                }
+
+                @Override
+                public void write(byte[] bytes, int offset, int length) throws IOException {
+                    if (!drained.get()) {
+                        pipe.write(bytes, offset, length);
+                    }
+                }
+
+                @Override
+                public void flush() throws IOException {
+                    if (!drained.get()) {
+                        pipe.flush();
+                    }
+                }
+            };
+            producer = new Thread(() -> {
+                try (pipe) {
+                    sent[0] = from.readInto(entry.isDirectory() ? DownloadCommands.folder(entry.path())
+                                    : DownloadCommands.file(entry.path()), sink, received -> { },
+                            () -> over.get() || cancelled.getAsBoolean(), QUICK, Origin.FILES);
+                } catch (IOException | RuntimeException e) {
+                    if (sent[0] == null) {
+                        sent[0] = localFailure(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                    }
+                }
+            }, "kubo-send");
+            producer.setDaemon(true);
+            producer.start();
+        } catch (IOException e) {
+            return localFailure(e.getMessage());
+        }
+        try {
+            String command = entry.isDirectory() ? UploadCommands.folderFromServer(folder, name, conflict)
+                    : UploadCommands.file(folder, name, size, conflict);
+            CommandEntry written = run(command, input, onSent, cancelled, LONG, Origin.FILES);
+            if (written.success()) {
+                drained.set(true);
+                producer.join(30_000);
+            }
+            over.set(true);
+            closeQuietly(input);
+            producer.join(10_000);
+            CommandEntry read = sent[0];
+            String problems = read == null ? "" : DownloadCommands.problems(read.error());
+            if (!written.success() && !problems.isBlank()) {
+                return new CommandEntry(written.executedAt(), written.command(), written.asRoot(), written.exitCode(),
+                        written.output(), problems + '\n' + written.error(),
+                        written.duration());
+            }
+            if (written.success() && (read == null || !read.success())) {
+                // Written whole here, but the other server stopped before the end or skipped what it could not
+                // read: kept, and said, so a move never takes the original away.
+                return new CommandEntry(written.executedAt(), written.command(), written.asRoot(),
+                        FileCommands.PARTIAL_EXIT, written.output(),
+                        problems.isBlank() ? t("not all of it could be read over there") : problems,
+                        written.duration());
+            }
+            return written;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return localFailure(t("Interrupted"));
+        } finally {
+            over.set(true);
+            closeQuietly(input);
+        }
+    }
+
     public FileText read(String path) {
         return FileCommands.parseRead(path, run(FileCommands.read(path), Origin.FILES));
+    }
+
+    /** Reads a file only to look at it: larger files are allowed than for editing. */
+    public FileText readToLook(String path) {
+        return FileCommands.parseRead(path, run(FileCommands.readToLook(path), null, SAVE, Origin.FILES));
+    }
+
+    /**
+     * What the server says of a script being written: its shell's syntax check, its programs and paths, what
+     * runs it, shellcheck's findings and the commands known. The text checked is the one given, saved or not;
+     * nothing of it runs.
+     */
+    public com.kubo.shell.ScriptCheck.Result checkScript(String path, String interpreter, List<String> programs,
+                                                        List<String> paths, String text) {
+        CommandEntry entry = run(com.kubo.shell.ScriptCheck.command(path, interpreter, programs, paths),
+                text.getBytes(StandardCharsets.UTF_8), SAVE, Origin.FILES);
+        return entry.output().contains("@@end") ? com.kubo.shell.ScriptCheck.parse(entry.output())
+                : com.kubo.shell.ScriptCheck.Result.NONE;
+    }
+
+    /**
+     * What the server says of a configuration file and of everything it names, in one round trip that changes
+     * nothing; the text checked is the one given, saved or not.
+     */
+    public com.kubo.conf.ConfCheck.Result checkConf(com.kubo.conf.ConfReading reading, String path, String text) {
+        com.kubo.conf.ConfCheck.Session session = new com.kubo.conf.ConfCheck.Session(
+                connection.target().username(), connection.target().port(), connection.keyFingerprint().isPresent());
+        CommandEntry entry = run(com.kubo.conf.ConfCheck.command(reading, path, session),
+                text.getBytes(StandardCharsets.UTF_8), SAVE, Origin.FILES);
+        return entry.output().contains("@@end") ? com.kubo.conf.ConfCheck.parse(reading, entry.output())
+                : com.kubo.conf.ConfCheck.Result.NONE;
+    }
+
+    /** How Kubo signed in on this server: whom as, on which port, with a key or a password. */
+    public com.kubo.conf.ConfCheck.Session signedIn() {
+        return new com.kubo.conf.ConfCheck.Session(connection.target().username(), connection.target().port(),
+                connection.keyFingerprint().isPresent());
+    }
+
+    /** A saved configuration tested by its program and, when the test passes, read again by it. */
+    public com.kubo.conf.ConfApply.Outcome applyConf(com.kubo.conf.ConfKind kind, String path) {
+        CommandEntry entry = run(com.kubo.conf.ConfApply.command(kind, path), null, LONG, Origin.FILES);
+        return com.kubo.conf.ConfApply.parse(entry.output());
+    }
+
+    /** A command of the configuration workbench: a restart, a link made. */
+    public CommandEntry confAction(String command) {
+        return run(command, null, LONG, Origin.FILES);
+    }
+
+    /** The last lines of a file, such as the log a scheduled script writes. */
+    public CommandEntry tail(String path, int lines) {
+        return run("tail -n " + Math.max(1, Math.min(500, lines)) + " -- " + ShellQuote.quote(path), Origin.FILES);
+    }
+
+    /**
+     * The last lines of a file in an account's home folder, the server finding that folder: what {@code $HOME/x}
+     * means in that account's crontab, whoever Kubo runs as.
+     */
+    public CommandEntry tailInHome(String account, String path, int lines) {
+        if (account == null || !account.matches("[a-z_][a-z0-9_.-]*\\$?")) {
+            throw new IllegalArgumentException("not an account name: " + account);
+        }
+        return run("tail -n " + Math.max(1, Math.min(500, lines)) + " -- ~" + account + "/" + ShellQuote.quote(path),
+                Origin.FILES);
+    }
+
+    /** The scheduled tasks, read and changed with this browser's root state as it is now. */
+    public com.kubo.tasks.TaskService tasks() {
+        return new com.kubo.tasks.TaskService(connection, commands, elevated() ? root.privilege() : null);
+    }
+
+    /** The schema and row counts of an SQLite database, opened read-only on the server. */
+    public CommandEntry sqlite(String path) {
+        return run(FileCommands.sqlite(path), null, SAVE, Origin.FILES);
     }
 
     /**
@@ -365,6 +558,186 @@ public final class FileBrowser {
         } catch (IOException ignored) {
             // Already closed.
         }
+    }
+
+    // Archives
+
+    /** Which programs archives and properties use the server has; unknown when it would not say. */
+    public ServerTools tools() {
+        CommandEntry entry = run(ServerTools.PROBE, Origin.FILES);
+        return entry.success() ? ServerTools.parse(entry.output()) : ServerTools.unknown();
+    }
+
+    /**
+     * Lists an archive without extracting anything, counting its entries as they arrive.
+     *
+     * @param packed the archive's size, which says whether gzip's count of what it holds can be trusted
+     */
+    public ArchiveListing listArchive(ArchiveSource source, long packed, IntConsumer onCount, BooleanSupplier cancelled) {
+        ArchiveReader reader = new ArchiveReader(onCount);
+        CommandEntry entry = readInto(ArchiveCommands.list(source), reader, received -> { }, cancelled, LONG,
+                Origin.FILES);
+        if (cancelled.getAsBoolean() || entry.error().equals("Cancelled")) {
+            return ArchiveListing.failed(t("Cancelled"));
+        }
+        String name = source.member() == null ? RemoteEntry.folder(source.diskPath()).name() : source.member().name();
+        return reader.finish(name, packed, entry);
+    }
+
+    /**
+     * Reads a file of an archive to look at it, straight out of the archive: its start or, with {@code end}, its
+     * end, {@link FileCommands#MAX_READ_BYTES} at most.
+     *
+     * @param treePath where it shows in the tree
+     */
+    public FileText readMember(ArchiveSource source, String engine, ArchiveMember member, String treePath,
+                               boolean end) {
+        long most = FileCommands.MAX_READ_BYTES;
+        CommandEntry entry = run(ArchiveCommands.read(source, engine, member, most, end), null, LONG, Origin.FILES);
+        return ArchiveCommands.parseText(treePath, entry, most, end, member.sizeKnown() ? member.size() : -1);
+    }
+
+    /**
+     * Saves a file of an archive on this computer, straight out of the archive, written aside first as a download
+     * is, so a stopped one leaves nothing.
+     */
+    public Download downloadMember(ArchiveSource source, String engine, ArchiveMember member, Path folder, String name,
+                                   boolean replace, LongConsumer onReceived, BooleanSupplier cancelled) {
+        Path target = folder.resolve(name);
+        Path part = folder.resolve("." + name + ".kubo-part");
+        CommandEntry result;
+        try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(part))) {
+            result = readInto(ArchiveCommands.stream(source, engine, member), out, onReceived, cancelled, LONG,
+                    Origin.FILES);
+        } catch (IOException e) {
+            deleteQuietly(part);
+            return Download.failed(t("Cannot write {0}: {1}", part, e.getMessage()));
+        }
+        try {
+            if (cancelled.getAsBoolean() || result.error().equals("Cancelled")) {
+                deleteQuietly(part);
+                return Download.cancelledByUser();
+            }
+            long size = Files.size(part);
+            if (!result.success() || member.sizeKnown() && member.size() != size) {
+                deleteQuietly(part);
+                String problem = DownloadCommands.problems(result.error());
+                return Download.failed(problem.isEmpty() ? t("Download incomplete, nothing was kept") : problem);
+            }
+            if (replace) {
+                Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.move(part, target);
+            }
+            if (member.modified().getEpochSecond() > 0) {
+                Files.setLastModifiedTime(target, FileTime.from(member.modified()));
+            }
+            return new Download(target, "", false, 0, 0);
+        } catch (IOException e) {
+            deleteQuietly(part);
+            return Download.failed(t("Cannot save {0}: {1}", target, e.getMessage()));
+        }
+    }
+
+    /**
+     * Extracts on the server, a line per entry into {@code lines} as it goes. The result and a refusal for want of
+     * room come as marks in {@code lines}, see {@link ArchiveCommands#parseResult}.
+     */
+    public CommandEntry extract(ArchiveSource source, String engine, ArchiveCommands.Extraction what, JobLines lines,
+                                BooleanSupplier cancelled) {
+        CommandEntry entry = readInto(ArchiveCommands.extract(source, engine, what), lines, received -> { }, cancelled,
+                LONG, Origin.FILES);
+        lines.finish();
+        return entry;
+    }
+
+    /** Packs entries of a folder into a new archive, a line per entry into {@code lines} as it goes. */
+    public CommandEntry compress(String folder, List<String> names, String output, ArchiveFormat format,
+                                 boolean replace, JobLines lines, BooleanSupplier cancelled) {
+        CommandEntry entry = readInto(ArchiveCommands.compress(folder, names, output, format, replace), lines,
+                received -> { }, cancelled, LONG, Origin.FILES);
+        lines.finish();
+        return entry;
+    }
+
+    /** Reads an archive to its end without writing anything, to tell whether it is whole. */
+    public ArchiveCommands.Test test(ArchiveSource source, String engine, BooleanSupplier cancelled) {
+        ByteArrayOutputStream counted = new ByteArrayOutputStream();
+        CommandEntry raw = readInto(ArchiveCommands.test(source, engine), counted, received -> { }, cancelled, LONG,
+                Origin.FILES);
+        if (cancelled.getAsBoolean() || raw.error().equals("Cancelled")) {
+            return new ArchiveCommands.Test(false, OptionalLong.empty(), t("Cancelled"));
+        }
+        return ArchiveCommands.parseTest(new CommandEntry(raw.executedAt(), raw.command(), raw.asRoot(),
+                raw.exitCode(), counted.toString(StandardCharsets.UTF_8), raw.error(), raw.duration()));
+    }
+
+    /**
+     * Measures entries before they are packed: their bytes, how many, what cannot be read, the room there is, and
+     * whether the archive's name is taken.
+     */
+    public Optional<ArchiveCommands.Measure> measure(String folder, List<String> names, String destination,
+                                                     String output) {
+        return ArchiveCommands.parseMeasure(run(ArchiveCommands.measure(folder, names, destination, output), null, SAVE,
+                Origin.FILES));
+    }
+
+    // Properties
+
+    /** Everything about a path in one round trip, see {@link FileFacts#command}. */
+    public CommandEntry facts(String path) {
+        return run(FileFacts.command(path), null, SAVE, Origin.FILES);
+    }
+
+    /** What a folder holds, sized to its depths. */
+    public CommandEntry folderSize(String path) {
+        return run(FileFacts.folder(path), null, LONG, Origin.FILES);
+    }
+
+    /** A fingerprint of a file: sha256, sha1 or md5. */
+    public CommandEntry fingerprint(String path, String algorithm) {
+        return run(FileFacts.sum(path, algorithm), null, LONG, Origin.FILES);
+    }
+
+    /**
+     * A fingerprint of a file of an archive, read straight out of it; empty when it could not be read whole.
+     */
+    public Optional<String> fingerprintMember(ArchiveSource source, String engine, ArchiveMember member,
+                                              String algorithm) {
+        CommandEntry entry = run(ArchiveCommands.sum(source, engine, member, algorithm), null, LONG, Origin.FILES);
+        String sum = entry.output().strip();
+        return entry.success() && !entry.error().contains("@@BROKEN") && sum.matches("[0-9a-f]{32,64}")
+                ? Optional.of(sum) : Optional.empty();
+    }
+
+    /** Entries under a folder whose name holds the text, see {@link NameSearch}. */
+    public NameSearch.Result find(String folder, String text) {
+        CommandEntry entry = run(NameSearch.command(folder, text), null, SAVE, Origin.FILES);
+        return NameSearch.parse(entry.output(), entry.error(), entry.ran());
+    }
+
+    /** Who has a path open. */
+    public CommandEntry holders(String path) {
+        return run(FileFacts.users(path), null, SAVE, Origin.FILES);
+    }
+
+    /** Where a path comes from: a package, a git repository, a container. */
+    public CommandEntry origin(String path) {
+        return run(FileFacts.origin(path), null, SAVE, Origin.FILES);
+    }
+
+    /**
+     * Installs a package with the server's package manager, as root, telling each line it prints. Only ever called
+     * on the user's click.
+     */
+    public CommandEntry install(String packageName, PackageManager manager, Consumer<String> onLine) {
+        if (!elevated()) {
+            return localFailure(t("needs root"));
+        }
+        String command = manager.install(packageName);
+        Privilege.Command wrapped = root.privilege().asRoot(AdminPath.with(command));
+        return recordAsRoot(connection.execWatching(wrapped.command(), wrapped.input(), onLine, INSTALL), command,
+                Origin.FILES);
     }
 
     /**

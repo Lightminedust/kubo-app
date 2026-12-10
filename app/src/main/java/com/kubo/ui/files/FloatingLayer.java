@@ -14,8 +14,8 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.scene.shape.Circle;
 import javafx.scene.shape.Line;
+import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
 /**
@@ -88,15 +88,25 @@ final class FloatingLayer {
     private void place(Region node, double anchorX, double anchorY) {
         Line connector = new Line();
         connector.getStyleClass().add("card-connector");
-        Circle anchor = new Circle(3);
+        // A small square where it was asked for, as the tree marks a folder.
+        Rectangle anchor = new Rectangle(5, 5);
         anchor.getStyleClass().add("card-anchor");
         overlay.getChildren().setAll(connector, anchor, node);
 
         Runnable position = () -> {
             double width = node.prefWidth(-1);
-            double height = node.prefHeight(width);
             double spaceWidth = overlay.getWidth() > 0 ? overlay.getWidth() : map.getWidth();
             double spaceHeight = overlay.getHeight() > 0 ? overlay.getHeight() : map.getHeight();
+            // Never taller than the tree: the card's body scrolls instead. Its own layer sizes it to what it
+            // prefers, so the bound is its largest height, not only the size given here.
+            double limit = Math.max(200, spaceHeight - 24);
+            if (node.getMaxHeight() != limit) {
+                node.setMaxHeight(limit);
+            }
+            if (node instanceof com.kubo.ui.KuboCard card) {
+                card.fitHeight(limit);
+            }
+            double height = Math.min(node.prefHeight(width), limit);
             double x = anchorX + 34;
             if (x + width > spaceWidth - 12) {
                 x = anchorX - 34 - width;
@@ -111,8 +121,8 @@ final class FloatingLayer {
             connector.setStartY(anchorY);
             connector.setEndX(right ? x : x + width);
             connector.setEndY(BranchStyle.clamp(anchorY, y + 16, y + Math.max(16, height - 16)));
-            anchor.setCenterX(anchorX);
-            anchor.setCenterY(anchorY);
+            anchor.setX(Math.floor(anchorX) - 2);
+            anchor.setY(Math.floor(anchorY) - 2);
         };
         node.applyCss();
         position.run();

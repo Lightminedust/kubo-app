@@ -54,6 +54,88 @@ tasks.named("check") {
     dependsOn(testing.suites.named("integrationTest"))
 }
 
+// End to end on real servers: Kubo's own windows, driven against two throwaway Debian servers in Docker. It needs
+// Docker and a screen and takes a few minutes, so it is not part of check: run it before a release.
+val serverTest by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().runtimeClasspath
+    runtimeClasspath += output + compileClasspath
+}
+
+tasks.register<JavaExec>("serverTest") {
+    group = "verification"
+    description = "Links two throwaway Docker servers through Kubo's windows, sends files both ways, then removes " +
+        "the link. Pictures and result.txt in build/reports/server-test. -PkeepServers leaves the servers up."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.files.LinksEndToEnd"
+    val reports = layout.buildDirectory.dir("reports/server-test")
+    val home = layout.buildDirectory.dir("server-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest/docker").absolutePath)
+    // Its own home folder: sessions, known hosts and logs of the test never mix with the ones of whoever runs it.
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", "en")
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+tasks.register<JavaExec>("archiveTest") {
+    group = "verification"
+    description = "Archives on a throwaway Docker server: listed, read, extracted, packed and installed for, then " +
+        "the same through the Files screen. Pictures and result.txt in build/reports/archive-test."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.files.ArchivesOnServer"
+    val reports = layout.buildDirectory.dir("reports/archive-test")
+    val home = layout.buildDirectory.dir("archive-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest/docker").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", "en")
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+tasks.register<JavaExec>("confTest") {
+    group = "verification"
+    description = "Configuration files on a throwaway Docker server with nginx and sshd: checked, enabled, a change " +
+        "refused and put back, one applied, an sshd lockout told, then the same through the editor's workbench. " +
+        "Pictures and result.txt in build/reports/conf-test."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.files.ConfsOnServer"
+    val reports = layout.buildDirectory.dir("reports/conf-test")
+    val home = layout.buildDirectory.dir("conf-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest/docker").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", "en")
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+tasks.register<JavaExec>("scriptTest") {
+    group = "verification"
+    description = "Shell scripts on a throwaway Docker server: checked, linted, scheduled in cron, run with an " +
+        "answer and a stop, then the same through the script editor. Pictures and result.txt in " +
+        "build/reports/script-test."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.files.ScriptsOnServer"
+    val reports = layout.buildDirectory.dir("reports/script-test")
+    val home = layout.buildDirectory.dir("script-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest/docker").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", "en")
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
 // Tests read what Kubo says in English, whatever language this computer or its user picked.
 tasks.withType<Test>().configureEach {
     systemProperty("kubo.language", "en")
@@ -355,6 +437,21 @@ tasks.register<JavaExec>("previewFiles") {
     args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
 }
 
+tasks.register<JavaExec>("previewConf") {
+    group = "application"
+    description = "Renders the configuration workbench on sample nginx, systemd, sshd, WireGuard and .env files to " +
+        "PNG files in build/previews. -Plang=fr for the French words."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.files.ConfPreview"
+    val home = layout.buildDirectory.dir("preview-home")
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
+    doFirst {
+        home.get().asFile.mkdirs()
+    }
+}
+
 tasks.register<JavaExec>("previewDocker") {
     group = "application"
     description = "Renders the Docker screen with sample containers to PNG files in build/previews."
@@ -435,10 +532,67 @@ tasks.register<JavaExec>("previewGitHub") {
     args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
 }
 
+tasks.register<JavaExec>("previewKeys") {
+    group = "application"
+    description = "Renders the keys screen with what a scan of a sample server printed."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.secrets.KeysPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("previewLinks") {
+    group = "application"
+    description = "Renders the servers screen, the card that links one, and the bar with several servers open."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "com.kubo.ui.servers.LinksPreview"
+    args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
 tasks.register<JavaExec>("previewApps") {
     group = "application"
     description = "Renders the apps screen against a sample server to PNG files in build/previews."
     classpath = sourceSets["main"].runtimeClasspath
     mainClass = "com.kubo.ui.apps.AppsPreview"
     args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("bridgeTest") {
+    group = "verification"
+    description = "Makes, tries and takes away a WireGuard bridge between two real servers, without the screens. " +
+        "-PbridgeA=user@host -PbridgeB=user@host -PbridgePassword=... [-PkeepBridge]"
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.bridge.BridgeOnVms"
+    val home = layout.buildDirectory.dir("bridge-test/home")
+    args(
+        (project.findProperty("bridgeA") ?: "").toString(),
+        (project.findProperty("bridgeB") ?: "").toString(),
+        (project.findProperty("bridgePassword") ?: "").toString(),
+        if (project.hasProperty("keepBridge")) "keep" else "")
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", "en")
+    doFirst { home.get().asFile.mkdirs() }
+}
+
+tasks.register<JavaExec>("networkTest") {
+    group = "verification"
+    description = "Through Kubo's windows on two real servers: the network of the servers screen, a WireGuard " +
+        "bridge built, tried and taken away, the other server's card in Files. Pictures in build/reports/network-test. " +
+        "-PvmA=user@host -PvmB=user@host -PvmPassword=... [-PkeepBridge]"
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.files.NetworkOnVms"
+    val reports = layout.buildDirectory.dir("reports/network-test")
+    val home = layout.buildDirectory.dir("network-test/home")
+    args(reports.get().asFile.absolutePath,
+        (project.findProperty("vmA") ?: "").toString(),
+        (project.findProperty("vmB") ?: "").toString(),
+        (project.findProperty("vmPassword") ?: "").toString())
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", "en")
+    systemProperty("kubo.keepBridge", project.hasProperty("keepBridge").toString())
+    // -PlookOnly: only reads and pictures; every bridge on the servers stays as it is.
+    systemProperty("kubo.lookOnly", project.hasProperty("lookOnly").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
 }
