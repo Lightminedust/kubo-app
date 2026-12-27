@@ -73,7 +73,7 @@ final class ServerCard extends VBox {
     private final Label selectionLabel = label(t("nothing selected"), "metric-label");
     private final Label destinationLabel = label("", "mono-muted");
     private final Button sendButton = new Button(t("copy"));
-    private final Button swapButton = new Button("⇄");
+    private final Button swapButton = new Button(t("swap"));
     private final ToggleButton hiddenToggle = new ToggleButton(t("hidden"));
 
     private FileBrowser browser;
@@ -179,9 +179,9 @@ final class ServerCard extends VBox {
             Object carried = event.getDragboard().getContent(BranchCanvas.REMOTE_PATH);
             RemoteEntry into = dropRow >= 0 && dropRow < entries.size() ? entries.get(dropRow) : folderEntry();
             showDrop(-2, null);
-            if (carried instanceof String path && into != null && problem(into) == null
+            if (carried instanceof String paths && into != null && problem(into) == null
                     && event.getGestureSource() == view.canvas()) {
-                view.sendToCard(path, into);
+                view.sendToCard(paths.split("\n"), into);
                 event.setDropCompleted(true);
             }
             event.consume();
@@ -434,7 +434,7 @@ final class ServerCard extends VBox {
                 .toList();
     }
 
-    /** As this computer's card draws them: a folder is a square, a file a dot with its bytes as a gauge. */
+    /** As this computer's card draws them: a file with its bytes as a gauge. */
     private static List<SpineList.Row> rows(List<RemoteEntry> entries) {
         long largest = Math.max(1, entries.stream().filter(entry -> !entry.isDirectory())
                 .mapToLong(RemoteEntry::sizeBytes).max().orElse(1));
@@ -444,10 +444,9 @@ final class ServerCard extends VBox {
                 rows.add(new SpineList.Row(entry.name(), "", entry.readable(), entry.readable() ? ACCENT
                         : BranchStyle.ALERT));
             } else {
-                double radius = 1.6 + Math.min(1.8, Math.log10(1 + entry.sizeBytes()) * 0.22);
                 double weight = Math.log1p(entry.sizeBytes()) / Math.log1p(largest);
                 rows.add(new SpineList.Row(entry.name(), Format.bytes(entry.sizeBytes()), false,
-                        BranchStyle.color(entry), radius, weight));
+                        BranchStyle.color(entry), weight, RowWords.ending(entry)));
             }
         }
         return rows;
@@ -516,7 +515,7 @@ final class ServerCard extends VBox {
             return;
         }
         String into = row >= 0 ? entries.get(row).name() : folderName();
-        list.setDrop(row, problem != null ? problem : t("⇄  drop to copy into {0}", into),
+        list.setDrop(row, problem != null ? problem : t("drop to copy into {0}", into),
                 problem != null ? BranchStyle.ALERT : BranchStyle.CODE);
     }
 
@@ -537,7 +536,7 @@ final class ServerCard extends VBox {
         content.put(ENTRIES, String.join("\n", picked.stream().map(RemoteEntry::path).toList()));
         board.setContent(content);
         int count = picked.size();
-        board.setDragView(LocalCard.tag("⇄  " + (count == 1 ? t("1 item") : t("{0} items", count)), "#9d4dff"),
+        board.setDragView(LocalCard.tag(count == 1 ? t("1 item") : t("{0} items", count), "#9d4dff"),
                 -12, -12);
         event.consume();
     }

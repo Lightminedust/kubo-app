@@ -8,7 +8,6 @@ import static com.kubo.ui.files.ScreenDriver.check;
 import static com.kubo.ui.files.ScreenDriver.field;
 import static com.kubo.ui.files.ScreenDriver.find;
 import static com.kubo.ui.files.ScreenDriver.fx;
-import static com.kubo.ui.files.ScreenDriver.note;
 import static com.kubo.ui.files.ScreenDriver.password;
 import static com.kubo.ui.files.ScreenDriver.press;
 import static com.kubo.ui.files.ScreenDriver.root;
@@ -234,7 +233,7 @@ public final class LinksEndToEnd {
         act(() -> left.serverCard().reveal("/srv/backups"));
         waitFor("/srv/backups writable now", () -> cardIn(left, "/srv/backups") && left.peerProblem() == null, 20_000);
         // As a drop of the tree's entry on the card does it.
-        act(() -> left.sendToCard("/home/deploy/report.txt", left.serverCard().folderEntry()));
+        act(() -> left.sendToCard(new String[] {"/home/deploy/report.txt"}, left.serverCard().folderEntry()));
         waitFor("report in /srv/backups", () -> docker(DB, "cat /srv/backups/report.txt").contains("quarterly"),
                 30_000);
         check("owned by kubo-web-01", docker(DB, "stat -c %U /srv/backups/report.txt").strip().equals("kubo-web-01"));
@@ -290,7 +289,7 @@ public final class LinksEndToEnd {
         check("the folder came back whole", docker(WEB, "cat '/home/deploy/site (2)/css/main.css'").contains("margin"));
 
         // The two swap: db-01 in the tree, web-01 in the card, still one window; then back.
-        press(left.serverCard(), "⇄");
+        press(left.serverCard(), com.kubo.i18n.Words.t("swap"));
         waitFor("db-01 in the tree", () -> shownView(files) != left && shownView(files).serverCard() != null
                 && shownView(files).serverCard().name().equals("web-01"), 20_000);
         FilesView swapped = fx(() -> shownView(files));
@@ -299,7 +298,7 @@ public final class LinksEndToEnd {
         check("still one files window", fx(() -> Servers.window(db, "files") == files));
         Thread.sleep(1000);
         shot(files, "14b-swapped");
-        press(swapped.serverCard(), "⇄");
+        press(swapped.serverCard(), com.kubo.i18n.Words.t("swap"));
         waitFor("web-01 back in the tree", () -> shownView(files) == left, 20_000);
 
         // 11. Who enters where: deploy@web-01's own key lets it into root on db-01, the link's key into
@@ -368,7 +367,7 @@ public final class LinksEndToEnd {
                 .noneMatch(holder -> holder.keys().stream().anyMatch(Held::exposed)), 30_000);
         Thread.sleep(800);
         shot(servers, "17-trust-after");
-        press(root(servers), "network");
+        press(root(servers), "servers");
 
         // 12. One half again, then db-01 closed: web-01 stays.
         Thread.sleep(1500);

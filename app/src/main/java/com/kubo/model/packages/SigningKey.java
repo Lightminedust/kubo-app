@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A key apt checks a repository's signature against.
@@ -49,6 +50,18 @@ public record SigningKey(String keyring, String identity, String fingerprint, Lo
         int slash = file.lastIndexOf('/');
         String name = slash < 0 ? file : file.substring(slash + 1);
         return !name.contains("removed-keys") && !name.contains("removed_keys");
+    }
+
+    /**
+     * Keys their owners gave up because somebody else has them, by the place they signed: whoever has one can sign what this
+     * server would take for theirs. Redis said so of its own on 16 December 2026.
+     */
+    private static final Map<String, String> STOLEN = Map.of("5F4349D6BF53AA0C", "packages.redis.io");
+
+    /** The place this key was given up by, empty when nothing of the kind is known of it. */
+    public String stolenFrom() {
+        String id = fingerprint.length() > 16 ? fingerprint.substring(fingerprint.length() - 16) : fingerprint;
+        return STOLEN.getOrDefault(id.toUpperCase(Locale.ROOT), "");
     }
 
     public boolean expiresEver() {

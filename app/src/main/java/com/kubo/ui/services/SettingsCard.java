@@ -3,8 +3,7 @@ package com.kubo.ui.services;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.services.DropIn;
-import com.kubo.model.services.ServiceUnit;
-import com.kubo.services.ServiceCommands;
+import com.kubo.model.services.Lasting;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
@@ -35,7 +34,7 @@ final class SettingsCard extends KuboCard {
 
     static final int[] WAITS = {1, 5, 10, 30};
 
-    private final RestartFlow flow = new RestartFlow();
+    private final RestartFlow flow = new RestartFlow(false);
     private final TextArea text = new TextArea();
     private final VBox file;
     private final Choice<String> policies;
@@ -49,17 +48,15 @@ final class SettingsCard extends KuboCard {
     /**
      * @param current   what the file holds now, or empty when it has none
      * @param restart   the policy systemd uses now, from the unit and every file beside it
-     * @param restartIn how long it waits now, in systemd's words
+     * @param pause     how long it waits now, null when systemd does not say
      */
-    SettingsCard(String name, String path, String current, String restart, String restartIn, ServiceUnit service,
-                 Hands hands, Runnable onClose) {
+    SettingsCard(String name, String path, String current, String restart, Duration pause, Hands hands, Runnable onClose) {
         super(Glyph.Kind.WRENCH, CYAN, name, "", onClose);
         setMark(t("settings"));
         setPrefWidth(660);
         this.unit = name;
         this.policyNow = restart == null || restart.isBlank() ? "no" : restart;
-        Duration wait = restartIn == null ? null : ServiceCommands.parseDuration(restartIn);
-        this.waitNow = wait == null ? -1 : (int) Math.min(3600, Math.round(wait.toMillis() / 1000.0));
+        this.waitNow = pause == null ? -1 : (int) Math.min(3600, Math.round(pause.toMillis() / 1000.0));
         boolean exists = current != null && !current.isBlank();
         before = exists ? current.strip() + "\n" : DropIn.SECTION + "\n";
         text.setText(before);
@@ -133,7 +130,7 @@ final class SettingsCard extends KuboCard {
         String shown = policy == null ? policyNow : policy;
         policies.pick(shown, false);
         String said = DropIn.valueOf(text.getText(), "RestartSec");
-        Duration wait = said == null ? null : ServiceCommands.parseDuration(said.matches("[0-9.]+") ? said + "s" : said);
+        Duration wait = said == null ? null : Lasting.parse(said.matches("[0-9.]+") ? said + "s" : said);
         int seconds = wait == null ? waitNow : (int) Math.round(wait.toMillis() / 1000.0);
         waits.pick(seconds, false);
         Parts.show(waitSection, !shown.equals("no"));

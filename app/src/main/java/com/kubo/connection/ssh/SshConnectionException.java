@@ -13,8 +13,20 @@ public final class SshConnectionException extends Exception {
         AUTH_FAILED
     }
 
+    /** What was met on the way to a server that was not reached. */
+    public enum Met {
+        /** Its name leads nowhere from this computer. */
+        NO_NAME,
+        /** A machine that takes no connection there. */
+        REFUSAL,
+        /** Somebody took the connection and ended it. */
+        BREAK,
+        SILENCE
+    }
+
     private final Reason reason;
     private final String host;
+    private final SshConnection.HostKey shown;
 
     public SshConnectionException(Reason reason, String message) {
         this(reason, message, null);
@@ -29,13 +41,41 @@ public final class SshConnectionException extends Exception {
      *             off port 22); empty for any other failure
      */
     public SshConnectionException(Reason reason, String message, Throwable cause, String host) {
+        this(reason, message, cause, host, null);
+    }
+
+    /** @param shown the key it showed instead of the one it is known by, or null */
+    public SshConnectionException(Reason reason, String message, Throwable cause, String host, SshConnection.HostKey shown) {
         super(message, cause);
         this.reason = reason;
         this.host = host == null ? "" : host;
+        this.shown = shown;
+    }
+
+    /** The key a server showed instead of the one it is known by, or null. */
+    public SshConnection.HostKey shown() {
+        return shown;
     }
 
     public Reason reason() {
         return reason;
+    }
+
+    /** What was met, for a server that was not reached. */
+    public Met met() {
+        for (Throwable cause = this; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.UnknownHostException) {
+                return Met.NO_NAME;
+            }
+            String said = String.valueOf(cause.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (cause instanceof java.net.ConnectException && said.contains("refused")) {
+                return Met.REFUSAL;
+            }
+            if (said.contains("connection reset") || said.contains("closed by") || said.contains("eof")) {
+                return Met.BREAK;
+            }
+        }
+        return Met.SILENCE;
     }
 
     /** The server whose key changed, for {@link SshConnection#forgetHostKey}; empty for any other failure. */

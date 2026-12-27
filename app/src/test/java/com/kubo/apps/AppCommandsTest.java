@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +48,13 @@ class AppCommandsTest {
     }
 
     @Test
+    void aVersionThatPm2DoesNotKnowIsNotOne() {
+        String said = "[{\"pid\":1,\"name\":\"web\",\"pm_id\":0,\"pm2_env\":{\"status\":\"online\",\"version\":\"%s\"}}]";
+        assertEquals("", AppCommands.parsePm2(said.formatted("N/A")).get(0).version());
+        assertEquals("1.8.2", AppCommands.parsePm2(said.formatted("1.8.2")).get(0).version());
+    }
+
+    @Test
     void notJsonIsNothingRatherThanAnError() {
         assertTrue(AppCommands.parsePm2("bash: pm2: command not found").isEmpty());
         assertTrue(AppCommands.parsePm2("").isEmpty());
@@ -60,7 +66,7 @@ class AppCommandsTest {
         Map<Integer, List<App.Listening>> sockets = AppCommands.parseSockets(
                 "LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:((\"node\",pid=900,fd=20))\n"
                         + "LISTEN 0 128 127.0.0.1:6379 0.0.0.0:* users:((\"redis\",pid=50,fd=6))");
-        List<App> apps = AppCommands.group(AppCommands.parsePm2(JLIST), sockets, Set.of("web"), true);
+        List<App> apps = AppCommands.group(AppCommands.parsePm2(JLIST), sockets, Map.of("web", 2));
         assertEquals(2, apps.size());
         App web = apps.get(0);
         assertEquals(2, web.processes().size());
@@ -88,6 +94,46 @@ class AppCommandsTest {
         assertTrue(programs.get(0).online());
         assertFalse(programs.get(1).online());
         assertTrue(programs.get(2).failed());
+    }
+
+    @Test
+    void theProcessesOfOneProgramAreOneApplication() {
+        List<App> apps = AppCommands.group(AppCommands.parseSupervisor(String.join("\n",
+                "worker:worker_00   RUNNING   pid 1234, uptime 0:04:05",
+                "worker:worker_01   FATAL     Exited too quickly (process log may have details)",
+                "worker:worker_10   RUNNING   pid 1240, uptime 0:04:05",
+                "site:mailer        RUNNING   pid 1300, uptime 0:04:05",
+                "site:queue         STOPPED   Not started"), Instant.now()), Map.of(), Map.of());
+        assertEquals(List.of("worker", "site:mailer", "site:queue"), apps.stream().map(App::name).toList());
+        App worker = apps.get(0);
+        assertEquals(List.of(0, 1, 10), worker.processes().stream().map(AppProcess::instance).toList());
+        assertEquals(App.State.PARTLY, worker.state());
+        assertEquals("supervisorctl restart 'worker:*'",
+                AppCommands.supervisor(AppCommands.SupervisorVerb.RESTART, worker.address()));
+        assertEquals("site:mailer", apps.get(1).address());
+        assertThrows(IllegalArgumentException.class,
+                () -> AppCommands.supervisor(AppCommands.SupervisorVerb.RESTART, "wor*ker"));
+    }
+
+    @Test
+    void theSavedListSaysHowManyProcessesComeBack() {
+        assertEquals(Map.of("web", 2, "old", 0, "worker", 1), AppCommands.saved("[{\"name\":\"web\",\"status\":\"online\"},"
+                + "{\"name\":\"web\",\"status\":\"online\"},{\"name\":\"old\",\"status\":\"stopped\"},"
+                + "{\"name\":\"worker\",\"status\":\"errored\"}]"));
+        assertTrue(AppCommands.saved("").isEmpty());
+    }
+
+    @Test
+    void whatIsSavedAndNotThereIsNamed() {
+        List<AppProcess> now = AppCommands.parsePm2(JLIST);
+        // Two processes of it are saved: it is named once. The one that is saved stopped would not run anyway.
+        assertEquals(List.of("api"), AppCommands.dropped(AppCommands.saved("[{\"name\":\"web\",\"status\":\"online\"},"
+                + "{\"name\":\"api\",\"status\":\"online\"},{\"name\":\"api\",\"status\":\"online\"},"
+                + "{\"name\":\"old\",\"status\":\"stopped\"}]"), now));
+        assertTrue(AppCommands.dropped(Map.of(), now).isEmpty());
+        // A program of supervisor that has the same name is another application.
+        List<AppProcess> other = AppCommands.parseSupervisor("api RUNNING pid 40, uptime 0:01:00\n", Instant.now());
+        assertEquals(List.of("api"), AppCommands.dropped(Map.of("api", 1), other));
     }
 
     @Test
@@ -124,10 +170,26 @@ class AppCommandsTest {
 
     @Test
     void aNewAppThatCannotWorkIsRefusedWithTheReason() {
-        assertNotNull(AppCommands.problem(new AppCommands.NewApp("/srv/app.py", false, "py", 4, 0, false)));
+        assertNotNull(AppCommands.problem(new AppCommands.NewApp("/srv/app.py", false, "py", 4, 4000, false)),
+                "they would fight for the port");
+        assertNotNull(AppCommands.problem(new AppCommands.NewApp("/srv/site", true, "site", 2, 0, false)));
+        assertNull(AppCommands.problem(new AppCommands.NewApp("/srv/app.py", false, "py", 4, 0, false)));
+        assertNull(AppCommands.problem(new AppCommands.NewApp("/srv/api/bin/www", false, "api", 4, 3000, false)));
         assertNotNull(AppCommands.problem(new AppCommands.NewApp("srv/app.js", false, "app", 1, 0, false)));
         assertNotNull(AppCommands.problem(new AppCommands.NewApp("/srv/app.js", false, "app", 1, 80, false)));
         assertNull(AppCommands.problem(new AppCommands.NewApp("/srv/app.py", false, "py", 1, 0, false)));
+    }
+
+    @Test
+    void whatNpmStartRunsStartsFromItsProjectWithItsVariables() {
+        assertEquals("cd '/srv/site' && NODE_ENV=production PORT=4000 pm2 start '/srv/site/dist/main.js' --name 'site' -i 4"
+                        + " && pm2 save",
+                AppCommands.pm2Start(new AppCommands.NewApp("/srv/site/dist/main.js", false, "site", 4, 4000, true, 0,
+                        "/srv/site", List.of("NODE_ENV=production"))));
+        assertThrows(IllegalArgumentException.class, () -> AppCommands.pm2Start(new AppCommands.NewApp("/srv/site/main.js",
+                false, "site", 2, 0, false, 0, "/srv/site", List.of("A=$(id)"))));
+        assertThrows(IllegalArgumentException.class, () -> AppCommands.pm2Start(new AppCommands.NewApp("/srv/site/main.js",
+                false, "site", 2, 0, false, 0, "/srv/a b", List.of())));
     }
 
     @Test
@@ -146,7 +208,8 @@ class AppCommandsTest {
         assertEquals("env \"PATH=$PATH\":'/home/nell/.nvm/versions/node/v20.11.0/bin' "
                         + "'/home/nell/.nvm/versions/node/v20.11.0/bin/pm2' startup systemd -u 'nell' --hp '/home/nell'",
                 AppCommands.pm2Boot(host, true));
-        assertTrue(AppCommands.pm2Boot(host, false).contains("/pm2' unstartup systemd -u 'nell'"));
+        assertEquals("systemctl disable 'pm2-nell'", AppCommands.pm2Boot(host, false),
+                "never unstartup, which stops the applications with the unit");
         com.kubo.model.apps.AppsReport.Host apart = new com.kubo.model.apps.AppsReport.Host("deploy", "/home/deploy",
                 "/home/deploy/.npm-global/bin/pm2", "/usr/bin/node");
         assertTrue(AppCommands.pm2Boot(apart, true)
@@ -159,14 +222,14 @@ class AppCommandsTest {
 
     @Test
     void aClusterWithoutAPortTakesTheOneTheDaemonHoldsForIt() {
-        String jlist = "[{\"pid\":2201,\"name\":\"Gemmie\",\"pm_id\":0,\"pm2_env\":{\"status\":\"online\","
+        String jlist = "[{\"pid\":2201,\"name\":\"Shop\",\"pm_id\":0,\"pm2_env\":{\"status\":\"online\","
                 + "\"exec_mode\":\"cluster_mode\",\"NODE_APP_INSTANCE\":0}},"
-                + "{\"pid\":2202,\"name\":\"Gemmie\",\"pm_id\":1,\"pm2_env\":{\"status\":\"online\","
+                + "{\"pid\":2202,\"name\":\"Shop\",\"pm_id\":1,\"pm2_env\":{\"status\":\"online\","
                 + "\"exec_mode\":\"cluster_mode\",\"NODE_APP_INSTANCE\":1}}]";
         String sockets = "LISTEN 0 511 *:3000 *:* users:((\"PM2 v5.4.2: God\",pid=900,fd=21))\n"
                 + "LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=700,fd=3))\n";
         List<App> apps = AppCommands.group(AppCommands.parsePm2(jlist), AppCommands.parseSockets(sockets),
-                Set.of(), true);
+                Map.of());
         assertEquals(1, apps.size());
         assertEquals(List.of(new App.Listening("*", 3000)), apps.get(0).ports());
         assertTrue(apps.get(0).exposed());
@@ -174,16 +237,16 @@ class AppCommandsTest {
         String two = jlist.substring(0, jlist.length() - 1) + ",{\"pid\":2301,\"name\":\"other\",\"pm_id\":2,"
                 + "\"pm2_env\":{\"status\":\"online\",\"exec_mode\":\"cluster_mode\",\"NODE_APP_INSTANCE\":0}}]";
         List<App> unsure = AppCommands.group(AppCommands.parsePm2(two), AppCommands.parseSockets(sockets),
-                Set.of(), true);
+                Map.of());
         assertTrue(unsure.get(0).ports().isEmpty());
         assertTrue(unsure.get(1).ports().isEmpty());
     }
 
     @Test
     void aMarkerGluedToJsonWithoutANewlineStillEndsTheSection() {
-        String output = "@@pm2\n[{\"pid\":1,\"name\":\"Gemmie\",\"pm_id\":0,\"pm2_env\":{\"status\":\"online\"}}]"
-                + "@@dump\n[\n  {\n    \"name\": \"Gemmie\"\n  }\n]@@boot\nenabled\n@@sockets\n";
-        assertEquals(Set.of("Gemmie"), AppCommands.savedNames(AppCommands.section(output, "dump")));
+        String output = "@@pm2\n[{\"pid\":1,\"name\":\"Shop\",\"pm_id\":0,\"pm2_env\":{\"status\":\"online\"}}]"
+                + "@@dump\n[\n  {\n    \"name\": \"Shop\"\n  }\n]@@boot\nenabled\n@@sockets\n";
+        assertEquals(Map.of("Shop", 1), AppCommands.saved(AppCommands.section(output, "dump")));
         assertEquals("enabled", AppCommands.section(output, "boot").strip());
         assertEquals(1, AppCommands.parsePm2(AppCommands.section(output, "pm2")).size());
         assertTrue(AppCommands.section(output, "pm2").strip().endsWith("]"));

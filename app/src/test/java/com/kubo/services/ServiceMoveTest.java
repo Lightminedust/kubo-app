@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceMoveTest {
 
     private static ServiceUnit unit(String active, String sub, BootState boot, String type) {
-        return new ServiceUnit("nginx.service", "", "loaded", active, sub, boot, type, null);
+        return new ServiceUnit("nginx.service", "", "loaded", active, sub, boot, type, null, ServiceUnit.Spared.NOTHING);
     }
 
     private static final ServiceUnit RUNNING = unit("active", "running", BootState.ENABLED, "simple");

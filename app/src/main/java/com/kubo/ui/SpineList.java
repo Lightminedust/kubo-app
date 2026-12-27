@@ -49,13 +49,14 @@ public final class SpineList extends Pane {
      * One row.
      *
      * @param detail what goes on the right, muted: a size, a state, a word of advice. Empty for nothing.
-     * @param opens  true for a row that leads somewhere, drawn as a square with a chevron, false for a dot
+     * @param opens  true for a row that leads somewhere: a folder is drawn before its name, with a chevron at the end
      * @param color  the row's own colour, or null for the list's accent
-     * @param radius the mark's half size, so a heavier thing can be drawn bigger; 0 for the usual size
      * @param weight where this row stands among its neighbours between 0 and 1, drawn as a hairline gauge beside
      *               its detail; negative for none
+     * @param ending where the end of the name written in the row's colour starts, such as a file's extension; the
+     *               name's length for none
      */
-    public record Row(String name, String detail, boolean opens, Color color, double radius, double weight) {
+    public record Row(String name, String detail, boolean opens, Color color, double weight, int ending) {
 
         public Row {
             name = name == null ? "" : name;
@@ -63,7 +64,7 @@ public final class SpineList extends Pane {
         }
 
         public Row(String name, String detail, boolean opens, Color color) {
-            this(name, detail, opens, color, 0, -1);
+            this(name, detail, opens, color, -1, Integer.MAX_VALUE);
         }
     }
 
@@ -510,6 +511,8 @@ public final class SpineList extends Pane {
         if (!ticking && busy()) {
             ticking = true;
             timer.start();
+        } else {
+            timer.changed();
         }
     }
 
@@ -714,30 +717,13 @@ public final class SpineList extends Pane {
             gc.fillRect(SPINE + 6, y + 2, width - SPINE - 10, ROW - 4);
         }
 
-        // The branch from the spine, then the mark: a square for a row that leads somewhere, filled once picked;
-        // a dot for one that does not, ringed once picked.
+        // The branch from the spine: up to a folder for a row that leads somewhere, up to the name itself otherwise.
         gc.setGlobalAlpha(0.35 * reveal);
         gc.setStroke(color);
-        gc.strokeLine(SPINE, line, SPINE + 14 + offset, line);
-        double markX = SPINE + 20 + offset;
-        gc.setGlobalAlpha(reveal);
+        gc.strokeLine(SPINE, line, SPINE + (row.opens() ? 9 : 27) + offset, line);
         if (row.opens()) {
-            double side = row.radius() > 0 ? Math.max(5, Math.round(row.radius() * 2)) : 8;
-            double left = Math.floor(markX - side / 2) + 0.5;
-            double top = Math.floor(center - side / 2) + 0.5;
-            gc.setFill(picked ? color : BACKGROUND);
-            gc.fillRect(left - 0.5, top - 0.5, side + 1, side + 1);
-            gc.setStroke(color);
-            gc.strokeRect(left, top, side, side);
-        } else {
-            double radius = row.radius() > 0 ? row.radius() : 2.4;
-            gc.setFill(color);
-            gc.fillOval(markX - radius, center - radius, radius * 2, radius * 2);
-            if (picked) {
-                double ring = radius + 2.5;
-                gc.setStroke(color);
-                gc.strokeOval(markX - ring, center - ring, ring * 2, ring * 2);
-            }
+            FolderSign.draw(gc, SPINE + 9 + offset, center, 1, color, BACKGROUND,
+                    picked ? FolderSign.State.OPEN : FolderSign.State.CLOSED, reveal);
         }
 
         double right = width - 16;
@@ -771,8 +757,14 @@ public final class SpineList extends Pane {
             gc.setFill(SELECTION);
             gc.fillRect(nameX - 4, center - 9, measure(name, font) + 8, 18);
         }
-        text(gc, name, nameX, center, picked ? SELECTED_TEXT : row.opens() ? TEXT : SOFT, font, TextAlignment.LEFT,
+        int ending = picked || row.ending() >= name.length() || !name.equals(row.name()) ? name.length() : row.ending();
+        String stem = name.substring(0, Math.max(0, ending));
+        text(gc, stem, nameX, center, picked ? SELECTED_TEXT : row.opens() ? TEXT : SOFT, font, TextAlignment.LEFT,
                 reveal);
+        if (ending < name.length()) {
+            text(gc, name.substring(ending), nameX + measure(stem, font), center, color, font, TextAlignment.LEFT,
+                    reveal);
+        }
     }
 
     /** A name cut at its end with an ellipsis to the room it has. */

@@ -1,5 +1,7 @@
 package com.kubo.update;
 
+import static com.kubo.i18n.Words.t;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.FilterInputStream;
@@ -33,14 +35,14 @@ public final class ReleaseClient {
     public Optional<Release> latest() throws IOException {
         try (InputStream input = transport.open(LATEST)) {
             byte[] bytes = input.readNBytes(2 * 1024 * 1024 + 1);
-            if (bytes.length > 2 * 1024 * 1024) throw new IOException("The release response is too large");
+            if (bytes.length > 2 * 1024 * 1024) throw new IOException(t("The release response is too large"));
             return parse(bytes);
         }
     }
 
     public static Optional<Release> parse(byte[] bytes) throws IOException {
         JsonNode root = new ObjectMapper().readTree(bytes);
-        if (root == null || !root.isObject()) throw new IOException("Invalid GitHub release response");
+        if (root == null || !root.isObject()) throw new IOException(t("Invalid GitHub release response"));
         if (root.path("draft").asBoolean(true) || root.path("prerelease").asBoolean(true)) return Optional.empty();
         String tag = root.path("tag_name").asText();
         var version = Version.parse(tag);
@@ -72,7 +74,7 @@ public final class ReleaseClient {
                 while ((read = input.read(buffer)) != -1) {
                     interrupted();
                     count += read;
-                    if (count > asset.size() || count > MAX_DOWNLOAD) throw new IOException("Download size does not match the release");
+                    if (count > asset.size() || count > MAX_DOWNLOAD) throw new IOException(t("Download size does not match the release"));
                     digest.update(buffer, 0, read);
                     output.write(buffer, 0, read);
                     if (System.nanoTime() - lastReport > 100_000_000L) {
@@ -82,7 +84,7 @@ public final class ReleaseClient {
                 }
             }
             if (count != asset.size() || !HexFormat.of().formatHex(digest.digest()).equals(asset.sha256()))
-                throw new IOException("The downloaded file failed its SHA-256 verification. Nothing was installed.");
+                throw new IOException(t("The downloaded file failed its SHA-256 verification. Nothing was installed."));
             Files.move(temporary, destination);
             progress.accept(1);
             return destination;
@@ -90,18 +92,18 @@ public final class ReleaseClient {
     }
 
     public static void verify(Path file, Release.Asset asset) throws IOException {
-        if (Files.size(file) != asset.size()) throw new IOException("The downloaded package has changed");
+        if (Files.size(file) != asset.size()) throw new IOException(t("The downloaded package has changed"));
         MessageDigest digest = sha256();
         try (var input = Files.newInputStream(file)) {
             byte[] buffer = new byte[64 * 1024];
             int read;
             while ((read = input.read(buffer)) != -1) { interrupted(); digest.update(buffer, 0, read); }
         }
-        if (!HexFormat.of().formatHex(digest.digest()).equals(asset.sha256())) throw new IOException("Package checksum mismatch");
+        if (!HexFormat.of().formatHex(digest.digest()).equals(asset.sha256())) throw new IOException(t("Package checksum mismatch"));
     }
 
     static void interrupted() throws InterruptedIOException {
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Update cancelled");
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException(t("Update cancelled"));
     }
 
     private static MessageDigest sha256() {
@@ -119,14 +121,15 @@ public final class ReleaseClient {
         long deadline = System.nanoTime() + (address.equals(LATEST) ? 30_000_000_000L : 600_000_000_000L);
         for (int redirects = 0; redirects < 6; redirects++) {
             interrupted();
-            if (System.nanoTime() > deadline) throw new IOException("Update request timed out");
-            if (!allowed(uri)) throw new IOException("Untrusted update download address");
+            if (System.nanoTime() > deadline) throw new IOException(t("Update request timed out"));
+            if (!allowed(uri)) throw new IOException(t("Untrusted update download address"));
             HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
             connection.setConnectTimeout(10_000);
             connection.setReadTimeout(20_000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent", "Kubo-Updater");
-            connection.setRequestProperty("Accept", uri.getHost().equals("api.github.com") ? "application/vnd.github+json" : "application/octet-stream");
+            connection.setRequestProperty("Accept", uri.getHost().equals("api.github.com") ? "application/vnd.github+json"
+                    : "application/octet-stream");
             try {
                 int status = connection.getResponseCode();
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
@@ -137,17 +140,17 @@ public final class ReleaseClient {
                     continue;
                 }
                 if (status != 200) throw new IOException(status == 403 || status == 429
-                        ? "GitHub is limiting requests. Try again later." : "GitHub returned HTTP " + status);
+                        ? t("GitHub is limiting requests. Try again later.") : t("GitHub returned HTTP {0}", status));
                 return new FilterInputStream(connection.getInputStream()) {
                     @Override public int read(byte[] bytes, int offset, int length) throws IOException {
                         interrupted();
-                        if (System.nanoTime() > deadline) throw new IOException("Update request timed out");
+                        if (System.nanoTime() > deadline) throw new IOException(t("Update request timed out"));
                         return super.read(bytes, offset, length);
                     }
                     @Override public void close() throws IOException { try { super.close(); } finally { connection.disconnect(); } }
                 };
             } catch (IOException | RuntimeException failure) { connection.disconnect(); throw failure; }
         }
-        throw new IOException("Too many download redirects");
+        throw new IOException(t("Too many download redirects"));
     }
 }

@@ -48,6 +48,20 @@ class KnownHostsForgetTest {
     }
 
     @Test
+    void theKeysAServerIsTrustedByAreReadByItsAddress() throws Exception {
+        String its = line("[198.51.100.7]:2222");
+        Path knownHosts = Files.writeString(temp.resolve("known_hosts"), its + "\n" + line("203.0.113.42") + "\n");
+
+        java.util.List<SshConnection.HostKey> known = HostKeys.known(knownHosts, "198.51.100.7", 2222);
+        assertEquals(1, known.size());
+        assertEquals("ssh-rsa", known.get(0).algorithm());
+        byte[] print = java.security.MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(its.split(" ")[2]));
+        assertEquals("SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(print), known.get(0).fingerprint());
+        assertEquals(java.util.List.of(), HostKeys.known(knownHosts, "198.51.100.7", 22), "port 22 is another entry");
+        assertEquals(java.util.List.of(), HostKeys.known(temp.resolve("none"), "203.0.113.42", 22));
+    }
+
+    @Test
     void nothingToForgetChangesNothing() throws IOException {
         Path knownHosts = temp.resolve("known_hosts");
 

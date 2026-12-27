@@ -1,5 +1,7 @@
 package com.kubo.ui.network;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.model.server.ListeningPort.Protocol;
 import com.kubo.network.GuardCommands;
 import com.kubo.ui.Glyph;
@@ -68,18 +70,21 @@ final class PortCard extends KuboCard {
     /**
      * @param open    true to start on opening, false on blocking
      * @param service what listens on the port, for the drawing, or empty
+     * @param behind  true on a server behind a router: everyone is then everyone of the local network
      */
-    PortCard(boolean open, int port, Protocol protocol, int sshPort, String service, String currentHost, Hands hands,
-             Runnable onClose) {
+    PortCard(boolean open, int port, Protocol protocol, int sshPort, String service, String currentHost,
+             boolean behind, Hands hands, Runnable onClose) {
         super(Glyph.Kind.SHIELD, SAPPHIRE, "a port at the firewall", "", onClose);
         this.sshPort = sshPort;
         this.service = service == null ? "" : service;
         this.hands = hands;
+        diagram.everyone = behind ? t("the local network") : t("the internet");
 
         pin(diagram);
 
         modeChoice = new Choice<>(List.of(
-                new Option<>(Mode.OPEN, Glyph.Kind.GLOBE, "everyone", "the whole internet", AMBER),
+                new Option<>(Mode.OPEN, Glyph.Kind.GLOBE, "everyone", behind ? t("the whole local network")
+                        : t("the whole internet"), AMBER),
                 new Option<>(Mode.TRUSTED, Glyph.Kind.SHIELD_CHECK, "trusted only", "the addresses you name", SAPPHIRE),
                 new Option<>(Mode.BLOCK, Glyph.Kind.CROSS, "block", "turned away", RED)),
                 open ? Mode.OPEN : Mode.BLOCK, mode -> refresh());
@@ -372,6 +377,7 @@ final class PortCard extends KuboCard {
         private String service = "";
         private List<String> sources = List.of();
         private int hours;
+        private String everyone = "";
 
         Diagram() {
             super(150);
@@ -403,7 +409,7 @@ final class PortCard extends KuboCard {
             boolean listed = mode != Mode.OPEN && !sources.isEmpty();
             double worldY = listed ? 34 : mid;
             source(gc, Glyph.Kind.GLOBE, 18, worldY, world, mode == Mode.BLOCK && !sources.isEmpty()
-                    ? "everyone else" : "the internet");
+                    ? t("everyone else") : everyone);
             boolean worldPasses = mode == Mode.OPEN;
             path(gc, 140, worldY, wallX, worldY, world, worldPasses, t, 0);
             if (!worldPasses) {

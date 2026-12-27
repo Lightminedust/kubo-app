@@ -1,5 +1,7 @@
 package com.kubo.model.users;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -43,20 +45,20 @@ public record Sharing(String path, String group, boolean write, boolean inherit)
     /** Why this folder may not be given to a group, or null. */
     public static String refusal(String path) {
         if (path == null || path.isBlank()) {
-            return "a folder";
+            return t("a folder");
         }
         String text = path.strip();
         if (!PATH.matcher(text).matches() || text.contains("//") || text.contains("/./") || text.contains("/../")
                 || text.endsWith("/.") || text.endsWith("/..")) {
-            return "a plain full path";
+            return t("a plain full path");
         }
         String clean = text.length() > 1 && text.endsWith("/") ? text.substring(0, text.length() - 1) : text;
         if (SHARED_ROOTS.contains(clean)) {
-            return "a folder inside " + clean;
+            return t("a folder inside {0}", clean);
         }
         for (String system : SYSTEM) {
             if (clean.equals(system) || clean.startsWith(system + "/")) {
-                return "the system's own folder";
+                return t("the system's own folder");
             }
         }
         return null;

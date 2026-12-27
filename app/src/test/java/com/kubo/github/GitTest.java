@@ -45,6 +45,70 @@ class GitTest {
     }
 
     @Test
+    void aCommitTakesOnlyTheFilesThatWereChosen() {
+        String some = GitCommands.commit("/srv/app", List.of(new Git.Change("src/a b.js", Git.Kind.MODIFIED, false),
+                new Git.Change("new $(x).txt", Git.Kind.UNTRACKED, false), new Git.Change("after.md", Git.Kind.RENAMED, true, "before.md")));
+        assertTrue(some.contains("add --intent-to-add -- 'new $(x).txt' 2>&1 && "), some);
+        assertTrue(some.endsWith("commit --only -F - -- 'src/a b.js' 'new $(x).txt' 'after.md' 'before.md' 2>&1"), some);
+        assertTrue(some.contains("GIT_LITERAL_PATHSPECS=1"), "a file named *.js is that file");
+        String all = GitCommands.commit("/srv/app", (List<Git.Change>) null);
+        assertTrue(all.contains("add -A 2>&1 && ") && all.endsWith("commit -F - 2>&1"), all);
+        assertThrows(IllegalArgumentException.class, () -> GitCommands.commit("/srv/app", List.of()));
+        for (String bad : List.of("/etc/passwd", "../x", "a/../../x", "")) {
+            assertThrows(IllegalArgumentException.class, () -> GitCommands.commit("/srv/app",
+                    List.of(new Git.Change(bad, Git.Kind.MODIFIED, false))), bad);
+        }
+        List<Git.Change> many = new ArrayList<>();
+        for (int i = 0; i < 3_000; i++) {
+            many.add(new Git.Change("node_modules/some-package/lib/file-" + i + ".js", Git.Kind.UNTRACKED, false));
+        }
+        assertThrows(IllegalArgumentException.class, () -> GitCommands.commit("/srv/app", many));
+    }
+
+    @Test
+    void aPushNamesItsBranchAndIsNeverForced() {
+        String push = GitCommands.push("/srv/app", "feature/x");
+        assertTrue(push.contains("push --set-upstream origin 'refs/heads/feature/x:refs/heads/feature/x'"), push);
+        assertFalse(push.contains("--force") || push.contains(" -f ") || push.contains("'+"), push);
+        assertThrows(IllegalArgumentException.class, () -> GitCommands.push("/srv/app", "--mirror"));
+        assertThrows(IllegalArgumentException.class, () -> GitCommands.newBranch("/srv/app", "-f"));
+        assertTrue(GitCommands.uncommit("/srv/app").contains("reset --soft HEAD~1"), "the files stay as they are");
+    }
+
+    @Test
+    void joiningBothSidesRewritesNothingAndLeavesNoMergeHalfDone() {
+        String join = GitCommands.join("/srv/app", true);
+        assertTrue(join.contains("pull --no-rebase --ff --no-edit"), join);
+        assertTrue(join.indexOf("MERGE_HEAD") < join.indexOf("pull "), "a merge somebody else began is not touched");
+        assertTrue(join.indexOf("diff --quiet HEAD") < join.indexOf("pull "), join);
+        assertTrue(join.contains("merge --abort"), join);
+        assertFalse(join.contains("user.name"), join);
+        assertTrue(GitCommands.join("/srv/app", false).contains("-c user.name="));
+    }
+
+    @Test
+    void whoCommitsIsWrittenInTheRepositoryOnly() {
+        String author = GitCommands.author("/srv/app", "Nadia O'Hara", "nadia@example.com");
+        assertTrue(author.contains("config user.name 'Nadia O'\\''Hara'") && author.contains("config user.email 'nadia@example.com'"), author);
+        assertFalse(author.contains("--global"));
+        for (String bad : List.of("", "nadia", "a b@c", "a@b\nc", "<a@b>")) {
+            assertThrows(IllegalArgumentException.class, () -> GitCommands.author("/srv/app", "Nadia", bad), bad);
+        }
+        assertThrows(IllegalArgumentException.class, () -> GitCommands.author("/srv/app", " ", "a@b.c"));
+        assertTrue(GitCommands.useAccount("/srv/app", "acme/api").contains("set-url origin 'https://github.com/acme/api.git'"));
+        assertThrows(IllegalArgumentException.class, () -> GitCommands.useAccount("/srv/app", "acme/api;x"));
+    }
+
+    @Test
+    void theAuthorAndAMergeAreRead() {
+        Git.Repository repo = Git.parseRepository("/srv/x",
+                "@@status\n# branch.head main\n@@name\nNadia\n@@email\nnadia@example.com\n@@merging\nyes\n@@end");
+        assertEquals(new Git.Author("Nadia", "nadia@example.com", true), repo.author());
+        assertTrue(repo.author().known());
+        assertFalse(Git.parseRepository("/srv/x", "@@status\n# branch.head main\n@@name\n@@email\n@@merging\n@@end").author().known());
+    }
+
+    @Test
     void cloneUsesFixedUrlsAndPinsGitHubsHostKey() {
         String open = GitCommands.cloneInto("acme/api", "/srv/api", "", false);
         assertTrue(open.contains("-- 'https://github.com/acme/api.git' '/srv/api'"));
@@ -162,7 +226,7 @@ class GitTest {
         assertEquals(5, repo.changes().size());
         assertEquals(new Git.Change("src/server.js", Git.Kind.MODIFIED, false), repo.changes().get(0));
         assertEquals(new Git.Change("src/new file.js", Git.Kind.ADDED, true), repo.changes().get(1));
-        assertEquals(new Git.Change("docs/after.md", Git.Kind.RENAMED, true), repo.changes().get(2));
+        assertEquals(new Git.Change("docs/after.md", Git.Kind.RENAMED, true, "docs/before.md"), repo.changes().get(2));
         assertEquals(Git.Kind.CONFLICT, repo.changes().get(3).kind());
         assertEquals("odd\tname.txt", repo.changes().get(4).file());
         assertEquals(1, repo.conflicts());

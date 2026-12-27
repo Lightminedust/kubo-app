@@ -2,10 +2,13 @@ package com.kubo.ui.docker;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.command.CommandEntry;
 import com.kubo.i18n.Words;
+import com.kubo.model.docker.Box;
 import com.kubo.model.docker.ContainerInside;
 import com.kubo.model.docker.ContainerState;
 import com.kubo.model.docker.DockerContainer;
+import com.kubo.model.docker.DockerImage;
 import com.kubo.model.docker.Health;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
@@ -26,6 +29,19 @@ final class DockerWords {
     private DockerWords() {
     }
 
+    /** Why Docker refused, in its own words. */
+    static String problem(CommandEntry entry) {
+        String error = entry.error().strip();
+        if (!error.isEmpty()) {
+            return Parts.lower(error.lines().findFirst().orElse(""));
+        }
+        return entry.ran() ? t("code {0}", entry.exitCode()) : t("could not run");
+    }
+
+    static String containers(int count) {
+        return count == 1 ? t("1 container") : t("{0} containers", count);
+    }
+
     static String state(ContainerState state) {
         return switch (state) {
             case RUNNING -> Words.context("container", "running");
@@ -41,8 +57,8 @@ final class DockerWords {
 
     static String health(Health health) {
         return switch (health) {
-            case HEALTHY -> t("healthy");
-            case UNHEALTHY -> t("unhealthy");
+            case HEALTHY -> Words.context("container", "healthy");
+            case UNHEALTHY -> t("no longer answers");
             case STARTING -> t("starting");
             case NONE -> "";
         };
@@ -101,6 +117,16 @@ final class DockerWords {
         };
     }
 
+    /** The version of an image, then its other names: only their version when the name before it is the same. */
+    static String tags(DockerImage image) {
+        StringBuilder all = new StringBuilder(image.tag());
+        for (String other : image.others()) {
+            String name = Box.bare(other);
+            all.append(", ").append(name.equals(image.repository()) ? "" : BoxWords.program(name) + " ").append(Box.tag(other));
+        }
+        return all.toString();
+    }
+
     /** "7 months ago" as Docker writes it, said in the language chosen. */
     static String age(String written) {
         Matcher match = AGE.matcher(written);
@@ -146,10 +172,5 @@ final class DockerWords {
             case 143 -> t("told to stop");
             default -> t("ended on code {0}", inside.exitCode());
         };
-    }
-
-    /** True for an end nobody has to look at. */
-    static boolean calmEnding(ContainerInside inside) {
-        return !inside.oomKilled() && inside.error().isEmpty() && (inside.exitCode() == 0 || inside.exitCode() == 143);
     }
 }

@@ -116,5 +116,6 @@ class WebServerTest {
         }
         assertFalse(command.contains("sudo"), "this one runs before anybody has been asked for a password");
         assertTrue(command.contains("grep -xE"), "a whole-line match, so nginx never matches nginx-extras");
+        assertTrue(command.contains("/proc/$I/cgroup"), "an nginx in a container is not the machine's own");
     }
 }

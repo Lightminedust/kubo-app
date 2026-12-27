@@ -2,6 +2,16 @@ package com.kubo.model.tasks;
 
 import java.time.Instant;
 
-/** A cron run the log saw: who it ran as, the command as cron logged it, and when. */
-public record CronRun(String user, String command, Instant at) {
+/**
+ * One run cron logged.
+ *
+ * @param command as cron logs it: without what a {@code %} gives it to read, nor the {@code \} before one
+ * @param end     when it ended, null when the log does not tell which end is its own
+ * @param pid     the process it started as, 0 when that is not known
+ */
+public record CronRun(String user, String command, Instant at, Instant end, int pid) {
+
+    public CronRun(String user, String command, Instant at) {
+        this(user, command, at, null, 0);
+    }
 }

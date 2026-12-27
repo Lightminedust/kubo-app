@@ -11,6 +11,9 @@ Kubo is a desktop app for Windows, macOS and Linux. It connects to a Linux serve
 ## connect
 With the SSH access you already have: a password or a key (OpenSSH, PEM, PuTTY). The server's host key is checked the first time, and refused if it ever changes.
 
+## when the line breaks
+Kubo opens it again by itself, and the windows stay where they are. A command that changes something is sent once, never twice: if its answer is lost, Kubo says so. A file on its way starts again once the line is back. After a restart of the server, the server page checks again by itself.
+
 ## read
 Ordinary commands: `ss`, `ufw`, `nginx -T`, `docker inspect`, `systemctl`, `getent`. No agent, no package, no open port.
 
@@ -50,9 +53,9 @@ Some commands make **the server** reach out, because you asked: `apt` downloads 
 - Read the source: [github.com/Lightminedust/kubo-app](https://github.com/Lightminedust/kubo-app).
 - Check a release: the jar built from the tag is the same file, byte for byte, and every package has its SHA-256.
 
-$ git checkout v1.7.0
-$ ./gradlew jar -PappVersion=1.7.0
-$ sha256sum app/build/libs/app-1.7.0.jar
+$ git checkout v2.0.0
+$ ./gradlew jar -PappVersion=2.0.0
+$ sha256sum app/build/libs/app-2.0.0.jar
 
 === your data
 # What it keeps, and how it is sealed
@@ -83,7 +86,9 @@ The session logs are sealed with a key that is never written anywhere. Each time
 [warn] a server installed again draws a new machine id, and the history kept before no longer opens
 
 ## passwords
-A password, a passphrase or a sudo password is held in memory and wiped as soon as it is used. It is written to disk only if you tick **remember**, and then only on Windows, encrypted with DPAPI. A sudo password is never written to disk.
+The passphrase of a key is wiped as soon as the key has been read. The key, or your password, stays in memory while you are connected, so that Kubo can open the line again when it breaks. A sudo password stays while root is on.
+
+A password or a passphrase is written to disk only if you tick **remember**, and then only on Windows, encrypted with DPAPI. A sudo password is never written to disk.
 
 ## the log
 [ok] every command Kubo sends, including the ones it sends by itself to refresh a screen
@@ -112,21 +117,25 @@ Root is yours to give. The **root** button asks for your sudo password once for 
 ## everything is read first
 Every screen reads before it acts. Packages are simulated before they are installed, and the card shows what would really change, including what it would take away with it.
 
-=== health
-# health
+=== the server
+# The server, and what is wrong with it
 @ the first screen after connecting
 
-One sentence for the state of the server, then one line per check: what it measured, what it found, and the button that fixes it, or the screen that does.
+What needs you is on the left, the worst first, each line with what was measured and what fixes it. On the right, the processor, the memory, the disk and the network, then the programs in cabinets by what they are for: web, apps, data, mail, containers, monitoring. Each one has its port, its processor and its memory.
 
-![The health board: each check with what it measured and its fix](health-check.png)
+![The server: what needs you, the machine, the programs by use](server-overview.png)
 
 ## what it flags
 [alert] failed services, with the journal lines that say why
-[warn] services that will not come back after a reboot, pm2 apps not saved
 [alert] security updates waiting
+[alert] a database open to the internet
+[warn] services that will not come back after a reboot, pm2 apps not saved
 [warn] a reboot the kernel or a core library needs
 [warn] a disk above 85 %, in red from 95 %
 [warn] scheduled tasks that did not run
+
+## since the last visit
+Who signed in, what was installed, what fell: Kubo compares with what it read the last time you came.
 
 ## what it reads
 $ df
@@ -138,9 +147,14 @@ $ apt list --upgradable
 === the network
 # What the internet really reaches
 
-A port that listens is not a port that can be reached. The port map matches every listening socket with the firewall rules and with what Docker publishes, then sorts each one: exposed, open, trusted, shielded, local.
+A port that listens is not a port that can be reached. The port map matches every listening socket with the firewall rules and with what Docker publishes, then sorts each one: exposed, open, trusted, shielded, local. It also shows which program calls which, and what they call outside the server.
 
-![The port map: the internet on the left, the server on the right, the firewall between](network-port-map.png)
+![The port map: the internet above, the server below, the firewall between](network-port-map.png)
+
+## one port
+Click a port to get its own map: where it can be reached from, which rule lets it in, who calls it, what it calls, and how much they are exchanging right now. For that Kubo reads the counters Linux already keeps, inside containers too. A visitor who has already left cannot be seen there.
+
+![One port: the way in, who calls it, what it calls](network-port.png)
 
 ## what it flags
 [alert] a database on a public address: MongoDB, PostgreSQL, MySQL, Redis, Elasticsearch
@@ -149,9 +163,9 @@ A port that listens is not a port that can be reached. The port map matches ever
 [warn] a port Docker publishes past the firewall
 
 ## connections
-Who is connected right now, on which port, to which program, and what the server itself calls. Each address carries its country and its owner, and can be banned from the same line.
+Who is connected right now, on which port, to which program. Which programs talk to each other, and what they call outside. Each address carries its country and its owner, and can be banned from the same line.
 
-![Connections grouped by where they come from](network-connections.png)
+![Who comes in, which programs talk to each other, what goes out](network-connections.png)
 
 ## the firewall
 Every rule faces the program that listens behind it, for UFW, firewalld, nftables and iptables. Open, close, or limit a port to one address. Kubo stops a change that would cut your own SSH session. A firewall that is off, or unreadable without root, is said as such and never counted as protection.
@@ -161,10 +175,9 @@ Every rule faces the program that listens behind it, for UFW, firewalld, nftable
 ## blocked addresses
 Every address fail2ban and the firewall shut out: how many times, since when, for how long, who owns it. The ones that keep coming back come first.
 
-![Every address the server shut out](blocked-addresses.png)
-
 ## what it reads
 $ ss -tulpn
+$ ss -tin
 $ ufw status numbered
 $ nft list ruleset
 $ fail2ban-client status
@@ -190,33 +203,230 @@ $ openssl x509
 === access and root
 # Who can sign in, and how they become root
 
-Each account with its ways in, SSH keys and password, and its ways to root: sudo, but also the `docker`, `lxd` and `disk` groups, which give root without asking sudo. Fourteen days of sign-ins and failed attempts sit beside them.
+One map from the internet to root: the tries refused at the SSH door, then the accounts, sorted by what they can do: everything as root, some commands as root, their own folder. Each one has its keys, its sign-ins over fourteen days, and its way to root: sudo, but also the `docker`, `lxd` and `disk` groups, which give root without asking sudo.
 
-![Each account drawn with its ways in and its ways to root](ssh-access-map.png)
+![The map of accounts, from the internet to root](ssh-access-map.png)
+
+## one person
+Click an account to see its route: the keys it comes in with, its groups, what it asked root for, what runs under its name. Everything is changed on its own line.
+
+![One account: its keys, its rights, what it asked of root](users-person.png)
+
+## invite someone
+With a public key or a GitHub name. The key can open everything, only the files, only one command or only one port, from one address, and until a date.
 
 ## what it flags
 [alert] root reached with a password alone
-[warn] root through a group, without sudo
 [alert] an account without a password, read as root
+[warn] root through a group, without sudo
 [warn] SSH accepting passwords, and the accounts that have nothing else
-
-## sudo rules
-The rules of `/etc/sudoers` and `sudoers.d`, account by account, changed without writing the syntax by hand. A rule like `sudo vim /etc/nginx/nginx.conf` looks narrow, but vim opens a shell: the account is root. Kubo knows about seventy programs that do this.
-
-![A sudo rule that opens a root shell, flagged on the rule itself](sudo-root-shell.png)
+[warn] a sudo rule that opens a root shell: `sudo vim /etc/nginx/nginx.conf` looks narrow, but vim opens a shell. Kubo knows about seventy programs that do this
 
 $ getent passwd
 $ sshd -T
 $ last
 $ visudo -c
 
+=== keys and tokens
+# Every key and token of the server
+
+SSH keys, GitHub tokens, `.env` files, certificates, wherever they are on the server. Each secret is one line, read from left to right: who holds it, who can read it, what protects it, what it opens.
+
+![Each secret: who holds it, who can read it, what it opens](keys-map.png)
+
+## what it flags, with its cure
+[alert] a key or a token everyone can read: kept to its owner in one click, with a way back
+[alert] a token written in the address of a repository: moved out of it
+[warn] a private key without a passphrase: a copy of the file is enough to use it
+[warn] a certificate that expires soon
+
+Kubo reads who may open a file and what kind of secret it holds. A token never leaves the memory of the server, and never appears on the screen.
+
+## try, make
+Try a key where it is meant to open. Make a new one for a server or for GitHub, with a passphrase or without.
+
+=== docker
+# docker
+
+Every container on one map, read from left to right: what comes from the internet, the firewall, the port, the container, the containers it calls, and the volume it writes to. A port Docker opens past the firewall is drawn past it.
+
+![The map: each project, its containers and their volumes](docker-map.png)
+
+## what it flags
+[alert] a container that restarts without end, stopped, or no longer answering
+[warn] a port open to the whole internet that nothing protects
+[warn] a log with no limit, or data in a volume with no name
+
+What is broken comes first, with its reason and what fixes it. Newer versions of the images are listed, and so is the disk Docker could give back.
+
+## change a project
+Open a project: its ports, its variables and its `.env`, its networks, volumes, limits and logs are changed on the drawing. Add a container from a list: a database, a cache, a storage. Before anything is applied, Kubo shows the lines that change and which containers restart.
+
+## in the editor
+`compose.yml`, `Dockerfile`, `daemon.json` and Kubernetes files open on a drawing of what they describe. Their text is one click away, and a mistake is shown on its line.
+
+$ docker ps
+$ docker inspect
+$ docker logs
+
+=== databases
+# Every database, and who asks it
+
+PostgreSQL, MySQL, MariaDB, MongoDB and Redis, installed on the server, in a container, or hosted elsewhere. One map says which program asks which database, through which port, where the data is kept, and whether the internet can come in.
+
+![The map: the programs, the databases they ask, the volumes that keep the data](databases-map.png)
+
+## sql
+The tables and the links between them are drawn, the most linked in the middle. Read and edit the rows, write a query with the names of your own schema proposed, see its plan. A change is shown in a transaction before you keep it or undo it. Import and export.
+
+![The tables of a database, and what links them](databases-links.png)
+
+## mongodb
+The collections and what links them, documents as sheets or as a table, a search in plain words with what it costs, pipelines stage by stage, indexes, copies. A `mongodb+srv` address opens too.
+
+## redis
+The keys by family, what fills the memory, what ends and when, the commands asked every second, the slow ones. Kubo never sends `KEYS *`.
+
+![Redis: what fills the memory, and what is asked](databases-redis.png)
+
+## a new database
+Choose the engine, the version, the port, who may enter, the memory. The `compose.yaml`, the `.env` and the first SQL file are written as you choose, and can be read before anything starts. A dump can be poured in at once. If it does not start, nothing is left behind.
+
+![A new database: the form, the drawing and the files say the same thing](databases-new.png)
+
+=== github
+# github
+
+The Git repositories of the server, each on its line to GitHub, with the commits that wait on one side or the other. What needs you comes first.
+
+![The map: what each repository has to commit, push or pull](github-map.png)
+
+## sign the server in
+When the server has no GitHub account, ask for a code and type it on github.com. `gh` keeps the token on the server. Kubo never reads it.
+
+## commit, push, pull
+Tick the files, read what changed, write a message, push. When both sides have moved, Kubo joins them. If the same lines changed on both sides, it names the files and puts everything back as it was. Nothing is ever pushed by force.
+
+## inside a clone
+In Files, what changed says so in the tree, and a line under it has the button to commit, push or pull. In the editor, the "git" button lists what changed since the last commit, puts one place back, names who wrote a line, and takes an older version back.
+
+$ git status
+$ git pull --ff-only
+$ gh auth login --web
+
+=== services
+# Running now, and started at boot
+
+These are two different things. A service can work today and be gone after the next reboot. Kubo reads both and puts first the services that need you: failed, falling again and again, stopped although enabled, lost at reboot.
+
+![Services: what needs you first, with why](services.png)
+
+Each fault comes with its reason and what fixes it: a port another program holds, a script that may not be run or was written on Windows, a missing program, folder or account, a line refused in a configuration file. When the journal does not say why, Kubo shows its last words.
+
+Kubo also tells when a program, its code or its settings changed on the disk since it started, and whether a reload is enough.
+
+Start, stop, enable, set a memory or processor limit, read the journal, change its settings, turn a script into a service, see how the server started. Kubo refuses to stop SSH or the network.
+
+$ systemctl list-units
+$ systemd-analyze blame
+$ journalctl -u
+
+=== apps and tasks
+# What runs, and what runs at its hour
+
+## apps
+pm2 and supervisor. Who reaches each app, through which site and which port, what it calls, how long it has been running, and why it fell. Its logs are under it. Change the number of processes, give it a memory limit, start a new app and choose its cores.
+
+![An app: who reaches it, what it calls, its life, its logs](apps.png)
+
+## tasks
+Cron jobs and systemd timers on one agenda, what failed or never starts first. Each task says what it saves, sends or deletes, and what its last runs wrote. The hours are picked on a drawing. "Run now" does it with the same account and the same settings as cron.
+
+![The tasks of the day, one running, and its last runs](tasks.png)
+
+## what it flags
+[alert] a task cron never starts, for example a file of `cron.d` with a dot in its name
+[alert] an app that falls again and again
+[warn] an app missing from pm2's saved list
+
+$ pm2 jlist
+$ crontab -l
+$ systemctl list-timers
+
+=== files
+# The whole filesystem, as a tree
+
+Edit a file, change permissions written in words, upload by drag and drop, download, one file or several at once. A Git repository, a Compose folder or a database is recognised, and opens a short card in place.
+
+Beside a folder, Kubo says what uses it: a site, a service, an app, a container, a scheduled task, a disk, and whether it is running.
+
+![Files: the tree, and the folder picked](file-manager.png)
+
+## inside a Git clone
+Each file that changed says so in the tree. The line under the tree gives the branch, what is waiting, and the button to commit, push or pull.
+
+## go to and find
+"Go to" takes a path, or the name of a site or a service. "Find" looks for a name or for words inside files, and lists the largest files and the last ones changed.
+
+## the trash
+What you delete goes to a trash on the server first, and goes back where it was with its owner and its rights. If something else has taken its place, Kubo does not write over it.
+
+## archives
+A `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.zip` or `.gz` opens like a folder, read without a temporary copy. Take one file out to the server or to this computer, unpack it all, or pack a folder: `.tar.gz` by default, `.zip`, and `.tar.xz` or `.tar.zst` when the server has the tool. Nothing is written over without asking, and a path that would leave the folder is refused.
+
+![An archive opened like a folder](files-archive.png)
+
+## properties
+Size, owner, rights, dates, links, and the path from `/` to the file drawn as nested frames, each with its owner and its rights, so you see who stops where.
+
+![The properties of a file](files-properties.png)
+
+## shortcuts
+| Alt+Enter | properties |
+| Ctrl+F | find |
+| F5 | read the folder again |
+| Ctrl+C | copy the path |
+
+=== the editor
+# The editor: scripts and configuration files
+
+A shell script opens in an editor that reads it: what it runs, what it touches, what it needs, and what could go wrong, with colours and completion.
+
+![A deploy script followed step by step while it runs](script-run.png)
+
+## reading
+- each step named by its own comments, its branches and its loops
+- the programs it calls, and whether the server has them
+- the paths it writes, deletes or moves, and who may read the file
+- tokens and passwords written in clear, hidden on screen and flagged
+
+## schedule
+A cron line written from a form, which runs the script from its own folder, with the same arguments as the run tab.
+
+## run
+The run is followed line by line: each step lights up when it is reached, a branch not taken stays dim, and the line running is marked in the editor. The output keeps its secrets hidden.
+
+## configuration files
+nginx, systemd units, `sshd_config`, WireGuard and `.env` files open beside what they mean: what they let in, where they send, what is missing. The test of the program runs before the file is applied, the former version is kept, and a change of `sshd_config` that would shut you out is refused.
+
+![An nginx site: the file, and the way of a request](conf-nginx.png)
+
 === servers
 # Every server of the session, on one network
-@ new in 1.8
 
 This computer, the servers it reaches, the servers reached through links, the accounts other servers come in with, and the WireGuard bridges between them, in one picture.
 
 ![One network: this computer, the servers, their links and bridges](servers-network.png)
+
+## on each server
+Its processor, memory and disk, then its programs by what they are for: web, apps, data, mail, files, network, containers, monitoring. A full disk, a failed service or a restart that waits is written below.
+
+## many servers
+Servers called alike that do the same job are put together: web-01, web-02 and web-03 become web. What they have in common is written once. Each one keeps its own figures, and a click selects it.
+
+A server that calls many others, Prometheus for example, says how many it calls. Click that line to see which ones.
+
+![Sixteen servers: the three web ones together, the two databases too](servers-many.png)
 
 ## links
 A link is an account on a second server, with read, write or root rights, and a key made for it on the first. The second server then opens through the first. In Files, it is a button beside "this computer".
@@ -235,100 +445,33 @@ Keys and doors matched across this computer and every open server: which key ope
 
 ![Who enters where: the keys on the left, the doors on the right](servers-trust.png)
 
-=== docker
-# docker
-
-Which container is on which network, what it publishes and to whom, what it mounts from the host. Containers, images, volumes and Compose stacks, with logs and a shell inside each container.
-
-![Containers on their networks](docker-networks.png)
-
-## what it flags
-[warn] a port published on every address
-[alert] containers restarting, unhealthy or stopped
-[warn] the default bridge, where containers find each other by address only
-
-$ docker ps
-$ docker inspect
-$ docker logs
-
-=== services
-# Running now, and started at boot
-
-These are two different things. A service can work today and be gone after the next reboot. Kubo reads both and sorts every unit by them: failed, lost at reboot, should be up, running, at rest.
-
-![Services sorted by what is wrong with them](services.png)
-
-Start, stop, enable, set a memory or processor limit, read the journal, turn a script into a service. Kubo refuses to stop SSH or the network.
-
-$ systemctl list-units
-$ systemd-analyze blame
-$ journalctl -u
-
-=== files
-# The whole filesystem, as a tree
-
-Edit a file, change permissions written in words, upload by drag and drop, download. A Git repository, a Compose folder or a database is recognised, and opens a short card in place.
-
-![Files: the tree, and the folder picked](file-manager.png)
-
-## archives
-A `.tar.gz`, `.tar.bz2`, `.tar.xz`, `.zip` or `.gz` opens like a folder, read without a temporary copy. Take one file out to the server or to this computer, unpack it all, or pack a folder: `.tar.gz` by default, `.zip`, and `.tar.xz` or `.tar.zst` when the server has the tool. Nothing is written over without asking, and a path that would leave the folder is refused.
-
-![An archive opened like a folder](files-archive.png)
-
-## properties
-Size, owner, rights, dates, links, and the path from `/` to the file drawn as nested frames, each with its owner and its rights, so you see who stops where.
-
-![The properties of a file](files-properties.png)
-
-## shortcuts
-| Alt+Enter | properties |
-| Ctrl+F | find by name |
-| F5 | read the folder again |
-| Ctrl+C | copy the path |
-
-=== scripts
-# A .sh is read before it runs
-@ new in 1.8
-
-A shell script opens in an editor that reads it: what it runs, what it touches, what it needs, and what could go wrong, with colours and completion.
-
-![A deploy script followed step by step while it runs](script-run.png)
-
-## reading
-- each step named by its own comments, its branches and its loops
-- the programs it calls, and whether the server has them
-- the paths it writes, deletes or moves, and who may read the file
-- tokens and passwords written in clear, hidden on screen and flagged
-
-## schedule
-A cron line written from a form, which runs the script from its own folder, with the same arguments as the run tab.
-
-## run
-The run is followed line by line: each step lights up when it is reached, a branch not taken stays dim, and the line running is marked in the editor. The output keeps its secrets hidden.
-
 === the rest
 # And also
 
-| apps | pm2 and supervisor, with their logs and ports |
-| tasks | cron jobs and systemd timers on a timeline, with missed and failed runs |
-| packages | apt, security first; every change simulated before it is made |
-| redis | keys by type, memory, slow queries, a live monitor; never `KEYS *` |
-| databases | PostgreSQL, MySQL, MariaDB: sizes, who is connected, the slowest queries |
-| github | repositories on the server, pull, branches, a commit graph |
+| packages | apt, security first; every change simulated before it is made, the services it restarts, a history that takes a change back, sources and their keys |
 | kubernetes | nodes, workloads, pods, with what each uses |
 | machines | Proxmox and libvirt virtual machines and containers |
-| logs | every session, every command, filterable, exportable as JSON |
+| hardware | disks, RAID and the folders on them, their health and their heat, a UPS, a Raspberry Pi short of power |
+| logs | every session of every server, told as actions in plain words; search in all of them, export one |
+| tools | the programs that would help on this server, with the reason read there and what each one weighs before it is installed |
 | terminal | a shell that logs what it sends, and answers what a command asks |
 
 ![Packages: what is installed and what waits, security first](packages.png)
+
+## the log of a session
+What you did is on a thread through time: installed, restarted, deleted, refused. The readings Kubo makes by itself are folded between them. The calendar shows the days with a failure.
+
+![A day in the log: the actions, the failures, what was touched](logs.png)
+
+## at home
+A disk of a NAS, a RAID that rebuilds, a home router, Tailscale, a Cloudflare tunnel, a Proxmox host: each one appears on the screen of its subject when the server has it, and nowhere when it does not.
+
+![A NAS: its disks, what joins them, the folders and who writes there](hardware-nas.png)
 
 ## the shell, and what it does instead of drawing
 | nano, vim | the file opens in Kubo's editor |
 | htop, top | the process table, refreshed every three seconds |
 | tail -f, journalctl -f | the log opens and keeps filling |
-
-![The process table](shell-top.png)
 
 === flaws it flags
 # Every flaw Kubo flags
@@ -351,6 +494,7 @@ Read from the server, each one on the screen where it can be fixed. What needs r
 
 ## running
 [alert] failed services, with the journal lines that say why
+[alert] services and apps that fall again and again, while they are said to be running
 [warn] lost at the next reboot: services running but not enabled, pm2 apps not saved
 [warn] tasks that did not run
 [warn] a disk filling up, from 85 %
@@ -388,7 +532,7 @@ It shows the signs it can read: programs nobody installed, known malware names, 
 Debian, Ubuntu, Raspberry Pi OS, RHEL, Rocky, Alma, Fedora, Arch, openSUSE, with an SSH account. Firewalls: UFW, firewalld, nftables, iptables.
 
 ## Which languages?
-English and French, chosen in the about tile of the connection screen.
+English and French, chosen at the top of the connection screen.
 
 ## Is this the IPFS Kubo?
 No. This Kubo is a desktop app for Linux servers, made by Gemmie. It is unrelated to the IPFS implementation of the same name.

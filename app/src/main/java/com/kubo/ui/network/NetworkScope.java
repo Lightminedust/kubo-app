@@ -1,11 +1,14 @@
 package com.kubo.ui.network;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
 import com.kubo.model.network.NetworkMap;
 import com.kubo.model.network.NginxSites;
 import com.kubo.network.NetworkCommands;
+import com.kubo.model.network.Program;
 import com.kubo.model.network.Risk;
 import com.kubo.model.network.ServiceOwner;
 import com.kubo.model.network.Vhost;
@@ -53,13 +56,16 @@ public final class NetworkScope extends StackPane {
     /** The name this screen answers to in {@link com.kubo.command.Attention}. */
     public static final String ATTENTION = "NETWORK";
 
+    /** Under this many pixels the picture of a port says nothing: the tile scrolls instead. */
+    private static final double LEAST_PICTURE = 150;
+
     private final NetworkService network;
     /** The map or the nginx screen, whichever the operator asked for. */
     private final javafx.scene.layout.StackPane screens = new javafx.scene.layout.StackPane();
     private javafx.scene.Node mapView;
     private NginxScreen nginx;
     private final VBox masthead = new VBox();
-    /** Only for the tools card: what this server already has, and what could install the rest. */
+    /** Asks the server which of the probes it has, and runs them. */
     private final com.kubo.tools.ToolService tools;
     /**
      * What the last look found, kept so a card can open on it instead of waiting for a round trip. Tools do
@@ -87,6 +93,7 @@ public final class NetworkScope extends StackPane {
     private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(20), event -> refresh(false)));
     /** True while a reading is on its way back. A poll that finds one in flight does not queue a second. */
     private boolean reading;
+    private final com.kubo.command.Pace pace = com.kubo.ui.Attentive.pace(this);
     /** Somebody asked for a fresh reading while one was in flight: it starts as soon as that one lands. */
     private boolean readAgain;
     /** Re-reads the moment root is turned on or off, since that changes what can be read at all. */
@@ -114,6 +121,14 @@ public final class NetworkScope extends StackPane {
 
     // The chosen port
     private final VBox portBox = new VBox(10);
+    /** The map on what was chosen alone. */
+    private final PortMap picture = new PortMap();
+    /** The whole map in small, while nothing is chosen on one that goes far past its tile. */
+    private final WholeMap whole = new WholeMap(ports);
+    /** How those on it talk, while it is looked at. Null in the previews. */
+    private final Listening listening;
+    /** Its port open on this computer, when it is. */
+    private final VBox here = new VBox();
     private final FlowPane actions = new FlowPane(16, 8);
     private final Label status = label("", "card-note");
 
@@ -136,6 +151,8 @@ public final class NetworkScope extends StackPane {
     /** The port Kubo's own connection came in on, which is what deleting the wrong UFW rule would close. */
     private final int sshPort;
     private Endpoint selected;
+    /** What was chosen on the map that is not a port, null when it is one or nothing. */
+    private Object chosen;
     private StackPane overlay;
     private ContextMenu menu;
 
@@ -145,8 +162,7 @@ public final class NetworkScope extends StackPane {
         this.sshPort = connection == null ? 22 : connection.target().port();
         // Kept for the exported journal, which is read away from this screen and has to say which server.
         this.target = connection == null ? "?" : connection.target().toString();
-        this.tools = connection == null || root == null ? null
-                : new com.kubo.tools.ToolService(connection, commands, root.privilege());
+        this.tools = connection == null ? null : new com.kubo.tools.ToolService(connection, commands);
         this.commands = commands;
         this.connection = connection;
         this.console = new ServerConsole(connection, commands, root, "NETWORK",
@@ -154,7 +170,22 @@ public final class NetworkScope extends StackPane {
         getStyleClass().add("scope-view");
 
         ports.setOnSelect(this::showEndpoint);
+        ports.setOnWay(this::showWay);
+        ports.setOnFirewall(this::showFirewall);
+        ports.setOnMoved(this::showWhole);
         machine.setOnPort(this::showEndpoint);
+        picture.setOnPick(what -> {
+            if (what instanceof Endpoint endpoint) {
+                showEndpoint(endpoint);
+            } else {
+                showWay(what);
+            }
+        });
+        picture.setOnOpen(this::browse);
+        picture.setOnFirewall(this::showFirewall);
+        picture.setOnVisits(this::showConnections);
+        listening = network == null ? null : new Listening(network::listen,
+                () -> onMap() && com.kubo.command.Attention.holds(ATTENTION), picture::hear);
         ports.setOnMenu(request -> showMenu(request.endpoint(), request.screenX(), request.screenY()));
         ports.setOnSpaceMenu(request -> showSpaceMenu(request.screenX(), request.screenY()));
         if (connection != null) {
@@ -162,25 +193,19 @@ public final class NetworkScope extends StackPane {
         }
 
         com.kubo.ui.Tile machineTile = new com.kubo.ui.Tile("machine", machine).accent("tile-cyan");
-        // The map's own camera, small, in its corner: the wheel and a drag do the same, this is for finding it.
-        HBox camera = new HBox(12, bar("−", event -> ports.zoomOut()), bar("fit", event -> ports.fit()),
-                bar("+", event -> ports.zoomIn()));
-        camera.getStyleClass().add("map-camera");
-        camera.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(camera, Pos.BOTTOM_RIGHT);
-        com.kubo.ui.Tile portsTile = new com.kubo.ui.Tile("map", new StackPane(ports, camera, readingOverlay))
+        com.kubo.ui.Tile portsTile = new com.kubo.ui.Tile(t("map"), new StackPane(ports, readingOverlay))
                 .accent("tile-amber");
-        com.kubo.ui.Tile portTile = new com.kubo.ui.Tile("port", buildInspector());
+        com.kubo.ui.Tile portTile = new com.kubo.ui.Tile(t("port"), buildInspector());
         // A little wider than a list needed: the machine is drawn, with an address and its tag on one line.
         machineTile.setMinWidth(240);
-        machineTile.setPrefWidth(300);
+        machineTile.setPrefWidth(286);
         machineTile.setMaxWidth(320);
         portsTile.setMinWidth(380);
-        portsTile.setPrefWidth(500);
+        portsTile.setPrefWidth(640);
         HBox.setHgrow(portsTile, Priority.ALWAYS);
-        portTile.setMinWidth(290);
-        portTile.setPrefWidth(340);
-        portTile.setMaxWidth(360);
+        portTile.setMinWidth(270);
+        portTile.setPrefWidth(300);
+        portTile.setMaxWidth(340);
         HBox frames = new HBox(18, machineTile, portsTile, portTile);
         VBox.setVgrow(frames, Priority.ALWAYS);
 
@@ -301,7 +326,9 @@ public final class NetworkScope extends StackPane {
 
     public void shutdown() {
         poll.stop();
-        ports.stop();
+        if (listening != null) {
+            listening.stop();
+        }
         stopWatching.run();
         if (root != null) {
             root.elevatedProperty().removeListener(onRoot);
@@ -315,7 +342,7 @@ public final class NetworkScope extends StackPane {
     private void refresh(boolean announce) {
         // A poll from a window nobody is looking at takes the connection from the one they are. A click still
         // goes through: announce is true when a person asked for it.
-        if (!announce && !com.kubo.command.Attention.holds(ATTENTION)) {
+        if (!announce && !(com.kubo.command.Attention.holds(ATTENTION) && pace.rested())) {
             return;
         }
         if (network == null || !onMap()) {
@@ -330,7 +357,7 @@ public final class NetworkScope extends StackPane {
         if (announce && !watched) {
             // Somebody is waiting on this one: it is shown, answer by answer, until the last lands.
             watched = true;
-            readingOverlay.start("reading", who());
+            readingOverlay.start(t("reading"), who());
             showReading();
         }
         if (reading) {
@@ -338,6 +365,7 @@ public final class NetworkScope extends StackPane {
             return;
         }
         reading = true;
+        pace.begins();
         worker.execute(() -> {
             NetworkMap read;
             try {
@@ -348,6 +376,7 @@ public final class NetworkScope extends StackPane {
                 LOG.log(System.Logger.Level.ERROR, "Reading the network failed", e);
                 Platform.runLater(() -> {
                     reading = false;
+                    pace.ends();
                     showReadFailure(e);
                     if (!readAgain && watched) {
                         watched = false;
@@ -357,8 +386,11 @@ public final class NetworkScope extends StackPane {
                 });
                 return;
             }
+            String you = whoAsks(network);
             Platform.runLater(() -> {
                 reading = false;
+                pace.ends();
+                picture.know(you);
                 apply(read);
                 if (!readAgain && watched) {
                     watched = false;
@@ -367,6 +399,21 @@ public final class NetworkScope extends StackPane {
                 again();
             });
         });
+    }
+
+    /** The address this computer is seen from, or nothing when the server did not say. */
+    private static String whoAsks(NetworkService asked) {
+        try {
+            return asked.cameFrom();
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "The address of this computer was not read", e);
+            return "";
+        }
+    }
+
+    private static String reason(RuntimeException problem) {
+        return problem.getMessage() == null || problem.getMessage().isBlank()
+                ? problem.getClass().getSimpleName() : problem.getMessage();
     }
 
     private void again() {
@@ -404,9 +451,9 @@ public final class NetworkScope extends StackPane {
     }
 
     private void showReading() {
-        statusMode.setText("reading");
+        statusMode.setText(t("reading"));
         statusMode.getStyleClass().setAll("label", "status-mode", "status-mode-busy");
-        statusMessage.setText("asking the server\u2026");
+        statusMessage.setText(t("asking the server\u2026"));
     }
 
     /** One answer came back. Shown only while somebody is watching the reading. */
@@ -423,11 +470,13 @@ public final class NetworkScope extends StackPane {
      * The read could not be finished at all. The ports stay as they were; the reason is in the status line.
      */
     private void showReadFailure(RuntimeException problem) {
-        String reason = problem.getMessage() == null || problem.getMessage().isBlank()
-                ? problem.getClass().getSimpleName() : problem.getMessage();
-        statusMode.setText("failed");
+        statusMode.setText(t("not read"));
         statusMode.getStyleClass().setAll("label", "status-mode", "status-mode-error");
-        statusMessage.setText("stopped: " + reason);
+        statusMessage.setText(reason(problem));
+        com.kubo.ui.Missed.in(this, () -> {
+            pace.lineBack();
+            refresh(false);
+        });
     }
 
     private void apply(NetworkMap read) {
@@ -447,26 +496,29 @@ public final class NetworkScope extends StackPane {
         long unknown = read.endpoints().stream().filter(endpoint -> endpoint.reach() == Endpoint.Reach.UNKNOWN)
                 .map(Endpoint::port).distinct().count();
 
-        statusMode.setText(alerts > 0 ? "exposed" : "network");
+        statusMode.setText(alerts > 0 ? com.kubo.i18n.Words.context("ports", "exposed") : t("network"));
         statusMode.getStyleClass().setAll("label", "status-mode",
                 alerts > 0 ? "status-mode-error" : "status-mode-live");
         statusMessage.setText(alerts > 0
-                ? alerts + " exposed to the internet"
-                : unknown > 0 ? unknown + " unknown: firewall needs root"
-                : open == 0 ? "nothing open to the internet"
-                : open + " open to the internet");
+                ? alerts == 1 ? t("1 exposed to the internet") : t("{0} exposed to the internet", alerts)
+                : unknown > 0 ? t("{0} unknown: firewall needs root", unknown)
+                : open == 0 && read.edge().behind() ? t("{0} open to the local network", read.openToTheNetwork())
+                : open == 0 ? t("nothing open to the internet")
+                : open == 1 ? t("1 open to the internet") : t("{0} open to the internet", open));
         firewallFact.setText(read.firewall().title().toLowerCase(Locale.ROOT) + " "
-                + read.firewall().shortState().toLowerCase(Locale.ROOT));
+                + com.kubo.i18n.Words.context("firewall", read.firewall().shortState().toLowerCase(Locale.ROOT)));
         firewallFact.setStyle("-fx-text-fill: " + web(NetworkTree.colourOfFirewall(read.firewall())) + ";");
         // Counted as the map counts it: two numbers that disagree on the same screen are a question nobody needs.
         long listening = read.listening().size();
-        listeningFact.setText(listening + " listening");
-        readFact.setText("read " + CLOCK.format(java.time.Instant.now()));
+        listeningFact.setText(t("{0} listening", listening));
+        readFact.setText(t("read {0}", CLOCK.format(java.time.Instant.now())));
 
         machine.show(read.identity(), read.rates(), read.naming(), read.endpoints());
-        machine.setNotes(read.notes());
+        machine.setNotes(read.notes().stream().map(com.kubo.i18n.Words::t).toList());
 
-        if (selected == null) {
+        if (chosen != null) {
+            showWay(ports.found(chosen));
+        } else if (selected == null) {
             showEndpoint(null);
         } else {
             read.endpoints().stream()
@@ -481,20 +533,18 @@ public final class NetworkScope extends StackPane {
 
     private void showEndpoint(Endpoint endpoint) {
         selected = endpoint;
+        chosen = null;
         ports.select(endpoint);
-        status.setText("");
-        actions.getChildren().clear();
-        portBox.getChildren().clear();
+        clear();
+        draw(endpoint);
         if (endpoint == null) {
-            Label hint = label("", "home-muted");
-            portBox.getChildren().add(hint);
             for (com.kubo.connection.ssh.Tunnel tunnel : openTunnels()) {
                 portBox.getChildren().add(tunnelLine("open", tunnel));
             }
             if (canChangeFirewall()) {
                 actions.getChildren().addAll(
-                        action("open a port", "ghost-button", event -> showPortCard(true, -1, Protocol.TCP)),
-                        action("block a port", "ghost-button", event -> showPortCard(false, -1, Protocol.TCP)));
+                        action(t("open a port"), "ghost-button", event -> showPortCard(true, -1, Protocol.TCP)),
+                        action(t("block a port"), "ghost-button", event -> showPortCard(false, -1, Protocol.TCP)));
             }
             return;
         }
@@ -503,45 +553,203 @@ public final class NetworkScope extends StackPane {
                 "fetch-host");
         title.setStyle("-fx-text-fill: " + web(colour) + ";");
         Label reach = label(switch (endpoint.reach()) {
-            case OPEN -> "open to the internet";
-            case TRUSTED -> "trusted only";
-            case SHIELDED -> "behind the firewall";
-            case UNKNOWN -> "needs root";
-            case PRIVATE -> "private network";
-            case ISOLATED -> "this machine only";
+            case OPEN -> t("open to the internet");
+            case LAN -> t("open to the local network");
+            case TRUSTED -> t("trusted only");
+            case SHIELDED -> t("behind the firewall");
+            case UNKNOWN -> t("needs root");
+            case PRIVATE -> t("private network");
+            case ISOLATED -> t("this machine only");
         }, "fetch-value");
         reach.setStyle("-fx-text-fill: " + web(colour) + ";");
         HBox head = new HBox(12, title, reach);
         head.setAlignment(Pos.BASELINE_LEFT);
-        Region rule = new Region();
-        rule.getStyleClass().add("fetch-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
-
-        VBox facts = new VBox(6,
-                step("process", endpoint.owner().kind() == ServiceOwner.Kind.UNKNOWN
-                        ? "needs root" : endpoint.owner().label()
-                        + (endpoint.socket().hasPid() ? "  pid " + endpoint.socket().pid() : "")),
-                step("binds", endpoint.socket().bindAddress()),
-                step("firewall", firewallLine(endpoint)),
-                step("nginx", endpoint.isBehindNginx()
-                        ? endpoint.servedBy().stream().map(Vhost::url).collect(java.util.stream.Collectors.joining("  "))
-                        : "\u2014"));
-        portBox.getChildren().addAll(head, rule, facts);
-        com.kubo.connection.ssh.Tunnel tunnel = tunnelFor(endpoint);
-        if (tunnel != null) {
-            facts.getChildren().add(tunnelLine("here", tunnel));
-        }
-
-        Risk.of(endpoint).ifPresent(risk -> {
-            Label said = label(risk.title() + (risk.detail().isEmpty() ? "" : ". " + risk.detail()),
-                    risk.level() == Risk.Level.ALERT ? "port-alert" : "home-muted");
+        portBox.getChildren().addAll(head, rule());
+        Risk.of(endpoint).filter(risk -> risk.level() == Risk.Level.ALERT).ifPresent(risk -> {
+            Label said = label(risk.title() + (risk.detail().isEmpty() ? "" : ". " + risk.detail()), "port-alert");
             said.setWrapText(true);
             said.setMinHeight(Region.USE_PREF_SIZE);
             portBox.getChildren().add(said);
         });
-
+        com.kubo.connection.ssh.Tunnel tunnel = tunnelFor(endpoint);
+        if (tunnel != null) {
+            here.getChildren().add(tunnelLine("here", tunnel));
+        }
         buildActions(endpoint);
+    }
+
+    private void clear() {
+        status.setText("");
+        actions.getChildren().clear();
+        portBox.getChildren().clear();
+        here.getChildren().clear();
+    }
+
+    /** What was chosen, with who comes to it and what it calls; nothing when that says nothing. */
+    private void draw(Object what) {
+        boolean drawn = what != null && !(what instanceof com.kubo.model.network.Edge);
+        picture.setVisible(drawn);
+        picture.setManaged(drawn);
+        if (drawn) {
+            picture.show(what, map, ports.lines());
+        }
+        showWhole();
+        if (listening != null) {
+            listening.to(drawn ? picture.talks() : List.of());
+        }
+    }
+
+    private void showWhole() {
+        boolean shown = selected == null && chosen == null && ports.vast();
+        if (shown != whole.isManaged()) {
+            // The map can say so in the middle of being laid out: the tile beside it is laid out again after.
+            whole.setVisible(shown);
+            whole.setManaged(shown);
+            Platform.runLater(whole.getParent()::requestLayout);
+        }
+        if (shown) {
+            whole.paint();
+        }
+    }
+
+    private static Region rule() {
+        Region rule = new Region();
+        rule.getStyleClass().add("fetch-rule");
+        rule.setMinHeight(1);
+        rule.setMaxHeight(1);
+        return rule;
+    }
+
+    /**
+     * What is on the map and is not a port of the server: the router, a private network, a tunnel or a name it
+     * publishes, a program that listens on nothing, a port of a container, what is called outside.
+     */
+    private void showWay(Object way) {
+        if (way == null) {
+            showEndpoint(null);
+            ports.choose(null);
+            return;
+        }
+        selected = null;
+        chosen = way;
+        ports.choose(way);
+        clear();
+        draw(way);
+        if (way instanceof com.kubo.model.network.Edge edge) {
+            place(t("local network"), "", NetworkTree.HOUSE,
+                    step(t("network"), edge.lan().isEmpty() ? "\u2014" : edge.lan()),
+                    step(t("router"), edge.router().isEmpty() ? "\u2014" : edge.router()),
+                    step(t("came in"), edge.seen().isEmpty() ? t("nobody from the internet so far")
+                            : edge.seen().stream().map(port -> ":" + port)
+                            .collect(java.util.stream.Collectors.joining("  "))));
+            if (!edge.router().isEmpty()) {
+                actions.getChildren().add(action(t("open the router"), "ghost-button",
+                        event -> browse("http://" + edge.router())));
+            }
+        } else if (way instanceof com.kubo.model.network.Edge.Private network) {
+            place(NetworkTree.makerOf(network), t("members only"), NetworkTree.SAPPHIRE);
+            actions.getChildren().add(copy(t("copy the address"), network.address()));
+            if (!network.name().isEmpty()) {
+                actions.getChildren().add(copy(t("copy the name"), network.name()));
+            }
+        } else if (way instanceof com.kubo.model.network.Edge.Tunnel tunnel) {
+            place(tunnel.by(), tunnel.cut() ? t("not connected") : t("open to the internet"), tunnel.cut()
+                    ? NetworkTree.MUTED : NetworkTree.TUNNEL);
+        } else if (way instanceof com.kubo.model.network.Edge.Passage passage) {
+            boolean cut = map.edge().cut(passage);
+            place(passage.host(), cut ? t("not connected") : t("open to the internet"), cut ? NetworkTree.MUTED
+                    : NetworkTree.TUNNEL);
+            actions.getChildren().addAll(action(t("open the site"), "ghost-button",
+                    event -> browse(passage.url())), copy(t("copy the address"), passage.url()));
+        } else if (way instanceof Program program) {
+            place(NetworkTree.name(program, map.naming()), t("no port"), NetworkTree.MUTED);
+            programActions(program);
+        } else if (way instanceof ServerLines.Within within) {
+            place(within.port() + "/tcp", t("docker network"), NetworkTree.colourOf(ServerLines.Kind.DOCKER));
+            programActions(within.program());
+        } else if (way instanceof ServerLines.Several several) {
+            place(t("{0} more", several.programs().size()), t("no port"), NetworkTree.MUTED);
+        } else if (way instanceof ServerLines.Out out) {
+            place(ServerMap.calledAs(out), out.where() == com.kubo.model.network.Naming.Place.INTERNET
+                    ? t("internet") : t("private network"), NetworkTree.colourOf(out.where()));
+        }
+    }
+
+    /** What can be done to a program that has no port of the server: where it runs says it. */
+    private void programActions(Program program) {
+        if (program.kind() == ServiceOwner.Kind.PM2) {
+            appActions(program.name());
+        }
+        com.kubo.session.Server server = connection == null ? null : com.kubo.session.Servers.of(connection);
+        if (server != null && program.kind() == ServiceOwner.Kind.DOCKER) {
+            com.kubo.ui.ItsScreen screen = com.kubo.ui.ItsScreen.of("docker").orElseThrow();
+            actions.getChildren().add(action(screen.verb(), "ghost-button",
+                    event -> server.openScreen(screen.key())));
+        }
+    }
+
+    private void appActions(String app) {
+        actions.getChildren().addAll(
+                action(t("restart"), "ghost-button", event -> act(com.kubo.i18n.Words.context("app", "restarted"), () -> network.restartApp(app))),
+                action(t("stop"), "ghost-button", event -> act(com.kubo.i18n.Words.context("app", "stopped"), () -> network.stopApp(app))),
+                action(t("app logs"), "ghost-button", event -> showAppLogs(app)),
+                action(t("in apps"), "ghost-button", event -> showApps(app)));
+    }
+
+    /**
+     * Whether ending the process that holds a port ends what answers on it, and nothing else: PM2 holds the ports of
+     * the applications it runs on several processors, and Docker those of its containers.
+     */
+    private static boolean endsAlone(Endpoint endpoint) {
+        return endpoint.socket().hasPid() && endpoint.owner().kind() == ServiceOwner.Kind.SYSTEM
+                && !com.kubo.model.network.Kin.heldByPm2(endpoint.socket())
+                && !endpoint.socket().processName().equals("docker-proxy");
+    }
+
+    void wayForPreview(Object way) {
+        if (way instanceof Endpoint endpoint) {
+            showEndpoint(endpoint);
+        } else {
+            showWay(way);
+        }
+    }
+
+    PortMap pictureForPreview() {
+        return picture;
+    }
+
+    private void browse(String url) {
+        try {
+            com.kubo.platform.Host.openLink(url);
+        } catch (java.io.IOException | IllegalArgumentException refused) {
+            status.setText(refused.getMessage() == null ? t("could not open it") : refused.getMessage());
+        }
+    }
+
+    private Button copy(String verb, String value) {
+        return action(verb, "ghost-button", event -> {
+            javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+            content.putString(value);
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+            status.setText(t("copied"));
+        });
+    }
+
+    private void place(String name, String state, Color colour, HBox... facts) {
+        Label title = label(name, "fetch-host");
+        title.setStyle("-fx-text-fill: " + web(colour) + ";");
+        title.setMinWidth(0);
+        Label said = label(state, "fetch-value");
+        said.setStyle("-fx-text-fill: " + web(colour) + ";");
+        said.setMinWidth(Region.USE_PREF_SIZE);
+        // A long name keeps its whole line, and what is said of it goes under.
+        javafx.scene.layout.FlowPane head = new javafx.scene.layout.FlowPane(12, 3, title, said);
+        head.setRowValignment(javafx.geometry.VPos.BASELINE);
+        title.maxWidthProperty().bind(head.widthProperty());
+        portBox.getChildren().addAll(head, rule());
+        if (facts.length > 0) {
+            portBox.getChildren().add(new VBox(6, facts));
+        }
     }
 
     /**
@@ -552,68 +760,56 @@ public final class NetworkScope extends StackPane {
                 && map.firewall().isEnforcing();
     }
 
-    private String firewallLine(Endpoint endpoint) {
-        Firewall firewall = map.firewall();
-        if (!firewall.isEnforcing()) {
-            return firewall.title().toLowerCase(Locale.ROOT) + " " + firewall.shortState().toLowerCase(Locale.ROOT);
-        }
-        List<com.kubo.model.network.FirewallRule> trusted = firewall.trusted(endpoint.port());
-        if (!trusted.isEmpty() && endpoint.reach() == Endpoint.Reach.TRUSTED) {
-            List<String> who = new java.util.ArrayList<>();
-            for (com.kubo.model.network.FirewallRule rule : trusted) {
-                java.time.Instant end = rule.expiresAt();
-                String left = "";
-                if (end != null) {
-                    long minutes = Math.max(0, java.time.Duration.between(java.time.Instant.now(), end).toMinutes());
-                    left = " (" + (minutes >= 60 ? minutes / 60 + "h " + minutes % 60 + "m" : minutes + "m") + " left)";
-                }
-                who.add(rule.source() + left);
-            }
-            return "lets in " + String.join(", ", who) + " only";
-        }
-        return firewall.ruleFor(endpoint.port())
-                .map(rule -> rule.action().toString().toLowerCase(Locale.ROOT) + " from " + rule.source()
-                        + "  (rule " + rule.index() + ")")
-                .orElse("default deny");
-    }
-
     private void buildActions(Endpoint endpoint) {
         ServiceOwner owner = endpoint.owner();
         // A port of the server, opened on this computer through the SSH connection: nothing is exposed.
         if (connection != null && endpoint.socket().protocol() == Protocol.TCP && tunnelFor(endpoint) == null) {
-            Button here = action("open on my computer", "ghost-button", event -> openTunnel(endpoint));
+            Button here = action(t("open on my computer"), "ghost-button", event -> openTunnel(endpoint));
             here.getStyleClass().add("apps-lit");
             actions.getChildren().add(here);
         }
         // The door people sign in through: who can, with which keys.
         if (connection != null && (owner.label().startsWith("sshd") || "sshd".equals(endpoint.socket().processName()))) {
-            actions.getChildren().add(action("who signs in", "ghost-button", event -> showUsers()));
+            actions.getChildren().add(action(t("who signs in"), "ghost-button", event -> showUsers()));
+        }
+        // What Kubo knows how to open further: the databases behind 5432, the cluster behind 6443.
+        com.kubo.session.Server server = connection == null ? null : com.kubo.session.Servers.of(connection);
+        if (server != null) {
+            java.util.List<com.kubo.ui.ItsScreen> screens = new java.util.ArrayList<>();
+            // A firewall rule closes nothing Docker publishes: it closes where it was opened, in its container.
+            if (endpoint.pastTheFirewall()) {
+                com.kubo.ui.ItsScreen.of("docker").ifPresent(screens::add);
+            }
+            (owner.kind() == ServiceOwner.Kind.DOCKER
+                    ? java.util.Optional.of(com.kubo.ui.ItsScreen.of(owner.label(), owner.detail()))
+                    : com.kubo.ui.ItsScreen.of(endpoint.socket().processName()))
+                    .filter(screen -> !screens.contains(screen)).ifPresent(screens::add);
+            screens.forEach(screen -> actions.getChildren().add(action(screen.verb(), "ghost-button",
+                    event -> server.openScreen(screen.key()))));
         }
         // Kubo only writes firewall rules through UFW. On firewalld, nftables or raw iptables it reads and shows
         // what it finds, but offering a button that would run the wrong tool is worse than offering none.
         if (canChangeFirewall()) {
-            if (endpoint.isOpenToTheWorld()) {
-                actions.getChildren().add(action("close port", "port-danger",
+            if (endpoint.isWideOpen() && !endpoint.pastTheFirewall()) {
+                actions.getChildren().add(action(t("close port"), "port-danger",
                         event -> confirmClose(endpoint)));
             } else if (endpoint.reach() == Endpoint.Reach.SHIELDED) {
-                actions.getChildren().add(action("open port", "ghost-button",
+                actions.getChildren().add(action(t("open port"), "ghost-button",
                         event -> confirmOpen(endpoint)));
             }
         }
         if (owner.kind() == ServiceOwner.Kind.PM2) {
-            actions.getChildren().addAll(
-                    action("restart", "ghost-button", event -> act("restarted",
-                            () -> network.restartApp(owner.handle()))),
-                    action("stop", "ghost-button", event -> act("stopped",
-                            () -> network.stopApp(owner.handle()))),
-                    action("app logs", "ghost-button", event -> showAppLogs(owner.handle())),
-                    action("in apps", "ghost-button", event -> showApps(owner.handle())));
+            appActions(owner.handle());
+        }
+        if (server != null && owner.kind() == ServiceOwner.Kind.SYSTEM && owner.handle().endsWith(".service")) {
+            actions.getChildren().add(action(t("open {0}", t("services")), "ghost-button",
+                    event -> server.openScreen("services:" + owner.handle())));
         }
         if (endpoint.isBehindNginx()) {
-            actions.getChildren().add(action("test & reload nginx", "ghost-button", event -> reloadNginx()));
+            actions.getChildren().add(action(t("test & reload nginx"), "ghost-button", event -> reloadNginx()));
         }
-        if (endpoint.socket().hasPid() && owner.kind() != ServiceOwner.Kind.PM2) {
-            actions.getChildren().add(action("kill " + endpoint.socket().pid(), "port-danger",
+        if (endsAlone(endpoint)) {
+            actions.getChildren().add(action(t("kill {0}", String.valueOf(endpoint.socket().pid())), "port-danger",
                     event -> confirmKill(endpoint)));
         }
     }
@@ -649,7 +845,7 @@ public final class NetworkScope extends StackPane {
             status.setText(endpoint.port() + " → " + tunnel.local());
         } catch (java.io.IOException | RuntimeException e) {
             status.getStyleClass().setAll("label", "card-problem");
-            status.setText("failed: " + (e.getMessage() == null ? e.getClass().getSimpleName()
+            status.setText(t("failed: {0}", e.getMessage() == null ? e.getClass().getSimpleName()
                     : e.getMessage()));
         }
         drawTunnels();
@@ -666,7 +862,7 @@ public final class NetworkScope extends StackPane {
     /** The status line says how many are open, so a forgotten one shows. */
     private void drawTunnels() {
         int open = openTunnels().size();
-        tunnelFact.setText(open == 0 ? "" : open + (open == 1 ? " port open here" : " ports open here"));
+        tunnelFact.setText(open == 0 ? "" : open == 1 ? t("1 port open here") : t("{0} ports open here", open));
         tunnelFact.setVisible(open > 0);
         tunnelFact.setManaged(open > 0);
     }
@@ -690,25 +886,25 @@ public final class NetworkScope extends StackPane {
         where.setMinWidth(0);
         HBox.setHgrow(where, Priority.ALWAYS);
         where.setMaxWidth(Double.MAX_VALUE);
-        Button copy = action("copy", "ghost-button", event -> {
+        Button copy = action(t("copy"), "ghost-button", event -> {
             javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
             content.putString(tunnel.local());
             javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
             status.getStyleClass().setAll("label", "card-success");
-            status.setText(tunnel.local() + " copied");
+            status.setText(t("{0} is copied", tunnel.local()));
         });
         HBox row = new HBox(10, caption, where, copy);
         if (looksLikeWeb(tunnel.remotePort())) {
-            row.getChildren().add(action("browser", "ghost-button", event -> {
+            row.getChildren().add(action(t("browser"), "ghost-button", event -> {
                 try {
                     com.kubo.platform.Host.openLink("http://" + tunnel.local() + "/");
                 } catch (java.io.IOException | RuntimeException unavailable) {
                     status.getStyleClass().setAll("label", "card-problem");
-                    status.setText("no browser answered: open http://" + tunnel.local() + " yourself");
+                    status.setText(t("no browser answered: open http://{0} yourself", tunnel.local()));
                 }
             }));
         }
-        Button close = action("close", "port-danger", event -> closeTunnel(tunnel));
+        Button close = action(t("close"), "port-danger", event -> closeTunnel(tunnel));
         row.getChildren().add(close);
         row.getChildren().forEach(node -> {
             if (node instanceof Button button) {
@@ -750,7 +946,7 @@ public final class NetworkScope extends StackPane {
             }
             runWithRoot(() -> worker.execute(() -> {
                 CommandEntry result = network.allow(endpoint.port(), endpoint.socket().protocol());
-                Platform.runLater(() -> finish(result, "port " + expected + " opened", done));
+                Platform.runLater(() -> finish(result, t("port {0} opened", expected), done));
             }));
         }, this::hideOverlay));
     }
@@ -766,7 +962,7 @@ public final class NetworkScope extends StackPane {
             }
             runWithRoot(() -> worker.execute(() -> {
                 CommandEntry result = network.closePort(endpoint.port(), endpoint.socket().protocol());
-                Platform.runLater(() -> finish(result, "port " + expected + " closed", done));
+                Platform.runLater(() -> finish(result, t("port {0} closed", expected), done));
             }));
         }, this::hideOverlay));
     }
@@ -782,7 +978,7 @@ public final class NetworkScope extends StackPane {
             }
             runWithRoot(() -> worker.execute(() -> {
                 CommandEntry result = network.kill(pid);
-                Platform.runLater(() -> finish(result, "pid " + pid + " killed", done));
+                Platform.runLater(() -> finish(result, t("pid {0} killed", String.valueOf(pid)), done));
             }));
         }, this::hideOverlay));
     }
@@ -790,18 +986,18 @@ public final class NetworkScope extends StackPane {
     private void reloadNginx() {
         runWithRoot(() -> {
             status.getStyleClass().setAll("label", "card-note");
-            status.setText("testing the configuration\u2026");
+            status.setText(t("testing the configuration\u2026"));
             worker.execute(() -> {
                 CommandEntry result = network.reloadNginx();
                 Platform.runLater(() -> {
                     String text = result.output().isBlank() ? result.error() : result.output();
                     if (result.success()) {
                         status.getStyleClass().setAll("label", "card-success");
-                        status.setText("nginx reloaded");
+                        status.setText(t("nginx reloaded"));
                         reread();
                     } else {
                         status.getStyleClass().setAll("label", "card-problem");
-                        status.setText("not reloaded: " + firstLine(text));
+                        status.setText(t("not reloaded: {0}", firstLine(text)));
                         showOverlay(PromptCard.output("NETWORK", "NGINX -T", text, this::hideOverlay));
                     }
                 });
@@ -812,7 +1008,7 @@ public final class NetworkScope extends StackPane {
     private void showAppLogs(String app) {
         runWithRoot(() -> {
             status.getStyleClass().setAll("label", "card-note");
-            status.setText("reading logs\u2026");
+            status.setText(t("reading logs\u2026"));
             worker.execute(() -> {
                 CommandEntry result = network.appLogs(app, 200);
                 String text = result.output().isBlank() ? result.error() : result.output();
@@ -828,7 +1024,7 @@ public final class NetworkScope extends StackPane {
     private void act(String done, java.util.function.Supplier<CommandEntry> action) {
         runWithRoot(() -> {
             status.getStyleClass().setAll("label", "card-note");
-            status.setText("working\u2026");
+            status.setText(t("working\u2026"));
             worker.execute(() -> {
                 CommandEntry result = action.get();
                 Platform.runLater(() -> {
@@ -857,7 +1053,7 @@ public final class NetworkScope extends StackPane {
     }
 
     private static String firstLine(String text) {
-        return text == null ? "failed" : text.strip().lines().findFirst().orElse("failed");
+        return text == null ? t("failed") : text.strip().lines().findFirst().orElse(t("failed"));
     }
 
     private void showMenu(Endpoint endpoint, double screenX, double screenY) {
@@ -865,29 +1061,29 @@ public final class NetworkScope extends StackPane {
             menu.hide();
         }
         List<MenuItem> items = new java.util.ArrayList<>();
-        items.add(item("open", event -> showEndpoint(endpoint)));
+        items.add(item(t("open"), event -> showEndpoint(endpoint)));
         if (canChangeFirewall()) {
-            if (endpoint.isOpenToTheWorld()) {
-                items.add(item("close port", event -> confirmClose(endpoint)));
+            if (endpoint.isWideOpen() && !endpoint.pastTheFirewall()) {
+                items.add(item(t("close port"), event -> confirmClose(endpoint)));
             } else if (endpoint.reach() == Endpoint.Reach.SHIELDED) {
-                items.add(item("open port", event -> confirmOpen(endpoint)));
+                items.add(item(t("open port"), event -> confirmOpen(endpoint)));
             }
         }
         if (canChangeFirewall()) {
-            items.add(item("a rule for this port\u2026", event -> showPortCard(!endpoint.isOpenToTheWorld(),
+            items.add(item(t("a rule for this port\u2026"), event -> showPortCard(!endpoint.isWideOpen(),
                     endpoint.port(), endpoint.socket().protocol())));
         }
         if (endpoint.owner().kind() == ServiceOwner.Kind.PM2) {
             items.add(new SeparatorMenuItem());
-            items.add(item("restart " + endpoint.owner().label(),
-                    event -> act("restarted", () -> network.restartApp(endpoint.owner().handle()))));
-            items.add(item("stop " + endpoint.owner().label(),
-                    event -> act("stopped", () -> network.stopApp(endpoint.owner().handle()))));
-            items.add(item("app logs", event -> showAppLogs(endpoint.owner().handle())));
+            items.add(item(t("restart {0}", endpoint.owner().label()),
+                    event -> act(com.kubo.i18n.Words.context("app", "restarted"), () -> network.restartApp(endpoint.owner().handle()))));
+            items.add(item(t("stop {0}", endpoint.owner().label()),
+                    event -> act(com.kubo.i18n.Words.context("app", "stopped"), () -> network.stopApp(endpoint.owner().handle()))));
+            items.add(item(t("app logs"), event -> showAppLogs(endpoint.owner().handle())));
         }
-        if (endpoint.socket().hasPid() && endpoint.owner().kind() != ServiceOwner.Kind.PM2) {
+        if (endsAlone(endpoint)) {
             items.add(new SeparatorMenuItem());
-            MenuItem kill = item("kill " + endpoint.socket().pid(), event -> confirmKill(endpoint));
+            MenuItem kill = item(t("kill {0}", String.valueOf(endpoint.socket().pid())), event -> confirmKill(endpoint));
             kill.getStyleClass().add("redis-menu-danger");
             items.add(kill);
         }
@@ -904,8 +1100,8 @@ public final class NetworkScope extends StackPane {
             menu.hide();
         }
         boolean writable = canChangeFirewall();
-        MenuItem open = item("open a port\u2026", event -> showPortCard(true, -1, Protocol.TCP));
-        MenuItem block = item("block a port\u2026", event -> showPortCard(false, -1, Protocol.TCP));
+        MenuItem open = item(t("open a port\u2026"), event -> showPortCard(true, -1, Protocol.TCP));
+        MenuItem block = item(t("block a port\u2026"), event -> showPortCard(false, -1, Protocol.TCP));
         open.setDisable(!writable);
         block.setDisable(!writable);
         List<MenuItem> items = new java.util.ArrayList<>(List.of(open, block));
@@ -916,8 +1112,8 @@ public final class NetworkScope extends StackPane {
             items.add(why);
         }
         items.add(new SeparatorMenuItem());
-        items.add(item("firewall rules", event -> showFirewall()));
-        items.add(item("re-read", event -> reread(true)));
+        items.add(item(t("firewall rules"), event -> showFirewall()));
+        items.add(item(t("re-read"), event -> reread(true)));
         menu = new ContextMenu(items.toArray(MenuItem[]::new));
         menu.getStyleClass().add("redis-context-menu");
         menu.show(this, screenX, screenY);
@@ -940,7 +1136,8 @@ public final class NetworkScope extends StackPane {
             }
         }
         String host = connection == null ? "" : connection.target().host();
-        return new PortCard(open, port, protocol, sshPort, service, host, new PortCard.Hands() {
+        boolean behind = map != null && map.edge().behind();
+        return new PortCard(open, port, protocol, sshPort, service, host, behind, new PortCard.Hands() {
             @Override
             public void apply(PortCard.Mode mode, int number, Protocol proto, List<String> sources,
                               java.time.Instant until, java.util.function.Consumer<String> done) {
@@ -949,15 +1146,15 @@ public final class NetworkScope extends StackPane {
                     if (trouble == null) {
                         hideOverlay();
                         String which = number + "/" + proto.name().toLowerCase(Locale.ROOT);
-                        String who = sources.isEmpty() ? "" : sources.size() == 1 ? " for " + sources.get(0)
-                                : " for " + sources.size() + " addresses";
+                        String who = sources.isEmpty() ? "" : " " + (sources.size() == 1 ? t("for {0}", sources.get(0))
+                                : t("for {0} addresses", sources.size()));
                         status.getStyleClass().setAll("label", "card-success");
                         status.setText(switch (mode) {
-                            case OPEN -> "opened " + which;
-                            case TRUSTED -> "trusted " + which + who;
-                            case BLOCK -> "blocked " + which + who;
-                        } + (until == null ? "" : ", until " + until.atZone(java.time.ZoneId.systemDefault())
-                                .toLocalTime().withNano(0).withSecond(0)));
+                            case OPEN -> t("{0} opened", which);
+                            case TRUSTED -> t("trusted {0}", which) + who;
+                            case BLOCK -> t("blocked {0}", which) + who;
+                        } + (until == null ? "" : ", " + com.kubo.i18n.Words.context("hour", "until {0}", until.atZone(java.time.ZoneId.systemDefault())
+                                .toLocalTime().withNano(0).withSecond(0))));
                     }
                 }, () -> {
                     CommandEntry entry = switch (mode) {
@@ -975,7 +1172,7 @@ public final class NetworkScope extends StackPane {
                     return;
                 }
                 worker.execute(() -> {
-                    String address = network.clientAddress();
+                    String address = whoAsks(network);
                     javafx.application.Platform.runLater(() -> done.accept(address));
                 });
             }
@@ -1034,14 +1231,14 @@ public final class NetworkScope extends StackPane {
     /** The apps screen as a card over this one: what PM2 runs, without leaving the map. */
     private void showApps(String app) {
         if (connection != null) {
-            showOverlay(com.kubo.ui.apps.AppsMini.open(connection, commands, root, app, this::hideOverlay));
+            showOverlay(com.kubo.ui.apps.AppsMini.open(connection, commands, root, app, () -> map, this::hideOverlay));
         }
     }
 
     /** Who can sign in to this server, as a card over the map: the ssh door is a port like the others. */
     private void showUsers() {
         if (connection != null) {
-            showOverlay(com.kubo.ui.users.UsersMini.open(connection, commands, root, null, this::hideOverlay));
+            showOverlay(com.kubo.ui.users.UsersMini.open(connection, commands, root, this::hideOverlay));
         }
     }
 
@@ -1084,8 +1281,19 @@ public final class NetworkScope extends StackPane {
         // No round trip to open a card. Whether whois is there was answered the last time anything looked.
         java.util.Set<String> held = new java.util.HashSet<>();
         map.jails().forEach(jail -> held.addAll(jail.banned()));
-        showOverlay(new ConnectionsCard(map.conversations(), hands, canBan,
-                knownTools.contains(com.kubo.model.tools.Tool.WHOIS), held, this::hideOverlay));
+        ConnectionsCard card = new ConnectionsCard(map, ports.hostname(), hands, canBan,
+                knownTools.contains(com.kubo.model.tools.Tool.WHOIS), root != null && root.rootOn(), held,
+                this::hideOverlay);
+        showOverlay(card);
+        if (network == null || worker.isShutdown() || map.conversations().isEmpty()) {
+            return;
+        }
+        // Which of them is this computer: an address alone does not say it.
+        NetworkService asked = network;
+        worker.execute(() -> {
+            String you = whoAsks(asked);
+            javafx.application.Platform.runLater(() -> card.know(you));
+        });
     }
 
     /**
@@ -1159,19 +1367,24 @@ public final class NetworkScope extends StackPane {
         // The answers as they come back: the jails, the database, the firewall rules. A blank table for four
         // seconds looks exactly like a server with nothing to show.
         screen.reading(true);
-        screenJournal.start("reading", who());
+        screenJournal.start(t("reading"), who());
         Runnable stopWatching = screenJournal.follow(commands, CommandService.Origin.NETWORK);
         runWithRoot(() -> worker.execute(() -> {
             java.util.List<String> notes = new java.util.ArrayList<>();
-            java.util.List<com.kubo.model.network.BlockedAddress> blocked;
+            java.util.List<com.kubo.model.network.BlockedAddress> found;
             try {
-                blocked = network.blocked(notes);
+                found = network.blocked(notes);
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "Reading the blocked addresses failed", e);
-                blocked = java.util.List.of();
-                notes.add("Kubo could not read the blocked addresses: " + e.getMessage());
+                String why = reason(e);
+                javafx.application.Platform.runLater(() -> {
+                    stopWatching.run();
+                    screenJournal.finish("read", why);
+                    screen.unread(why);
+                    com.kubo.ui.Missed.in(screen, this::readBlocked);
+                });
+                return;
             }
-            java.util.List<com.kubo.model.network.BlockedAddress> found = blocked;
             String problem = String.join("  ", notes);
             javafx.application.Platform.runLater(() -> {
                 stopWatching.run();
@@ -1192,7 +1405,7 @@ public final class NetworkScope extends StackPane {
                                java.util.function.BiConsumer<Boolean, String> done) {
         com.kubo.ui.SaveCard card = com.kubo.ui.SaveCard.ask(
                 getScene() == null ? null : getScene().getWindow(),
-                "THE BLOCKED ADDRESSES", "kubo-blocked.json",
+                com.kubo.i18n.Words.t("the blocked addresses"), "kubo-blocked.json",
                 file -> com.kubo.model.network.BlockedExport.write(target, blocked, file,
                         java.time.Instant.now()),
                 worker, this::hideOverlay);
@@ -1229,17 +1442,24 @@ public final class NetworkScope extends StackPane {
             guard.showCertificates(java.util.List.of(), now);
             return;
         }
+        readCertificates(guard, now);
+    }
+
+    private void readCertificates(GuardCard opened, java.time.Instant now) {
         java.util.List<com.kubo.model.network.Vhost> vhosts = map.vhosts();
-        GuardCard opened = guard;
         runWithRoot(() -> worker.execute(() -> {
-            java.util.List<com.kubo.model.network.Certificate> found;
+            java.util.List<com.kubo.model.network.Certificate> read;
             try {
-                found = network.certificates(vhosts);
+                read = network.certificates(vhosts);
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "Reading the certificates failed", e);
-                found = java.util.List.of();
+                String why = reason(e);
+                javafx.application.Platform.runLater(() -> {
+                    opened.unreadCertificates(why);
+                    com.kubo.ui.Missed.in(opened, () -> readCertificates(opened, java.time.Instant.now()));
+                });
+                return;
             }
-            java.util.List<com.kubo.model.network.Certificate> read = found;
             javafx.application.Platform.runLater(() -> opened.showCertificates(read, now));
         }));
     }
@@ -1312,7 +1532,7 @@ public final class NetworkScope extends StackPane {
      * Every firewall rule, with the two edits the screen could not make.
      */
     private void showFirewall() {
-        firewallCard = new FirewallCard(map.firewall(), new FirewallCard.Hands() {
+        firewallCard = new FirewallCard(map.firewall(), ports.hostname(), new FirewallCard.Hands() {
             @Override
             public void allowFrom(String source, int port, Protocol protocol) {
                 send(result -> changed(result, "Port " + port + " opened to " + source),
@@ -1337,7 +1557,7 @@ public final class NetworkScope extends StackPane {
                 send(result -> changed(result, on ? "The firewall is on" : "The firewall is off"),
                         () -> network.switchFirewall(kind, on));
             }
-        }, sshPort, map.endpoints(), this::hideOverlay);
+        }, sshPort, map.endpoints(), map.edge(), this::hideOverlay);
         showOverlay(firewallCard);
     }
 
@@ -1428,6 +1648,11 @@ public final class NetworkScope extends StackPane {
                 }
 
                 @Override
+                public void edit(String path) {
+                    com.kubo.ui.files.FilesWindow.edit(connection, commands, root, path, saved -> readNginx());
+                }
+
+                @Override
                 public void back() {
                     showMap();
                 }
@@ -1455,18 +1680,18 @@ public final class NetworkScope extends StackPane {
         }
         showOverlay(new NewSiteCard(new NewSiteCard.Hands() {
             @Override
-            public void exists(String site, java.util.function.Consumer<Boolean> done) {
+            public void exists(String site, java.util.function.Consumer<Boolean> done,
+                               java.util.function.Consumer<String> unread) {
                 runWithRoot(() -> worker.execute(() -> {
                     boolean there;
                     try {
                         there = network.siteExists(site);
                     } catch (RuntimeException e) {
                         LOG.log(System.Logger.Level.ERROR, "Looking for the site file failed", e);
-                        // Treated as present: refusing to write is the safe way to be wrong here.
-                        there = true;
+                        javafx.application.Platform.runLater(() -> unread.accept(reason(e)));
+                        return;
                     }
-                    boolean answer = there;
-                    javafx.application.Platform.runLater(() -> done.accept(answer));
+                    javafx.application.Platform.runLater(() -> done.accept(there));
                 }));
             }
 
@@ -1614,30 +1839,20 @@ public final class NetworkScope extends StackPane {
             return;
         }
         NginxScreen screen = nginx;
-        screen.reading(true);
-        screenJournal.start("reading", who());
+        screen.reading();
+        screenJournal.start(t("reading"), who());
         Runnable stopWatching = screenJournal.follow(commands, CommandService.Origin.NETWORK);
         Runnable work = () -> {
-            NetworkMap fresh;
             try {
-                fresh = network.read();
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "Reading the network for Nginx failed", e);
-                fresh = null;
-            }
-            NetworkMap base = fresh == null ? map : fresh;
-            NginxSites read;
-            try {
-                read = NetworkCommands.parseSites(network.nginxSites().output());
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "Reading the Nginx sites failed", e);
-                read = NginxSites.none();
-            }
-            // What Nginx reads first, then the files it does not: a switched-off site is only in its file.
-            java.util.List<com.kubo.model.network.Vhost> blocks = new java.util.ArrayList<>(base.vhosts());
-            java.util.List<com.kubo.model.network.Upstream> pools = new java.util.ArrayList<>(network.upstreams());
-            try {
-                String files = network.nginxSiteFiles().output();
+                NetworkMap fresh = step("the network for Nginx", network::read, null);
+                NetworkMap base = fresh == null ? map : fresh;
+                NginxSites sites = step("the Nginx sites",
+                        () -> NetworkCommands.parseSites(network.nginxSites().answered().output()), NginxSites.none());
+                // What Nginx reads first, then the files it does not: a switched-off site is only in its file.
+                java.util.List<com.kubo.model.network.Vhost> blocks = new java.util.ArrayList<>(base.vhosts());
+                java.util.List<com.kubo.model.network.Upstream> pools =
+                        new java.util.ArrayList<>(network.upstreams());
+                String files = step("the site files", () -> network.nginxSiteFiles().answered().output(), "");
                 java.util.Set<String> known = new java.util.HashSet<>();
                 for (com.kubo.model.network.Vhost block : blocks) {
                     known.add(block.fileName());
@@ -1652,35 +1867,48 @@ public final class NetworkScope extends StackPane {
                         pools.add(upstream);
                     }
                 }
+                java.util.List<com.kubo.model.network.Certificate> found =
+                        step("the certificates", () -> network.certificates(blocks), java.util.List.of());
+                // What else serves the web here, so a screen with no sites on it can say why rather than look
+                // broken.
+                java.util.List<com.kubo.model.network.WebServer> servers = network.webServers();
+                javafx.application.Platform.runLater(() -> {
+                    stopWatching.run();
+                    if (fresh != null) {
+                        apply(fresh);
+                    }
+                    screenJournal.finish("read", null);
+                    screen.setServers(servers);
+                    screen.show(sites, blocks, pools, found, base.endpoints());
+                });
             } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "Reading the site files failed", e);
+                LOG.log(System.Logger.Level.ERROR, "Reading Nginx failed", e);
+                String why = reason(e);
+                javafx.application.Platform.runLater(() -> {
+                    stopWatching.run();
+                    screenJournal.finish("read", why);
+                    screen.unread(why);
+                    com.kubo.ui.Missed.in(screen, this::readNginx);
+                });
             }
-            java.util.List<com.kubo.model.network.Certificate> certs;
-            try {
-                certs = network.certificates(blocks);
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "Reading the certificates failed", e);
-                certs = java.util.List.of();
-            }
-            NginxSites sites = read;
-            java.util.List<com.kubo.model.network.Certificate> found = certs;
-            java.util.List<com.kubo.model.network.Endpoint> listening = base.endpoints();
-            // What else serves the web here, so a screen with no sites on it can say why rather than look broken.
-            java.util.List<com.kubo.model.network.WebServer> servers = network.webServers();
-            NetworkMap answered = fresh;
-            javafx.application.Platform.runLater(() -> {
-                stopWatching.run();
-                if (answered != null) {
-                    apply(answered);
-                }
-                screen.reading(false);
-                screenJournal.finish("read", null);
-                screen.setServers(servers);
-                screen.show(sites, blocks, pools, found, listening);
-            });
         };
         // Without root, what can be read is still read: the files are usually anybody's to open.
         runWithRoot(() -> worker.execute(work), () -> worker.execute(work));
+    }
+
+    /**
+     * One step of a longer reading. An answer Kubo cannot make sense of costs only that step; no answer at all ends
+     * the reading, because a page made of what is left would show sites and certificates as gone.
+     */
+    private static <T> T step(String what, java.util.function.Supplier<T> work, T otherwise) {
+        try {
+            return work.get();
+        } catch (com.kubo.command.NoAnswer unsaid) {
+            throw unsaid;
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.ERROR, "Reading " + what + " failed", e);
+            return otherwise;
+        }
     }
 
     /**
@@ -1806,86 +2034,15 @@ public final class NetworkScope extends StackPane {
         });
     }
 
-    /**
-     * What this server already has, and what Kubo could install on it.
-     *
-     * <p>The card opens now and fills when the server answers, like the others. Installing needs root whoever
-     * is connected: no package manager writes to /usr as an ordinary user, and asking as one would only
-     * produce a refusal nobody can act on.
-     */
+    /** The programs Kubo works with; the picture is read again when some of them came, for it may show more. */
     private void showTools() {
-        boolean canInstall = tools != null && tools.canInstall();
-        com.kubo.ui.ToolsCard card = new com.kubo.ui.ToolsCard(
-                new com.kubo.ui.ToolsCard.Hands() {
-                    @Override
-                    public void install(com.kubo.model.tools.Tool tool,
-                                        java.util.function.Consumer<String> done) {
-                        installTool(tool, line -> { }, done);
-                    }
-
-                    @Override
-                    public void install(com.kubo.model.tools.Tool tool,
-                                        java.util.function.Consumer<String> onLine,
-                                        java.util.function.Consumer<String> done) {
-                        installTool(tool, onLine, done);
-                    }
-                }, canInstall,
-                "needs root", this::hideOverlay);
-        showOverlay(card);
-        if (tools == null) {
-            card.show(java.util.Set.of(), com.kubo.model.tools.PackageManager.NONE);
+        if (connection == null) {
             return;
         }
-        worker.execute(() -> {
-            com.kubo.tools.ToolService.Reading read;
-            try {
-                read = tools.read();
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "Reading the tools failed", e);
-                String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                javafx.application.Platform.runLater(() -> card.showProblem(reason));
-                return;
-            }
-            com.kubo.tools.ToolService.Reading answer = read;
-            javafx.application.Platform.runLater(() -> card.show(answer.present(), answer.manager()));
+        com.kubo.ui.tools.ToolBoard.open(connection, commands, root, "network", this::showOverlay, this::hideOverlay, () -> {
+            lookAtTools(found -> { });
+            reread();
         });
-    }
-
-    /**
-     * Installs one tool, then re-reads: a tool that just arrived changes what the next reading can say.
-     *
-     * @param onLine every line the package manager prints, as it prints it, on the JavaFX thread
-     */
-    private void installTool(com.kubo.model.tools.Tool tool, java.util.function.Consumer<String> onLine,
-                             java.util.function.Consumer<String> done) {
-        if (tools == null) {
-            done.accept("No connection.");
-            return;
-        }
-        runWithRoot(() -> worker.execute(() -> {
-            String trouble;
-            try {
-                com.kubo.tools.ToolService.Reading before = tools.read();
-                CommandEntry result = tools.install(tool, before.manager(), onLine);
-                trouble = result.success() ? null
-                        : firstLine(result.error().isBlank() ? result.output() : result.error());
-            } catch (IllegalStateException | IllegalArgumentException e) {
-                // Kubo refusing, in its own words.
-                trouble = e.getMessage();
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "Installing a tool failed", e);
-                trouble = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            }
-            String said = trouble;
-            javafx.application.Platform.runLater(() -> {
-                done.accept(said);
-                if (said == null) {
-                    // A tool that was not there is there now: every card may offer what it needs from here on.
-                    lookAtTools(found -> { });
-                    reread();
-                }
-            });
-        }));
     }
 
     // Building
@@ -1894,35 +2051,30 @@ public final class NetworkScope extends StackPane {
      * The bar every screen has, then the actions. On the Nginx and blocked screens only the bar stays.
      */
     private VBox buildMasthead() {
-        Label wordmark = RootButton.wordmark();
-        Label window = label("network", "term-window");
+        Label window = label(t("network"), "term-window");
         Label host = label("?".equals(target) ? "" : target, "term-window-quiet");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
         RootButton rootButton = new RootButton(root,
                 network == null ? RootButton.noVerification() : verification(), this::showOverlay, this::hideOverlay);
         // Beside root, because installing needs root and the two questions are asked in the same breath.
-        Button toolbox = bar("tools", event -> showTools());
-        HBox identity = new HBox(14, wordmark, window, host, spacer, toolbox, rootButton);
-        identity.setAlignment(Pos.CENTER_LEFT);
-        identity.getStyleClass().add("term-bar");
+        Button toolbox = bar(t("tools"), event -> showTools());
+        HBox identity = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("network"), window, host, toolbox, rootButton);
 
         actionsBar = buildRail();
         return new VBox(identity, actionsBar);
     }
 
     private HBox buildRail() {
-        Button refresh = bar("re-read", event -> reread(true));
-        Button connections = bar("connections", event -> showConnections());
-        Button blocked = bar("blocked", event -> showBlocked());
-        Button rules = bar("firewall", event -> showFirewall());
+        Button refresh = bar(t("re-read"), event -> reread(true));
+        Button connections = bar(t("connections"), event -> showConnections());
+        Button blocked = bar(com.kubo.i18n.Words.context("addresses", "blocked"), event -> showBlocked());
+        Button rules = bar(t("firewall"), event -> showFirewall());
         Button sites = bar("nginx", event -> showNginx());
-        Button apps = bar("apps", event -> showApps(null));
-        Button users = bar("users", event -> showUsers());
-        Button edge = bar("bans & certificates", event -> showEdge());
-        Button diagnose = bar("diagnose", event -> showDiagnostics());
-        Button log = bar("log", event -> toggleConsole(false));
-        Button shell = bar("shell", event -> toggleConsole(true));
+        Button apps = bar(t("apps"), event -> showApps(null));
+        Button users = bar(t("users"), event -> showUsers());
+        Button edge = bar(t("bans & certificates"), event -> showEdge());
+        Button diagnose = bar(t("diagnose"), event -> showDiagnostics());
+        Button log = bar(t("log"), event -> toggleConsole(false));
+        Button shell = bar(t("shell"), event -> toggleConsole(true));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
@@ -1958,9 +2110,15 @@ public final class NetworkScope extends StackPane {
         actions.setVgap(8);
         status.setWrapText(true);
         status.setMinHeight(Region.USE_PREF_SIZE);
-        VBox column = new VBox(16, portBox, actions, status);
+        for (Region drawing : List.of(picture, whole)) {
+            VBox.setVgrow(drawing, Priority.ALWAYS);
+            drawing.setMinHeight(LEAST_PICTURE);
+            drawing.setPrefHeight(LEAST_PICTURE);
+        }
+        VBox column = new VBox(14, portBox, picture, whole, here, actions, status);
         ScrollPane scroll = new ScrollPane(column);
         scroll.setFitToWidth(true);
+        scroll.setFitToHeight(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("track-scroll");
         VBox holder = new VBox(scroll);
@@ -1971,15 +2129,9 @@ public final class NetworkScope extends StackPane {
     private HBox buildStatus() {
         statusMode.getStyleClass().add("status-mode-live");
         statusMessage.setMinWidth(0);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
         tunnelFact.setVisible(false);
         tunnelFact.setManaged(false);
-        HBox line = new HBox(14, statusMode, statusMessage, spacer, tunnelFact, firewallFact, listeningFact,
-                readFact);
-        line.setAlignment(Pos.CENTER_LEFT);
-        line.getStyleClass().add("status-line");
-        return line;
+        return new com.kubo.ui.FootBar(statusMode, statusMessage, tunnelFact, firewallFact, listeningFact, readFact);
     }
 
     private static Button bar(String text, javafx.event.EventHandler<javafx.event.ActionEvent> action) {
@@ -2073,75 +2225,78 @@ public final class NetworkScope extends StackPane {
         showActions(false);
     }
 
+    /** Words of the shell itself, which say nothing of what is read. */
+    private static final java.util.Set<String> SHELL = java.util.Set.of("echo", "printf", "for", "if", "while", "sh", "command", "cat", "{", "(");
+
     /** What a command reads, in a few words, for somebody who did not write it. */
     static String words(String command) {
         String text = command == null ? "" : command;
         if (text.startsWith("echo '@@links'")) {
-            return "interfaces";
+            return t("interfaces");
         }
         if (text.contains("@@present")) {
             return "fail2ban";
         }
         if (text.contains("fail2ban.sqlite3")) {
-            return "ban history";
+            return t("ban history");
         }
         if (text.startsWith("for T in ufw")) {
-            return "which firewall";
+            return t("which firewall");
         }
         if (text.contains("ufw status")) {
-            return "ufw rules";
+            return t("ufw rules");
         }
         if (text.contains("firewall-cmd")) {
-            return "firewalld rules";
+            return t("firewalld rules");
         }
         if (text.contains("nft list")) {
-            return "nftables rules";
+            return t("nftables rules");
         }
         if (text.contains("iptables")) {
-            return "iptables rules";
+            return t("iptables rules");
         }
         if (text.contains("is-active")) {
-            return "firewall state";
+            return t("firewall state");
         }
         if (text.contains("nginx -T")) {
-            return "nginx configuration";
+            return t("nginx configuration");
         }
         if (text.contains("sites-enabled") || text.contains("/etc/nginx")) {
-            return "nginx files";
+            return t("nginx files");
         }
         if (text.contains("caddy") || text.contains("apache2")) {
-            return "web servers";
+            return t("web servers");
         }
         if (text.contains("pm2")) {
-            return "pm2 apps";
+            return t("pm2 apps");
         }
         if (text.contains("state established")) {
-            return "open connections";
+            return t("open connections");
         }
         if (text.contains("docker")) {
-            return "containers";
+            return t("containers");
         }
         if (text.contains("openssl")) {
-            return "certificates";
+            return t("certificates");
         }
         if (text.contains("ss -") && text.contains("l")) {
-            return "listening sockets";
+            return t("listening sockets");
         }
         if (text.contains("ip -j -o addr") || text.contains("ip -j addr") || text.contains("ip addr")) {
-            return "addresses";
+            return t("addresses");
         }
         if (text.contains("ip -j route") || text.contains("ip route")) {
-            return "routes";
+            return t("routes");
         }
         if (text.contains("resolv.conf") || text.contains("resolvectl")) {
-            return "dns resolvers";
+            return t("dns resolvers");
         }
         // Otherwise the program's own name, past any VAR=value in front of it.
         for (String part : text.strip().split("\\s+")) {
             if (!part.contains("=") && !part.equals("sudo")) {
-                return part;
+                return SHELL.contains(part) ? t("command") : part;
             }
         }
-        return "command";
+        return t("command");
     }
 }

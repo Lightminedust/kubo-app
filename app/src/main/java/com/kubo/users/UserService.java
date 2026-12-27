@@ -1,12 +1,17 @@
 package com.kubo.users;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
+import com.kubo.command.OnlyReading;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
+import com.kubo.model.users.KeyLimits;
 import com.kubo.model.users.Lockout;
+import com.kubo.model.users.Session;
 import com.kubo.model.users.SshdSettings;
 import com.kubo.model.users.UsersReport;
 import com.kubo.privilege.Privilege;
@@ -15,7 +20,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -33,6 +40,13 @@ public final class UserService {
     private final SshConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
+    /** How long the two weeks of the log are good for: it is long to read, and says little new each time. */
+    private static final long LONG_EVERY = Duration.ofMinutes(4).toNanos();
+    private String longRead;
+    private long longAt;
+    private boolean longAsRoot;
+    /** The accounts and groups there were then. */
+    private String longStanding = "";
 
     public UserService(SshConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
@@ -57,31 +71,70 @@ public final class UserService {
     }
 
     public UsersReport read() {
+        return read(true);
+    }
+
+    /**
+     * @param whole false to only read how the accounts stand and who is there: the two weeks of the log and what sudo lets
+     *              each account do are then those of the last whole reading, unless it is old or the accounts changed since
+     */
+    public UsersReport read(boolean whole) {
+        return OnlyReading.of(() -> readNow(whole));
+    }
+
+    private UsersReport readNow(boolean whole) {
         List<String> notes = new ArrayList<>();
-        CommandEntry entry = runAsRoot(UserCommands.READ, READ);
+        long now = System.nanoTime();
+        boolean all = whole || longRead == null || longAsRoot != rootOn() || now - longAt > LONG_EVERY;
+        CommandEntry entry = runAsRoot(all ? UserCommands.READ : UserCommands.STANDS, READ).answered();
         String output = entry.output();
+        String standing = UserCommands.section(output, "passwd") + UserCommands.section(output, "allgroups");
+        if (!all && !output.isBlank() && !standing.equals(longStanding)) {
+            CommandEntry more = runAsRoot(UserCommands.LONG, READ).answered();
+            longRead = more.output();
+            all = true;
+        } else if (all) {
+            int from = output.indexOf("\n@@journal");
+            longRead = from < 0 ? null : output.substring(from + 1);
+        }
+        if (all) {
+            longAt = now;
+            longAsRoot = rootOn();
+            longStanding = standing;
+        }
+        output = output.contains("\n@@journal") || longRead == null ? output : output + "\n" + longRead;
         if (output.isBlank()) {
-            notes.add(entry.error().isBlank() ? "the server did not answer" : entry.error().strip().lines()
+            notes.add(entry.error().isBlank() ? t("the server did not answer") : entry.error().strip().lines()
                     .findFirst().orElse(""));
         }
         ZoneOffset offset = UserCommands.offset(output);
         List<Account> accounts = UserCommands.accounts(output);
         SshdSettings sshd = SshdSettings.of(UserCommands.sshd(output), UserCommands.readsDropIns(output),
                 UserCommands.section(output, "kubo"));
-        java.time.Instant now = UserCommands.now(output);
+        java.time.Instant clock = UserCommands.now(output);
         boolean asRoot = rootOn();
-        UserCommands.SignIns signIns = UserCommands.signIns(output, now, offset);
+        UserCommands.SignIns signIns = UserCommands.signIns(output, clock, offset);
         if (!sshd.readable()) {
             notes.add("the ssh server's settings need root to be read");
         }
         String login = UserCommands.section(output, "login").strip();
-        return new UsersReport(now, offset, login,
+        return new UsersReport(clock, offset, login,
                 connection.keyFingerprint().orElse(null), accounts, sshd, signIns.logins(), signIns.failures(),
                 signIns.failuresRead(), UserCommands.sudoGroup(UserCommands.groups(output)), notes, asRoot,
                 signIns.from(), UserCommands.allGroups(output), UserCommands.shells(output),
-                UserCommands.standings(output, java.time.LocalDate.ofInstant(now, offset)),
+                UserCommands.standings(output, java.time.LocalDate.ofInstant(clock, java.time.ZoneOffset.UTC)),
                 UserCommands.services(output), UserCommands.activity(output), UserCommands.activityRead(output),
-                UserCommands.tools(output));
+                UserCommands.tools(output), UserCommands.comings(output, signIns.logins(), clock, offset));
+    }
+
+    /** Ends a session, and what runs in it. One of its own an account ends itself. */
+    public CommandEntry end(UsersReport report, Session session) {
+        String refusal = Lockout.ending(session);
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        String command = Presence.end(session);
+        return session.user().equals(report.login()) && !rootOn() ? run(command, READ) : runAsRoot(command, READ);
     }
 
     // Suspending, and what runs
@@ -121,7 +174,11 @@ public final class UserService {
 
     /** The processes of an account, each one's share of a core measured over a second. */
     public com.kubo.model.users.Running sample(Account account) {
-        CommandEntry entry = runQuietly(UserCommands.sample(account.name()));
+        return OnlyReading.of(() -> sampleNow(account));
+    }
+
+    private com.kubo.model.users.Running sampleNow(Account account) {
+        CommandEntry entry = runQuietly(UserCommands.sample(account.name())).answered();
         return UserCommands.running(entry.output());
     }
 
@@ -152,22 +209,31 @@ public final class UserService {
 
     /** What a folder is, before it is given to a group; null when it is not a folder that could be read. */
     public com.kubo.model.users.Sharing.Facts folderFacts(String path) {
-        CommandEntry entry = runAsRoot(UserCommands.folderFacts(path), READ);
+        return OnlyReading.of(() -> folderFactsNow(path));
+    }
+
+    private com.kubo.model.users.Sharing.Facts folderFactsNow(String path) {
+        CommandEntry entry = runAsRoot(UserCommands.folderFacts(path), READ).answered();
         return entry.success() ? UserCommands.facts(entry.output()) : null;
     }
 
     public CommandEntry share(UsersReport report, com.kubo.model.users.Sharing sharing) {
         if (report.group(sharing.group()) == null) {
-            throw new IllegalStateException("there is no group " + sharing.group() + " on this server");
+            throw new IllegalStateException(t("there is no group {0} on this server",
+                    sharing.group()));
         }
         return runAsRoot(UserCommands.share(sharing), Duration.ofMinutes(5));
     }
 
     /** Lists a folder of the server, for the picker that walks to the folder a group is given. */
     public com.kubo.model.files.DirectoryListing list(String path) {
+        return OnlyReading.of(() -> listNow(path));
+    }
+
+    private com.kubo.model.files.DirectoryListing listNow(String path) {
         CommandEntry entry = runAsRoot(com.kubo.files.ListingParser.command(path), READ);
         if (!entry.ran()) {
-            return com.kubo.model.files.DirectoryListing.failed(path, entry.error());
+            return com.kubo.model.files.DirectoryListing.unread(path, entry.error());
         }
         return com.kubo.files.ListingParser.parse(path, entry.output(), entry.error());
     }
@@ -175,16 +241,22 @@ public final class UserService {
     // Keys
 
     public CommandEntry addKey(UsersReport report, Account account, String key) {
-        String problem = AuthorizedKey.problem(key);
+        return addKey(report, account, key, KeyLimits.NONE);
+    }
+
+    /** @param limits what it is held to from the start */
+    public CommandEntry addKey(UsersReport report, Account account, String key, KeyLimits limits) {
+        String problem = AuthorizedKey.problem(key) != null ? AuthorizedKey.problem(key) : limits.problem();
         if (problem != null) {
             throw new IllegalArgumentException(problem);
         }
         String fingerprint = AuthorizedKey.fingerprint(key.strip().split("\\s+")[1]);
         if (account.holds(fingerprint)) {
-            throw new IllegalStateException(account.name() + " already has this key");
+            throw new IllegalStateException(t("{0} already has this key", account.name()));
         }
         boolean own = account.name().equals(report.login()) && !rootOn();
-        return writing(UserCommands.addKey(account.name(), account.home(), own), key.strip() + "\n", !own);
+        String line = limits.any() ? AuthorizedKey.parse(0, key).line(limits) : key.strip();
+        return writing(UserCommands.addKey(account.name(), account.home(), own), line + "\n", !own);
     }
 
     public CommandEntry removeKey(UsersReport report, Account account, AuthorizedKey key) {
@@ -192,14 +264,31 @@ public final class UserService {
         if (refusal != null) {
             throw new IllegalStateException(refusal);
         }
+        return rewriting(report, account, UserCommands.withoutLine(account.keyFile(), key.line()));
+    }
+
+    /** Holds a key to this, whatever it was held to before. */
+    public CommandEntry limitKey(UsersReport report, Account account, AuthorizedKey key, KeyLimits limits) {
+        String refusal = Lockout.limitingKey(report, account, key);
+        if (refusal == null) {
+            refusal = limits.problem();
+        }
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        return rewriting(report, account, UserCommands.withLine(account.keyFile(), key.line(), key.line(limits)));
+    }
+
+    /** Writes the keys of an account, when they are still the ones that were read. */
+    private CommandEntry rewriting(UsersReport report, Account account, String keys) {
         boolean own = account.name().equals(report.login()) && !rootOn();
         String check = UserCommands.readKeys(account.home(), own);
-        CommandEntry now = own ? run(check, READ) : runAsRoot(check, READ);
+        CommandEntry now = (own ? run(check, READ) : runAsRoot(check, READ)).answered();
         if (!normal(now.output()).equals(normal(account.keyFile()))) {
-            throw new IllegalStateException("the keys of " + account.name() + " changed: read them again");
+            throw new IllegalStateException(t("the keys of {0} changed: read them again",
+                    account.name()));
         }
-        return writing(UserCommands.writeKeys(account.name(), account.home(), own),
-                UserCommands.withoutLine(account.keyFile(), key.line()), !own);
+        return writing(UserCommands.writeKeys(account.name(), account.home(), own), keys, !own);
     }
 
     private static String normal(String text) {
@@ -226,7 +315,7 @@ public final class UserService {
             }
         }
         if (report.sudoGroup().isEmpty()) {
-            throw new IllegalStateException("this server has no sudo, wheel or admin group");
+            throw new IllegalStateException(t("this server has no sudo, wheel or admin group"));
         }
         return runAsRoot(UserCommands.sudo(account.name(), report.sudoGroup(), give), READ);
     }
@@ -250,7 +339,7 @@ public final class UserService {
             throw new IllegalStateException(refusal);
         }
         if (report.account(newName) != null || report.group(newName) != null && !newName.equals(account.name())) {
-            throw new IllegalStateException(newName + " is already taken on this server");
+            throw new IllegalStateException(t("{0} is already taken on this server", newName));
         }
         return runAsRoot(UserCommands.rename(account.name(), newName, moveHome), READ);
     }
@@ -263,7 +352,7 @@ public final class UserService {
             }
         }
         if (report.group(group) == null) {
-            throw new IllegalStateException("there is no group " + group + " on this server");
+            throw new IllegalStateException(t("there is no group {0} on this server", group));
         }
         return runAsRoot(UserCommands.member(account.name(), group, add), READ);
     }
@@ -271,7 +360,7 @@ public final class UserService {
     /** Makes a group people can put accounts in. */
     public CommandEntry createGroup(UsersReport report, String name) {
         if (report.group(name) != null || report.account(name) != null) {
-            throw new IllegalStateException(name + " is already taken on this server");
+            throw new IllegalStateException(t("{0} is already taken on this server", name));
         }
         return runAsRoot(UserCommands.createGroup(name), READ);
     }
@@ -283,16 +372,16 @@ public final class UserService {
     public CommandEntry deleteGroup(UsersReport report, String name) {
         com.kubo.model.users.Group group = report.group(name);
         if (group == null) {
-            throw new IllegalStateException("there is no group " + name + " on this server");
+            throw new IllegalStateException(t("there is no group {0} on this server", name));
         }
         if (group.gid() < 1000 || group.gid() >= 65534) {
-            throw new IllegalStateException(name + " is one of the system's groups");
+            throw new IllegalStateException(t("{0} is one of the system's groups", name));
         }
         if (!group.members().isEmpty()) {
-            throw new IllegalStateException(name + " still has " + String.join(", ", group.members()));
+            throw new IllegalStateException(t("{0} still has {1}", name, String.join(", ", group.members())));
         }
         if (report.account(name) != null) {
-            throw new IllegalStateException(name + " is the account " + name + "'s own group");
+            throw new IllegalStateException(t("{0} is the own group of this account", name));
         }
         return runAsRoot(UserCommands.deleteGroup(name), READ);
     }
@@ -303,40 +392,86 @@ public final class UserService {
             throw new IllegalStateException(refusal);
         }
         if (!report.shells().contains(shell) && !shell.endsWith("/nologin")) {
-            throw new IllegalStateException(shell + " is not a shell this server lists");
+            throw new IllegalStateException(t("{0} is not a shell this server lists", shell));
         }
         return runAsRoot(UserCommands.shell(account.name(), shell), READ);
     }
 
     /**
-     * Makes an account: its home folder, its shell, its password when one is given (else it signs in with a key
-     * only), and sudo when asked.
+     * An account for somebody.
      *
-     * @return null when everything took, or what did not
+     * @param keys     what it signs in with, as authorized_keys has them
+     * @param password empty for none; wiped once it is set
+     * @param end      the first day it no longer gets in, or null
      */
-    public String create(UsersReport report, String name, String shell, char[] password, boolean sudo) {
-        if (report.account(name) != null || report.group(name) != null) {
-            return name + " is already taken on this server";
-        }
-        CommandEntry made = runAsRoot(UserCommands.create(name, shell), READ);
-        if (!made.success()) {
-            return problem(made);
-        }
-        Account account = new Account(name, 1000, "/home/" + name, shell, false, false, Account.Password.LOCKED,
-                List.of(), true, "");
-        if (password != null && password.length > 0) {
-            CommandEntry set = setPassword(account, password);
-            if (!set.success()) {
-                return "the account is made, but its password was not set: " + problem(set);
+    public record Invitation(String name, String shell, List<String> keys, char[] password, List<String> groups,
+                             java.time.LocalDate end) {
+    }
+
+    /**
+     * What came of an invitation.
+     *
+     * @param made    whether the account is there
+     * @param trouble what did not take, null when all did
+     * @param prints  the keys the server shows who comes for the first time, as ssh tells them
+     */
+    public record Invited(boolean made, String trouble, List<String> prints) {
+    }
+
+    /** Makes the account, with its end before anything that lets in: nobody gets in without the end that was asked. */
+    public Invited invite(UsersReport report, Invitation wanted) {
+        String name = wanted.name();
+        boolean made = false;
+        try {
+            if (report.account(name) != null || report.group(name) != null) {
+                return new Invited(false, t("{0} is taken", name), List.of());
             }
-        }
-        if (sudo && !report.sudoGroup().isEmpty()) {
-            CommandEntry given = runAsRoot(UserCommands.member(name, report.sudoGroup(), true), READ);
-            if (!given.success()) {
-                return "the account is made, but not given sudo: " + problem(given);
+            CommandEntry entry = runAsRoot(UserCommands.create(name, wanted.shell()), READ);
+            if (!entry.success()) {
+                return new Invited(false, problem(entry), List.of());
             }
+            made = true;
+            UsersReport now = read(true);
+            Account account = now.account(name);
+            if (account == null) {
+                return new Invited(true, t("it could not be read"), List.of());
+            }
+            List<String> troubles = new ArrayList<>();
+            if (wanted.end() != null) {
+                CommandEntry ended = expire(now, account, wanted.end());
+                if (!ended.success()) {
+                    return new Invited(true, problem(ended), List.of());
+                }
+            }
+            if (wanted.password().length > 0) {
+                note(troubles, setPassword(account, wanted.password()));
+            }
+            for (String key : wanted.keys()) {
+                note(troubles, addKey(now, account, key));
+            }
+            for (String group : wanted.groups()) {
+                note(troubles, member(now, account, group, true));
+            }
+            return new Invited(true, troubles.isEmpty() ? null : String.join("; ", troubles), hostPrints());
+        } catch (RuntimeException e) {
+            if (!made) {
+                throw e;
+            }
+            return new Invited(true, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), List.of());
+        } finally {
+            java.util.Arrays.fill(wanted.password(), '\0');
         }
-        return null;
+    }
+
+    private static void note(List<String> troubles, CommandEntry entry) {
+        if (!entry.success()) {
+            troubles.add(problem(entry));
+        }
+    }
+
+    /** The keys of the server itself. Their public halves are there for anybody to read. */
+    public List<String> hostPrints() {
+        return UserCommands.hostPrints(run(UserCommands.HOST_PRINTS, CHECK).output());
     }
 
     /** Sets the day an account stops signing in; null takes the end away. */
@@ -371,60 +506,59 @@ public final class UserService {
 
     private static String problem(CommandEntry entry) {
         String text = entry.error().isBlank() ? entry.output() : entry.error();
-        return text == null || text.isBlank() ? "it failed without saying why" : firstLine(text);
+        return text == null || text.isBlank() ? t("it failed without saying why") : firstLine(text);
     }
 
     // The SSH server
 
     /**
-     * Changes one setting of the SSH server, through Kubo's own file in sshd_config.d, then checks the whole
+     * Changes who the SSH server lets in, through Kubo's own file in sshd_config.d, then checks the whole
      * configuration, reloads, and reads back what sshd really does. Anything that fails puts the file back as
      * it was, so the server is never left with a configuration it refuses.
      *
+     * @param passwords whether a password gets in, or null to leave that as it is
+     * @param root      what PermitRootLogin becomes, or null to leave it
      * @return null when it took effect, or what happened instead
      */
-    public String setSshd(UsersReport report, String key, String value) {
+    public String setSshd(UsersReport report, Boolean passwords, String root) {
         SshdSettings sshd = report.sshd();
         if (!sshd.dropIns()) {
-            throw new IllegalStateException("sshd_config does not include sshd_config.d");
+            throw new IllegalStateException(t("sshd_config does not include sshd_config.d"));
         }
-        if (key.equalsIgnoreCase("PasswordAuthentication") && value.equals("no")) {
-            String refusal = Lockout.passwordsOff(report);
-            if (refusal != null) {
-                throw new IllegalStateException(refusal);
-            }
+        String refusal = Boolean.FALSE.equals(passwords) ? Lockout.passwordsOff(report) : null;
+        if (refusal == null && "no".equals(root)) {
+            refusal = Lockout.rootLoginOff(report);
         }
-        if (key.equalsIgnoreCase("PermitRootLogin") && value.equals("no")) {
-            String refusal = Lockout.rootLoginOff(report);
-            if (refusal != null) {
-                throw new IllegalStateException(refusal);
-            }
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
         }
         String before = sshd.kuboFile();
-        String after = UserCommands.withSetting(before, key, value);
-        if (key.equalsIgnoreCase("PasswordAuthentication")) {
+        String after = before;
+        Map<String, String> expected = new LinkedHashMap<>();
+        if (passwords != null) {
+            String value = passwords ? "yes" : "no";
+            after = UserCommands.withSetting(after, "PasswordAuthentication", value);
             // The other door a password comes through: closed with it, or it stays open behind a "no".
             after = UserCommands.withSetting(after, "KbdInteractiveAuthentication", value);
+            expected.put("PasswordAuthentication", value);
+        }
+        if (root != null) {
+            after = UserCommands.withSetting(after, "PermitRootLogin", root);
+            expected.put("PermitRootLogin", root);
         }
         CommandEntry written = writing(UserCommands.WRITE_SSHD, after, true);
         if (!written.success()) {
             restore(before);
-            return "sshd refused, reverted: "
-                    + firstLine(written.error().isBlank() ? written.output() : written.error());
+            return t("sshd refused, reverted: {0}", firstLine(written.error().isBlank() ? written.output() : written.error()));
         }
         CommandEntry reloaded = runAsRoot(UserCommands.RELOAD_SSHD, READ);
         if (!reloaded.success()) {
             restore(before);
             runAsRoot(UserCommands.RELOAD_SSHD, READ);
-            return "sshd did not reload, reverted: " + firstLine(reloaded.error());
+            return t("sshd did not reload, reverted: {0}", firstLine(reloaded.error()));
         }
-        String now = runAsRoot(UserCommands.CHECK_SSHD, READ).output().toLowerCase(java.util.Locale.ROOT);
-        String expected = key.toLowerCase(java.util.Locale.ROOT) + " " + value.toLowerCase(java.util.Locale.ROOT);
-        if (!now.contains(expected)) {
-            return "written and reloaded, but sshd still says otherwise: another file sets it first. "
-                    + "Look for " + key + " in /etc/ssh/sshd_config.";
-        }
-        return null;
+        String other = UserCommands.notTaken(runAsRoot(UserCommands.CHECK_SSHD, READ).output(), expected);
+        return other == null ? null : t("written and reloaded, but another file sets it first: look for {0} in /etc/ssh/sshd_config", other);
     }
 
     private void restore(String before) {

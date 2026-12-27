@@ -63,13 +63,14 @@ public final class ListingParser {
         String countsPart = marker < 0 ? "" : output.substring(marker + COUNTS_MARKER.length());
 
         Map<String, Integer> counts = childCounts(countsPart);
+        Map<String, String> holds = holds(countsPart);
         Set<String> denied = deniedPaths(error);
 
         String[] fields = entriesPart.split("\0", -1);
         int complete = (fields.length - 1) / FIELDS;
         List<RemoteEntry> entries = new ArrayList<>(complete);
         for (int i = 0; i < complete; i++) {
-            RemoteEntry entry = entry(path, fields, i * FIELDS, counts, denied);
+            RemoteEntry entry = entry(path, fields, i * FIELDS, counts, holds, denied);
             if (entry != null) {
                 entries.add(entry);
             }
@@ -80,7 +81,7 @@ public final class ListingParser {
     }
 
     private static RemoteEntry entry(String parent, String[] fields, int offset,
-                                     Map<String, Integer> counts, Set<String> denied) {
+                                     Map<String, Integer> counts, Map<String, String> holds, Set<String> denied) {
         String name = fields[offset + 7];
         if (name.isEmpty()) {
             return null;
@@ -105,7 +106,7 @@ public final class ListingParser {
             int childCount = type == Type.DIRECTORY && readable ? counts.getOrDefault(name, 0) : RemoteEntry.UNKNOWN;
             return new RemoteEntry(name, path, type, Math.max(0, size), Instant.ofEpochMilli(modifiedMillis),
                     fields[offset + 3], fields[offset + 4], fields[offset + 5], fields[offset + 6], childCount, readable,
-                    access);
+                    access, type == Type.DIRECTORY ? holds.getOrDefault(name, "") : "");
         } catch (NumberFormatException e) {
             return null;
         }
@@ -125,8 +126,48 @@ public final class ListingParser {
         return counts;
     }
 
+    /** What the files right inside a folder say it is, in the order they are told. */
+    private static final Map<String, String> SIGNS = signs();
+
+    private static Map<String, String> signs() {
+        Map<String, String> signs = new java.util.LinkedHashMap<>();
+        signs.put(".git", "git");
+        for (String compose : new String[]{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}) {
+            signs.put(compose, "compose");
+        }
+        signs.put("wp-config.php", "wordpress");
+        signs.put("package.json", "node");
+        signs.put("composer.json", "php");
+        signs.put("pyproject.toml", "python");
+        signs.put("requirements.txt", "python");
+        signs.put("manage.py", "python");
+        signs.put("pom.xml", "java");
+        signs.put("build.gradle", "java");
+        signs.put("build.gradle.kts", "java");
+        signs.put("go.mod", "go");
+        signs.put("Cargo.toml", "rust");
+        signs.put("Gemfile", "ruby");
+        return signs;
+    }
+
+    /** "shop/.git" and "shop/package.json" make of shop "git node". */
+    private static Map<String, String> holds(String part) {
+        Map<String, Set<String>> found = new HashMap<>();
+        for (String item : part.split("\0")) {
+            int slash = item.indexOf('/');
+            String sign = slash <= 0 ? null : SIGNS.get(item.substring(slash + 1));
+            if (sign != null) {
+                found.computeIfAbsent(item.substring(0, slash), name -> new HashSet<>()).add(sign);
+            }
+        }
+        Map<String, String> holds = new HashMap<>();
+        found.forEach((name, signs) -> holds.put(name, SIGNS.values().stream().distinct().filter(signs::contains)
+                .collect(java.util.stream.Collectors.joining(" "))));
+        return holds;
+    }
+
     /**
-     * Paths from lines like "find: ‘/home/xana/private’: Permission denied".
+     * Paths from lines like "find: ‘/home/nell/private’: Permission denied".
      */
     static Set<String> deniedPaths(String error) {
         Set<String> paths = new HashSet<>();

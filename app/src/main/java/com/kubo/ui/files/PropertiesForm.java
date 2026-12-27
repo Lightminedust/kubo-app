@@ -6,6 +6,7 @@ import com.kubo.command.CommandEntry;
 import com.kubo.files.ArchiveIndex;
 import com.kubo.files.FileCommands;
 import com.kubo.files.FileFacts;
+import com.kubo.files.FolderSize;
 import com.kubo.files.FileFacts.Someone;
 import com.kubo.files.FileFacts.Stat;
 import com.kubo.files.Reach;
@@ -56,12 +57,13 @@ final class PropertiesForm {
     }
 
     /**
-     * @param back the step before, or null when the card opened on this
+     * @param back    the step before, or null when the card opened on this
+     * @param counted true to size the folder at once
      */
-    static void show(ActionCard card, FilesView view, RemoteEntry entry, Runnable back) {
+    static void show(ActionCard card, FilesView view, RemoteEntry entry, Runnable back, boolean counted) {
         card.form(Glyph.Kind.EYE, KuboCard.CYAN, ActionCard.displayName(entry), entry.path(), card.wideWidth());
         card.setMark(t("properties"));
-        card.remember(() -> show(card, view, entry, back));
+        card.remember(() -> show(card, view, entry, back, counted));
         if (back != null) {
             card.secondary(t("back"), back);
         }
@@ -83,17 +85,21 @@ final class PropertiesForm {
                 return;
             }
             card.say(KuboCard.Tone.NOTE, "");
-            fill(card, view, entry, facts.get(), back);
+            Button measure = fill(card, view, entry, facts.get(), back);
+            if (counted && measure != null) {
+                measure.fire();
+            }
         });
     }
 
     // A file or folder of the server
 
-    static void fill(ActionCard card, FilesView view, RemoteEntry entry, FileFacts facts, Runnable back) {
+    /** @return what sizes the folder, null for a file */
+    static Button fill(ActionCard card, FilesView view, RemoteEntry entry, FileFacts facts, Runnable back) {
         Stat stat = facts.stat();
         Stat shown = facts.target() != null ? facts.target() : stat;
         boolean folder = shown.isDirectory();
-        Runnable again = () -> show(card, view, entry, back);
+        Runnable again = () -> show(card, view, entry, back, false);
         card.pin(new AccessNest(facts.walk(), walkers(facts, shown)));
 
         // What it is
@@ -134,10 +140,10 @@ final class PropertiesForm {
                 + t("sparse") : ""), null));
         size.getChildren().add(Parts.fact("inode", shown.inode() + "  ·  " + t("{0} links", shown.links())
                 + "  ·  " + t("device {0}", shown.device()), null));
+        Button measure = folder ? KuboCard.smallQuiet(t("size it, all the way down"), () -> { }) : null;
         if (folder) {
             VBox measured = rows();
-            Button measure = KuboCard.smallQuiet(t("size it, all the way down"), () -> { });
-            measure.setOnAction(event -> folderSize(card, view, entry.path(), measure, measured));
+            measure.setOnAction(event -> folderSize(view, entry.path(), measure, measured));
             size.getChildren().addAll(measure, measured);
         }
         card.section(t("size"), size);
@@ -276,6 +282,7 @@ final class PropertiesForm {
         originLook.setOnAction(event -> origin(view, entry, originLook, origin));
         origin.getChildren().add(originLook);
         card.section(t("origin"), origin);
+        return measure;
     }
 
     /** You, its owner, the services found, anyone, root: each placed where the path leaves it. */
@@ -301,7 +308,7 @@ final class PropertiesForm {
         return new Reach.Who(label, someone.uid(), Set.copyOf(someone.groups()), someone.uid() == 0);
     }
 
-    private static void folderSize(ActionCard card, FilesView view, String path, Button measure, VBox into) {
+    private static void folderSize(FilesView view, String path, Button measure, VBox into) {
         measure.setDisable(true);
         measure.setText(t("sizing…"));
         view.run(() -> view.browser().folderSize(path), result -> {
@@ -311,23 +318,34 @@ final class PropertiesForm {
                 into.getChildren().setAll(Parts.fact(t("size"), t("no answer"), KuboCard.RED));
                 return;
             }
-            FileFacts.FolderSize sized = FileFacts.parseFolder(path, result.output());
-            into.getChildren().setAll(
-                    Parts.fact(t("in all"), Format.bytes(sized.bytes()) + "  ·  " + t("{0} on disk",
-                            Format.bytes(sized.onDisk())), null),
-                    Parts.fact(t("inside"), t("{0} files  ·  {1} folders", Format.count(sized.files()),
-                            Format.count(sized.folders())), null));
-            if (sized.denied() > 0) {
+            FolderSize sized = FolderSize.parse(path, result.output());
+            if (sized.nowhere() || sized.late() || sized.bytes() < 0) {
+                into.getChildren().setAll(Parts.fact(t("in all"), DetailsPanel.words(sized),
+                        sized.nowhere() ? null : KuboCard.AMBER));
+                return;
+            }
+            into.getChildren().setAll(Parts.fact(t("in all"), (sized.closed() > 0 ? t("over {0}",
+                    Format.bytes(sized.bytes())) : Format.bytes(sized.bytes())) + (sized.onDisk() < 0 ? "" : "  ·  "
+                    + t("{0} on disk", Format.bytes(sized.onDisk()))), null));
+            if (sized.files() >= 0) {
+                into.getChildren().add(Parts.fact(t("inside"), t("{0} files  ·  {1} folders",
+                        Format.count(sized.files()), Format.count(sized.folders())), null));
+            }
+            if (sized.closed() > 0) {
                 into.getChildren().add(Parts.fact(t("unread"), t("{0} entries, no rights", Format.count(
-                        sized.denied())), KuboCard.AMBER));
+                        sized.closed())), KuboCard.AMBER));
+            }
+            if (sized.mounted() > 0) {
+                into.getChildren().add(Parts.fact(t("not counted"), t("{0} mounted in it", Format.count(
+                        sized.mounted())), null));
             }
             long most = sized.largest().stream().mapToLong(Map.Entry::getValue).max().orElse(1);
             for (Map.Entry<String, Long> largest : sized.largest()) {
                 into.getChildren().add(Parts.fact(largest.getKey(), Format.bytes(largest.getValue()), null,
                         Parts.bar((double) largest.getValue() / Math.max(1, most), BranchStyle.FOLDER, 90)));
             }
-            long kinds = sized.kinds().stream().mapToLong(FileFacts.Kind::bytes).max().orElse(1);
-            for (FileFacts.Kind kind : sized.kinds()) {
+            long kinds = sized.kinds().stream().mapToLong(FolderSize.Kind::bytes).max().orElse(1);
+            for (FolderSize.Kind kind : sized.kinds()) {
                 into.getChildren().add(Parts.fact(kind.ending().equals("-") ? t("no ending") : "." + kind.ending(),
                         Format.bytes(kind.bytes()) + "  ·  " + t("{0} files", Format.count(kind.count())), null,
                         Parts.bar((double) kind.bytes() / Math.max(1, kinds), BranchStyle.CODE, 90)));
@@ -341,8 +359,11 @@ final class PropertiesForm {
         look.setText(t("looking…"));
         view.run(() -> view.browser().holders(entry.path()), result -> {
             into.getChildren().clear();
-            Optional<List<FileFacts.Holder>> found = result.ran() ? FileFacts.parseUsers(result.output())
-                    : Optional.of(List.of());
+            if (!result.ran()) {
+                into.getChildren().add(Parts.fact(t("in use"), t("no answer"), KuboCard.RED));
+                return;
+            }
+            Optional<List<FileFacts.Holder>> found = FileFacts.parseUsers(result.output());
             if (found.isEmpty()) {
                 into.getChildren().add(Parts.fact(t("in use"), t("unknown"), KuboCard.AMBER,
                         install(card, view, "lsof", again, entry)));
@@ -415,7 +436,7 @@ final class PropertiesForm {
             look.setManaged(false);
             if (!listing.missing().isEmpty()) {
                 into.getChildren().add(Parts.fact(t("listing"), t("needs {0}", listing.missing()), KuboCard.AMBER,
-                        install(card, view, listing.missing(), () -> show(card, view, entry, null), entry)));
+                        install(card, view, listing.missing(), () -> show(card, view, entry, null, false), entry)));
             } else {
                 into.getChildren().add(Parts.fact(t("listing"), ActionCard.lower(listing.error()), KuboCard.RED));
             }

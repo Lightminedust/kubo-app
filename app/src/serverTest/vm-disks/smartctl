@@ -1,0 +1,28 @@
+#!/bin/sh
+# Recorded answers of real disks, for disks that say nothing of themselves: the first of the ZFS pool fails, the next
+# sleeps, one is wearing out, the others are well. A test asked for is seen running afterwards.
+for last; do :; done
+name=${last##*/}
+case " $* " in *' -t '*) touch /tmp/smart-$name; echo 'Testing has begun.'; exit 0 ;;
+  *' -X '*) rm -f /tmp/smart-$name; exit 0 ;; esac
+set -- $(lsblk -dn -o NAME,VENDOR | awk '/LIO/ { print $1 }')
+status='"value":0,"string":"completed without error","passed":true'
+[ -e /tmp/smart-$name ] && status='"value":244,"string":"in progress, 40% remaining","remaining_percent":40'
+passed=true; bad5=0; bad197=0; heat=36
+case $name in
+  "$5") passed=false; bad5=1960; bad197=312; heat=44 ;;
+  "$6") echo '{"smartctl":{"version":[7,4],"messages":[{"string":"Device is in STANDBY mode, exit(2)","severity":"information"}],"exit_status":2},"device":{"name":"/dev/x","type":"sat","protocol":"ATA"}}'; exit 2 ;;
+  "$7") bad5=24; bad197=8 ;;
+esac
+cat <<END
+{"json_format_version":[1,0],"smartctl":{"version":[7,4],"exit_status":0},
+ "device":{"name":"/dev/$name","type":"sat","protocol":"ATA"},"model_name":"ST4000VN008-2DR166","logical_block_size":512,
+ "smart_status":{"passed":$passed},
+ "ata_smart_data":{"self_test":{"status":{$status},"polling_minutes":{"short":1,"extended":612}}},
+ "ata_smart_attributes":{"table":[{"id":5,"name":"Reallocated_Sector_Ct","raw":{"value":$bad5}},
+   {"id":197,"name":"Current_Pending_Sector","raw":{"value":$bad197}},{"id":199,"name":"UDMA_CRC_Error_Count","raw":{"value":3}},
+   {"id":241,"name":"Total_LBAs_Written","raw":{"value":93750000000}}]},
+ "power_on_time":{"hours":31000},"temperature":{"current":$heat},
+ "ata_smart_self_test_log":{"standard":{"table":[{"type":{"value":2,"string":"Extended offline"},
+   "status":{"value":0,"string":"Completed without error","passed":true},"lifetime_hours":30900}]}}}
+END

@@ -89,7 +89,8 @@ public final class KeyReader {
         return new Read(label, parts[0], AuthorizedKey.fingerprint(parts[1]), line.strip(), privateFile, "");
     }
 
-    private static String protectionOf(Path privateFile) {
+    /** Whether a private file asks for a passphrase: "none", "passphrase", or empty when it cannot be told. */
+    public static String protectionOf(Path privateFile) {
         try {
             if (Files.size(privateFile) > LARGEST) {
                 return "";

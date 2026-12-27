@@ -12,9 +12,12 @@ import java.util.Objects;
  * @param protectedSecret the password or passphrase encrypted by {@link WindowsSecrets}, empty when not remembered
  * @param lastUsedMillis  when it was last used, to list the most recent first
  * @param jump            the server it is reached through, as user@host:port, or empty to reach it directly
+ * @param name            what the server called itself the last time it was reached, or empty
+ * @param card            its network card and its address on this network, as {@link Wake} reads them, or empty for a
+ *                        server that cannot be woken from here
  */
 public record SavedSession(String id, String username, String host, int port, Auth auth, String keyFile,
-                           String protectedSecret, long lastUsedMillis, String jump) {
+                           String protectedSecret, long lastUsedMillis, String jump, String name, String card) {
 
     public enum Auth { PASSWORD, KEY }
 
@@ -24,6 +27,8 @@ public record SavedSession(String id, String username, String host, int port, Au
         keyFile = keyFile == null ? "" : keyFile;
         protectedSecret = protectedSecret == null ? "" : protectedSecret;
         jump = jump == null ? "" : jump.strip();
+        name = name == null ? "" : name.strip();
+        card = card == null ? "" : card.strip();
         // Validates username, host and port the same way a typed target is.
         new SshTarget(username, host, port);
         if (auth == Auth.KEY && keyFile.isBlank()) {
@@ -33,11 +38,30 @@ public record SavedSession(String id, String username, String host, int port, Au
 
     public SavedSession(String id, String username, String host, int port, Auth auth, String keyFile,
                         String protectedSecret, long lastUsedMillis) {
-        this(id, username, host, port, auth, keyFile, protectedSecret, lastUsedMillis, "");
+        this(id, username, host, port, auth, keyFile, protectedSecret, lastUsedMillis, "", "", "");
+    }
+
+    public SavedSession(String id, String username, String host, int port, Auth auth, String keyFile,
+                        String protectedSecret, long lastUsedMillis, String jump, String name) {
+        this(id, username, host, port, auth, keyFile, protectedSecret, lastUsedMillis, jump, name, "");
+    }
+
+    /** What to call it: its own name once it was reached, its address until then. */
+    public String title() {
+        return name.isEmpty() ? host : name;
     }
 
     public SshTarget target() {
         return new SshTarget(username, host, port);
+    }
+
+    /** The server it is reached through, or null when this computer reaches it itself. */
+    public SshTarget through() {
+        try {
+            return jump.isEmpty() ? null : SshTarget.parse(jump);
+        } catch (IllegalArgumentException unreadable) {
+            return null;
+        }
     }
 
     public boolean remembersSecret() {
@@ -51,7 +75,17 @@ public record SavedSession(String id, String username, String host, int port, Au
         return target().equals(target) && this.auth == auth && this.keyFile.equals(keyFile == null ? "" : keyFile);
     }
 
+    public SavedSession called(String name) {
+        return new SavedSession(id, username, host, port, auth, keyFile, protectedSecret, lastUsedMillis, jump, name,
+                card);
+    }
+
+    public SavedSession withCard(String card) {
+        return new SavedSession(id, username, host, port, auth, keyFile, protectedSecret, lastUsedMillis, jump, name,
+                card);
+    }
+
     public SavedSession withSecret(String protectedSecret, long usedMillis) {
-        return new SavedSession(id, username, host, port, auth, keyFile, protectedSecret, usedMillis, jump);
+        return new SavedSession(id, username, host, port, auth, keyFile, protectedSecret, usedMillis, jump, name, card);
     }
 }

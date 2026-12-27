@@ -372,8 +372,18 @@ public record ScriptReading(
             String redirect = null;
             boolean skipNext = false;
             int commandLine = -1;
+            int cases = 0;
+            // What comes before the ")" of a choice is compared to something: it is not run.
+            boolean choice = false;
             for (int k = 0; k < tokens.size(); k++) {
                 Token token = tokens.get(k);
+                int last = depth < 4 && token.kind() == Kind.SUBSTITUTION && token.text(text).equals("$(")
+                        ? closing(tokens, k) : -1;
+                if (last > 0) {
+                    // $(...) outside quotes is a piece of the word it stands in, as it is inside them.
+                    token = new Token(token.start(), tokens.get(last).end(), Kind.SUBSTITUTION, true);
+                    k = last;
+                }
                 boolean adjacent = token.start() == lastEnd;
                 boolean newLine = lastEnd >= 0 && crossesLine(lastEnd, token.start());
                 Kind kind = token.kind();
@@ -393,8 +403,16 @@ public record ScriptReading(
                     raw = null;
                 }
                 if (newLine || breaks && kind != Kind.REDIRECT) {
-                    if (!words.isEmpty() || !redirects.isEmpty()) {
+                    boolean ends = !words.isEmpty() && words.get(0).value().equals("esac");
+                    if ((!choice || ends) && (!words.isEmpty() || !redirects.isEmpty())) {
                         commands.add(new Command(commandLine, List.copyOf(words), List.copyOf(redirects)));
+                    }
+                    if (words.stream().anyMatch(word -> word.kind() == Kind.KEYWORD && word.value().equals("case"))) {
+                        cases++;
+                        choice = true;
+                    } else if (ends) {
+                        cases = Math.max(0, cases - 1);
+                        choice = false;
                     }
                     words = new ArrayList<>();
                     redirects = new ArrayList<>();
@@ -402,6 +420,10 @@ public record ScriptReading(
                     redirect = null;
                 }
                 lastEnd = token.end();
+                if (kind == Kind.OPERATOR && cases > 0) {
+                    String sign = token.text(text);
+                    choice = !sign.equals(")") && (choice || sign.startsWith(";") && sign.length() > 1);
+                }
                 if (kind == Kind.REDIRECT) {
                     String op = token.text(text);
                     if (op.contains("<<") && !op.contains("<<<")) {
@@ -460,6 +482,26 @@ public record ScriptReading(
             if (!words.isEmpty() || !redirects.isEmpty()) {
                 commands.add(new Command(commandLine, List.copyOf(words), List.copyOf(redirects)));
             }
+        }
+
+        /** The token that closes the "$(" of this one, or -1 when nothing on its line does. */
+        private int closing(List<Token> tokens, int open) {
+            int deep = 0;
+            for (int k = open; k < tokens.size(); k++) {
+                Token token = tokens.get(k);
+                if (crossesLine(tokens.get(open).start(), token.start())) {
+                    return -1;
+                }
+                if (token.kind() == Kind.SUBSTITUTION) {
+                    String piece = token.text(text);
+                    if (piece.equals("$(") || piece.equals("<(")) {
+                        deep++;
+                    } else if (piece.equals(")") && --deep == 0) {
+                        return k;
+                    }
+                }
+            }
+            return -1;
         }
 
         private boolean isDelimiter(Token token) {
@@ -926,8 +968,12 @@ public record ScriptReading(
                 targets.add(expand(into));
             }
             for (String file : rest) {
-                touch(expand(file), Role.READS, line);
-                targets.add(expand(file));
+                String name = expand(file);
+                // What it packs is named from the folder -C went into.
+                String full = into == null || !create || name.equals(".") || name.startsWith("/") ? name
+                        : expand(into).replaceFirst("/+$", "") + "/" + name;
+                touch(full, Role.READS, line);
+                targets.add(full);
             }
             return flags.isEmpty() && !create && !extract ? Act.Kind.READS : Act.Kind.PACKS;
         }

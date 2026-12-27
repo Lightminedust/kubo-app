@@ -33,7 +33,6 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
-import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
 import javafx.util.Duration;
 
@@ -85,7 +84,8 @@ public final class FileEditor extends StackPane {
     private HBox textBody;
     private final Canvas gutter = new Canvas();
     private final Canvas minimap = new Canvas();
-    private final Canvas sparks = new Canvas(220, 150);
+    /** What changes the way the file is shown, and the search in it. */
+    private final HBox tools = new HBox(12);
     private final Label sizeBadge = badge("—");
     private final Label endingBadge = badge("lf");
     private final Label encodingBadge = badge("utf-8");
@@ -97,8 +97,7 @@ public final class FileEditor extends StackPane {
     private final Button saveButton = new Button(t("save"));
     /** Turns a file opened to read into one being edited. */
     private final Button editButton = new Button(t("edit"));
-    private final Label kicker = label("", "series");
-    private final Label keysLabel = label("", "editor-status");
+    private final Label kicker = label("", "status-mode");
     /** True while the file is only being read. */
     private boolean reading;
     /** For a file read out of an archive: how its start, or its end, is read. Null for a file of the server. */
@@ -111,16 +110,20 @@ public final class FileEditor extends StackPane {
     private final Button reloadButton = new Button(t("reload"));
     private final HBox conflictBar;
     private final VBox messageCard = new VBox(8);
-    private final VBox loadingCard;
+    private final GhostPage ghost = new GhostPage();
     private final StackPane dialogLayer = new StackPane();
     private final PauseTransition analysis = new PauseTransition(Duration.millis(140));
     private final AnimationTimer animation;
     private final double lineHeight;
 
     private FileText loaded;
+    /** Where to go once the file is there, 0 for its beginning. */
+    private int wantedLine;
     private String savedText = "";
     private String version = "";
     private boolean saving;
+    /** The page is told what was written: what it gives back meanwhile is not typed over what is there. */
+    private boolean keeping;
     private boolean loading;
     private boolean closeAfterSave;
     private double clock;
@@ -143,6 +146,8 @@ public final class FileEditor extends StackPane {
     private final HBox lineReading = new HBox(8);
     private final java.util.Map<String, java.util.List<RemoteEntry>> folders = new java.util.HashMap<>();
     private String home = "";
+    /** Only for the previews, which have no server: the files beside this one. */
+    private final java.util.Map<String, String> known = new java.util.LinkedHashMap<>();
     private boolean typedOne;
     private Runnable afterSave;
     private Runnable afterSaveFailed;
@@ -151,6 +156,21 @@ public final class FileEditor extends StackPane {
     private com.kubo.conf.ConfKind confKind;
     private com.kubo.conf.ConfReading confReading;
     private ConfPanel confPanel;
+    /** For a file of Docker or Kubernetes: what it is shown as, and what helps to write it. Null otherwise. */
+    private FilePage page;
+    /** What the page asks before it is saved was answered. */
+    private boolean agreed;
+    private YamlHelp help;
+    /** True once the text itself was asked for: the file does not go back to its drawing by itself. */
+    private boolean asText;
+
+    /** For a file of a cloned repository: what changed since it was committed, and by whom it was written. Null until git is asked. */
+    private FileGit fileGit;
+    /** The workbench was there before the side of git took its place. */
+    private boolean benchWas;
+    private final javafx.scene.control.ToggleButton gitToggle = new javafx.scene.control.ToggleButton("git");
+    private final Label wroteLabel = label("", "editor-status");
+
     /** The margin's bars for a configuration file: what the reading and the server found wrong, by line. */
     private java.util.Map<Integer, Color> confBars = java.util.Map.of();
 
@@ -198,7 +218,7 @@ public final class FileEditor extends StackPane {
         this.path = path;
         this.name = RemoteEntry.folder(path).name();
         this.format = com.kubo.ui.StructuredView.formatOf(name);
-        this.lineHeight = measureLineHeight();
+        this.lineHeight = AreaLines.of(TEXT_FONT).height();
         getStyleClass().add("editor-view");
 
         area.getStyleClass().add("editor-area");
@@ -217,7 +237,7 @@ public final class FileEditor extends StackPane {
         viewHolder.setPadding(new Insets(4, 40, 8, 36));
         viewHolder.setVisible(false);
         viewHolder.setManaged(false);
-        StackPane body = new StackPane(textBody, viewHolder);
+        StackPane body = new StackPane(textBody, viewHolder, ghost);
 
         conflictBar = buildConflictBar();
         VBox top = new VBox(buildHeader(), buildInfoRow(), conflictBar);
@@ -225,27 +245,30 @@ public final class FileEditor extends StackPane {
         lineReading.setAlignment(Pos.CENTER_LEFT);
         lineReading.setMinWidth(0);
         HBox.setHgrow(lineReading, Priority.SOMETIMES);
-        HBox bar = new HBox(22, positionLabel, linesLabel, lineReading);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        bar.getChildren().addAll(spacer, keysLabel);
-        bar.getStyleClass().add("editor-bar");
-        bar.setAlignment(Pos.CENTER_LEFT);
+        wroteLabel.setMinWidth(0);
+        wroteLabel.setMaxWidth(520);
+        wroteLabel.setCursor(javafx.scene.Cursor.HAND);
+        wroteLabel.setOnMouseClicked(event -> {
+            showGit(true);
+            fileGit.openWriterOf(caretLine());
+        });
+        HBox said = new HBox(18, statusLabel, wroteLabel, lineReading);
+        said.setAlignment(Pos.CENTER_LEFT);
+        said.setMinWidth(0);
+        statusLabel.setMinWidth(Region.USE_PREF_SIZE);
+        HBox bar = new com.kubo.ui.FootBar(kicker, said, positionLabel, linesLabel);
 
         BorderPane layout = new BorderPane(body);
         layout.setTop(top);
         layout.setBottom(bar);
 
-        loadingCard = new VBox(4, sparks, label(t("reading {0}", path), "mono-muted"));
-        loadingCard.setAlignment(Pos.CENTER);
-        loadingCard.setMouseTransparent(true);
         messageCard.getStyleClass().add("chooser-card");
         messageCard.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         messageCard.setVisible(false);
         dialogLayer.setVisible(false);
         dialogLayer.getStyleClass().add("picker-scrim");
         popupLayer.setPickOnBounds(false);
-        getChildren().addAll(layout, popupLayer, loadingCard, messageCard, dialogLayer);
+        getChildren().addAll(layout, popupLayer, messageCard, dialogLayer);
 
         area.textProperty().addListener((observable, previous, text) -> {
             indexLines(text);
@@ -271,6 +294,7 @@ public final class FileEditor extends StackPane {
             updatePosition();
             drawGutter();
             showLineReading();
+            showWriter();
         });
         area.scrollTopProperty().addListener((observable, previous, scroll) -> {
             drawGutter();
@@ -291,7 +315,6 @@ public final class FileEditor extends StackPane {
                     start = now;
                 }
                 clock = (now - start) / 1e9;
-                drawSparks();
                 drawMinimap();
                 if (!loading && !saving && (savedFlash < 0 || clock - savedFlash > 1.2)) {
                     stop();
@@ -334,14 +357,16 @@ public final class FileEditor extends StackPane {
         setLoading(true);
         boolean tail = end;
         worker.execute(() -> {
-            FileText text = source != null ? source.apply(tail) : reading ? browser.readToLook(path)
+            FileText read = source != null ? source.apply(tail) : reading ? browser.readToLook(path)
                     : browser.read(path);
+            FileText text = read.failed() && source == null ? com.kubo.ui.docker.DockerPages.blank(path, browser::look)
+                    .or(() -> com.kubo.ui.github.file.GitPages.blank(path, browser::look)).orElse(read) : read;
             Platform.runLater(() -> show(text));
         });
     }
 
     public boolean isDirty() {
-        return loaded != null && !loaded.failed() && !area.getText().equals(savedText);
+        return loaded != null && !loaded.failed() && (!area.getText().equals(savedText) || page != null && !page.beside().isEmpty());
     }
 
     /**
@@ -385,6 +410,7 @@ public final class FileEditor extends StackPane {
             showMessage(t("cannot open this file"), text.error());
             setStatus(text.error().lines().findFirst().orElse(""), "editor-status-error");
             refreshState();
+            com.kubo.ui.Missed.in(this, this::load);
             return;
         }
         boolean binary = text.readOnly() && text.text().isEmpty() && text.readOnlyReason().equals("Binary file");
@@ -411,28 +437,47 @@ public final class FileEditor extends StackPane {
         } else if (!binary && (confPanel != null || overlay == null)) {
             com.kubo.conf.ConfKind.of(path, text.text()).ifPresent(kind -> startConf(kind, text.text()));
         }
+        if (!binary && confPanel == null && panel == null) {
+            startPage(text.text());
+        }
+        if (fileGit != null && !binary) {
+            fileGit.ask();
+        }
         refreshState();
         // A file Kubo can show for what it holds opens that way: the text is one click away to edit it. A
         // configuration file opens in its workbench instead.
-        if (format.isPresent() && !binary && confPanel == null
-                && com.kubo.ui.StructuredView.worthShowing(format.get(), text.text())) {
+        boolean drawn = page != null || format.isPresent() && com.kubo.ui.StructuredView.worthShowing(format.get(), text.text());
+        if (drawn && !binary && confPanel == null && wantedLine == 0 && !asText) {
             setViewing(true);
         } else {
+            if (page != null) {
+                setViewing(false);
+            }
             Platform.runLater(area::requestFocus);
         }
+        goToWanted();
     }
 
     /** Shows the file for what it holds, or as text to edit; the view is built from the text as it is now. */
     void setViewing(boolean viewing) {
-        if (format.isEmpty()) {
+        if (format.isEmpty() && page == null) {
             return;
         }
         (viewing ? viewMode : textMode).setSelected(true);
-        if (viewing) {
+        asText = !viewing;
+        if (viewing && page != null) {
+            page.text(area.getText());
+            viewHolder.getChildren().setAll(page.node());
+        } else if (viewing) {
             viewHolder.getChildren().setAll(com.kubo.ui.StructuredView.viewOf(format.get(), area.getText(), path));
         } else {
             viewHolder.getChildren().clear();
-            Platform.runLater(area::requestFocus);
+            Platform.runLater(() -> {
+                area.requestFocus();
+                if (page != null) {
+                    toCaret();
+                }
+            });
         }
         viewHolder.setVisible(viewing);
         viewHolder.setManaged(viewing);
@@ -440,6 +485,12 @@ public final class FileEditor extends StackPane {
         textBody.setManaged(!viewing);
         findField.setVisible(!viewing);
         findField.setManaged(!viewing);
+        if (page != null) {
+            // Where the caret is means nothing beside a drawing.
+            positionLabel.setVisible(!viewing);
+            positionLabel.setManaged(!viewing);
+            showLineReading();
+        }
     }
 
     /**
@@ -459,19 +510,72 @@ public final class FileEditor extends StackPane {
         if (browser == null) {
             return;
         }
+        if (page != null) {
+            // What was typed just before reaches the page a moment later: it is what is saved, and what is asked about.
+            page.text(area.getText());
+        }
+        if (page != null && !agreed && page.asks(() -> {
+            agreed = true;
+            save(overwrite);
+            agreed = false;
+        })) {
+            return;
+        }
         String text = area.getText();
+        String before = savedText;
+        Optional<String> expected = overwrite || version.isEmpty() ? Optional.empty() : Optional.of(version);
+        FilePage.Writer writer = page == null ? null : page.writer();
+        java.util.List<FilePage.Beside> beside = page == null ? java.util.List.of() : page.beside();
         saving = true;
         setStatus(t("saving…"), "editor-status");
         refreshState();
         startAnimation();
         worker.execute(() -> {
-            CommandEntry result = browser.write(path, text, loaded.crlf(),
-                    overwrite ? Optional.empty() : Optional.of(version));
-            Platform.runLater(() -> saved(text, result));
+            CommandEntry result = null;
+            java.util.List<FileText> written = new java.util.ArrayList<>();
+            String failed = "";
+            for (FilePage.Beside one : beside) {
+                result = writeBeside(one, overwrite);
+                if (!result.success()) {
+                    failed = RemoteEntry.folder(one.path()).name();
+                    break;
+                }
+                written.add(new FileText(one.path(), one.text(), FileCommands.parseVersion(result).orElse(""), one.was() != null && one.was().crlf(),
+                        "", ""));
+            }
+            if (result == null || result.success()) {
+                result = writer != null ? writer.write(browser, text, before, loaded.crlf(), expected)
+                        : browser.write(path, text, loaded.crlf(), expected);
+            }
+            CommandEntry last = result;
+            String at = failed;
+            Platform.runLater(() -> {
+                if (page != null) {
+                    written.forEach(page::written);
+                }
+                saved(text, last, at);
+            });
         });
     }
 
-    private void saved(String text, CommandEntry result) {
+    /** Writes a file that goes with this one. One that was not there is closed to the others before anything is in it, when it has to be. */
+    private CommandEntry writeBeside(FilePage.Beside one, boolean overwrite) {
+        if (one.was() == null && one.own()) {
+            CommandEntry made = browser.createFile(one.path());
+            if (!made.success()) {
+                return made;
+            }
+            CommandEntry closed = browser.changeMode(one.path(), new com.kubo.model.files.PermissionMode(0600));
+            if (!closed.success()) {
+                return closed;
+            }
+        }
+        return browser.write(one.path(), one.text(), one.was() != null && one.was().crlf(),
+                overwrite || one.was() == null ? Optional.empty() : Optional.of(one.was().version()));
+    }
+
+    /** @param at the name of the other file that could not be written, empty when it is this one or none */
+    private void saved(String text, CommandEntry result, String at) {
         saving = false;
         if (result.success()) {
             savedText = text;
@@ -483,6 +587,12 @@ public final class FileEditor extends StackPane {
             startAnimation();
             analyzeChanges();
             onSaved.accept(path);
+            if (fileGit != null) {
+                fileGit.ask();
+            }
+            if (page != null) {
+                kept(text);
+            }
             if (panel != null) {
                 panel.check();
             }
@@ -504,15 +614,30 @@ public final class FileEditor extends StackPane {
             failedSave();
             conflictBar.setVisible(true);
             conflictBar.setManaged(true);
-            setStatus(t("not saved: changed on the server"), "editor-status-error");
+            setStatus(at.isEmpty() ? t("not saved: changed on the server") : t("not saved: {0} changed on the server", at), "editor-status-error");
         } else {
             closeAfterSave = false;
             afterSave = null;
             failedSave();
-            setStatus(t("not saved: {0}", FileCommands.problem(result).lines().findFirst().orElse(""))
-                    , "editor-status-error");
+            String why = FileCommands.problem(result).lines().findFirst().orElse("");
+            setStatus(t("not saved: {0}", at.isEmpty() ? why : at + ", " + why), "editor-status-error");
+            if (page != null) {
+                page.refused(why);
+            }
         }
         refreshState();
+    }
+
+    /** The page learns that this text is the one on the server, and then what was typed since. */
+    private void kept(String text) {
+        keeping = true;
+        try {
+            page.text(text);
+            page.saved();
+        } finally {
+            keeping = false;
+        }
+        page.text(area.getText());
     }
 
     /** A save asked by a workbench did not happen: it is told. */
@@ -583,6 +708,7 @@ public final class FileEditor extends StackPane {
                     String why = answer.error().isBlank() ? t("exit {0}", answer.exitCode()) : answer.error().strip();
                     showMessage(t("cannot open this file"), why.lines().findFirst().orElse(""));
                     setStatus(why.lines().findFirst().orElse(""), "editor-status-error");
+                    com.kubo.ui.Missed.in(this, this::load);
                     return;
                 }
                 viewHolder.getChildren().setAll(new com.kubo.ui.SchemaView(com.kubo.model.files.SqlSchema.fromSqlite(
@@ -601,14 +727,13 @@ public final class FileEditor extends StackPane {
         boolean dirty = isDirty();
         boolean editable = loaded != null && !loaded.failed() && !loaded.readOnly();
         saveButton.setDisable(!editable || !dirty || saving);
+        saveButton.setText(page != null && page.writer() != null ? t("apply") : t("save"));
         saveButton.setVisible(!reading);
         saveButton.setManaged(!reading);
         boolean database = format.orElse(null) == com.kubo.ui.StructuredView.Format.SQLITE;
         editButton.setVisible(reading && !database && source == null);
         editButton.setManaged(reading && !database && source == null);
         editButton.setDisable(!editable);
-        kicker.setText(reading ? t("read.scope") : t("edit.scope"));
-        keysLabel.setText(reading ? t("ctrl+f find") : t("ctrl+s save  ·  ctrl+f find"));
         reloadButton.setDisable(loading || saving);
         boolean showsDirty = statusLabel.getStyleClass().contains("editor-status-dirty");
         boolean showsError = statusLabel.getStyleClass().contains("editor-status-error");
@@ -618,16 +743,33 @@ public final class FileEditor extends StackPane {
             setStatus(com.kubo.i18n.Words.context("editor", "saved"), "editor-status");
         }
         onTitle.accept((dirty ? "● " : "") + name);
+        showMode();
+    }
+
+    /** Read or edited, and how it stands, at the start of the foot. */
+    private void showMode() {
+        kicker.setText(reading ? t("read.scope") : t("edit.scope"));
+        String mood = "idle";
+        for (String style : statusLabel.getStyleClass()) {
+            mood = switch (style) {
+                case "editor-status-dirty" -> "busy";
+                case "editor-status-ok" -> "ok";
+                case "editor-status-error" -> "error";
+                default -> mood;
+            };
+        }
+        kicker.getStyleClass().setAll("label", "status-mode", "status-mode-" + mood);
     }
 
     private void setStatus(String text, String styleClass) {
         statusLabel.getStyleClass().setAll("label", "editor-status", styleClass);
         statusLabel.setText(text);
+        showMode();
     }
 
     private void setLoading(boolean value) {
         loading = value;
-        loadingCard.setVisible(value);
+        ghost.run(value, t("reading"), path);
         if (value) {
             setStatus(t("reading…"), "editor-status");
             messageCard.setVisible(false);
@@ -677,6 +819,10 @@ public final class FileEditor extends StackPane {
     // Keys and find
 
     private void handleKey(KeyEvent event) {
+        if (help != null && area.isFocused() && help.key(event)) {
+            event.consume();
+            return;
+        }
         if (completion != null && completion.showing() && area.isFocused()) {
             switch (event.getCode()) {
                 case DOWN -> {
@@ -723,6 +869,13 @@ public final class FileEditor extends StackPane {
                 hideDialog();
             } else if (findField.isFocused()) {
                 area.requestFocus();
+            } else if (page != null && viewHolder.isVisible()) {
+                // What is typed in is left first, and what is looked at only then.
+                if (event.getTarget() instanceof javafx.scene.control.TextInputControl) {
+                    page.node().requestFocus();
+                } else {
+                    page.back();
+                }
             }
             event.consume();
         } else if (event.isShortcutDown() && event.getCode() == KeyCode.S) {
@@ -826,6 +979,10 @@ public final class FileEditor extends StackPane {
             changedTo = Math.max(changedFrom, lineOf(Math.max(prefix, text.length() - suffix)));
         }
         sizeBadge.setText(Format.bytes(FileCommands.encode(text, loaded != null && loaded.crlf()).length));
+        if (fileGit != null) {
+            fileGit.textChanged();
+            showGitState();
+        }
         drawGutter();
         drawMinimap();
     }
@@ -873,12 +1030,18 @@ public final class FileEditor extends StackPane {
                 gc.setFill(CHANGED);
                 gc.fillRect(width - 4, y + 1, 2, lineHeight - 2);
             }
+            if (fileGit != null) {
+                markCommitted(gc, i + 1, width - 10, y);
+            }
             gc.setFill(i == caretLine ? TEXT : MUTED);
             gc.fillText(String.valueOf(i + 1), width - 14, y + lineHeight / 2);
             if (scriptReading != null) {
                 markLine(gc, i + 1, y);
             } else if (confReading != null) {
                 markConfLine(gc, i + 1, y);
+            } else if (help != null && help.bar(i + 1) != null) {
+                gc.setFill(help.bar(i + 1));
+                gc.fillRect(0, y + 2, 2, lineHeight - 4);
             }
         }
     }
@@ -913,10 +1076,11 @@ public final class FileEditor extends StackPane {
                 continue;
             }
             boolean changed = i >= changedFrom && i <= changedTo;
+            com.kubo.github.FileChanges.Hunk since = changed || fileGit == null ? null : fileGit.changes().on(i + 1);
             double x = 12 + lineIndent[i] * 1.6;
             double length = Math.min(lineLength[i], 80) * 1.05;
-            gc.setFill(changed ? CHANGED : LINE);
-            gc.setGlobalAlpha(changed ? 0.95 : 0.4 + 0.3 * hash(i));
+            gc.setFill(changed ? CHANGED : since != null && !since.in().isEmpty() ? sinceColour(since) : LINE);
+            gc.setGlobalAlpha(changed || since != null && !since.in().isEmpty() ? 0.95 : 0.4 + 0.3 * hash(i));
             gc.fillRect(x, y, Math.max(1, Math.min(length, width - x - 8)), Math.max(0.8, pitch - (pitch >= 2 ? 1 : 0.2)));
         }
 
@@ -942,47 +1106,6 @@ public final class FileEditor extends StackPane {
             gc.setFill(BranchStyle.CODE);
             gc.fillRect(2, 12, width - 4, contentHeight * Math.min(1, t * 2.5));
         }
-        gc.setGlobalAlpha(1);
-    }
-
-    private void drawSparks() {
-        double width = sparks.getWidth();
-        double height = sparks.getHeight();
-        GraphicsContext gc = sparks.getGraphicsContext2D();
-        gc.clearRect(0, 0, width, height);
-        if (!loading) {
-            return;
-        }
-        double cx = width / 2;
-        double cy = height / 2 - 8;
-        for (int ring = 0; ring < 2; ring++) {
-            double phase = (clock * 0.9 + ring * 0.5) % 1;
-            double radius = 10 + phase * 40;
-            gc.setStroke(BranchStyle.FOLDER);
-            gc.setGlobalAlpha((1 - phase) * 0.55);
-            gc.strokeOval(cx - radius, cy - radius, radius * 2, radius * 2);
-        }
-        for (int i = 0; i < 18; i++) {
-            double angle = clock * 2.6 + i * Math.PI * 2 / 18;
-            double radius = 22 + 5 * Math.sin(clock * 4 + i);
-            gc.setFill(i % 3 == 0 ? BranchStyle.CODE : i % 3 == 1 ? BranchStyle.FOLDER : CHANGED);
-            gc.setGlobalAlpha(0.3 + 0.7 * i / 18.0);
-            gc.fillOval(cx + Math.cos(angle) * radius - 1.6, cy + Math.sin(angle) * radius - 1.6, 3.2, 3.2);
-        }
-        // Lines of text flowing in toward the centre.
-        for (int j = 0; j < 7; j++) {
-            double t = (clock * 0.7 + j / 7.0) % 1;
-            double y = cy - 30 + j * 10;
-            gc.setGlobalAlpha((1 - t) * 0.5);
-            gc.setFill(LINE);
-            gc.fillRect(width - 20 - t * (width / 2 - 40), y, 14 + 10 * hash(j), 1.5);
-        }
-        gc.setGlobalAlpha(0.6 + 0.4 * Math.sin(clock * 4));
-        gc.setFill(Color.web("#6e6e7d"));
-        gc.setFont(SMALL_FONT);
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.setTextBaseline(VPos.CENTER);
-        gc.fillText(t("reading"), cx, cy + 58);
         gc.setGlobalAlpha(1);
     }
 
@@ -1017,7 +1140,7 @@ public final class FileEditor extends StackPane {
     /** The workbench for a script: colours, the margin's signs, the panel beside, proposals. Once. */
     private void startScript(String text) {
         if (overlay == null) {
-            overlay = new ShellOverlay(area, TEXT_FONT, lineHeight);
+            overlay = new ShellOverlay(area, TEXT_FONT);
             areaStack.getChildren().add(overlay);
             completion = new CompletionBox(this::takeProposal);
             popupLayer.getChildren().add(completion);
@@ -1133,6 +1256,11 @@ public final class FileEditor extends StackPane {
 
     /** Reads the script again, as it is now. */
     private void readScript() {
+        if (page != null) {
+            page.text(area.getText());
+            told();
+            return;
+        }
         if (confPanel != null) {
             readConf();
             return;
@@ -1205,6 +1333,158 @@ public final class FileEditor extends StackPane {
         int line = (int) Math.floor((event.getY() + area.getScrollTop() - PADDING_TOP) / lineHeight);
         if (line >= 0 && line < lineStarts.length) {
             goToLine(line + 1);
+            if (fileGit != null && event.getX() > gutter.getWidth() - 13 && fileGit.changes().on(line + 1) != null) {
+                showGit(true);
+            }
+        }
+    }
+
+    // In a cloned repository
+
+    /** @param git what is asked about the file, null for nothing */
+    void setGit(com.kubo.github.GitService git) {
+        if (git == null || source != null || format.orElse(null) == com.kubo.ui.StructuredView.Format.SQLITE) {
+            return;
+        }
+        startGit(git);
+        if (loaded != null && !loaded.failed()) {
+            fileGit.ask();
+        }
+    }
+
+    FileGit startGit(com.kubo.github.GitService git) {
+        fileGit = new FileGit(new FileGit.Host() {
+            @Override
+            public String text() {
+                return area.getText();
+            }
+
+            @Override
+            public void edit(Runnable then) {
+                if (loaded == null || loaded.failed() || loaded.readOnly()) {
+                    return;
+                }
+                if (reading) {
+                    startEditing();
+                }
+                then.run();
+            }
+
+            @Override
+            public void replace(String text) {
+                double top = area.getScrollTop();
+                area.replaceText(0, area.getLength(), text);
+                Platform.runLater(() -> area.setScrollTop(clampScroll(top)));
+            }
+
+            @Override
+            public void goTo(int line) {
+                goToLine(line);
+            }
+
+            @Override
+            public void save(Runnable then) {
+                if (!isDirty()) {
+                    then.run();
+                    return;
+                }
+                afterSave = then;
+                FileEditor.this.save(false);
+            }
+
+            @Override
+            public void told() {
+                showGitState();
+                showWriter();
+                drawGutter();
+                drawMinimap();
+            }
+
+            @Override
+            public void committed() {
+                onSaved.accept(path);
+            }
+        }, git, path, worker);
+        fileGit.setLine(this::caretLine);
+        fileGit.setVisible(false);
+        fileGit.setManaged(false);
+        textBody.getChildren().add(fileGit);
+        gitToggle.setOnAction(event -> showGit(gitToggle.isSelected()));
+        textBody.widthProperty().addListener((observable, before, now) -> fitGit());
+        return fileGit;
+    }
+
+    /** The side of git takes the place of the workbench, which comes back when it is put away. */
+    void showGit(boolean shown) {
+        if (fileGit == null || !fileGit.told()) {
+            return;
+        }
+        gitToggle.setSelected(shown);
+        if (shown && viewHolder.isVisible()) {
+            setViewing(false);
+        }
+        Node side = panel != null ? panel : confPanel;
+        if (side != null && shown != fileGit.isVisible()) {
+            if (shown) {
+                benchWas = panelToggle.isSelected();
+            }
+            panelToggle.setSelected(!shown && benchWas);
+            side.setVisible(panelToggle.isSelected());
+            side.setManaged(panelToggle.isSelected());
+        }
+        fileGit.setVisible(shown);
+        fileGit.setManaged(shown);
+        fitGit();
+    }
+
+    private void fitGit() {
+        if (panel == null && confPanel == null) {
+            Node minimapPane = textBody.getChildren().get(2);
+            boolean room = textBody.getWidth() - (fileGit.isVisible() ? FileGit.WIDTH : 0) > 700;
+            minimapPane.setVisible(room);
+            minimapPane.setManaged(room);
+        }
+    }
+
+    private void showGitState() {
+        gitToggle.setVisible(fileGit.told());
+        gitToggle.setManaged(fileGit.told());
+        gitToggle.setText(fileGit.summary());
+        if (!fileGit.told()) {
+            fileGit.setVisible(false);
+            fileGit.setManaged(false);
+        }
+    }
+
+    private void showWriter() {
+        // After the last line break there is a line that nobody wrote.
+        boolean none = area.getCaretPosition() == area.getLength() && (area.getLength() == 0 || area.getText().endsWith("\n"));
+        String who = fileGit == null || none || viewHolder.isVisible() ? null : fileGit.wrote(caretLine());
+        wroteLabel.setText(who == null ? "" : who);
+        wroteLabel.setVisible(who != null);
+        wroteLabel.setManaged(who != null);
+    }
+
+    private int caretLine() {
+        return lineOf(Math.min(area.getCaretPosition(), area.getLength())) + 1;
+    }
+
+    private static Color sinceColour(com.kubo.github.FileChanges.Hunk hunk) {
+        return hunk.out().isEmpty() ? com.kubo.ui.MapSigns.GREEN : com.kubo.ui.MapSigns.AMBER;
+    }
+
+    /** In the margin: a line written since the last commit, one that changed, and where some were taken out. */
+    private void markCommitted(GraphicsContext gc, int line, double x, double y) {
+        com.kubo.github.FileChanges.Hunk hunk = fileGit.changes().on(line);
+        if (hunk == null) {
+            return;
+        }
+        if (hunk.in().isEmpty()) {
+            gc.setFill(com.kubo.ui.FineSigns.FAULT);
+            gc.fillRect(x - 1, y - 1, 8, 2);
+        } else {
+            gc.setFill(sinceColour(hunk));
+            gc.fillRect(x, y, 3, lineHeight);
         }
     }
 
@@ -1217,22 +1497,51 @@ public final class FileEditor extends StackPane {
         return Math.max(0, Math.min(wanted, most));
     }
 
+    /** Goes to this line as soon as the file is there, counted from 1. */
+    void openAt(int line) {
+        wantedLine = line;
+        if (loaded != null) {
+            goToWanted();
+        }
+    }
+
+    private void goToWanted() {
+        if (wantedLine > 0 && !loaded.failed()) {
+            int line = wantedLine;
+            wantedLine = 0;
+            // Where a line is is known once the text is laid out.
+            Platform.runLater(() -> Platform.runLater(() -> goToLine(line)));
+        }
+    }
+
     /** The caret at the start of a line, counted from 1, the line chosen and shown. */
     void goToLine(int line) {
         int index = Math.max(0, Math.min(lineStarts.length - 1, line - 1));
         int start = lineStarts[index];
         int end = index + 1 < lineStarts.length ? lineStarts[index + 1] - 1 : area.getLength();
         area.selectRange(end, start);
-        double y = PADDING_TOP + index * lineHeight;
+        toCaret();
+        area.requestFocus();
+    }
+
+    /** Scrolls to the line of the caret when it is not in sight. */
+    private void toCaret() {
+        double y = PADDING_TOP + lineOf(Math.min(area.getCaretPosition(), area.getLength())) * lineHeight;
         if (y < area.getScrollTop() + lineHeight || y > area.getScrollTop() + area.getHeight() - lineHeight * 3) {
             area.setScrollTop(clampScroll(y - area.getHeight() / 3));
         }
-        area.requestFocus();
     }
 
     /** Under the text, what the caret's line does: its action, its command, what it acts on. */
     private void showLineReading() {
         lineReading.getChildren().clear();
+        if (page != null && viewHolder.isVisible()) {
+            return;
+        }
+        if (help != null) {
+            lineReading.getChildren().setAll(help.line(lineOf(Math.min(area.getCaretPosition(), area.getLength())) + 1));
+            return;
+        }
         if (confReading != null) {
             showConfLine();
             return;
@@ -1303,6 +1612,10 @@ public final class FileEditor extends StackPane {
 
     private void propose(boolean asked, boolean anyway) {
         if (overlay == null || !anyway && (!area.isFocused() || !area.isEditable())) {
+            return;
+        }
+        if (help != null) {
+            help.propose(asked, typedOne);
             return;
         }
         if (confKind != null) {
@@ -1399,13 +1712,178 @@ public final class FileEditor extends StackPane {
     }
 
 
+    // Files of Docker, Kubernetes, git and GitHub
+
+    /** Such a file is drawn in place of its text, and its text is written with the same knowledge. */
+    private void startPage(String text) {
+        FilePage its = com.kubo.ui.docker.DockerPages.of(path, text, pageHost());
+        its = its == null ? com.kubo.ui.github.file.GitPages.of(path, text, pageHost()) : its;
+        if (its == null) {
+            return;
+        }
+        page = its;
+        if (overlay == null) {
+            overlay = new ShellOverlay(area, TEXT_FONT, page.insight().look().cutter(), ScriptLook.WORD);
+            areaStack.getChildren().add(overlay);
+            help = new YamlHelp(area, overlay, popupLayer, page::insight);
+            completion = help.box();
+            viewMode.setText(t("drawing"));
+            Node modes = viewMode.getParent();
+            modes.setVisible(true);
+            modes.setManaged(true);
+            viewHolder.setPadding(new Insets(14, 28, 14, 28));
+            area.focusedProperty().addListener((observable, before, now) -> {
+                if (!now) {
+                    completion.hide();
+                }
+            });
+        }
+        overlay.setText(text);
+        told();
+    }
+
+    /** What is wrong in it was looked for again. */
+    private void told() {
+        overlay.setMarks(help.marks());
+        drawGutter();
+        showLineReading();
+    }
+
+    private FilePage.Editor pageHost() {
+        return new FilePage.Editor() {
+            @Override
+            public boolean writable() {
+                return loaded != null && !loaded.readOnly() && source == null;
+            }
+
+            @Override
+            public void write(String text) {
+                if (keeping) {
+                    return;
+                }
+                if (reading) {
+                    reading = false;
+                    area.setEditable(true);
+                }
+                // Only what is another: the caret is then where it was changed, for whoever looks at the text next.
+                String now = area.getText();
+                int most = Math.min(now.length(), text.length());
+                int from = 0;
+                while (from < most && now.charAt(from) == text.charAt(from)) {
+                    from++;
+                }
+                int same = 0;
+                while (same < most - from && now.charAt(now.length() - 1 - same) == text.charAt(text.length() - 1 - same)) {
+                    same++;
+                }
+                if (!now.equals(text)) {
+                    area.replaceText(from, now.length() - same, text.substring(from, text.length() - same));
+                }
+            }
+
+            @Override
+            public void changed() {
+                if (help != null) {
+                    told();
+                }
+                refreshState();
+            }
+
+            @Override
+            public void text(int line) {
+                setViewing(false);
+                if (line > 0) {
+                    Platform.runLater(() -> goToLine(line));
+                }
+            }
+
+            @Override
+            public void save() {
+                FileEditor.this.save(false);
+            }
+
+            @Override
+            public void show(Node card) {
+                dialogLayer.getChildren().setAll(card);
+                dialogLayer.setVisible(true);
+            }
+
+            @Override
+            public void hide() {
+                hideDialog();
+            }
+
+            @Override
+            public void names(Consumer<java.util.List<String>> got) {
+                if (browser == null) {
+                    got.accept(known.keySet().stream().filter(one -> RemoteEntry.parentOf(one).equals(RemoteEntry.parentOf(path)))
+                            .map(one -> RemoteEntry.folder(one).name()).toList());
+                    return;
+                }
+                if (source != null) {
+                    return;
+                }
+                worker.execute(() -> {
+                    com.kubo.model.files.DirectoryListing its = browser.list(RemoteEntry.parentOf(path).orElse("/"));
+                    java.util.List<String> names = its.entries().stream().map(RemoteEntry::name).toList();
+                    Platform.runLater(() -> got.accept(names));
+                });
+            }
+
+            @Override
+            public void read(String other, Consumer<FileText> got) {
+                if (browser == null) {
+                    got.accept(known.get(other) == null ? FileText.failed(other, "") : new FileText(other, known.get(other), "1:1:1", false, "", ""));
+                    return;
+                }
+                worker.execute(() -> {
+                    FileText its = browser.read(other);
+                    Platform.runLater(() -> got.accept(its));
+                });
+            }
+
+            @Override
+            public Runnable docker(String folder) {
+                return source != null ? null : () -> {
+                    if (browser != null) {
+                        com.kubo.ui.containers.ContainersWindow.openStack(browser.connection(), browser.commands(), browser.root(), folder);
+                    }
+                };
+            }
+
+            @Override
+            public void look(String command, Consumer<String> got) {
+                if (browser == null) {
+                    got.accept(known.getOrDefault("$", ""));
+                    return;
+                }
+                worker.execute(() -> {
+                    String said = browser.look(command);
+                    Platform.runLater(() -> got.accept(said));
+                });
+            }
+
+            @Override
+            public void act(String command, Consumer<String> done) {
+                if (browser == null) {
+                    done.accept(null);
+                    return;
+                }
+                worker.execute(() -> {
+                    CommandEntry its = browser.confAction(command);
+                    Platform.runLater(() -> done.accept(its.success() ? null : its.error().strip()));
+                });
+            }
+        };
+    }
+
     // Configuration files
 
     /** The workbench for a configuration file: colours, the margin's signs, the panel beside, proposals. Once. */
     private void startConf(com.kubo.conf.ConfKind kind, String text) {
         if (overlay == null) {
             confKind = kind;
-            overlay = new ShellOverlay(area, TEXT_FONT, lineHeight, ConfLook.cutter(kind), ScriptLook.WORD);
+            overlay = new ShellOverlay(area, TEXT_FONT, ConfLook.cutter(kind), ScriptLook.WORD);
             areaStack.getChildren().add(overlay);
             completion = new CompletionBox(this::takeProposal);
             popupLayer.getChildren().add(completion);
@@ -1675,43 +2153,47 @@ public final class FileEditor extends StackPane {
     // Building blocks
 
     private HBox buildHeader() {
-        Label wordmark = com.kubo.ui.RootButton.wordmark();
-        HBox brand = new HBox(wordmark);
-        brand.setAlignment(Pos.BOTTOM_LEFT);
-
-        kicker.setText(reading ? t("read.scope") : t("edit.scope"));
-        Label title = label(name, "files-title");
+        showMode();
+        Label title = label(name, "term-window");
+        title.setMinWidth(Region.USE_PREF_SIZE);
         Label pathLabel = label(path, "mono-muted");
-        VBox names = new VBox(1, title, pathLabel);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
 
         findField.getStyleClass().add("find-field");
         findField.setPromptText(t("find  (ctrl+f)"));
         findField.setOnAction(event -> find(false));
         findField.textProperty().addListener((observable, previous, text) -> findField.getStyleClass().remove("find-missing"));
 
-        reloadButton.getStyleClass().add("ghost-button");
+        reloadButton.getStyleClass().add("head-button");
         reloadButton.setOnAction(event -> reload());
-        saveButton.getStyleClass().addAll("primary-button", "compact-button");
+        saveButton.getStyleClass().addAll("head-button", "head-button-main");
         saveButton.setOnAction(event -> save(false));
+        com.kubo.ui.Tips.later(saveButton, "ctrl+s");
 
-        editButton.getStyleClass().addAll("primary-button", "compact-button");
+        editButton.getStyleClass().addAll("head-button", "head-button-main");
         editButton.setOnAction(event -> startEditing());
-        HBox header = new HBox(20, brand, kicker, names, spacer, findField, reloadButton, editButton, saveButton);
         panelToggle.getStyleClass().add("kfilter");
         panelToggle.setFocusTraversable(false);
         panelToggle.setSelected(true);
         panelToggle.setVisible(false);
         panelToggle.setManaged(false);
+        gitToggle.getStyleClass().add("kfilter");
+        gitToggle.setFocusTraversable(false);
+        gitToggle.setVisible(false);
+        gitToggle.setManaged(false);
         panelToggle.setOnAction(event -> {
+            if (fileGit != null && fileGit.isVisible()) {
+                benchWas = true;
+                showGit(false);
+                return;
+            }
             Node side = panel != null ? panel : confPanel;
             if (side != null) {
                 side.setVisible(panelToggle.isSelected());
                 side.setManaged(panelToggle.isSelected());
             }
         });
-        header.getChildren().add(header.getChildren().indexOf(findField), panelToggle);
+        tools.setAlignment(Pos.CENTER_LEFT);
+        tools.getChildren().addAll(panelToggle, gitToggle);
         if (source != null) {
             // Out of an archive, a file is read from its start or from its end, a few megabytes at most.
             for (javafx.scene.control.ToggleButton part : new javafx.scene.control.ToggleButton[]{startPart, endPart}) {
@@ -1724,9 +2206,9 @@ public final class FileEditor extends StackPane {
             endPart.setOnAction(event -> readPart(true));
             HBox parts = new HBox(4, startPart, endPart);
             parts.setAlignment(Pos.CENTER_LEFT);
-            header.getChildren().add(header.getChildren().indexOf(findField), parts);
+            tools.getChildren().add(parts);
         }
-        if (format.isPresent() && format.get() != com.kubo.ui.StructuredView.Format.SQLITE) {
+        if (format.orElse(null) != com.kubo.ui.StructuredView.Format.SQLITE) {
             for (javafx.scene.control.ToggleButton mode : new javafx.scene.control.ToggleButton[]{viewMode, textMode}) {
                 mode.getStyleClass().add("kfilter");
                 mode.setFocusTraversable(false);
@@ -1737,11 +2219,13 @@ public final class FileEditor extends StackPane {
             textMode.setOnAction(event -> setViewing(false));
             HBox modes = new HBox(4, viewMode, textMode);
             modes.setAlignment(Pos.CENTER_LEFT);
-            header.getChildren().add(header.getChildren().indexOf(findField), modes);
+            modes.setVisible(format.isPresent());
+            modes.setManaged(format.isPresent());
+            tools.getChildren().add(modes);
         }
-        header.setAlignment(Pos.CENTER_LEFT);
-        header.setPadding(new Insets(20, 40, 8, 36));
-        return header;
+        tools.getChildren().add(findField);
+        return new com.kubo.ui.HeadBar(new com.kubo.ui.ScreenSigns.Sign("file", com.kubo.ui.Glyph.Kind.FILE, com.kubo.ui.MapSigns.CYAN), title,
+                pathLabel, reloadButton, editButton, saveButton);
     }
 
     private HBox buildInfoRow() {
@@ -1750,9 +2234,10 @@ public final class FileEditor extends StackPane {
         readOnlyBadge.setManaged(false);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox row = new HBox(8, sizeBadge, encodingBadge, endingBadge, readOnlyBadge, spacer, statusLabel);
+        HBox row = new HBox(8, sizeBadge, encodingBadge, endingBadge, readOnlyBadge, spacer, tools);
         row.setAlignment(Pos.CENTER_LEFT);
-        row.setPadding(new Insets(0, 40, 12, 36));
+        row.setMinHeight(40);
+        row.setPadding(new Insets(4, 28, 4, 24));
         return row;
     }
 
@@ -1784,14 +2269,6 @@ public final class FileEditor extends StackPane {
         pane.setPrefWidth(width);
         pane.setMinWidth(width);
         return pane;
-    }
-
-    private static double measureLineHeight() {
-        Text one = new Text("Ag");
-        one.setFont(TEXT_FONT);
-        Text two = new Text("Ag\nAg");
-        two.setFont(TEXT_FONT);
-        return two.getLayoutBounds().getHeight() - one.getLayoutBounds().getHeight();
     }
 
     private static double hash(int value) {
@@ -1880,6 +2357,25 @@ public final class FileEditor extends StackPane {
     /** For previews: a folder's names, as if read from the server. */
     void knowFolder(String folder, java.util.List<RemoteEntry> entries) {
         folders.put(folder, entries);
+    }
+
+    /** For previews: the text of a file Kubo knows, the caret after some of its words. */
+    void settlePage(String after) {
+        area.positionCaret(area.getText().indexOf(after) + after.length());
+        applyCss();
+        layout();
+        overlay.paintNow();
+        told();
+    }
+
+    /** For previews: what the file is drawn as, null for one that is only a text. */
+    FilePage drawn() {
+        return page;
+    }
+
+    /** For previews: another file of the server, as if it could be read. */
+    void knowFile(String other, String text) {
+        known.put(other, text);
     }
 
     /** For previews: the workbench's panel. */

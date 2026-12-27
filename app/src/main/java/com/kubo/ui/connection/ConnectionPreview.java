@@ -1,9 +1,22 @@
 package com.kubo.ui.connection;
 
 import com.kubo.KuboApp;
+import com.kubo.connection.Around;
+import com.kubo.connection.Knock;
+import com.kubo.connection.Road;
 import com.kubo.connection.SavedSession;
+import com.kubo.connection.SavedSession.Auth;
 import com.kubo.connection.SessionStore;
+import com.kubo.connection.SshConfig;
+import com.kubo.connection.Visits;
+import com.kubo.connection.ssh.SshConnection.HostKey;
+import com.kubo.connection.ssh.SshConnectionException;
+import com.kubo.connection.ssh.SshConnectionException.Reason;
 import com.kubo.connection.ssh.SshTarget;
+import com.kubo.keys.KeyMaker;
+import com.kubo.keys.KeyReader;
+import com.kubo.keys.KeyRing;
+import com.kubo.ui.gemmie.GemmieSheets;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -18,7 +31,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * Renders the connection screen in each state to PNG files, without a server.
@@ -26,50 +44,32 @@ import java.util.concurrent.CountDownLatch;
  */
 public final class ConnectionPreview {
 
+    private static final String ONLY = System.getProperty("kubo.only", ".*");
+    private static final String OLD_PRINT = "SHA256:lmx5PkDfT4TYioKjuma+U/YAdjDFK+4sLgXoYsPw83A";
+    private static final String NEW_PRINT = "SHA256:q3Xw1nK8v2Lr0Tz6yHc9PbE4mJ7sA5dFgU1iOoZlRkY";
+
     private ConnectionPreview() {
+    }
+
+    private interface Scenery {
+        void on(ConnectionView view) throws Exception;
+    }
+
+    private record Computer(SessionStore store, KeyRing ring, List<SshConfig.Host> config) {
+    }
+
+    private interface Built {
+        Computer get() throws Exception;
     }
 
     public static void main(String[] args) throws Exception {
         Path output = Path.of(args.length > 0 ? args[0] : "build/previews");
         Files.createDirectories(output);
-
         CountDownLatch done = new CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
         Platform.startup(() -> {
             try {
-                render(output, "connection-idle", ConnectionLink.Phase.IDLE, false);
-                render(output, "connection-connecting", ConnectionLink.Phase.CONNECTING, false);
-                render(output, "connection-host-key", ConnectionLink.Phase.HOST_KEY, true);
-                render(output, "connection-connected", ConnectionLink.Phase.CONNECTED, true);
-                render(output, "connection-failed", ConnectionLink.Phase.FAILED, false);
-                render(output, "connection-small", ConnectionLink.Phase.IDLE, false, 1100, 640);
-                render(output, "connection-small-key", ConnectionLink.Phase.IDLE, true, 1100, 640);
-                SessionStore one = sampleStore();
-                one.list().stream().skip(1).forEach(session -> {
-                    try { one.delete(session.id()); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
-                });
-                render(output, "connection-one-session", ConnectionLink.Phase.IDLE, false, 1280, 800, one, false);
-                render(output, "connection-laptop", ConnectionLink.Phase.IDLE, false, 1366, 730, one, false);
-                render(output, "connection-wide", ConnectionLink.Phase.IDLE, false, 1920, 1080, one, false);
-                for (SavedSession session : one.list()) one.delete(session.id());
-                render(output, "connection-empty", ConnectionLink.Phase.IDLE, false, 1100, 640, one, false);
-                renderConfig(output);
-                renderKeys(output, "connection-keys", false);
-                renderKeys(output, "connection-keys-new", true);
-                renderChangedKey(output);
-                renderGemmie(output, "gemmie-thanks", 1365, 735, sheets -> sheets.thanksForPreview(2.2));
-                renderGemmie(output, "gemmie-thanks-small", 1100, 640, sheets -> sheets.thanksForPreview(5));
-                renderGemmie(output, "gemmie-support", 1365, 735, com.kubo.ui.gemmie.GemmieSheets::support);
-                renderGemmie(output, "gemmie-support-small", 1100, 640, com.kubo.ui.gemmie.GemmieSheets::support);
-                renderGemmie(output, "gemmie-studio", 1365, 735, com.kubo.ui.gemmie.GemmieSheets::studio);
-                renderGemmie(output, "gemmie-studio-small", 1100, 640, com.kubo.ui.gemmie.GemmieSheets::studio);
-                renderGemmie(output, "gemmie-library", 1365, 735, sheets -> sheets.bookForPreview(false, 0, 0));
-                renderGemmie(output, "gemmie-library-data", 1365, 735, sheets -> sheets.bookForPreview(false, 2, 0));
-                renderGemmie(output, "gemmie-library-servers", 1365, 735,
-                        sheets -> sheets.bookForPreview(false, 8, 0.45));
-                renderGemmie(output, "gemmie-library-small", 1100, 640, sheets -> sheets.bookForPreview(false, 1, 0));
-                renderGemmie(output, "gemmie-news", 1365, 735, sheets -> sheets.bookForPreview(true, 0, 0));
-                renderGemmie(output, "gemmie-news-small", 1100, 640, sheets -> sheets.bookForPreview(true, 1, 0));
+                all(output);
             } catch (Throwable e) {
                 failure.set(e);
             } finally {
@@ -81,11 +81,240 @@ public final class ConnectionPreview {
         if (failure.get() != null) throw new IllegalStateException("Connection preview failed", failure.get());
     }
 
-    /**
-     * Sample saved sessions in a temporary file; secrets are only pretended to be protected.
-     */
+    private static void all(Path output) throws Exception {
+        Scenery nothing = view -> { };
+        shot(output, "way-none", 1365, 732, () -> computer(0, false), nothing);
+        shot(output, "way-found", 1365, 732, () -> computer(0, false), ConnectionView::searchForPreview);
+        shot(output, "way-found-few", 1365, 732, () -> computer(4, false), ConnectionView::searchForPreview);
+        shot(output, "way-first", 1365, 732, () -> computer(0, true), view -> view.pickForPreview("db"));
+        shot(output, "way-one", 1365, 732, () -> computer(1, false), nothing);
+        shot(output, "way-few", 1365, 732, () -> computer(4, false), nothing);
+        shot(output, "way-picked", 1365, 732, () -> computer(4, false), view -> {
+            view.pickForPreview("shop-front");
+            view.setOnCheckUpdates(() -> { });
+            view.update("1.9.0");
+        });
+        shot(output, "way-few-small", 1100, 640, () -> computer(4, false), nothing);
+        shot(output, "way-many", 1365, 732, () -> computer(16, true), nothing);
+        shot(output, "way-most", 1365, 732, () -> computer(60, false), nothing);
+        shot(output, "way-most-found", 1365, 732, () -> computer(60, false), view -> view.findForPreview("shop-1"));
+        shot(output, "way-wide", 1920, 1080, () -> computer(4, true), nothing);
+        shot(output, "way-typed", 1365, 732, () -> computer(4, false), view -> view.typeForPreview("alex@198.51.100.77:2222", "", ""));
+        shot(output, "way-connecting", 1365, 732, () -> computer(4, false), view -> {
+            view.pickForPreview("shop-front");
+            Passage passage = view.beginForPreview();
+            passage.reach(Passage.REACH);
+            passage.reach(Passage.SIGN_IN);
+            passage.timesForPreview(6, 212, -1);
+        });
+        shot(output, "way-connecting-many", 1365, 732, () -> computer(16, false), view -> {
+            view.pickForPreview("shop-front");
+            Passage passage = view.beginForPreview();
+            passage.reach(Passage.REACH);
+            passage.timesForPreview(6, -1, -1);
+        });
+        shot(output, "way-refused", 1365, 732, () -> computer(4, false), view -> {
+            view.pickForPreview("shop-db");
+            Passage passage = view.beginForPreview();
+            passage.reach(Passage.SIGN_IN);
+            view.failForPreview(new SshConnectionException(Reason.AUTH_FAILED, "Methods accepted by the server: publickey"));
+            passage.timesForPreview(-1, 205, -1);
+        });
+        shot(output, "way-asleep", 1365, 732, () -> computer(4, false), view -> {
+            view.pickForPreview("nas");
+            view.beginForPreview().reach(Passage.REACH);
+            view.failForPreview(new SshConnectionException(Reason.UNREACHABLE, "Connect timed out", null));
+            view.asleepForPreview();
+        });
+        shot(output, "way-unknown-key", 1365, 732, () -> computer(4, false), view -> {
+            view.typeForPreview("alex@198.51.100.77", "", "");
+            view.beginForPreview().reach(Passage.REACH);
+            view.askForPreview(new HostKey("198.51.100.77", "ssh-ed25519", NEW_PRINT));
+        });
+        shot(output, "way-changed-key", 1365, 732, () -> computer(4, false), view -> {
+            view.pickForPreview("shop-front");
+            view.beginForPreview().reach(Passage.REACH);
+            view.failForPreview(new SshConnectionException(Reason.HOST_KEY_CHANGED, "The server's host key changed.", null, "203.0.113.10",
+                    new HostKey("203.0.113.10", "ssh-ed25519", NEW_PRINT)));
+        });
+        shot(output, "keys", 1365, 732, () -> computer(4, false), ConnectionView::keysForPreview);
+        shot(output, "keys-small", 1100, 640, () -> computer(16, false), ConnectionView::keysForPreview);
+        shot(output, "keys-none", 1365, 732, () -> computer(0, false), ConnectionView::keysForPreview);
+        shot(output, "keys-new", 1365, 732, () -> computer(4, false), view -> view.keysForPreview().makerForPreview());
+        gemmie(output, "gemmie-thanks", 1365, 735, sheets -> sheets.thanksForPreview(2.2));
+        gemmie(output, "gemmie-thanks-small", 1100, 640, sheets -> sheets.thanksForPreview(5));
+        gemmie(output, "gemmie-support", 1365, 735, GemmieSheets::support);
+        gemmie(output, "gemmie-support-small", 1100, 640, GemmieSheets::support);
+        gemmie(output, "gemmie-library", 1365, 735, sheets -> sheets.bookForPreview(false, 0, 0));
+        gemmie(output, "gemmie-library-data", 1365, 735, sheets -> sheets.bookForPreview(false, 2, 0));
+        gemmie(output, "gemmie-library-servers", 1365, 735, sheets -> sheets.bookForPreview(false, 8, 0.45));
+        gemmie(output, "gemmie-library-small", 1100, 640, sheets -> sheets.bookForPreview(false, 1, 0));
+        gemmie(output, "gemmie-find", 1365, 735, sheets -> sheets.findForPreview("root"));
+        gemmie(output, "gemmie-news", 1365, 735, sheets -> sheets.bookForPreview(true, 0, 0));
+        gemmie(output, "gemmie-news-small", 1100, 640, sheets -> sheets.bookForPreview(true, 1, 0));
+    }
+
+    private static void gemmie(Path output, String name, int width, int height, Consumer<GemmieSheets> show) throws Exception {
+        shot(output, name, width, height, () -> computer(4, false), view -> show.accept(view.gemmieForPreview()));
+    }
+
+    private static void shot(Path output, String name, int width, int height, Built computer, Scenery scenery) throws Exception {
+        if (!name.matches(ONLY)) {
+            return;
+        }
+        Computer its = computer.get();
+        ConnectionView view = new ConnectionView(its.store(), its.ring(), its::config, new Pretended());
+        view.computerForPreview("workstation");
+        Scene scene = new Scene(view, width, height, Color.web("#0a0a0f"));
+        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        view.applyCss();
+        view.layout();
+        scenery.on(view);
+        view.applyCss();
+        view.layout();
+        WritableImage image = scene.snapshot(null);
+        Path file = output.resolve(name + ".png");
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        view.shutdown();
+        System.out.println("Wrote " + file.toAbsolutePath());
+    }
+
+    // What there would be outside
+
+    /** Answers at once, for the addresses kept for examples; nothing is asked of any network. */
+    private static final class Pretended extends Outside {
+
+        @Override
+        protected void away(Runnable work) {
+            work.run();
+        }
+
+        @Override
+        protected void back(Runnable said) {
+            said.run();
+        }
+
+        @Override
+        protected Road house() {
+            return new Road(Road.Kind.HOUSE, "192.168.1.0/24", "", "192.168.1.23", "");
+        }
+
+        @Override
+        protected void round(Road house, IntConsumer tried, Consumer<Around.Seen> seen) {
+            seen.accept(new Around.Seen("192.168.1.42", "raspberrypi", knock("192.168.1.42", 22)));
+            seen.accept(new Around.Seen("192.168.1.61", "", knock("192.168.1.61", 22)));
+        }
+
+        @Override
+        protected Road road(String host) {
+            if (host.startsWith("192.168.1.")) {
+                return new Road(Road.Kind.HOUSE, "192.168.1.0/24", "", "192.168.1.23", host);
+            }
+            if (host.startsWith("100.")) {
+                return new Road(Road.Kind.MEMBERS, "100.64.0.0/10", "tailscale", "100.64.0.3", host);
+            }
+            if (host.startsWith("10.")) {
+                return new Road(Road.Kind.ELSEWHERE, "", "", "", host);
+            }
+            return host.startsWith("old.") ? Road.UNKNOWN : new Road(Road.Kind.INTERNET, "", "", "192.168.1.23", host);
+        }
+
+        @Override
+        protected Knock knock(String host, int port) {
+            if (host.endsWith(".20") || host.endsWith(".31")) {
+                return new Knock(Knock.Found.SILENT, -1, "");
+            }
+            if (host.endsWith(".26")) {
+                return new Knock(Knock.Found.REFUSED, -1, "");
+            }
+            boolean near = host.startsWith("192.168.");
+            int far = Math.floorMod(host.hashCode(), 90) + 14;
+            return new Knock(Knock.Found.SSH, near ? 1 + far / 40 : far, host.endsWith(".10") ? "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13"
+                    : "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3");
+        }
+
+        @Override
+        protected Visits.Visit visit(String place) {
+            long gb = 1L << 30;
+            long now = System.currentTimeMillis();
+            if (place.startsWith("203.0.113.10:")) {
+                return new Visits.Visit(now - 5_400_000, Map.of("/", 31 * gb, "/srv/data", 172 * gb), Map.of("/", 80 * gb, "/srv/data", 200 * gb),
+                        2, "Ubuntu 24.04.1 LTS");
+            }
+            if (place.startsWith("192.168.1.20:")) {
+                return new Visits.Visit(now - 3 * 86_400_000L, Map.of("/", 9 * gb, "/mnt/pool", 7400 * gb), Map.of("/", 28 * gb, "/mnt/pool",
+                        8000 * gb), 0, "Debian GNU/Linux 12 (bookworm)");
+            }
+            return Math.floorMod(place.hashCode(), 3) == 0 ? new Visits.Visit(now - 9 * 86_400_000L, Map.of("/", 22 * gb), Map.of("/", 40 * gb),
+                    Math.floorMod(place.hashCode(), 2), "Debian GNU/Linux 12 (bookworm)") : null;
+        }
+
+        @Override
+        protected List<HostKey> keys(String host, int port) {
+            return host.equals("198.51.100.77") ? List.of() : List.of(new HostKey(host, "ssh-ed25519", OLD_PRINT));
+        }
+    }
+
+    // A computer to look from
+
+    private static Computer computer(int servers, boolean config) throws Exception {
+        Path folder = Files.createTempDirectory("kubo-preview");
+        KeyRing ring = new KeyRing(folder.resolve("keys.json"), Clock.systemUTC());
+        SessionStore store = store(folder.resolve("sessions.json"));
+        KeyMaker.Made laptop = KeyMaker.generate(KeyMaker.Type.ED25519, "alex@workstation", new char[0], folder.resolve("kubo_ed25519"));
+        KeyMaker.Made work = KeyMaker.generate(KeyMaker.Type.ED25519, "work", "preview".toCharArray(), folder.resolve("id_work"));
+        if (servers > 0) {
+            ring.add(laptop, "kubo_ed25519");
+            ring.add(work, "id_work");
+            ring.add(KeyReader.fromPublicLine(KeyMaker.generate(KeyMaker.Type.ED25519, "sam@desk", new char[0], folder.resolve("sam")).publicLine(),
+                    "sam", ""));
+            ring.placed(laptop.fingerprint(), "deploy", "ci.example.com", 22);
+        }
+        String key = laptop.privateFile().toString();
+        for (int i = servers - 1; i >= 4; i--) {
+            String net = switch (i % 5) {
+                case 0 -> "192.168.1.";
+                case 1 -> "100.64.0.";
+                default -> "203.0.113.";
+            };
+            String host = net + (20 + i);
+            boolean password = i % 3 == 0;
+            store.remember(SshTarget.parse("deploy@" + host), password ? Auth.PASSWORD : Auth.KEY, password ? null : key, i % 2 == 0 && password,
+                    password ? "sample".toCharArray() : null);
+            store.called(host, 22, i % 4 == 3 ? "" : (i % 2 == 0 ? "shop-" : "acme-worker-") + i);
+        }
+        if (servers >= 4) {
+            store.remember(SshTarget.parse("root@198.51.100.7"), Auth.KEY, folder.resolve("missing.ppk").toString(), false, null);
+            store.called("198.51.100.7", 22, "old-blog");
+            store.remember(SshTarget.parse("alex@192.168.1.20"), Auth.KEY, work.privateFile().toString(), false, null);
+            store.called("192.168.1.20", 22, "nas");
+            store.remember(SshTarget.parse("admin@10.0.0.12"), Auth.PASSWORD, null, false, null, "deploy@203.0.113.10:2222");
+            store.called("10.0.0.12", 22, "shop-db");
+        }
+        if (servers >= 1) {
+            store.remember(SshTarget.parse("deploy@203.0.113.10:2222"), Auth.KEY, key, false, null);
+            store.called("203.0.113.10", 2222, "shop-front");
+        }
+        return new Computer(store, ring, config ? List.of(new SshConfig.Host("shop", "203.0.113.15", "deploy", 2222, "", "", ""),
+                new SshConfig.Host("bastion", "bastion.example.com", "jump", 22, "", "", ""),
+                new SshConfig.Host("db", "10.0.0.14", "alex", 22, "", "jump@bastion.example.com", ""),
+                new SshConfig.Host("old", "old.example.com", "alex", 22, "", "", "it uses a ProxyCommand, which kubo does not run")) : List.of());
+    }
+
+    /** Sample saved sessions in a temporary file. */
     public static SessionStore sampleStore() throws IOException {
         Path file = Files.createTempDirectory("kubo-preview").resolve("sessions.json");
+        SessionStore store = store(file);
+        store.remember(SshTarget.parse("deploy@203.0.113.10:2222"), SavedSession.Auth.PASSWORD, null, true, "sample".toCharArray());
+        store.remember(SshTarget.parse("root@198.51.100.7"), SavedSession.Auth.KEY, "C:\\old\\missing.ppk", false, null);
+        Path exampleKey = file.resolveSibling("sshKey.ppk");
+        Files.writeString(exampleKey, "Preview placeholder, not an SSH key.");
+        store.remember(SshTarget.parse("alex@203.0.113.42"), SavedSession.Auth.KEY, exampleKey.toString(), true, "sample".toCharArray());
+        return store;
+    }
+
+    /** Secrets are only pretended to be protected; each server was opened a while after the one before. */
+    private static SessionStore store(Path file) {
         SessionStore.Protection pretend = new SessionStore.Protection() {
             @Override
             public boolean available() {
@@ -102,7 +331,7 @@ public final class ConnectionPreview {
                 return new char[0];
             }
         };
-        long[] now = {Instant.parse("2026-09-13T08:00:00Z").toEpochMilli()};
+        long[] now = {System.currentTimeMillis() - 5 * 7_200_000L};
         Clock clock = new Clock() {
             @Override
             public ZoneId getZone() {
@@ -120,140 +349,6 @@ public final class ConnectionPreview {
                 return Instant.ofEpochMilli(now[0]);
             }
         };
-        SessionStore store = new SessionStore(file, pretend, clock);
-        store.remember(SshTarget.parse("deploy@203.0.113.10:2222"), SavedSession.Auth.PASSWORD, null, true,
-                "sample".toCharArray());
-        store.remember(SshTarget.parse("root@198.51.100.7"), SavedSession.Auth.KEY, "C:\\old\\missing.ppk", false, null);
-        Path exampleKey = file.resolveSibling("sshKey.ppk");
-        Files.writeString(exampleKey, "Preview placeholder, not an SSH key.");
-        store.remember(SshTarget.parse("alex@203.0.113.42"), SavedSession.Auth.KEY,
-                exampleKey.toString(), true, "sample".toCharArray());
-        return store;
-    }
-
-    /** A first launch: nothing saved yet, the hosts of ~/.ssh/config waiting, one of them behind a jump. */
-    private static void renderConfig(Path output) throws Exception {
-        SessionStore store = sampleStore();
-        for (SavedSession session : store.list()) {
-            store.delete(session.id());
-        }
-        java.util.List<com.kubo.connection.SshConfig.Host> hosts = java.util.List.of(
-                new com.kubo.connection.SshConfig.Host("shop", "203.0.113.10", "deploy", 2222, "", "", ""),
-                new com.kubo.connection.SshConfig.Host("bastion", "bastion.example.com", "jump", 22, "", "", ""),
-                new com.kubo.connection.SshConfig.Host("db", "10.0.0.12", "alex", 22, "", "jump@bastion.example.com",
-                        ""),
-                new com.kubo.connection.SshConfig.Host("old", "old.example.com", "alex", 22, "", "",
-                        "it uses a ProxyCommand, which kubo does not run"));
-        Path folder = Files.createTempDirectory("kubo-config-preview");
-        ConnectionView view = new ConnectionView(store,
-                new com.kubo.keys.KeyRing(folder.resolve("keys.json"), Clock.systemUTC()), () -> hosts);
-        Scene scene = new Scene(view, KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.fillForPreview(hosts.get(2));
-        view.applyCss();
-        view.layout();
-        WritableImage image = scene.snapshot(null);
-        Path file = output.resolve("connection-config.png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
-        view.shutdown();
-        System.out.println("Wrote " + file.toAbsolutePath());
-    }
-
-    /** The keys card over the screen: a ring in a temporary folder, with keys made for it. */
-    private static void renderKeys(Path output, String name, boolean maker) throws Exception {
-        Path folder = Files.createTempDirectory("kubo-keys-preview");
-        com.kubo.keys.KeyRing ring = new com.kubo.keys.KeyRing(folder.resolve("keys.json"), Clock.systemUTC());
-        com.kubo.keys.KeyMaker.Made laptop = com.kubo.keys.KeyMaker.generate(com.kubo.keys.KeyMaker.Type.ED25519,
-                "alex@workstation", "preview".toCharArray(), folder.resolve("kubo_ed25519"));
-        ring.add(laptop, "kubo_ed25519");
-        ring.placed(laptop.fingerprint(), "deploy", "shop.example", 22);
-        com.kubo.keys.KeyMaker.Made old = com.kubo.keys.KeyMaker.generate(com.kubo.keys.KeyMaker.Type.ED25519,
-                "old laptop", new char[0], folder.resolve("id_backup"));
-        ring.add(com.kubo.keys.KeyReader.read(old.privateFile()));
-        // A colleague's key, known by its public half only.
-        ring.add(com.kubo.keys.KeyReader.fromPublicLine(com.kubo.keys.KeyMaker.generate(
-                com.kubo.keys.KeyMaker.Type.ED25519, "sam@desk", new char[0], folder.resolve("sam"))
-                .publicLine(), "sam", ""));
-        SessionStore store = sampleStore();
-        SavedSession alex = store.list().stream().filter(session -> session.username().equals("alex")).findFirst()
-                .orElseThrow();
-        store.useKey(alex.id(), laptop.privateFile().toString());
-        ConnectionView view = new ConnectionView(store, ring);
-        Scene scene = new Scene(view, KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.showKeysForPreview(maker);
-        view.applyCss();
-        view.layout();
-        WritableImage image = scene.snapshot(null);
-        Path file = output.resolve(name + ".png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
-        view.shutdown();
-        System.out.println("Wrote " + file.toAbsolutePath());
-    }
-
-    /** A card about Kubo or its studio over the screen, with sample sessions under it. */
-    private static void renderGemmie(Path output, String name, int width, int height,
-                                     java.util.function.Consumer<com.kubo.ui.gemmie.GemmieSheets> show)
-            throws IOException {
-        ConnectionView view = new ConnectionView(sampleStore(), new com.kubo.keys.KeyRing(
-                Files.createTempDirectory("kubo-preview-ring").resolve("keys.json"), Clock.systemUTC()));
-        Scene scene = new Scene(view, width, height, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.applyCss();
-        view.layout();
-        show.accept(view.gemmieForPreview());
-        view.applyCss();
-        view.layout();
-        WritableImage image = scene.snapshot(null);
-        Path file = output.resolve(name + ".png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
-        view.shutdown();
-        System.out.println("Wrote " + file.toAbsolutePath());
-    }
-
-    /** A server whose key changed: refused, with the one way past it for a server reinstalled. */
-    private static void renderChangedKey(Path output) throws IOException {
-        ConnectionView view = new ConnectionView(sampleStore(), new com.kubo.keys.KeyRing(
-                Files.createTempDirectory("kubo-preview-ring").resolve("keys.json"), Clock.systemUTC()));
-        Scene scene = new Scene(view, KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.changedKeyForPreview("[203.0.113.42]:2222");
-        view.applyCss();
-        view.layout();
-        WritableImage image = scene.snapshot(null);
-        Path file = output.resolve("connection-key-changed.png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
-        view.shutdown();
-        System.out.println("Wrote " + file.toAbsolutePath());
-    }
-
-    private static void render(Path output, String name, ConnectionLink.Phase state, boolean useKey) throws IOException {
-        render(output, name, state, useKey, KuboApp.WIDTH, KuboApp.HEIGHT);
-    }
-
-    private static void render(Path output, String name, ConnectionLink.Phase state, boolean useKey,
-                               int width, int height) throws IOException {
-        render(output, name, state, useKey, width, height, sampleStore());
-    }
-
-    private static void render(Path output, String name, ConnectionLink.Phase state, boolean useKey,
-                               int width, int height, SessionStore store) throws IOException {
-        render(output, name, state, useKey, width, height, store, true);
-    }
-
-    private static void render(Path output, String name, ConnectionLink.Phase state, boolean useKey,
-                               int width, int height, SessionStore store, boolean fillForm) throws IOException {
-        // A key ring of its own, so a preview never opens the real one in the user's home folder.
-        ConnectionView view = new ConnectionView(store, new com.kubo.keys.KeyRing(
-                Files.createTempDirectory("kubo-preview-ring").resolve("keys.json"), Clock.systemUTC()));
-        Scene scene = new Scene(view, width, height, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        if (fillForm) view.showPreview(state, useKey);
-
-        WritableImage image = scene.snapshot(null);
-        Path file = output.resolve(name + ".png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
-        view.shutdown();
-        System.out.println("Wrote " + file.toAbsolutePath());
+        return new SessionStore(file, pretend, clock);
     }
 }

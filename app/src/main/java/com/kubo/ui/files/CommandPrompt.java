@@ -69,8 +69,6 @@ public final class CommandPrompt extends VBox {
     };
     private Runnable onHide = () -> {
     };
-    private Runnable onLogs = () -> {
-    };
     private Runnable onActivity = () -> {
     };
 
@@ -102,9 +100,8 @@ public final class CommandPrompt extends VBox {
         sizeButton.setFocusTraversable(false);
         sizeButton.setMinWidth(Region.USE_PREF_SIZE);
         sizeButton.setOnAction(event -> setExpanded(!expanded));
-        Button logsButton = headerButton(t("≡ logs"), () -> onLogs.run());
-        Button hideButton = headerButton(t("✕ hide"), () -> onHide.run());
-        HBox header = new HBox(14, title, directoryLabel, runningLabel, lastLine, hint, logsButton, sizeButton, hideButton);
+        Button hideButton = headerButton(t("hide"), () -> onHide.run());
+        HBox header = new HBox(14, title, directoryLabel, runningLabel, lastLine, hint, sizeButton, hideButton);
         header.setAlignment(Pos.CENTER_LEFT);
 
         scroll.setFitToWidth(true);
@@ -163,6 +160,11 @@ public final class CommandPrompt extends VBox {
         appendBlock(line, entry.success() ? "prompt-system" : entry.ran() ? "prompt-system-failed" : "prompt-system-error");
     }
 
+    /** False while a card is up: the keyboard, let go by a button that locks, would end up here by itself. */
+    void setReachable(boolean reachable) {
+        input.setFocusTraversable(reachable);
+    }
+
     /**
      * Expanded shows the whole output and can be resized; reduced keeps the input and the latest line.
      */
@@ -175,7 +177,7 @@ public final class CommandPrompt extends VBox {
         lastLine.setVisible(!value);
         lastLine.setManaged(!value);
         grip.setVisible(value);
-        sizeButton.setText(value ? t("▾ reduce") : t("▴ expand"));
+        sizeButton.setText(value ? t("one line") : t("whole output"));
         setPrefHeight(value ? expandedHeight : Region.USE_COMPUTED_SIZE);
         setMinHeight(value ? MIN_EXPANDED : Region.USE_PREF_SIZE);
         setMaxHeight(value ? Double.MAX_VALUE : Region.USE_PREF_SIZE);
@@ -193,10 +195,6 @@ public final class CommandPrompt extends VBox {
 
     public void setOnHide(Runnable onHide) {
         this.onHide = onHide;
-    }
-
-    public void setOnLogs(Runnable onLogs) {
-        this.onLogs = onLogs;
     }
 
     /**
@@ -274,7 +272,16 @@ public final class CommandPrompt extends VBox {
         if (CD.matcher(command).matches()) {
             String target = command.substring(2).strip();
             executor.execute(() -> {
-                var result = browser.changeDirectory(from, target);
+                java.util.Optional<String> result;
+                try {
+                    result = browser.changeDirectory(from, target);
+                } catch (RuntimeException e) {
+                    Platform.runLater(() -> {
+                        setRunning(false);
+                        appendBlock(e.getMessage(), "prompt-error");
+                    });
+                    return;
+                }
                 Platform.runLater(() -> {
                     setRunning(false);
                     if (result.isPresent()) {
@@ -320,10 +327,12 @@ public final class CommandPrompt extends VBox {
         block.setWrapText(true);
         block.setMinHeight(Region.USE_PREF_SIZE);
         output.getChildren().add(block);
-        String first = shown.strip().lines().findFirst().orElse("");
-        lastLine.setText(first);
-        lastLine.getStyleClass().setAll("label", styleClass.equals("prompt-output") ? "prompt-system" : styleClass);
-        onActivity.run();
+        if (!styleClass.startsWith("prompt-system")) {
+            // What Kubo sends on its own is kept in the output, not announced: only what was typed here is.
+            lastLine.setText(shown.strip().lines().findFirst().orElse(""));
+            lastLine.getStyleClass().setAll("label", styleClass.equals("prompt-output") ? "prompt-system" : styleClass);
+            onActivity.run();
+        }
         while (output.getChildren().size() > MAX_BLOCKS) {
             output.getChildren().remove(0);
         }

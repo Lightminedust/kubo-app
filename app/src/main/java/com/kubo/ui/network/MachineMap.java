@@ -400,7 +400,7 @@ final class MachineMap extends Flow {
                 if (gc != null) {
                     elbow(gc, ringX, y - LINE * 0.8, cableX - 4, y, CABLE, 0.4);
                     square(gc, cableX, y, name == null ? QUIET : CABLE);
-                    String words = name == null ? t("container") : name;
+                    String words = name == null ? t("container") : sketch.called(name);
                     double taken = name == null ? 0 : ports(gc, wallX, y, sketch.portsOf(name));
                     String written = fit(words, wallX - 14 - taken - (cableX + 9) - 6);
                     text(gc, written, cableX + 9, y, name == null ? QUIET : MUTED);
@@ -510,7 +510,7 @@ final class MachineMap extends Flow {
             double y = piercing.y();
             Color colour = piercing.colour();
             switch (piercing.out()) {
-                case WORLD, SOME -> {
+                case WORLD, LAN, SOME -> {
                     gc.setFill(WELL);
                     gc.fillRect(wallX - 2, y - 3, 4, 6);
                     gc.setStroke(colour.deriveColor(0, 1, 1, 0.8));
@@ -824,13 +824,16 @@ final class MachineMap extends Flow {
 
     /** Bytes per second, in the unit a reader can hold in their head. */
     static String perSecond(double bytes) {
+        boolean french = com.kubo.i18n.Words.french();
         if (bytes < 1024) {
-            return String.format(Locale.ROOT, "%.0f B/s", bytes);
+            return String.format(Locale.ROOT, french ? "%.0f o/s" : "%.0f B/s", bytes);
         }
         if (bytes < 1024 * 1024) {
-            return String.format(Locale.ROOT, "%.1f KB/s", bytes / 1024);
+            return french ? String.format(Locale.FRANCE, "%.1f Ko/s", bytes / 1024)
+                    : String.format(Locale.ROOT, "%.1f KB/s", bytes / 1024);
         }
-        return String.format(Locale.ROOT, "%.1f MB/s", bytes / (1024 * 1024));
+        return french ? String.format(Locale.FRANCE, "%.1f Mo/s", bytes / (1024 * 1024))
+                : String.format(Locale.ROOT, "%.1f MB/s", bytes / (1024 * 1024));
     }
 
     /** The same in three or four characters, for a narrow line. */

@@ -53,6 +53,7 @@ final class ShellOverlay extends Pane {
     private final Canvas canvas = new Canvas();
     private final Font font;
     private final double lineHeight;
+    private final double ascent;
     private final double charWidth;
     private String text = "";
     private final java.util.function.Function<String, List<Piece>> cutter;
@@ -64,17 +65,18 @@ final class ShellOverlay extends Pane {
     private int[] lineStarts = {0};
     private boolean queued;
 
-    ShellOverlay(TextArea area, Font font, double lineHeight) {
-        this(area, font, lineHeight, SHELL, ScriptLook.WORD);
+    ShellOverlay(TextArea area, Font font) {
+        this(area, font, SHELL, ScriptLook.WORD);
     }
 
-    ShellOverlay(TextArea area, Font font, double lineHeight, java.util.function.Function<String, List<Piece>> cutter,
-                 Color plain) {
+    ShellOverlay(TextArea area, Font font, java.util.function.Function<String, List<Piece>> cutter, Color plain) {
         this.area = area;
         this.cutter = cutter;
         this.plain = plain;
         this.font = font;
-        this.lineHeight = lineHeight;
+        AreaLines lines = AreaLines.of(font);
+        this.lineHeight = lines.height();
+        this.ascent = lines.ascent();
         Text ruler = new Text("M".repeat(100));
         ruler.setFont(font);
         this.charWidth = ruler.getLayoutBounds().getWidth() / 100;
@@ -179,7 +181,7 @@ final class ShellOverlay extends Pane {
         gc.rect(view.getMinX(), view.getMinY(), view.getWidth(), view.getHeight());
         gc.clip();
         gc.setFont(font);
-        gc.setTextBaseline(VPos.TOP);
+        gc.setTextBaseline(VPos.BASELINE);
         gc.setTextAlign(TextAlignment.LEFT);
 
         int first = Math.max(0, (int) Math.floor((view.getMinY() - top) / lineHeight));
@@ -244,7 +246,7 @@ final class ShellOverlay extends Pane {
         double width = run.length() * charWidth;
         if (x + width >= view.getMinX() && x <= view.getMaxX() && !run.toString().isBlank()) {
             gc.setFill(colour == null ? plain : colour);
-            gc.fillText(run.toString(), x, y);
+            gc.fillText(run.toString(), x, y + ascent);
         }
         run.setLength(0);
     }

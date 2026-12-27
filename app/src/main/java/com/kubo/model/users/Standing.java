@@ -81,11 +81,6 @@ public record Standing(Expiry expiry, LocalDate expires, Sudo sudo, List<String>
         return new Standing(expiry, expires, sudo, freeCommands, freeIn, own, asksAll);
     }
 
-    /** True when sudo runs anything at all for it without its password. */
-    public boolean sudoWithoutPassword() {
-        return sudo == Sudo.FREE_ALL || sudo == Sudo.FREE_SOME;
-    }
-
     /** True when nothing lets it sign in because of its end: passed, or Kubo's suspension. */
     public boolean ended() {
         return expiry == Expiry.EXPIRED || expiry == Expiry.SUSPENDED;

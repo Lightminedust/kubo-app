@@ -47,8 +47,61 @@ class SessionGateTest {
         calm.refused();
         assertEquals(2, calm.limit());
         for (int i = 0; i < 40; i++) {
-            calm.opened();
+            calm.opened(false);
         }
         assertEquals(3, calm.limit());
+    }
+
+    @Test
+    void whatScreensReadByThemselvesLeavesRoomForWhatIsClicked() throws InterruptedException {
+        SessionGate gate = new SessionGate(6);
+        for (int i = 0; i < 4; i++) {
+            assertTrue(gate.enter(10, true));
+        }
+        assertFalse(gate.enter(10, true), "a fifth reading waits");
+        assertTrue(gate.enter(10, false));
+        assertTrue(gate.enter(10, false));
+        assertFalse(gate.enter(10, false), "every place is taken");
+    }
+
+    @Test
+    void whatScreensReadByThemselvesIsEnoughToGrowItBack() throws InterruptedException {
+        SessionGate gate = new SessionGate(6);
+        // Refused with nothing else open on it: terminals and followed logs held every place of the server.
+        gate.enter(10, true);
+        gate.leave();
+        gate.refused();
+        assertEquals(1, gate.limit());
+
+        // From then on nobody clicks: screens read, as many at once as they may.
+        int most = 0;
+        for (int round = 0; round < 200; round++) {
+            int open = 0;
+            while (gate.enter(0, true)) {
+                gate.opened(true);
+                open++;
+            }
+            most = Math.max(most, open);
+            for (int i = 0; i < open; i++) {
+                gate.leave();
+            }
+        }
+        assertEquals(6, gate.limit());
+        assertEquals(4, most);
+    }
+
+    @Test
+    void aServerThatAllowsFewReadsWithAllOfThemButOne() throws InterruptedException {
+        SessionGate gate = new SessionGate(3);
+        assertTrue(gate.enter(10, true));
+        assertTrue(gate.enter(10, true));
+        assertFalse(gate.enter(10, true), "a third reading waits");
+        assertTrue(gate.enter(10, false), "a change does not");
+    }
+
+    @Test
+    void aServerThatAllowsOneSessionStillReads() throws InterruptedException {
+        SessionGate gate = new SessionGate(1);
+        assertTrue(gate.enter(10, true));
     }
 }

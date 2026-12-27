@@ -906,8 +906,7 @@ final class ConfPanel extends VBox {
             HBox row = statusLine("OFF", KuboCard.AMBER, t("not in sites-enabled: nginx ignores it"), 0);
             if (canRoot()) {
                 Button enable = action("enable", t("enable"), ConfApply.enable(path));
-                ActionPreview.on(enable, () -> ActionPreview.Scene.of(ActionPreview.Verb.BOOT_ON, name,
-                        Glyph.Kind.SERVER));
+                ActionPreview.on(enable, () -> ActionPreview.Scene.of(ActionPreview.Verb.LINK, name, Glyph.Kind.SERVER));
                 push(row, enable);
             } else {
                 push(row, ScriptPanel.quiet(t("needs root")));
@@ -995,8 +994,10 @@ final class ConfPanel extends VBox {
                 Button go = action("restart:" + unit, running ? t("restart") : t("start"),
                         (running ? "systemctl restart -- " : "systemctl start -- ")
                                 + com.kubo.files.ShellQuote.quote(unit));
+                String boot = p.getOrDefault("UnitFileState", "");
                 ActionPreview.on(go, () -> ActionPreview.Scene.of(running ? ActionPreview.Verb.RESTART
-                        : ActionPreview.Verb.START, unit, Glyph.Kind.BOX).running(running));
+                        : ActionPreview.Verb.START, unit, Glyph.Kind.BOX).running(running)
+                        .back(boot.startsWith("enabled") ? Boolean.TRUE : boot.equals("disabled") ? Boolean.FALSE : null));
                 push(row, go);
             }
             box.getChildren().add(row);
@@ -1010,7 +1011,7 @@ final class ConfPanel extends VBox {
                 Button enable = action("enable:" + unit, t("at boot"), "systemctl enable -- "
                         + com.kubo.files.ShellQuote.quote(unit));
                 ActionPreview.on(enable, () -> ActionPreview.Scene.of(ActionPreview.Verb.BOOT_ON, unit,
-                        Glyph.Kind.BOX));
+                        Glyph.Kind.BOX).running(active.equals("active")));
                 push(row, enable);
             }
             box.getChildren().add(row);
@@ -1193,16 +1194,16 @@ final class ConfPanel extends VBox {
             String said = reader.name().replaceFirst("^.*/", "") + (reader.state().isEmpty() ? "" : "  "
                     + reader.state()) + (before ? "  ·  " + t("started before the change") : "");
             HBox row = statusLine(word, colour, said, 0);
-            if (!reader.kind().equals("compose") || true) {
-                if ((canRoot() || reader.kind().equals("container"))
-                        && !ConfApply.restartShown(reader).isEmpty()) {
-                    Button go = action("reader:" + reader.name(), t("restart"), ConfApply.restart(reader));
-                    Tips.later(go, ConfApply.restartShown(reader));
-                    ActionPreview.on(go, () -> ActionPreview.Scene.of(ActionPreview.Verb.RESTART,
-                            reader.name().replaceFirst("^.*/", ""), reader.kind().equals("unit") ? Glyph.Kind.BOX
-                                    : Glyph.Kind.PACKAGE).serving(true));
-                    push(row, go);
-                }
+            if ((canRoot() || reader.kind().equals("container")) && !ConfApply.restartShown(reader).isEmpty()) {
+                Button go = action("reader:" + reader.name(), t("restart"), ConfApply.restart(reader));
+                Tips.later(go, ConfApply.restartShown(reader));
+                // Compose makes a container again when what it reads has changed.
+                boolean compose = reader.kind().equals("compose");
+                ActionPreview.on(go, () -> ActionPreview.Scene.of(compose ? ActionPreview.Verb.RECREATE
+                                : ActionPreview.Verb.RESTART, reader.name().replaceFirst("^.*/", ""),
+                        reader.kind().equals("unit") ? Glyph.Kind.BOX : Glyph.Kind.PACKAGE)
+                        .deleting(compose ? List.of(t("their logs"), t("what they wrote inside")) : List.of()));
+                push(row, go);
             }
             box.getChildren().add(row);
         }
@@ -1305,8 +1306,9 @@ final class ConfPanel extends VBox {
         } else {
             Button go = KuboCard.small(reloads ? t("apply") : t("save"), this::apply);
             if (reloads) {
-                ActionPreview.on(go, () -> ActionPreview.Scene.of(ActionPreview.Verb.RELOAD, program(),
-                        kind == ConfKind.WIREGUARD ? Glyph.Kind.LINK : Glyph.Kind.SERVER).serving(true));
+                ActionPreview.on(go, () -> ActionPreview.Scene.of(ActionPreview.Verb.RELOAD, kind == ConfKind.SYSTEMD
+                        ? "systemd" : program(), kind == ConfKind.WIREGUARD ? Glyph.Kind.LINK : Glyph.Kind.SERVER)
+                        .says(kind == ConfKind.SYSTEMD ? "" : t("checked first, then read again, never cut")));
             }
             actions.getChildren().add(go);
         }

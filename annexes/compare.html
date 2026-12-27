@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en" data-version="2.0.0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kubo compared with Cockpit, Webmin, Portainer, MobaXterm and Termius</title>
+<meta name="description" content="Where each program runs, what it needs on the server, what it shows, what it costs, and when it is a better choice than Kubo. Facts read on the official pages in December 2026.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://kubo.gemmi-e.com/compare.html">
+<link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/compare.html">
+<link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/compare.html">
+<link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/compare.html">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
+<meta name="author" content="Gemmie">
+<meta name="application-name" content="Kubo">
+<meta name="keywords" content="linux server gui, ssh client, server management, vps, open ports, firewall, docker gui, redis gui, mongodb over ssh, ssh keys, sudo, cron, systemd, cockpit alternative, webmin alternative, portainer alternative">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kubo">
+<meta property="og:title" content="Kubo compared with Cockpit, Webmin, Portainer, MobaXterm and Termius">
+<meta property="og:description" content="Where each program runs, what it needs on the server, what it shows, what it costs, and when it is a better choice than Kubo. Facts read on the official pages in December 2026.">
+<meta property="og:url" content="https://kubo.gemmi-e.com/compare.html">
+<meta property="og:image" content="https://kubo.gemmi-e.com/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kubo: your Linux server, drawn">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kubo compared with Cockpit, Webmin, Portainer, MobaXterm and Termius">
+<meta name="twitter:description" content="Where each program runs, what it needs on the server, what it shows, what it costs, and when it is a better choice than Kubo. Facts read on the official pages in December 2026.">
+<meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social.png">
+<meta name="twitter:image:alt" content="Kubo: your Linux server, drawn">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/icons/favicon-16x16.png">
+<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="application/atom+xml" title="Kubo" href="/feed.xml">
+<link rel="preload" href="/assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=03318c6d61">
+<script>document.documentElement.classList.add('js');(function(){var h=document.documentElement.lang,a={"en": "/compare.html", "fr": "/fr/compare.html"},q=/[?&]lang=(en|fr)\b/.exec(location.search),w=q&&q[1],s=null,k=1;try{s=localStorage.getItem('kubo-lang');if(w)localStorage.setItem('kubo-lang',w);}catch(e){k=0;}if(!w&&k)w=s||(h==='en'&&/^fr\b/i.test(navigator.language||'')?'fr':null);if(w&&w!==h)location.replace(a[w]+location.hash);})();</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://kubo.gemmi-e.com/#gemmie",
+   "name": "Gemmie",
+   "alternateName": "GEMMIE/",
+   "url": "https://gemmi-e.com/contact",
+   "email": "nellawassi@gmail.com",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://kubo.gemmi-e.com/assets/gemmie.png",
+    "width": 512,
+    "height": 512
+   },
+   "description": "Digital architecture studio: web and mobile apps, e-commerce, APIs, Linux servers, AI integration, technical audits.",
+   "founder": {
+    "@type": "Person",
+    "name": "Awassi Nell Damas"
+   },
+   "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Kigali",
+    "addressCountry": "RW"
+   },
+   "sameAs": [
+    "https://www.reddit.com/r/Gemmie/",
+    "https://www.youtube.com/@gemmie_a",
+    "https://github.com/Lightminedust"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://kubo.gemmi-e.com/#website",
+   "url": "https://kubo.gemmi-e.com/",
+   "name": "Kubo",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "publisher": {
+    "@id": "https://kubo.gemmi-e.com/#gemmie"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Kubo",
+     "item": "https://kubo.gemmi-e.com/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "Compare",
+     "item": "https://kubo.gemmi-e.com/compare.html"
+    }
+   ]
+  }
+ ]
+}
+</script>
+<script src="/assets/site.js?v=2ac1dda239" defer onerror="document.documentElement.classList.remove('js')"></script>
+</head>
+<body data-page="compare">
+<a class="skip" href="#main">skip to the content</a>
+<header class="bar"><div class="wrap">
+  <a class="wordmark" href="/" aria-label="Kubo">Kubo<i>_</i></a><span class="where" aria-hidden="true"><span class="wire"></span><span class="sign box t-amber"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><rect x="3.5" y="5" width="7" height="14"/><rect x="13.5" y="5" width="7" height="14"/></svg></span><b>Compare</b></span>
+  <nav class="nav" aria-label="Kubo">
+    <a href="/screens.html">Screens</a>
+    <a href="/learn.html">Library</a>
+    <a href="/compare.html" aria-current="page">Compare</a>
+    <a href="/news.html">What&#x27;s new</a>
+    <a href="/gemmie.html">Gemmie</a>
+    <span class="langs"><a href="/compare.html" hreflang="en" lang="en" data-lang-to="en" aria-current="true">EN</a><a href="/fr/compare.html" hreflang="fr" lang="fr" data-lang-to="fr">FR</a></span>
+  </nav>
+  <a class="btn small" href="#download">Download</a>
+  <button class="menu" type="button" aria-expanded="false" aria-label="Menu"><i></i><i></i></button>
+</div></header>
+<main id="main">
+<div class="wrap page">
+  <h1>Kubo and the others</h1><p class="lede">When Kubo began, its author had never heard of Cockpit and wanted to move folders to a server. It shows in the result.</p>
+  <nav class="picker" aria-label="Compare Kubo with"><span>Compare Kubo with</span><a href="#cockpit" data-pane-link="cockpit">Cockpit</a><a href="#webmin" data-pane-link="webmin">Webmin</a><a href="#portainer" data-pane-link="portainer">Portainer</a><a href="#mobaxterm" data-pane-link="mobaxterm">MobaXterm</a><a href="#termius" data-pane-link="termius">Termius</a></nav>
+  <div class="panes" data-panes><section class="pane" id="cockpit" data-pane>
+  <h2>Cockpit</h2><p class="lede">A web page served by the server itself, to look after a Linux system.</p>
+  <div class="ways-two"><div class="way own"><h3>Kubo</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">Kubo</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>maps you can act on</p></div><div class="way"><h3>Cockpit</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">a browser</span></div>
+    <span class="line"><i>https :9090</i></span>
+    <div class="spot"><small>your server</small><span class="put">cockpit</span></div></div>
+  <p>pages of the system</p></div></div>
+  <div class="scroll"><table class="apart"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">Cockpit</th></tr></thead><tbody><tr><th scope="row">On the server</th><td>Nothing. SSH is enough.</td><td data-who="Cockpit">Cockpit and its packages. With the Cockpit Client app, SSH and Python.</td></tr><tr><th scope="row">Containers</th><td>Docker, by project, with compose files</td><td data-who="Cockpit">Podman, through an add-on</td></tr><tr><th scope="row">Databases, keys, git</th><td>A screen for each, linked to the rest</td><td data-who="Cockpit">not listed</td></tr><tr><th scope="row">While it is closed</th><td>Nothing is recorded</td><td data-who="Cockpit">History of the load, with PCP installed</td></tr></tbody></table></div>
+  <div class="cols even"><div><h3>Choose Cockpit when</h3><ul class="dash"><li>you want the history of the load, recorded on the server</li><li>you manage storage and virtual machines from any browser</li><li>you prefer free software (LGPL) packaged by your distribution</li></ul></div><div><h3>Choose Kubo when</h3><ul class="dash"><li>you do not want a service or a port to maintain on the server</li><li>Docker, databases and keys matter as much as the system</li></ul></div></div>
+  <p class="sources">Pages read: <a href="https://cockpit-project.org/" target="_blank" rel="noopener nofollow">cockpit-project.org</a>, <a href="https://cockpit-project.org/running.html" target="_blank" rel="noopener nofollow">cockpit-project.org/running.html</a>, <a href="https://cockpit-project.org/applications.html" target="_blank" rel="noopener nofollow">cockpit-project.org/applications.html</a>, <a href="https://cockpit-project.org/blog/cockpit-295.html" target="_blank" rel="noopener nofollow">cockpit-project.org/blog/cockpit-295.html</a>, <a href="https://www.redhat.com/en/blog/visualizing-performance-red-hat-enterprise-linux-84-web-console" target="_blank" rel="noopener nofollow">redhat.com/en/blog/visualizing-performance-red-hat-enterprise-linux-84-web-console</a></p>
+</section>
+<section class="pane" id="webmin" data-pane>
+  <h2>Webmin</h2><p class="lede">A web panel installed on the server, with a module for each classic service.</p>
+  <div class="ways-two"><div class="way own"><h3>Kubo</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">Kubo</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>maps you can act on</p></div><div class="way"><h3>Webmin</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">a browser</span></div>
+    <span class="line"><i>https :10000</i></span>
+    <div class="spot"><small>your server</small><span class="put">webmin</span></div></div>
+  <p>forms, module by module</p></div></div>
+  <div class="scroll"><table class="apart"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">Webmin</th></tr></thead><tbody><tr><th scope="row">On the server</th><td>Nothing. SSH is enough.</td><td data-who="Webmin">Webmin, installed on each server</td></tr><tr><th scope="row">What you see</th><td>What talks to what, drawn</td><td data-who="Webmin">The settings of each service, in forms</td></tr><tr><th scope="row">Docker, MongoDB, Redis, git</th><td>A screen for each</td><td data-who="Webmin">Not listed among the standard modules</td></tr><tr><th scope="row">While it is closed</th><td>Nothing is recorded</td><td data-who="Webmin">Statistics kept up to 24 hours</td></tr></tbody></table></div>
+  <div class="cols even"><div><h3>Choose Webmin when</h3><ul class="dash"><li>you set up the classic services of a server from forms: users, cron, MySQL, firewall</li><li>you want one address to open from any browser</li><li>you prefer free software (BSD)</li></ul></div><div><h3>Choose Kubo when</h3><ul class="dash"><li>you want to see what is linked before changing it</li><li>you would rather not install anything on each server</li></ul></div></div>
+  <p class="sources">Pages read: <a href="https://webmin.com/" target="_blank" rel="noopener nofollow">webmin.com</a>, <a href="https://webmin.com/download/" target="_blank" rel="noopener nofollow">webmin.com/download</a>, <a href="https://webmin.com/faq/" target="_blank" rel="noopener nofollow">webmin.com/faq</a>, <a href="https://github.com/webmin/webmin" target="_blank" rel="noopener nofollow">github.com/webmin/webmin</a></p>
+</section>
+<section class="pane" id="portainer" data-pane>
+  <h2>Portainer</h2><p class="lede">A web page for containers: Docker, Swarm, Kubernetes, Podman.</p>
+  <div class="ways-two"><div class="way own"><h3>Kubo</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">Kubo</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>maps you can act on</p></div><div class="way"><h3>Portainer</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">a browser</span></div>
+    <span class="line"><i>https :9443</i></span>
+    <div class="spot"><small>your server</small><span class="put">portainer</span></div></div><div class="hop"><span class="line"><i>agent :9001</i></span><div class="spot"><small>other servers</small><span class="put">agent</span></div></div>
+  <p>lists of containers</p></div></div>
+  <div class="scroll"><table class="apart"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">Portainer</th></tr></thead><tbody><tr><th scope="row">On the server</th><td>Nothing. SSH is enough.</td><td data-who="Portainer">A container, and an agent on the other hosts</td></tr><tr><th scope="row">Beyond containers</th><td>Firewall, users, services, tasks, packages, files, keys</td><td data-who="Portainer">not listed</td></tr><tr><th scope="row">Inside a database</th><td>Tables, documents, Redis keys</td><td data-who="Portainer">not listed</td></tr><tr><th scope="row">Clusters</th><td>Kubernetes, read and adjusted</td><td data-who="Portainer">Swarm and Kubernetes, several hosts</td></tr></tbody></table></div>
+  <div class="cols even"><div><h3>Choose Portainer when</h3><ul class="dash"><li>containers are the whole of your work, on several hosts</li><li>you run Swarm, or Kubernetes at some size</li><li>several people work on it from a browser</li></ul></div><div><h3>Choose Kubo when</h3><ul class="dash"><li>containers are one part of your server, beside the firewall, the users and the files</li><li>you want to see who calls a container, and what it calls</li></ul></div></div>
+  <p class="sources">Pages read: <a href="https://docs.portainer.io/start/install-ce/server/docker/linux" target="_blank" rel="noopener nofollow">docs.portainer.io/start/install-ce/server/docker/linux</a>, <a href="https://docs.portainer.io/admin/environments/add/docker/agent" target="_blank" rel="noopener nofollow">docs.portainer.io/admin/environments/add/docker/agent</a>, <a href="https://docs.portainer.io/" target="_blank" rel="noopener nofollow">docs.portainer.io</a>, <a href="https://www.portainer.io/pricing" target="_blank" rel="noopener nofollow">portainer.io/pricing</a></p>
+</section>
+<section class="pane" id="mobaxterm" data-pane>
+  <h2>MobaXterm</h2><p class="lede">A terminal for Windows with every kind of remote session.</p>
+  <div class="ways-two"><div class="way own"><h3>Kubo</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">Kubo</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>maps you can act on</p></div><div class="way"><h3>MobaXterm</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">MobaXterm</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>a terminal, your files</p></div></div>
+  <div class="scroll"><table class="apart"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">MobaXterm</th></tr></thead><tbody><tr><th scope="row">What you see</th><td>The state of the server, drawn</td><td data-who="MobaXterm">A terminal, and the files beside it</td></tr><tr><th scope="row">Firewall, Docker, databases, users</th><td>A screen for each</td><td data-who="MobaXterm">With commands, in the terminal</td></tr><tr><th scope="row">Runs on</th><td>Windows, macOS, Linux</td><td data-who="MobaXterm">Windows</td></tr><tr><th scope="row">Other sessions</th><td>SSH only</td><td data-who="MobaXterm">RDP, VNC, Telnet, X11, serial, FTP</td></tr></tbody></table></div>
+  <div class="cols even"><div><h3>Choose MobaXterm when</h3><ul class="dash"><li>you work on Windows and also need RDP, VNC, X11 or a serial port</li><li>you know the commands, and want a good terminal around them</li></ul></div><div><h3>Choose Kubo when</h3><ul class="dash"><li>you want the answers, not only the place to type the questions</li><li>you are on macOS or Linux</li></ul></div></div>
+  <p class="sources">Pages read: <a href="https://mobaxterm.mobatek.net/features.html" target="_blank" rel="noopener nofollow">mobaxterm.mobatek.net/features.html</a>, <a href="https://mobaxterm.mobatek.net/download.html" target="_blank" rel="noopener nofollow">mobaxterm.mobatek.net/download.html</a>, <a href="https://mobaxterm.mobatek.net/documentation.html" target="_blank" rel="noopener nofollow">mobaxterm.mobatek.net/documentation.html</a></p>
+</section>
+<section class="pane" id="termius" data-pane>
+  <h2>Termius</h2><p class="lede">An SSH client for the computer and the phone.</p>
+  <div class="ways-two"><div class="way own"><h3>Kubo</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">Kubo</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>maps you can act on</p></div><div class="way"><h3>Termius</h3>
+  <div class="road"><div class="spot"><small>your computer</small><span class="run">Termius</span></div>
+    <span class="line"><i>ssh :22</i></span>
+    <div class="spot"><small>your server</small><span class="none">nothing added</span></div></div>
+  <p>a terminal, your files</p></div></div>
+  <div class="scroll"><table class="apart"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">Termius</th></tr></thead><tbody><tr><th scope="row">What you see</th><td>The state of the server, drawn</td><td data-who="Termius">A terminal, and the files</td></tr><tr><th scope="row">Your servers and keys</th><td>On your computer only, no account</td><td data-who="Termius">Local for free, synchronised through its cloud from Pro</td></tr><tr><th scope="row">On a phone</th><td>No</td><td data-who="Termius">iOS and Android</td></tr><tr><th scope="row">Price</th><td>Free</td><td data-who="Termius">Free, then $10 a month paid yearly for Pro</td></tr></tbody></table></div>
+  <div class="cols even"><div><h3>Choose Termius when</h3><ul class="dash"><li>you want your servers on your phone</li><li>you want the same list of servers on several devices, or shared with a team</li></ul></div><div><h3>Choose Kubo when</h3><ul class="dash"><li>you want to see the server, not only to reach it</li><li>you want no account and nothing in a cloud</li></ul></div></div>
+  <p class="sources">Pages read: <a href="https://termius.com/" target="_blank" rel="noopener nofollow">termius.com</a>, <a href="https://termius.com/pricing" target="_blank" rel="noopener nofollow">termius.com/pricing</a>, <a href="https://docs.termius.com/" target="_blank" rel="noopener nofollow">docs.termius.com</a></p>
+</section></div>
+  <details class="all"><summary>All of them, line by line</summary>
+    <div class="scroll"><table class="whole"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">Cockpit</th><th scope="col">Webmin</th><th scope="col">Portainer</th><th scope="col">MobaXterm</th><th scope="col">Termius</th></tr></thead><tbody><tr><th scope="row">Where it runs</th><td>your computer</td><td>the server, seen in a browser</td><td>the server, seen in a browser</td><td>a container, seen in a browser</td><td>your computer (Windows)</td><td>your computer, your phone</td></tr><tr><th scope="row">Added to the server</th><td>nothing</td><td>packages, or Python with its client</td><td>a package</td><td>a container</td><td>nothing</td><td>nothing listed</td></tr><tr><th scope="row">Port to open</th><td>none beside SSH</td><td>9090</td><td>10000</td><td>9443</td><td>none beside SSH</td><td>none beside SSH</td></tr><tr><th scope="row">Ports and firewall</th><td>yes, matched with programs and containers</td><td>firewalld</td><td>iptables, nftables, FirewallD</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">Services and journal</th><td>yes</td><td>yes</td><td>yes</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">Cron and timers</th><td>both</td><td>timers</td><td>cron</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">Docker</th><td>yes</td><td>Podman</td><td class="nl">not listed</td><td>yes, and Swarm, Podman</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">SQL databases</th><td>PostgreSQL, MySQL, MariaDB</td><td class="nl">not listed</td><td>PostgreSQL, MySQL, MariaDB</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">MongoDB and Redis</th><td>yes</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">Keys and tokens of the server</th><td>found, with who can read them</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">Git repositories</th><td>yes</td><td class="nl">not listed</td><td class="nl">not listed</td><td>as a source to deploy</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">Files</th><td>yes</td><td>yes</td><td>yes</td><td>inside volumes, with the agent</td><td>SFTP</td><td>SFTP</td></tr><tr><th scope="row">Terminal</th><td>yes</td><td>yes</td><td>yes</td><td>in a container</td><td>yes</td><td>yes</td></tr><tr><th scope="row">History while it is closed</th><td>no</td><td>with PCP</td><td>24 hours</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td></tr><tr><th scope="row">RDP, VNC</th><td>no</td><td class="nl">not listed</td><td class="nl">not listed</td><td class="nl">not listed</td><td>yes</td><td class="nl">not listed</td></tr><tr><th scope="row">On a phone</th><td>no</td><td>in a browser</td><td>in a browser</td><td>in a browser</td><td class="nl">not listed</td><td>iOS, Android</td></tr><tr><th scope="row">Price</th><td>free</td><td>free</td><td>free</td><td>free, Business from $1,045 a year beyond 3 nodes</td><td>free up to 12 sessions, then $69 per user</td><td>free, Pro $10 a month paid yearly</td></tr><tr><th scope="row">Source code</th><td>published, proprietary licence</td><td>free software, LGPL</td><td>free software, BSD</td><td>Community edition open source</td><td class="nl">not listed</td><td class="nl">not listed</td></tr></tbody></table></div></details>
+  <p class="sources">Read on the official pages in December 2026. “Not listed” means that those pages do not mention it. A mistake, or something that has changed? <a href="mailto:nellawassi@gmail.com?subject=Kubo">Write to me</a>.</p>
+</div>
+</main>
+<footer><div class="wrap">
+  <div class="foot-grid">
+    <div class="foot-brand"><a class="wordmark" href="/" aria-label="Kubo">Kubo<i>_</i></a>
+      <p>A Gemmie product. © 2026 Gemmie</p></div>
+    <div><h2>Kubo</h2><ul>
+      <li><a href="/screens.html">Screens</a></li>
+      <li><a href="/learn.html">Library</a></li>
+      <li><a href="/learn.html#questions">Questions</a></li>
+      <li><a href="/compare.html">Compare</a></li>
+      <li><a href="/news.html">What&#x27;s new</a></li>
+    </ul></div>
+    <div><h2>Gemmie</h2><ul>
+      <li><a href="/gemmie.html">The story of Kubo</a></li>
+      <li><a href="https://gemmi-e.com/contact" target="_blank" rel="noopener">gemmi-e.com</a></li>
+      <li><a href="https://www.reddit.com/r/Gemmie/" target="_blank" rel="noopener">r/Gemmie</a></li>
+      <li><a href="https://www.youtube.com/@gemmie_a" target="_blank" rel="noopener">YouTube @gemmie_a</a></li>
+      <li><a href="mailto:nellawassi@gmail.com?subject=Kubo">nellawassi@gmail.com</a></li>
+    </ul></div>
+    <div><h2>Code</h2><ul>
+      <li><a href="https://github.com/Lightminedust/Kubo" target="_blank" rel="noopener">GitHub</a></li>
+      <li><a href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener">Source code</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">Releases</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/issues" target="_blank" rel="noopener">Issues</a></li>
+      <li><a href="/feed.xml">Releases feed</a></li>
+    </ul></div>
+  </div>
+  <div class="foot-legal"><p>This site counts downloads and clicks to GitHub and Gemmie. Counts only: no cookie, no address kept.</p><p>Kubo is the intellectual property of Gemmie. Not related to the IPFS implementation of the same name.</p></div>
+</div></footer>
+<dialog class="zoom" id="zoom"><img alt=""><p></p></dialog>
+<dialog class="getbox" id="download" aria-labelledby="get-title">
+  <div class="get-head"><h2 id="get-title">Download Kubo <span data-version>v2.0.0</span></h2>
+    <button class="x" type="button" aria-label="Close">×</button>
+    <p>Free, no account<span data-dl-total hidden>, <b data-dl-total-n></b> downloads so far</span></p></div>
+  <div class="systems" role="tablist">
+    <button type="button" role="tab" id="tab-win" data-tab="win" aria-controls="pane-win" aria-selected="false"><b>Windows</b><span>10 and 11</span></button><button type="button" role="tab" id="tab-mac" data-tab="mac" aria-controls="pane-mac" aria-selected="false"><b>macOS</b><span>Apple silicon, Intel</span></button><button type="button" role="tab" id="tab-linux" data-tab="linux" aria-controls="pane-linux" aria-selected="false"><b>Linux</b><span>deb, rpm, tar.gz</span></button>
+  </div>
+  <div class="files">
+    <div id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+      <ul>
+        <li class="get lead"><div><b>Kubo-Setup.exe</b><span>installer</span></div><span class="count" data-count="exe" hidden></span><span class="size" data-size="exe">84.5 MB</span><a class="btn" href="/download/Kubo-Setup.exe" data-explain="exe">Download</a></li>
+        <li class="get"><div><b>Kubo-windows-portable.zip</b><span>portable</span></div><span class="count" data-count="zip" hidden></span><span class="size" data-size="zip">82.8 MB</span><a class="btn line" href="/download/Kubo-windows-portable.zip" data-explain="zip">Download</a></li>
+        <li class="get"><div><b>Kubo.msi</b><span>msi package</span></div><span class="count" data-count="msi" hidden></span><span class="size" data-size="msi">84.0 MB</span><a class="btn line" href="/download/Kubo.msi" data-explain="msi">Download</a></li>
+        <li class="get" data-winget-card hidden><code data-winget-command>winget install Gemmie.Kubo</code><button class="btn line" type="button" data-copy="[data-winget-command]" data-explain="winget">copy</button></li>
+      </ul>
+      <p class="note">Not signed yet: if Windows warns, <b>More info → Run anyway</b>.</p>
+    </div>
+    <div id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+      <ul>
+        <li class="get lead"><div><b>Kubo-macos-aarch64.dmg</b><span>Apple silicon: M1, M2, M3, M4</span></div><span class="count" data-count="macarm" hidden></span><span class="size" data-size="macarm">86.2 MB</span><a class="btn" href="/download/Kubo-macos-aarch64.dmg" data-explain="macarm">Download</a></li>
+        <li class="get"><div><b>Kubo-macos-x86_64.dmg</b><span>Intel</span></div><span class="count" data-count="macintel" hidden></span><span class="size" data-size="macintel">87.6 MB</span><a class="btn line" href="/download/Kubo-macos-x86_64.dmg" data-explain="macintel">Download</a></li>
+      </ul>
+      <p class="note">Not notarized yet: the first time, Control-click Kubo and choose <b>Open</b>.</p>
+    </div>
+    <div id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+      <ul>
+        <li class="get lead"><div><b>.deb</b><span>Debian, Ubuntu</span></div><span class="count" data-count="deb" hidden></span><span class="size" data-size="deb">65.7 MB</span><a class="btn" href="/download/kubo_amd64.deb" data-explain="deb">Download</a></li>
+        <li class="get"><div><b>.rpm</b><span>Fedora, RHEL, openSUSE</span></div><span class="count" data-count="rpm" hidden></span><span class="size" data-size="rpm">65.7 MB</span><a class="btn line" href="/download/kubo.x86_64.rpm" data-explain="rpm">Download</a></li>
+        <li class="get"><div><b>.tar.gz</b><span>any distribution</span></div><span class="count" data-count="targz" hidden></span><span class="size" data-size="targz">84.8 MB</span><a class="btn line" href="/download/Kubo-linux-x86_64.tar.gz" data-explain="targz">Download</a></li>
+      </ul>
+      <p class="note">x86-64, GTK 3. Kubo runs on your computer, not on the server.</p>
+    </div>
+  </div>
+  <div class="after" hidden>
+    <p class="started">The download has started<span class="size"></span></p>
+    <h3></h3><span class="kind" hidden></span><ol></ol>
+    <div class="thanks"><p>While it downloads: Kubo is free and made by one person. A star on GitHub is the simplest way to say thank you.</p><ul class="ways short"><li><a href="https://github.com/Lightminedust/Kubo" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="m12 4 2.4 5 5.5.700-4 3.8 1 5.5-4.900-2.7L7.100 19l1-5.5-4-3.8 5.500-.7z"/></svg><b>Give a star</b></a></li><li><a href="https://github.com/Lightminedust/Kubo/issues/new" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 5h16v10.5h-8.5L7 19.5v-4H4z"/></svg><b>Leave a comment</b></a></li><li><a href="mailto:nellawassi@gmail.com?subject=Kubo"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><rect x="3.5" y="5.5" width="17" height="13"/><path d="m4 6.5 8 6 8-6"/></svg><b>Write to me</b></a></li></ul></div>
+    <button class="back" type="button" data-back>‹ Other files</button>
+  </div>
+  <p class="get-foot"><a href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">Every file with its SHA-256, on GitHub</a></p>
+</dialog>
+</body>
+</html>

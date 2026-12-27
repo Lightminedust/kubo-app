@@ -1,6 +1,7 @@
 package com.kubo.links;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.command.OnlyReading;
 import com.kubo.command.RemoteRunner;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.files.ShellQuote;
@@ -17,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+
+import static com.kubo.i18n.Words.t;
 
 /**
  * Makes, reads, changes and removes links between servers. The server a link goes out of is this one, reached
@@ -89,11 +92,11 @@ public final class LinkService {
 
     /** The links going out of this server and the accounts coming in; every account's as root. */
     public Links read() {
-        CommandEntry entry = send(here, "read", Map.of(), here.elevated(), READ);
-        if (!entry.ran()) {
-            throw new IllegalStateException(problem(entry, "the server did not answer"));
-        }
-        return Links.parse(entry.output());
+        return OnlyReading.of(() -> readNow());
+    }
+
+    private Links readNow() {
+        return Links.parse(send(here, "read", Map.of(), here.elevated(), READ).answered().output());
     }
 
     /**
@@ -114,7 +117,7 @@ public final class LinkService {
         here.note(new CommandEntry(entry.executedAt(), "cat " + link.dir() + "/key", asRoot, entry.exitCode(),
                 entry.success() ? "(the key, not kept)" : "", entry.error(), entry.duration()));
         if (!entry.success() || !entry.output().contains("PRIVATE KEY")) {
-            throw new IllegalStateException(problem(entry, "the link's key could not be read"));
+            throw new IllegalStateException(problem(entry, t("the link's key could not be read")));
         }
         return entry.output().toCharArray();
     }
@@ -129,7 +132,7 @@ public final class LinkService {
         String dir = first(said, "DIR");
         String pub = first(said, "PUB");
         if (!entry.success() || dir.isEmpty() || pub.isEmpty()) {
-            throw new IllegalStateException(problem(entry, "the key could not be made here"));
+            throw new IllegalStateException(problem(entry, t("the key could not be made here")));
         }
         return new String[]{dir, pub};
     }
@@ -149,14 +152,14 @@ public final class LinkService {
         values.put("K_HOSTKEYS", String.join("\n", knownHosts(plan.host(), plan.port(), hostKeys)));
         CommandEntry entry = send(here, "finish " + plan.name(), values, false, ACT);
         if (!entry.success()) {
-            throw new IllegalStateException(problem(entry, "the link could not be written here"));
+            throw new IllegalStateException(problem(entry, t("the link could not be written here")));
         }
         return said(entry);
     }
 
     /** Whether this server reaches the other one through the link, the way its own scripts would. */
     public List<Said> tryAll() {
-        return said(send(here, "try", Map.of(), false, Duration.ofSeconds(90)));
+        return said(send(here, "try", Map.of(), false, Duration.ofSeconds(90)).answered());
     }
 
     /** Writes new rights into the link's description here. */
@@ -177,11 +180,7 @@ public final class LinkService {
 
     /** What the other server says of itself, before anything is made: run as root there. */
     public static Look look(RemoteRunner admin, String account) {
-        CommandEntry entry = send(admin, "look", Map.of("K_ACCOUNT", account), admin.elevated(), READ);
-        if (!entry.ran()) {
-            throw new IllegalStateException(problem(entry, "the server did not answer"));
-        }
-        List<Said> said = said(entry);
+        List<Said> said = said(send(admin, "look", Map.of("K_ACCOUNT", account), admin.elevated(), READ).answered());
         List<String> keys = said.stream().filter(one -> one.kind().equals("HOSTKEY")).map(one -> one.field(0))
                 .filter(line -> !line.isBlank()).toList();
         return new Look(first(said, "HOST"), first(said, "SEEN"), first(said, "ROOT").equals("0"), keys,
@@ -197,7 +196,7 @@ public final class LinkService {
         values.put("K_KEYLINE", keyLine(publicKey, seen));
         CommandEntry entry = send(admin, "grant " + plan.account() + " " + plan.access().word(), values, true, GRANT);
         if (!entry.success()) {
-            throw new IllegalStateException(problem(entry, "the account could not be made over there"));
+            throw new IllegalStateException(problem(entry, t("the account could not be made over there")));
         }
         return said(entry);
     }
@@ -209,7 +208,7 @@ public final class LinkService {
                 from, link.seen(), fingerprint);
         CommandEntry entry = send(admin, "rights " + link.account() + " " + access.word(), values, true, GRANT);
         if (!entry.success()) {
-            throw new IllegalStateException(problem(entry, "the rights could not be changed over there"));
+            throw new IllegalStateException(problem(entry, t("the rights could not be changed over there")));
         }
         return said(entry);
     }
@@ -220,7 +219,7 @@ public final class LinkService {
                 peer.from(), peer.address(), peer.fingerprint());
         CommandEntry entry = send(admin, "rights " + peer.account() + " " + access.word(), values, true, GRANT);
         if (!entry.success()) {
-            throw new IllegalStateException(problem(entry, "the rights could not be changed"));
+            throw new IllegalStateException(problem(entry, t("the rights could not be changed")));
         }
         return said(entry);
     }
@@ -229,7 +228,7 @@ public final class LinkService {
     public static List<Said> revoke(RemoteRunner admin, String account) {
         CommandEntry entry = send(admin, "revoke " + account, Map.of("K_ACCOUNT", account), true, ACT);
         if (!entry.success()) {
-            throw new IllegalStateException(problem(entry, "the account could not be removed over there"));
+            throw new IllegalStateException(problem(entry, t("the account could not be removed over there")));
         }
         return said(entry);
     }

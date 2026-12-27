@@ -38,8 +38,12 @@ import java.util.Map;
 final class NewSiteCard extends KuboCard {
 
     interface Hands {
-        /** True when a file of this name is already on the server. Answers on the JavaFX thread. */
-        void exists(String site, java.util.function.Consumer<Boolean> done);
+        /**
+         * Tells whether a file of this name is already on the server, or why that is not known: then nothing is
+         * written. Both answer on the JavaFX thread.
+         */
+        void exists(String site, java.util.function.Consumer<Boolean> done,
+                    java.util.function.Consumer<String> unread);
 
         /** Writes it, switches it on, and reports with null when Nginx accepted it. */
         void create(SiteDraft draft, java.util.function.Consumer<String> done);
@@ -441,6 +445,10 @@ final class NewSiteCard extends KuboCard {
                 return;
             }
             write(draft);
+        }, why -> {
+            busy = false;
+            say(Tone.PROBLEM, lower(why));
+            primaryButton().setDisable(false);
         });
     }
 

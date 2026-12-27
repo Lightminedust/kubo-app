@@ -1,0 +1,51 @@
+@@tool
+docker compose
+@@containers
+{"id":"9096685898e7e9da103ffbdbdf2f8ca5c27259d5689e26fde7059444a18057f9","name":"/lab-media-web-1","image":"localhost:5000/lab/web:latest","service":"web","oneoff":"False","needs":"api:service_started:false","hash":"7654d4e4f8c947a6c85646d9f52478b7cd7cb02fcb39fd6f8a4db8727d9ff9cb","made":"sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10","files":"/srv/stacks/media/compose.yml","from":"sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10","mounts":[{"Destination":"/usr/share/nginx/html","Mode":"rw","Propagation":"rprivate","RW":true,"Source":"/srv/stacks/media/web-data","Type":"bind"}],"ports":{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8096"},{"HostIp":"::","HostPort":"8096"}]}}
+{"id":"a60b6b33cd06fd958f1e9005347cdfb0633bff46926fc1a93c72f0c3b7a287ce","name":"/lab-media-api-1","image":"nginx:1.27-alpine","service":"api","oneoff":"False","needs":"cache:service_started:false","hash":"ff51f576ae8a6cbb1aa9eb25de83892fe81736d2f480ff35dc09be6ea7e2ecbf","made":"sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10","files":"/srv/stacks/media/compose.yml","from":"sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10","mounts":[{"Destination":"/var/lib/api","Driver":"local","Mode":"rw","Name":"lab-media_api-files","Propagation":"","RW":true,"Source":"/var/lib/docker/volumes/lab-media_api-files/_data","Type":"volume"}],"ports":{"80/tcp":null}}
+{"id":"bd404e594adf35cd8a9861e4172a1fd9efe45504acdddb936bcfc2cf2e254c79","name":"/lab-media-cache-1","image":"redis:7-alpine","service":"cache","oneoff":"False","needs":"","hash":"674112ef3d7e95409f5590c8d1d08841ffee004ae4d29773d1b62ef3e09ac278","made":"sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe","files":"/srv/stacks/media/compose.yml","from":"sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe","mounts":[{"Destination":"/data","Driver":"local","Mode":"rw","Name":"lab-media_cache","Propagation":"","RW":true,"Source":"/var/lib/docker/volumes/lab-media_cache/_data","Type":"volume"}],"ports":{"6379/tcp":null}}
+@@where
+D /srv/stacks/media
+F /srv/stacks/media/compose.yml
+E 
+@@files
+Y /srv/stacks/media/compose.yml
+@@print
+time="2026-12-22T19:14:35+01:00" level=warning msg="The \"LAB_API_KEY\" variable is not set. Defaulting to a blank string."
+api ff51f576ae8a6cbb1aa9eb25de83892fe81736d2f480ff35dc09be6ea7e2ecbf
+cache 674112ef3d7e95409f5590c8d1d08841ffee004ae4d29773d1b62ef3e09ac278
+web 7654d4e4f8c947a6c85646d9f52478b7cd7cb02fcb39fd6f8a4db8727d9ff9cb
+exit 0
+@@services
+  api:
+    depends_on:
+      cache:
+    image: nginx:1.27-alpine
+    volumes:
+      - type: volume
+        source: api-files
+        target: /var/lib/api
+  cache:
+    image: redis:7-alpine
+    volumes:
+      - type: volume
+        source: cache
+        target: /data
+  web:
+    depends_on:
+      api:
+    image: localhost:5000/lab/web:latest
+    ports:
+      - mode: ingress
+        target: 80
+        published: "8096"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /srv/stacks/media/web-data
+        target: /usr/share/nginx/html
+@@images
+localhost:5000/lab/web:latest sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+nginx:1.27-alpine sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+redis:7-alpine sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+@@end

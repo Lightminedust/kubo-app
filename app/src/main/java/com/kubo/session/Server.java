@@ -1,6 +1,7 @@
 package com.kubo.session;
 
 import com.kubo.command.CommandService;
+import com.kubo.connection.ssh.LineState;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.links.Link;
 import com.kubo.privilege.RootSession;
@@ -11,14 +12,15 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * One server of the session: the one connected to from this computer, or one reached through it by a link. A
- * server found through a link is known before it is open; it opens through the server it was found on.
+ * One server of the session: one connected to from this computer, or one reached through another by a link. A
+ * server found through a link is known before it is open and opens through the server it was found on; a saved one is
+ * known too, and opens from this computer.
  */
 public final class Server {
 
     /** Where the server stands in this session. */
     public enum State {
-        /** Found through a link, not opened yet. */
+        /** Found through a link or saved on this computer, not opened yet. */
         KNOWN,
         /** Being reached. */
         OPENING,
@@ -26,6 +28,18 @@ public final class Server {
         OPEN,
         /** Could not be reached, or was lost; {@link #problem()} says why. */
         FAILED
+    }
+
+    /** What an opening that failed met on its way. */
+    public enum Met {
+        /** It never left: what leads there is not open. */
+        NOTHING,
+        /** Nobody answered. */
+        SILENCE,
+        /** A machine that takes no connection there. */
+        REFUSAL,
+        /** A server that asks for something first: a password, a key, a look at its own key. */
+        QUESTION
     }
 
     private final javafx.beans.property.ReadOnlyStringWrapper name;
@@ -36,9 +50,17 @@ public final class Server {
     private final ReadOnlyObjectWrapper<RootSession> root = new ReadOnlyObjectWrapper<>();
     /** What this server knows of Kubo's links, once read while it is open. */
     private final ReadOnlyObjectWrapper<com.kubo.links.Links> links = new ReadOnlyObjectWrapper<>();
+    /** How to reach it from this computer: one per account saved for it, the last used first. */
+    private java.util.List<com.kubo.connection.SavedSession> saved = java.util.List.of();
+    /** A connection already open to it that no screen holds yet, taken by the next opening. */
+    private SshConnection standby;
+    /** Where the line to it stands, while it is open. */
+    private final ReadOnlyObjectWrapper<LineState> line = new ReadOnlyObjectWrapper<>();
+    private Runnable unfollow = () -> { };
     private volatile SshConnection connection;
     private volatile CommandService commands;
     private volatile String problem = "";
+    private volatile Met met = Met.NOTHING;
     private Consumer<String> screens = screen -> { };
     private Consumer<Consumer<String>> linkReader = done -> done.accept(null);
 
@@ -58,16 +80,60 @@ public final class Server {
         return name.getReadOnlyProperty();
     }
 
-    /** Names the server by what it says it is, once read: only the one connected to from this computer. */
+    /** Names the server by what it says it is, once read: only one connected to from this computer. */
     public void named(String hostname) {
         if (link.get() == null && hostname != null && !hostname.isBlank()) {
             name.set(hostname);
         }
     }
 
-    /** The server it is reached through, or null for the one connected to from this computer. */
+    /** The server it is reached through, or null for one connected to from this computer. */
     public Server via() {
         return via;
+    }
+
+    /** The way it was saved on this computer, the last account used; null when it is not saved. */
+    public com.kubo.connection.SavedSession saved() {
+        return saved.isEmpty() ? null : saved.get(0);
+    }
+
+    /** Every account saved for it, the one it opens with first. */
+    public java.util.List<com.kubo.connection.SavedSession> accounts() {
+        return saved;
+    }
+
+    void save(java.util.List<com.kubo.connection.SavedSession> accounts) {
+        saved = java.util.List.copyOf(accounts);
+        if (link.get() == null && connection == null && !saved.isEmpty()) {
+            name.set(saved.get(0).title());
+        }
+    }
+
+    /** Opens as this one of its accounts from now on. */
+    public void use(com.kubo.connection.SavedSession account) {
+        if (saved.contains(account) && !open()) {
+            java.util.List<com.kubo.connection.SavedSession> order = new java.util.ArrayList<>(saved);
+            order.remove(account);
+            order.add(0, account);
+            saved = java.util.List.copyOf(order);
+        }
+    }
+
+    /** Lends a connection already open to it: the next opening takes it instead of making another. */
+    public void lend(SshConnection open) {
+        standby = open;
+    }
+
+    /** The connection lent, still open or not; it stays lent. */
+    public SshConnection lent() {
+        return standby;
+    }
+
+    /** Takes the connection lent, or null when there is none that still answers. */
+    public SshConnection takeLent() {
+        SshConnection taken = standby;
+        standby = null;
+        return taken != null && taken.isConnected() ? taken : null;
     }
 
     /** The link it is reached with, or null for the one connected to from this computer. */
@@ -111,6 +177,30 @@ public final class Server {
         return connection;
     }
 
+    /** Where the line to it stands, told on the JavaFX thread; null while it is not open. */
+    public ReadOnlyObjectProperty<LineState> lineProperty() {
+        return line.getReadOnlyProperty();
+    }
+
+    public LineState line() {
+        return line.get();
+    }
+
+    private void followLine(SshConnection open) {
+        unfollow.run();
+        unfollow = open == null ? () -> { } : open.onState(now -> javafx.application.Platform.runLater(() -> {
+            if (connection == open) {
+                line.set(now);
+            }
+        }));
+        line.set(open == null ? null : open.state());
+    }
+
+    /** Only for the previews: a line that stands there. */
+    void lineForPreview(LineState state) {
+        line.set(state);
+    }
+
     public CommandService commands() {
         return commands;
     }
@@ -138,6 +228,11 @@ public final class Server {
     /** Why it could not be reached; empty otherwise. */
     public String problem() {
         return problem;
+    }
+
+    /** What the opening that failed met. */
+    public Met met() {
+        return met;
     }
 
     /** Opens one of its screens by name: "files", "docker"… Nothing happens while it is not open. */
@@ -188,6 +283,7 @@ public final class Server {
     void opened(SshConnection connection) {
         this.connection = connection;
         this.problem = "";
+        followLine(connection);
         state.set(State.OPEN);
     }
 
@@ -196,23 +292,27 @@ public final class Server {
         state.set(State.OPENING);
     }
 
-    void failed(String why) {
+    void failed(String why, Met met) {
         connection = null;
+        followLine(null);
         commands = null;
         root.set(null);
         links.set(null);
         problem = why == null ? "" : why;
+        this.met = met;
         state.set(State.FAILED);
     }
 
     void closed() {
         connection = null;
+        followLine(null);
         commands = null;
         root.set(null);
         links.set(null);
         screens = screen -> { };
         linkReader = done -> done.accept(null);
-        state.set(link.get() == null ? State.FAILED : State.KNOWN);
+        problem = "";
+        state.set(link.get() == null && saved.isEmpty() ? State.FAILED : State.KNOWN);
     }
 
     /** Gives the server what its screen made for it: its journal, its root state, its screens. */

@@ -7,6 +7,7 @@ import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.privilege.Privilege;
 import com.kubo.command.CommandService.Origin;
+import com.kubo.command.OnlyReading;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.ArchiveMember;
@@ -48,8 +49,12 @@ public final class FileBrowser {
 
     private static final Duration QUICK = Duration.ofSeconds(15);
     private static final Duration SAVE = Duration.ofSeconds(60);
+    /** Enough for most folders. A larger one is counted when somebody asks for it. */
+    private static final Duration IN_PASSING = Duration.ofSeconds(5);
     // Copying, moving across disks or deleting a large folder can take a while.
     private static final Duration LONG = Duration.ofMinutes(10);
+    /** A search ends by itself a little before. */
+    private static final Duration SEARCH = Duration.ofSeconds(60);
     // Packages install while the package manager updates its lists first.
     private static final Duration INSTALL = Duration.ofMinutes(8);
 
@@ -87,6 +92,16 @@ public final class FileBrowser {
     }
 
     /** The connection this browser reads and writes through. */
+    /** Where what is asked of this server is kept. */
+    public CommandService commands() {
+        return commands;
+    }
+
+    /** The root state of this server, null when nobody gave it one. */
+    public com.kubo.privilege.RootSession root() {
+        return root;
+    }
+
     public SshConnection connection() {
         return connection;
     }
@@ -112,20 +127,37 @@ public final class FileBrowser {
      * The connected user: id, name, groups and home folder.
      */
     public Optional<Account> account() {
-        return FileCommands.parseAccount(run(FileCommands.ACCOUNT, Origin.FILES));
+        return FileCommands.parseAccount(askAccount());
+    }
+
+    /**
+     * The same, for whoever would conclude from an empty answer that the account has no home.
+     *
+     * @throws com.kubo.command.NoAnswer when the server did not answer
+     */
+    public Optional<Account> accountAnswered() {
+        return FileCommands.parseAccount(askAccount().answered());
+    }
+
+    private CommandEntry askAccount() {
+        return OnlyReading.of(() -> run(FileCommands.ACCOUNT, Origin.FILES));
     }
 
     /**
      * GNU tools Kubo needs that the server lacks (BusyBox, BSD, macOS…); empty on a regular Linux server.
      */
     public List<String> missingGnuTools() {
-        return FileCommands.parseMissingTools(run(FileCommands.GNU_TOOLS, Origin.FILES));
+        return FileCommands.parseMissingTools(OnlyReading.of(() -> run(FileCommands.GNU_TOOLS, Origin.FILES)));
     }
 
     public DirectoryListing list(String path) {
+        return OnlyReading.of(() -> listNow(path));
+    }
+
+    private DirectoryListing listNow(String path) {
         CommandEntry entry = run(ListingParser.command(path), Origin.FILES);
         if (!entry.ran()) {
-            return DirectoryListing.failed(path, entry.error());
+            return DirectoryListing.unread(path, entry.error());
         }
         return ListingParser.parse(path, entry.output(), entry.error());
     }
@@ -134,6 +166,10 @@ public final class FileBrowser {
      * Total size of everything under a path, empty when it cannot be measured in time.
      */
     public OptionalLong measure(String path) {
+        return OnlyReading.of(() -> measureNow(path));
+    }
+
+    private OptionalLong measureNow(String path) {
         CommandEntry entry = run("du -sb -- " + ShellQuote.quote(path) + " 2>/dev/null | cut -f1", Origin.FILES);
         String value = entry.output().strip();
         try {
@@ -145,6 +181,10 @@ public final class FileBrowser {
 
     /** The size of a file, links followed, empty when it cannot be read. */
     public OptionalLong sizeOf(String path) {
+        return OnlyReading.of(() -> sizeOfNow(path));
+    }
+
+    private OptionalLong sizeOfNow(String path) {
         CommandEntry entry = run("stat -L -c %s -- " + ShellQuote.quote(path), Origin.FILES);
         String value = entry.output().strip();
         try {
@@ -249,11 +289,19 @@ public final class FileBrowser {
     }
 
     public FileText read(String path) {
+        return OnlyReading.of(() -> readNow(path));
+    }
+
+    private FileText readNow(String path) {
         return FileCommands.parseRead(path, run(FileCommands.read(path), Origin.FILES));
     }
 
     /** Reads a file only to look at it: larger files are allowed than for editing. */
     public FileText readToLook(String path) {
+        return OnlyReading.of(() -> readToLookNow(path));
+    }
+
+    private FileText readToLookNow(String path) {
         return FileCommands.parseRead(path, run(FileCommands.readToLook(path), null, SAVE, Origin.FILES));
     }
 
@@ -285,6 +333,10 @@ public final class FileBrowser {
 
     /** How Kubo signed in on this server: whom as, on which port, with a key or a password. */
     public com.kubo.conf.ConfCheck.Session signedIn() {
+        return OnlyReading.of(() -> signedInNow());
+    }
+
+    private com.kubo.conf.ConfCheck.Session signedInNow() {
         return new com.kubo.conf.ConfCheck.Session(connection.target().username(), connection.target().port(),
                 connection.keyFingerprint().isPresent());
     }
@@ -295,6 +347,17 @@ public final class FileBrowser {
         return com.kubo.conf.ConfApply.parse(entry.output());
     }
 
+    /** What a command that only reads says; empty when it could not be asked. */
+    public String look(String command) {
+        CommandEntry entry = run(command, null, SAVE, Origin.FILES);
+        return entry.success() ? entry.output() : "";
+    }
+
+    /** The settings of Docker itself, taken by it or put back as they were. */
+    public CommandEntry engine(String before, String text, boolean crlf, Optional<String> expectedVersion) {
+        return run(com.kubo.docker.EngineCommands.apply(before, text, expectedVersion), FileCommands.encode(text, crlf), LONG, Origin.FILES);
+    }
+
     /** A command of the configuration workbench: a restart, a link made. */
     public CommandEntry confAction(String command) {
         return run(command, null, LONG, Origin.FILES);
@@ -302,6 +365,10 @@ public final class FileBrowser {
 
     /** The last lines of a file, such as the log a scheduled script writes. */
     public CommandEntry tail(String path, int lines) {
+        return OnlyReading.of(() -> tailNow(path, lines));
+    }
+
+    private CommandEntry tailNow(String path, int lines) {
         return run("tail -n " + Math.max(1, Math.min(500, lines)) + " -- " + ShellQuote.quote(path), Origin.FILES);
     }
 
@@ -310,6 +377,10 @@ public final class FileBrowser {
      * means in that account's crontab, whoever Kubo runs as.
      */
     public CommandEntry tailInHome(String account, String path, int lines) {
+        return OnlyReading.of(() -> tailInHomeNow(account, path, lines));
+    }
+
+    private CommandEntry tailInHomeNow(String account, String path, int lines) {
         if (account == null || !account.matches("[a-z_][a-z0-9_.-]*\\$?")) {
             throw new IllegalArgumentException("not an account name: " + account);
         }
@@ -334,6 +405,19 @@ public final class FileBrowser {
     public CommandEntry write(String path, String text, boolean crlf, Optional<String> expectedVersion) {
         byte[] bytes = FileCommands.encode(text, crlf);
         return run(FileCommands.write(path, bytes.length, expectedVersion), bytes, SAVE, Origin.FILES);
+    }
+
+    /** Deletes several entries for good, stopping at the first command that fails. */
+    public CommandEntry deleteAll(List<RemoteEntry> entries) {
+        CommandEntry last = null;
+        for (int from = 0; from < entries.size(); from += 200) {
+            last = run(FileCommands.deleteAll(entries.subList(from, Math.min(entries.size(), from + 200))), null, LONG,
+                    Origin.FILES);
+            if (!last.success()) {
+                return last;
+            }
+        }
+        return last;
     }
 
     public CommandEntry delete(RemoteEntry entry) {
@@ -564,6 +648,10 @@ public final class FileBrowser {
 
     /** Which programs archives and properties use the server has; unknown when it would not say. */
     public ServerTools tools() {
+        return OnlyReading.of(() -> toolsNow());
+    }
+
+    private ServerTools toolsNow() {
         CommandEntry entry = run(ServerTools.PROBE, Origin.FILES);
         return entry.success() ? ServerTools.parse(entry.output()) : ServerTools.unknown();
     }
@@ -686,16 +774,164 @@ public final class FileBrowser {
 
     /** Everything about a path in one round trip, see {@link FileFacts#command}. */
     public CommandEntry facts(String path) {
+        return OnlyReading.of(() -> factsNow(path));
+    }
+
+    private CommandEntry factsNow(String path) {
         return run(FileFacts.command(path), null, SAVE, Origin.FILES);
     }
 
-    /** What a folder holds, sized to its depths. */
+    /** What a folder weighs, looked at in passing: {@link FolderSize} says when these few seconds were not enough. */
+    public CommandEntry weigh(String path) {
+        return OnlyReading.of(() -> sized(path, IN_PASSING, false, QUICK));
+    }
+
+    /** What a folder weighs however long it takes, and what in it weighs the most. */
     public CommandEntry folderSize(String path) {
-        return run(FileFacts.folder(path), null, LONG, Origin.FILES);
+        return OnlyReading.of(() -> sized(path, LONG.minusMinutes(1), true, LONG));
+    }
+
+    private CommandEntry sized(String path, Duration given, boolean inside, Duration timeout) {
+        return saying(FolderSize.command(path, given.toSeconds(), inside), FolderSize.said(path, inside), timeout);
+    }
+
+    /** What every entry of a folder weighs, by path; empty when it was not read. */
+    public java.util.Map<String, Long> weighEach(String path) {
+        return OnlyReading.of(() -> {
+            CommandEntry entry = saying(FolderSize.eachCommand(path, SAVE.toSeconds() - 5), FolderSize.said(path, true), SAVE);
+            return FolderSize.each(path, entry.output());
+        });
+    }
+
+    /** Runs a script, told in the journal by the one command that says the same. */
+    private CommandEntry saying(String command, String said, Duration timeout) {
+        CommandEntry raw;
+        boolean asRoot = elevated();
+        if (asRoot) {
+            Privilege.Command wrapped = root.privilege().asRoot(command);
+            raw = connection.exec(wrapped.command(), wrapped.input(), timeout);
+        } else {
+            raw = connection.exec(command, null, timeout);
+        }
+        return record(new CommandEntry(raw.executedAt(), said, asRoot, raw.exitCode(), raw.output(), raw.error(),
+                raw.duration()), Origin.FILES);
+    }
+
+    /** What the folders of this server are for; empty when it did not answer. */
+    public Optional<com.kubo.model.files.PlaceBook> places() {
+        return OnlyReading.of(() -> {
+            CommandEntry entry = saying(Places.COMMAND, "systemctl show; docker inspect; crontab -l; df", SAVE);
+            return entry.ran() ? Optional.of(Places.parse(entry.output())) : Optional.empty();
+        });
+    }
+
+    /** The first lines of a file, or its last ones. */
+    public Peek peek(String path, boolean end) {
+        return OnlyReading.of(() -> {
+            CommandEntry entry = saying(Peek.command(path, end), Peek.said(path, end), QUICK);
+            return Peek.parse(entry.output(), entry.ran());
+        });
+    }
+
+    /** The bytes of a small file, to show a picture beside the tree; empty when it could not be read whole. */
+    public Optional<byte[]> bytes(String path, long most) {
+        return OnlyReading.of(() -> {
+            String quoted = ShellQuote.quote(path);
+            String command = "[ \"$(stat -L -c %s -- " + quoted + ")\" -le " + most + " ] && base64 -w 0 -- " + quoted;
+            Privilege.Command wrapped = elevated() ? root.privilege().asRoot(command) : null;
+            CommandEntry raw = wrapped == null ? connection.exec(command, null, SAVE)
+                    : connection.exec(wrapped.command(), wrapped.input(), SAVE);
+            // The picture itself is no line of a journal.
+            record(new CommandEntry(raw.executedAt(), command, wrapped != null, raw.exitCode(), "", raw.error(),
+                    raw.duration()), Origin.FILES);
+            if (!raw.success() || raw.output().isBlank()) {
+                return Optional.empty();
+            }
+            try {
+                return Optional.of(java.util.Base64.getDecoder().decode(raw.output().strip()));
+            } catch (IllegalArgumentException cut) {
+                return Optional.empty();
+            }
+        });
+    }
+
+    /** Files under a folder by what they hold, what they weigh or when they changed. */
+    public FileSearch.Result search(FileSearch.Ask ask, String folder, String text) {
+        return OnlyReading.of(() -> {
+            CommandEntry entry = saying(FileSearch.command(ask, folder, text), FileSearch.said(ask, folder, text), SEARCH);
+            return FileSearch.parse(ask, entry.output(), entry.error(), entry.ran());
+        });
+    }
+
+    // The trash
+
+    /** How throwing entries away went: the last command sent, and each path. */
+    public record ThrownAway(CommandEntry entry, List<Trash.Went> went) {
+    }
+
+    /** Moves these to the account's trash, on the disk each is on. */
+    public ThrownAway throwAway(List<String> paths) {
+        List<Trash.Went> went = new java.util.ArrayList<>();
+        CommandEntry last = null;
+        for (String command : Trash.put(paths)) {
+            last = saying(command, "mv -- " + (paths.size() == 1 ? ShellQuote.quote(paths.get(0))
+                    : paths.size() + " entries") + " ~/.local/share/Trash/files/", LONG);
+            went.addAll(Trash.went(last.output()));
+            if (!last.ran()) {
+                break;
+            }
+        }
+        return new ThrownAway(last, went);
+    }
+
+    /** What is in the trash, the last thrown first; empty when the server did not answer. */
+    public Optional<List<Trash.Thrown>> trash() {
+        return OnlyReading.of(() -> {
+            CommandEntry entry = saying(Trash.LIST, "ls -l ~/.local/share/Trash/files", SAVE);
+            return entry.ran() && entry.output().contains("@@end") ? Optional.of(Trash.list(entry.output().replace("@@end\n", "")))
+                    : Optional.empty();
+        });
+    }
+
+    /** Puts one thing of the trash back where it was. */
+    public CommandEntry putBack(List<Trash.Thrown> things) {
+        String said = things.size() == 1 ? "mv -T -- " + ShellQuote.quote(things.get(0).trash() + "/files/"
+                + things.get(0).name()) + " " + ShellQuote.quote(things.get(0).path())
+                : "mv -- ~/.local/share/Trash/files/(" + things.size() + ")";
+        CommandEntry wrong = null;
+        CommandEntry last = null;
+        for (String command : Trash.back(things)) {
+            last = saying(command, said, LONG);
+            if (!last.success() && wrong == null) {
+                wrong = last;
+            }
+            if (!last.ran()) {
+                break;
+            }
+        }
+        return wrong == null ? last : wrong;
+    }
+
+    /** Takes these out of the trash for good. */
+    public CommandEntry emptyTrash(List<Trash.Thrown> things) {
+        CommandEntry last = null;
+        for (int from = 0; from < things.size(); from += 300) {
+            List<Trash.Thrown> part = things.subList(from, Math.min(things.size(), from + 300));
+            last = saying(Trash.empty(part), "rm -rf -- ~/.local/share/Trash/files/" + (things.size() == 1
+                    ? ShellQuote.quote(things.get(0).name()) : "(" + things.size() + ")"), LONG);
+            if (!last.success()) {
+                return last;
+            }
+        }
+        return last;
     }
 
     /** A fingerprint of a file: sha256, sha1 or md5. */
     public CommandEntry fingerprint(String path, String algorithm) {
+        return OnlyReading.of(() -> fingerprintNow(path, algorithm));
+    }
+
+    private CommandEntry fingerprintNow(String path, String algorithm) {
         return run(FileFacts.sum(path, algorithm), null, LONG, Origin.FILES);
     }
 
@@ -712,17 +948,29 @@ public final class FileBrowser {
 
     /** Entries under a folder whose name holds the text, see {@link NameSearch}. */
     public NameSearch.Result find(String folder, String text) {
+        return OnlyReading.of(() -> findNow(folder, text));
+    }
+
+    private NameSearch.Result findNow(String folder, String text) {
         CommandEntry entry = run(NameSearch.command(folder, text), null, SAVE, Origin.FILES);
         return NameSearch.parse(entry.output(), entry.error(), entry.ran());
     }
 
     /** Who has a path open. */
     public CommandEntry holders(String path) {
+        return OnlyReading.of(() -> holdersNow(path));
+    }
+
+    private CommandEntry holdersNow(String path) {
         return run(FileFacts.users(path), null, SAVE, Origin.FILES);
     }
 
     /** Where a path comes from: a package, a git repository, a container. */
     public CommandEntry origin(String path) {
+        return OnlyReading.of(() -> originNow(path));
+    }
+
+    private CommandEntry originNow(String path) {
         return run(FileFacts.origin(path), null, SAVE, Origin.FILES);
     }
 
@@ -751,8 +999,12 @@ public final class FileBrowser {
      * Resolves {@code cd target} from a folder; empty when the folder does not exist or cannot be entered.
      */
     public Optional<String> changeDirectory(String directory, String target) {
+        return OnlyReading.of(() -> changeDirectoryNow(directory, target));
+    }
+
+    private Optional<String> changeDirectoryNow(String directory, String target) {
         CommandEntry entry = run("cd -- " + ShellQuote.quote(directory) + " && cd " + target.strip() + " && pwd",
-                Origin.USER);
+                Origin.USER).answered();
         String path = entry.output().strip();
         return entry.success() && path.startsWith("/") ? Optional.of(path) : Optional.empty();
     }
@@ -769,7 +1021,8 @@ public final class FileBrowser {
      */
     private CommandEntry run(String command, byte[] input, Duration timeout, Origin origin) {
         if (!elevated()) {
-            return record(connection.exec(command, input, timeout), origin);
+            return record(origin == Origin.USER ? connection.execTyped(command, timeout)
+                    : connection.exec(command, input, timeout), origin);
         }
         Privilege privilege = root.privilege();
         if (input == null) {
@@ -830,7 +1083,8 @@ public final class FileBrowser {
 
     private CommandEntry record(CommandEntry entry, Origin origin) {
         commands.add(entry, origin);
-        if (origin == Origin.FILES) {
+        // What was left before its end, for another folder picked, is no news to whoever is watching.
+        if (origin == Origin.FILES && !Thread.currentThread().isInterrupted()) {
             for (Consumer<CommandEntry> listener : listeners) {
                 listener.accept(entry);
             }

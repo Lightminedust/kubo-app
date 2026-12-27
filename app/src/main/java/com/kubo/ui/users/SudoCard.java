@@ -2,38 +2,31 @@ package com.kubo.ui.users;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.i18n.Words;
 import com.kubo.model.users.Account;
+import com.kubo.model.users.Lockout;
 import com.kubo.model.users.Standing;
 import com.kubo.model.users.SudoFile;
 import com.kubo.model.users.UsersReport;
-import com.kubo.ui.Flow;
-import com.kubo.ui.Glyph;
-import com.kubo.ui.KuboCard;
-import javafx.geometry.Pos;
-import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.layout.FlowPane;
+import com.kubo.ui.FineSigns;
+import com.kubo.ui.MapSigns;
+import com.kubo.ui.Sheet;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
-import javafx.scene.text.TextAlignment;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * What sudo does for one account, drawn and changed: the account on the left, the sudo wall, and a lane per thing
- * it lets through to root. "Everything" is the sudo group, after the account's password. The commands are Kubo's
- * own sudoers file for the account, one service or one program each, checked by visudo before they are written.
- * Rules written elsewhere are drawn too, grey, with the file they come from: Kubo does not touch other files.
+ * What an account does as root: nothing, some commands, or everything. Everything is the sudo group, after the account's own
+ * password. The commands are Kubo's own sudoers file for the account, one service or one program each, checked by visudo before
+ * they are written. Rules written elsewhere are told with the file they come from: Kubo does not touch other files.
  */
-final class SudoCard extends KuboCard {
+final class SudoCard extends Sheet {
 
-    /** What the card sends. */
+    /** What the window sends. */
     interface Hands {
         /**
          * @param everything true to be in the sudo group, false to leave it, null to leave it as it is
@@ -43,275 +36,223 @@ final class SudoCard extends KuboCard {
         void write(Boolean everything, SudoFile rule, Consumer<String> done);
     }
 
+    private enum What { NOTHING, SOME, ALL }
+
     private final UsersReport report;
     private final Account account;
     private final Standing standing;
     private final Hands hands;
-    private final SudoFlow flow = new SudoFlow();
-    private final VBox commandRows = new VBox(6);
-    private final Field service = Field.text(null, "nginx", "");
-    private final Field command = Field.text(null, "/usr/bin/…", "");
+    private final Person one;
+    private final RouteStrip route = new RouteStrip();
+    private final Segments<What> what;
+    private final VBox commands;
+    private final VBox some;
+    /** With everything, some of it without a password: asked for apart. */
+    private boolean exempt;
+    private final VBox lines = new VBox();
+    private final Field added = Field.text(null, t("a service, or the path of a program"), "");
+    private final HBox verbs = new HBox(18);
+    private final Check free;
     private SudoFile draft;
-    private boolean everything;
 
     SudoCard(UsersReport report, Account account, Runnable onClose, Hands hands) {
-        super(Glyph.Kind.SHIELD, AMBER, t("sudo for {0}", account.name()), "", onClose);
-        setMark("sudo");
+        super(t("{0} as root", account.name()), onClose);
         this.report = report;
         this.account = account;
         this.standing = report.standing(account.name());
         this.hands = hands;
         this.draft = standing.own();
-        this.everything = account.sudo();
-        setPrefWidth(640);
-        pin(flow);
+        this.one = Person.of(report, account);
+        pin(route);
 
-        // Everything, after its password: the sudo group.
-        boolean group = !report.sudoGroup().isEmpty();
-        String lockedGroup = group ? null : t("no sudo group on this server");
-        String keepWhy = account.sudo() && com.kubo.model.users.Lockout.removingSudo(report, account) != null
-                ? t(com.kubo.model.users.Lockout.removingSudo(report, account)) : null;
-        Choice<Boolean> all = new Choice<>(List.of(
-                new Option<>(false, Glyph.Kind.CROSS, t("no"), t("commands only"), GREEN, keepWhy),
-                new Option<>(true, Glyph.Kind.LOCK, t("everything"), t("after its password"), AMBER, lockedGroup)),
-                everything, value -> {
-                    everything = value;
-                    redraw();
-                });
-        section(t("everything"), all);
-        if (standing.sudo() == Standing.Sudo.FREE_ALL && !standing.freeIn().isEmpty()) {
-            add(locked(t("without a password in {0}", String.join(", ", standing.freeIn())), null));
+        String keep = account.sudo() ? Lockout.removingSudo(report, account) : null;
+        what = new Segments<>(List.of(new Cell<>(What.NOTHING, t("nothing"), "", keep), new Cell<>(What.SOME, t("some commands"), "", keep),
+                new Cell<>(What.ALL, t("everything"), "", report.sudoGroup().isEmpty() ? t(
+                        "no sudo group on this server") : null)), account.sudo() ? What.ALL : draft.any() ? What.SOME : What.NOTHING, picked ->
+                update());
+        section(Words.context("account", "may run"), what);
+        free = new Check(t("no password asked for them"), "", !draft.any() || draft.noPassword(), on -> {
+            draft = draft.asking(!on);
+            update();
+        });
+        commands = section(t("commands"), new VBox(10, lines, new VBox(10, added, verbs), free));
+        some = section("", link(t("some commands without a password"), () -> {
+            exempt = true;
+            update();
+            added.input().requestFocus();
+        }));
+        elsewhere().forEach(one -> add(quiet(one)));
+        added.input().textProperty().addListener((observable, before, now) -> verbs());
+        added.input().setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER && !added.text().isBlank()) {
+                if (program()) {
+                    addProgram();
+                } else {
+                    addService(SudoFile.VERBS.get(0));
+                }
+                event.consume();
+            }
+        });
+        primary(t("apply"), this::write);
+        verbs();
+        update();
+    }
+
+    /** What other files say of it, that Kubo leaves alone. */
+    private List<String> elsewhere() {
+        List<String> all = new ArrayList<>();
+        List<String> files = standing.freeIn().stream().filter(name -> !name.equals(SudoFile.pathFor(account.name()))).toList();
+        if (standing.sudo() == Standing.Sudo.FREE_ALL && !files.isEmpty()) {
+            all.add(t("everything without a password, in {0}", String.join(", ", files)));
         }
-
-        // Kubo's commands.
-        HBox serviceRow = new HBox(8);
-        serviceRow.setAlignment(Pos.TOP_LEFT);
-        HBox.setHgrow(service, Priority.ALWAYS);
-        serviceRow.getChildren().add(service);
-        for (String verb : SudoFile.VERBS) {
-            serviceRow.getChildren().add(smallQuiet(t(verb), () -> addService(verb)));
+        List<String> others = standing.freeCommands().stream().filter(line -> !line.equals("ALL") && !standing.own().commands().contains(line))
+                .map(AccountWords::shortCommand).toList();
+        if (!others.isEmpty()) {
+            all.add(t("{0} too, in {1}", String.join(", ", others), files.isEmpty() ? "sudoers" : files.get(0)));
         }
-        HBox commandRow = new HBox(8);
-        commandRow.setAlignment(Pos.TOP_LEFT);
-        HBox.setHgrow(command, Priority.ALWAYS);
-        commandRow.getChildren().addAll(command, smallQuiet(t("add"), this::addCommand));
-        VBox commands = new VBox(10, commandRows, labelled(t("a service"), serviceRow),
-                labelled(t("a program"), commandRow));
-        section(t("commands"), commands);
-        Choice<Boolean> asked = new Choice<>(List.of(
-                new Option<>(true, Glyph.Kind.CHECK, t("nothing asked"), "NOPASSWD", AMBER),
-                new Option<>(false, Glyph.Kind.LOCK, t("its password"), t("asked first"), GREEN)),
-                draft.any() ? draft.noPassword() : true, value -> {
-                    draft = draft.asking(!value);
-                    redraw();
-                });
-        section(t("for these commands"), asked);
+        return all;
+    }
 
-        secondary(t("cancel"), onClose);
-        primary(t("write it"), this::write);
-        redraw();
+    private boolean program() {
+        return added.text().strip().startsWith("/");
+    }
+
+    /** What may be done with what is typed: a service is started or stopped, a program is run. */
+    private void verbs() {
+        added.say("", true);
+        boolean typed = !added.text().isBlank();
+        verbs.getChildren().clear();
+        if (typed && program()) {
+            verbs.getChildren().add(link(t("add"), this::addProgram));
+        } else if (typed) {
+            for (String verb : SudoFile.VERBS) {
+                verbs.getChildren().add(link(t(verb), () -> addService(verb)));
+            }
+        }
+        show(verbs, typed);
     }
 
     private void addService(String verb) {
-        String unit = service.text().strip();
-        String line = SudoFile.serviceCommand(report.tools().systemctl(), verb, unit);
         if (report.tools().systemctl().isEmpty()) {
-            service.say(t("no systemctl on this server"), false);
+            added.say(t("no systemctl on this server"), false);
             return;
         }
+        String line = SudoFile.serviceCommand(report.tools().systemctl(), verb, added.text().strip());
         if (line == null) {
-            service.say(t("a service's name"), false);
+            added.say(t("a service's name"), false);
             return;
         }
-        service.say("", true);
-        draft = draft.with(line);
-        redraw();
+        take(line);
     }
 
-    private void addCommand() {
-        String line = command.text().strip();
+    private void addProgram() {
+        String line = added.text().strip();
         String problem = SudoFile.problem(line);
         if (problem != null) {
-            command.say(t(problem), false);
+            added.say(problem, false);
             return;
         }
-        command.say(SudoFile.escapes(line) ? t("root shell") : "", !SudoFile.escapes(line));
-        draft = draft.with(line);
-        command.input().clear();
-        redraw();
+        take(line);
+        added.input().clear();
+    }
+
+    private void take(String line) {
+        draft = draft.with(line).asking(!free.on());
+        update();
     }
 
     private void write() {
+        boolean everything = what.chosen() == What.ALL;
+        SudoFile wanted = wanted();
         Boolean group = everything == account.sudo() ? null : everything;
-        SudoFile rule = draft.equals(standing.own()) ? null : draft;
-        if (group == null && rule == null) {
-            say(Tone.NOTE, t("nothing changed"));
-            return;
-        }
-        Button go = primaryButton();
-        go.setDisable(true);
+        SudoFile rule = wanted.equals(standing.own()) ? null : wanted;
         say(Tone.WORKING, t("sending"));
         hands.write(group, rule, trouble -> {
-            go.setDisable(false);
             if (trouble != null) {
+                update();
                 say(Tone.PROBLEM, trouble);
-            } else {
-                say(Tone.DONE, t("done"));
+                primaryButton().setDisable(false);
             }
         });
     }
 
-    /** The list and the drawing, as the draft stands. */
-    private void redraw() {
-        commandRows.getChildren().clear();
-        for (String line : draft.commands()) {
-            Label words = new Label(AccountReach.shortCommand(line));
-            words.getStyleClass().add("journal-command");
-            words.setMinWidth(0);
-            HBox.setHgrow(words, Priority.ALWAYS);
-            words.setMaxWidth(Double.MAX_VALUE);
-            HBox row = new HBox(10, words);
-            row.setAlignment(Pos.CENTER_LEFT);
-            if (SudoFile.escapes(line)) {
-                Label shell = new Label(t("root shell"));
-                shell.getStyleClass().add("port-alert");
-                shell.setMinWidth(Region.USE_PREF_SIZE);
-                row.getChildren().add(shell);
+    /** Kubo's file as the choice leaves it: with nothing, its commands go too. */
+    private SudoFile wanted() {
+        SudoFile all = draft;
+        if (what.chosen() == What.NOTHING) {
+            for (String line : draft.commands()) {
+                all = all.without(line);
             }
-            Button remove = UsersScope.action(t("remove"), event -> {
+        }
+        return all;
+    }
+
+    private void update() {
+        if (primaryButton() == null) {
+            return;
+        }
+        List<HBox> rows = new ArrayList<>();
+        for (String line : draft.commands()) {
+            boolean shell = SudoFile.escapes(line);
+            HBox row = line(name(AccountWords.shortCommand(line)));
+            if (shell) {
+                row.getChildren().add(tone(quiet(t("opens a root shell")), "warn"));
+            }
+            row.getChildren().add(link(t("remove"), () -> {
                 draft = draft.without(line);
-                redraw();
-            });
-            remove.getStyleClass().add("port-danger");
-            row.getChildren().add(remove);
-            commandRows.getChildren().add(row);
+                update();
+            }));
+            rows.add(row);
         }
-        if (draft.commands().isEmpty()) {
-            commandRows.getChildren().add(line(com.kubo.i18n.Words.context("command", "none")));
+        lines.getChildren().setAll(lines(rows));
+        show(lines, !rows.isEmpty());
+        show(free, !rows.isEmpty());
+        boolean told = !rows.isEmpty() || exempt;
+        show(commands, what.chosen() == What.SOME || what.chosen() == What.ALL && told);
+        show(some, what.chosen() == What.ALL && !told);
+        say(Tone.NOTE, "");
+        boolean same = (what.chosen() == What.ALL) == account.sudo() && wanted().equals(standing.own());
+        primaryButton().setDisable(same || what.chosen() == What.SOME && rows.isEmpty());
+        draw();
+    }
+
+    /** From it to root, with what sudo asks on the way, as it will be. */
+    private void draw() {
+        RouteStrip.Stop who = Routes.who(one);
+        RouteStrip.Stop asked = RouteStrip.password(t("its password"));
+        boolean given = account.password() != Account.Password.LOCKED;
+        if (standing.sudo() == Standing.Sudo.FREE_ALL) {
+            // Another file gives it everything, whatever is chosen here.
+            route.show(List.of(who, RouteStrip.root(t("sudo, no password"))));
+            return;
         }
-        flow.paint();
+        switch (what.chosen()) {
+            case NOTHING -> route.show(List.of(who, RouteStrip.root("root")), 1);
+            case ALL -> {
+                List<RouteStrip.Stop> all = List.of(who, given ? asked : asked.under(t("it has none"), FineSigns.FAULT), RouteStrip.root(t(
+                        "everything")));
+                if (given) {
+                    route.show(all);
+                } else {
+                    route.show(all, 2);
+                }
+            }
+            case SOME -> {
+                RouteStrip.Stop to = draft.any() ? RouteStrip.to(Target.commands(draft.commands())) : RouteStrip.chip("…", MapSigns.CYAN, "");
+                List<RouteStrip.Stop> all = free.on() ? List.of(who, to) : List.of(who, asked, to);
+                if (draft.any()) {
+                    route.show(all);
+                } else {
+                    route.waits(all, all.size() - 1);
+                }
+            }
+        }
     }
 
     /** Only for the previews. */
     void addForPreview(String line) {
+        what.choose(What.SOME);
         draft = draft.with(line);
-        redraw();
-    }
-
-    Flow flowForPreview() {
-        return flow;
-    }
-
-    private static VBox labelled(String words, javafx.scene.Node content) {
-        Label label = new Label(words);
-        label.getStyleClass().add("ksection-title");
-        return new VBox(6, label, content);
-    }
-
-    /** The account, the sudo wall, and a lane for each thing it lets through. */
-    private final class SudoFlow extends Flow {
-
-        private static final double ROW = 24;
-        private static final double TOP = 34;
-
-        /** A lane: what it lets through, how, and from where when it is not Kubo's. */
-        private record Lane(String what, Color colour, boolean through, Glyph.Kind onWall, String note,
-                            Color noteColour, boolean dashed) {
-        }
-
-        SudoFlow() {
-            super(120);
-        }
-
-        private List<Lane> lanes() {
-            List<Lane> lanes = new ArrayList<>();
-            if (everything) {
-                boolean locked = account.password() == Account.Password.LOCKED;
-                lanes.add(new Lane(t("everything"), locked ? QUIET : AMBER, !locked, Glyph.Kind.LOCK,
-                        locked ? t("password locked") : t("its password"), locked ? QUIET : MUTED,
-                        everything != account.sudo()));
-            }
-            if (standing.sudo() == Standing.Sudo.FREE_ALL) {
-                lanes.add(new Lane(t("everything"), RED, true, null, t("without a password"), RED, false));
-            }
-            for (String line : draft.commands()) {
-                boolean shell = SudoFile.escapes(line);
-                Color colour = shell ? RED : draft.noPassword() ? AMBER : GREEN;
-                lanes.add(new Lane(AccountReach.shortCommand(line), colour, true,
-                        draft.noPassword() ? null : Glyph.Kind.LOCK, shell ? t("root shell") : "", RED,
-                        !standing.own().commands().contains(line) || standing.own().noPassword() != draft.noPassword()));
-            }
-            for (String line : standing.freeCommands()) {
-                if (!line.equals("ALL") && !standing.own().commands().contains(line)) {
-                    String file = standing.freeIn().stream().filter(name -> !name.equals(SudoFile.pathFor(
-                            account.name()))).findFirst().orElse("sudoers");
-                    lanes.add(new Lane(AccountReach.shortCommand(line), SudoFile.escapes(line) ? RED : QUIET, true,
-                            null, file, QUIET, false));
-                }
-            }
-            if (lanes.isEmpty()) {
-                lanes.add(new Lane("root", QUIET, false, null, t("nothing"), QUIET, false));
-            }
-            return lanes;
-        }
-
-        @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
-            List<Lane> lanes = lanes();
-            double height = TOP + lanes.size() * ROW + 18;
-            if (Math.abs(getPrefHeight() - height) > 0.5) {
-                setMinHeight(height);
-                setPrefHeight(height);
-                requestLayout();
-            }
-            double boxX = 14;
-            double boxW = 104;
-            double first = TOP + ROW / 2;
-            double last = first + (lanes.size() - 1) * ROW;
-            double middle = (first + last) / 2;
-            double wallX = Math.max(230, w * 0.42);
-            double labelX = wallX + 24;
-            Color wallColour = lanes.stream().anyMatch(lane -> lane.through() && lane.colour() == RED) ? RED
-                    : lanes.stream().anyMatch(Lane::through) ? AMBER : GREEN;
-            for (int i = 0; i < lanes.size(); i++) {
-                Lane lane = lanes.get(i);
-                double y = first + i * ROW;
-                if (lane.dashed()) {
-                    gc.setLineDashes(3, 4);
-                }
-                if (lane.through()) {
-                    path(gc, boxX + boxW + 2, middle, wallX - 18, y, lane.colour(), !lane.dashed(), t, i * 0.21);
-                    path(gc, wallX - 18, y, labelX - 8, y, lane.colour(), !lane.dashed(), t, i * 0.21 + 0.4);
-                } else {
-                    path(gc, boxX + boxW + 2, middle, wallX - 12, y, QUIET, false, t, 0);
-                    gc.setLineDashes();
-                    stop(gc, wallX - 12, y, GREEN);
-                }
-                gc.setLineDashes();
-            }
-            wall(gc, wallX, first - 13, last + 13, wallColour, Glyph.Kind.SHIELD, false);
-            text(gc, "sudo", wallX + 12, first - 23, MUTED);
-            for (int i = 0; i < lanes.size(); i++) {
-                Lane lane = lanes.get(i);
-                double y = first + i * ROW;
-                if (lane.through()) {
-                    gc.setFill(WELL);
-                    gc.fillRect(wallX - 2, y - 2, 4, 4);
-                }
-                if (lane.onWall() != null && lane.through()) {
-                    gc.setFill(WELL);
-                    gc.fillRect(wallX - 7, y - 8, 14, 16);
-                    sign(gc, lane.onWall(), wallX - 6, y - 6, 12, lane.colour());
-                }
-                String what = fit(lane.what(), Math.max(60, (w - labelX) * 0.6), 6.4);
-                text(gc, what, labelX, y, lane.through() ? TEXT : MUTED);
-                if (!lane.note().isEmpty()) {
-                    double noteX = labelX + width(what, SMALL) + 12;
-                    text(gc, fit(lane.note(), w - 10 - noteX, 6.4), noteX, y, lane.noteColour());
-                }
-            }
-            box(gc, boxX, middle - 22, boxW, 44, UsersBoard.colour(account), account.name(), "");
-            gc.setTextAlign(TextAlignment.LEFT);
-        }
+        update();
     }
 }

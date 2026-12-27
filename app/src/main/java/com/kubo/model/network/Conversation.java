@@ -1,93 +1,77 @@
 package com.kubo.model.network;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Locale;
 
 /**
- * Connections between the same two ends, counted once.
+ * Who is connected to whom right now, counted once for the two ends and the port that answers: an address outside and
+ * a program of the server, two programs of the server, or one of them and what it calls outside. An application that
+ * holds twenty five connections to its database is one of these.
  *
- * <p>An application holding a pool of connections to Redis opens twenty five sockets and the raw list prints
- * twenty five lines that differ only by an ephemeral port number nobody will ever care about. What the reader
- * wants is the sentence underneath: this thing talks to that thing, this much.
- *
- * @param count how many sockets are open between these two ends right now
+ * @param caller  the program that calls, null when it is somebody outside
+ * @param answers the program that answers, null when it is outside
+ * @param address the address outside, empty between two programs of the server
+ * @param place   where that address is in words, empty when only the address is known
+ * @param port    the port that answers
+ * @param within  true when only containers reach that port
+ * @param count   how many connections are open between the two
  */
-public record Conversation(String remoteAddress, String remotePlace, Naming.Place where, int servicePort,
-                           String serviceName, String process, boolean inbound, boolean fromTheInternet,
-                           int count) {
+public record Conversation(Program caller, Program answers, String address, String place, Naming.Place where,
+                           int port, boolean within, int count) {
 
-    public Conversation {
-        remoteAddress = remoteAddress == null ? "" : remoteAddress;
-        remotePlace = remotePlace == null ? "" : remotePlace;
-        where = where == null ? Naming.Place.INTERNET : where;
-        serviceName = serviceName == null ? "" : serviceName;
-        process = process == null ? "" : process;
-    }
-
-    /**
-     * Groups connections by the two ends and the service, busiest first.
-     *
-     * <p>The ephemeral port is deliberately not part of what makes two connections the same: it is the one
-     * thing that differs between every socket of a pool, and keeping it would defeat the whole grouping.
-     */
-    public static List<Conversation> group(List<Connection> connections, Naming naming) {
-        Map<String, Conversation> byPair = new LinkedHashMap<>();
-        for (Connection connection : connections) {
-            String remote = connection.remoteAddress();
-            int service = connection.servicePort();
-            String key = remote + "|" + service + "|" + connection.process() + "|" + connection.inbound();
-            Conversation existing = byPair.get(key);
-            if (existing == null) {
-                byPair.put(key, new Conversation(remote, naming.place(remote), naming.kindOf(remote), service,
-                        PortNames.of(service), connection.process(), connection.inbound(),
-                        connection.fromTheInternet(), 1));
-            } else {
-                byPair.put(key, new Conversation(existing.remoteAddress(), existing.remotePlace(),
-                        existing.where(), existing.servicePort(), existing.serviceName(), existing.process(),
-                        existing.inbound(), existing.fromTheInternet(), existing.count() + 1));
+    /** Everybody who is connected; what is only known from before is left out. */
+    public static List<Conversation> of(Talks talks) {
+        Talks now = talks.now();
+        List<Conversation> all = new ArrayList<>();
+        for (Talks.Visit one : now.visits()) {
+            all.add(new Conversation(null, one.to(), one.address(), one.place(), one.where(), one.port(), false,
+                    one.count()));
+        }
+        for (Talks.Call one : now.calls()) {
+            all.add(new Conversation(one.from(), one.to(), "", "", Naming.Place.THIS_SERVER, one.port(), one.within(),
+                    one.count()));
+        }
+        for (Talks.Away one : now.away()) {
+            for (Talks.Spot spot : one.spots()) {
+                all.add(new Conversation(one.from(), null, spot.address(), spot.place(), one.where(), one.port(), false,
+                        spot.count()));
             }
         }
-        List<Conversation> conversations = new ArrayList<>(byPair.values());
-        conversations.sort(Comparator.comparing(Conversation::fromTheInternet).reversed()
-                .thenComparing(Comparator.comparingInt(Conversation::count).reversed())
-                .thenComparing(Conversation::remoteAddress));
-        return List.copyOf(conversations);
+        return List.copyOf(all);
     }
 
-    /** "6379 Redis" or "6379". */
-    public String service() {
-        return serviceName.isEmpty() ? String.valueOf(servicePort) : servicePort + " " + serviceName;
+    /** Somebody outside came to the server. */
+    public boolean comes() {
+        return caller == null;
     }
 
-    /** The other end in words: its address, and where that address is when it is known. */
-    public String remote() {
-        return remotePlace.isEmpty() ? remoteAddress : remoteAddress + "  ·  " + remotePlace;
+    /** A program of the server went outside. */
+    public boolean leaves() {
+        return answers == null;
     }
 
-    public boolean named() {
-        return !process.isBlank();
+    /** Between two programs of the server. */
+    public boolean inside() {
+        return !comes() && !leaves();
     }
 
-    /** The other end in one word, for a mark beside the row: INTERNET, DOCKER, THIS SERVER, PRIVATE. */
-    public String mark() {
-        return switch (where) {
-            case INTERNET -> "INTERNET";
-            case DOCKER -> "DOCKER";
-            case LOOPBACK, THIS_SERVER -> "THIS SERVER";
-            case PRIVATE -> "PRIVATE";
-        };
+    /** With an address of the internet, whoever called. */
+    public boolean far() {
+        return where == Naming.Place.INTERNET;
     }
 
-    /** True when any of this conversation's words contain the text, for the filter field. */
+    /** Whether one of the two runs in a container. */
+    public boolean contained() {
+        return caller != null && caller.kind() == ServiceOwner.Kind.DOCKER
+                || answers != null && answers.kind() == ServiceOwner.Kind.DOCKER;
+    }
+
+    /** True when any of its words contain the text, for the filter field. */
     public boolean matches(String text) {
-        String wanted = text.strip().toLowerCase(java.util.Locale.ROOT);
-        if (wanted.isEmpty()) {
-            return true;
-        }
-        return (remoteAddress + " " + remotePlace + " " + serviceName + " " + process + " " + servicePort)
-                .toLowerCase(java.util.Locale.ROOT).contains(wanted);
+        String wanted = text.strip().toLowerCase(Locale.ROOT);
+        return wanted.isEmpty() || String.join(" ", caller == null ? "" : caller.name(), answers == null ? ""
+                : answers.name(), address, place, String.valueOf(port), PortNames.of(port)).toLowerCase(Locale.ROOT)
+                .contains(wanted);
     }
 }

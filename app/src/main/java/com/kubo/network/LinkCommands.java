@@ -57,7 +57,7 @@ public final class LinkCommands {
             + "echo '@@routes'; ip -j route show 2>/dev/null; "
             + "echo '@@resolvectl'; resolvectl status 2>/dev/null; "
             + "echo '@@resolvconf'; cat /etc/resolv.conf 2>/dev/null; "
-            + "echo '@@sockets'; ss -tulpnH 2>/dev/null; "
+            + "echo '@@sockets'; ss -tulpnHe 2>/dev/null; "
             + "echo '@@counters'; cat /proc/net/dev 2>/dev/null";
 
     private LinkCommands() {

@@ -13,6 +13,8 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -33,6 +35,8 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import static com.kubo.i18n.Words.t;
 
 /**
  * A picture, a sound or a film from the server, shown without leaving Kubo.
@@ -62,9 +66,9 @@ public final class MediaPanel extends VBox {
     private final Label state = new Label();
     private final Meter progress = new Meter(260, 4);
     private final Label progressText = new Label();
-    private final Button cancel = rail("CANCEL");
-    private final Button confirm = rail("COPY IT ANYWAY");
-    private final Button outside = rail("OPEN IT OUTSIDE KUBO");
+    private final Button cancel = rail(t("cancel"));
+    private final Button confirm = rail(t("copy it anyway"));
+    private final Button outside = rail(t("open it outside Kubo"));
     private final VBox loading = new VBox(12);
 
     private final StackPane stage = new StackPane();
@@ -143,6 +147,12 @@ public final class MediaPanel extends VBox {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         VBox titles = new VBox(3, name, where);
         HBox row = new HBox(16, titles, spacer);
+        if (!kind.timed()) {
+            // A picture has no player under it: its arrows are up here.
+            next.setText("▶");
+            row.getChildren().add(new HBox(8, previous, next));
+        }
+        place();
         row.getStyleClass().add("media-header");
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(14, 24, 14, 24));
@@ -181,7 +191,11 @@ public final class MediaPanel extends VBox {
             }
         });
 
-        HBox row = new HBox(12, previous, playPause, next, seek, clock);
+        HBox row = new HBox(12, playPause, seek, clock);
+        if (kind.timed()) {
+            row.getChildren().add(0, previous);
+            row.getChildren().add(2, next);
+        }
         row.getStyleClass().add("media-transport");
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(12, 24, 14, 24));
@@ -239,11 +253,28 @@ public final class MediaPanel extends VBox {
 
     private void place() {
         boolean several = neighbours.size() > 1;
-        previous.setDisable(!several);
-        next.setDisable(!several);
-        where.setText(several
-                ? (at + 1) + " of " + neighbours.size() + " " + kind.plural() + " in this folder"
-                : "");
+        for (Button arrow : List.of(previous, next)) {
+            arrow.setDisable(!several);
+            arrow.setVisible(several || kind.timed());
+        }
+        where.setText(several ? t("{0} of {1} in this folder", at + 1, neighbours.size()) : "");
+    }
+
+    /** The name of the file on the stage, whichever the arrows led to. */
+    javafx.beans.value.ObservableValue<String> shownName() {
+        return name.textProperty();
+    }
+
+    /** The keys of the window: left and right walk through the pictures, space holds a sound or a film. */
+    void pressed(KeyEvent event) {
+        if (kind.timed() && event.getCode() == KeyCode.SPACE) {
+            toggle();
+        } else if (!kind.timed() && (event.getCode() == KeyCode.LEFT || event.getCode() == KeyCode.RIGHT)) {
+            step(event.getCode() == KeyCode.LEFT ? -1 : 1);
+        } else {
+            return;
+        }
+        event.consume();
     }
 
     private void step(int by) {
@@ -268,7 +299,7 @@ public final class MediaPanel extends VBox {
         waiting(true);
 
         if (file.sizeBytes() > REFUSE_ABOVE) {
-            failed(file.name() + "  ·  " + Format.bytes(file.sizeBytes()) + "  ·  too large");
+            failed(file.name() + "  ·  " + Format.bytes(file.sizeBytes()) + "  ·  " + t("too large"));
             return;
         }
         if (file.sizeBytes() > ASK_ABOVE) {
@@ -295,8 +326,8 @@ public final class MediaPanel extends VBox {
         cancel.setManaged(true);
         progress.setVisible(true);
         progress.setShare(0);
-        state.setText("Copying " + file.name() + " from the server…");
-        progressText.setText("0 B of " + Format.bytes(file.sizeBytes()));
+        state.setText(t("copying {0}", file.name()));
+        progressText.setText(t("{0} of {1}", Format.bytes(0), Format.bytes(file.sizeBytes())));
 
         long total = Math.max(1, file.sizeBytes());
         AtomicBoolean stop = cancelled;
@@ -304,16 +335,21 @@ public final class MediaPanel extends VBox {
             Download done = browser.download(file, scratch, local(file), true,
                     received -> Platform.runLater(() -> {
                         progress.setShare((double) received / total);
-                        progressText.setText(Format.bytes(received) + " of " + Format.bytes(file.sizeBytes()));
+                        progressText.setText(t("{0} of {1}", Format.bytes(received),
+                                Format.bytes(file.sizeBytes())));
                     }),
                     stop::get);
             Platform.runLater(() -> {
+                if (stop != cancelled) {
+                    // Another one was asked for meanwhile.
+                    return;
+                }
                 if (stop.get()) {
-                    failed("Stopped.");
+                    failed(t("stopped"));
                     return;
                 }
                 if (done.saved() == null) {
-                    failed(done.problem() == null ? "Copy failed." : done.problem());
+                    failed(done.problem() == null ? t("copy failed") : done.problem());
                     return;
                 }
                 fetched = done.saved();
@@ -337,7 +373,7 @@ public final class MediaPanel extends VBox {
         if (kind == MediaKind.IMAGE) {
             Image image = new Image(local.toUri().toString(), false);
             if (image.isError()) {
-                failed("Unreadable picture.");
+                failed(t("unreadable picture"));
                 return;
             }
             picture.setImage(image);
@@ -422,7 +458,7 @@ public final class MediaPanel extends VBox {
      * almost certainly plays this one.
      */
     private void cannotDecode() {
-        failed("Format not supported here.");
+        failed(t("format not supported here"));
         if (fetched != null) {
             outside.setVisible(true);
             outside.setManaged(true);
@@ -447,10 +483,10 @@ public final class MediaPanel extends VBox {
                     : Path.of(System.getProperty("user.home"));
             Path kept = folder.resolve(name.getText());
             Files.copy(copy, kept, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            state.setText("Saved to " + kept);
+            state.setText(t("saved to {0}", kept));
             java.awt.Desktop.getDesktop().open(kept.toFile());
         } catch (IOException | RuntimeException cannot) {
-            state.setText("Failed: " + cannot.getMessage());
+            state.setText(t("failed: {0}", cannot.getMessage()));
             outside.setDisable(false);
         }
     }
@@ -488,6 +524,7 @@ public final class MediaPanel extends VBox {
         state.setWrapText(true);
         state.setMaxWidth(560);
         state.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+        state.setAlignment(Pos.CENTER);
     }
 
     private void deleteFetched() {
@@ -563,7 +600,9 @@ public final class MediaPanel extends VBox {
     private void preview() {
         previous.setDisable(false);
         next.setDisable(false);
-        where.setText("3 of 11 " + kind.plural() + " in this folder");
+        previous.setVisible(true);
+        next.setVisible(true);
+        where.setText(t("{0} of {1} in this folder", 3, 11));
     }
 
     /** The room a surface has along one axis, never less than a pixel. */

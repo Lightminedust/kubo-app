@@ -28,6 +28,10 @@ public final class LogCard extends KuboCard {
         void readAsRoot();
 
         void lines(int count);
+
+        /** Lines older than those the server gave at once. */
+        default void further() {
+        }
     }
 
     private static final int[] COUNTS = {200, 1000, 2000};
@@ -44,6 +48,7 @@ public final class LogCard extends KuboCard {
     private final Pulse pulse = new Pulse();
     private final TextField find = new TextField();
     private Button asRoot;
+    private Button older;
     private boolean onlyTrouble;
     private boolean following;
     private boolean read;
@@ -106,6 +111,11 @@ public final class LogCard extends KuboCard {
         list.setMaxHeight(tall);
     }
 
+    /** For what is written once and for all, such as what a run that ended wrote: there is nothing to follow. */
+    public void over(boolean ended) {
+        Parts.show(follow, !ended);
+    }
+
     /** Until the server answers. */
     public void reading() {
         pulse.setText(t("reading"));
@@ -113,20 +123,43 @@ public final class LogCard extends KuboCard {
         Parts.show(pulse, true);
     }
 
+    /** The last reading got no answer: what was read before it stays. */
+    public void unread(String why) {
+        pulse.setRunning(false);
+        Parts.show(pulse, false);
+        say(Tone.PROBLEM, why);
+    }
+
     /** What was read last. */
     public void show(String service, List<JournalEntry> entries, boolean closed, boolean canRoot, boolean following,
               int wanted) {
+        show(service, entries, closed, canRoot, following, wanted, null);
+    }
+
+    /** @param before the moment before which nothing was looked at, in words; null when nothing was left out */
+    public void show(String service, List<JournalEntry> entries, boolean closed, boolean canRoot, boolean following,
+              int wanted, String before) {
         this.following = following;
         read = true;
         pulse.setRunning(false);
         Parts.show(pulse, false);
         list.show(service, entries);
-        say(Tone.NOTE, closed ? canRoot ? t("needs root") : t("needs root or the adm group") : "");
+        say(Tone.NOTE, closed ? canRoot ? t("needs root") : t("needs root or the adm group")
+                : before != null ? t("not read before {0}", before) : "");
         if (closed && canRoot && asRoot == null) {
             asRoot = secondary(t("read as root"), hands::readAsRoot);
         } else if (!(closed && canRoot) && asRoot != null) {
             removeAction(asRoot);
             asRoot = null;
+        }
+        if (before != null && older == null) {
+            older = secondary(t("read further back"), () -> {
+                reading();
+                hands.further();
+            });
+        } else if (before == null && older != null) {
+            removeAction(older);
+            older = null;
         }
         counts.forEach((count, button) -> Parts.lit(button, count == wanted));
         Parts.lit(follow, following);
@@ -156,7 +189,7 @@ public final class LogCard extends KuboCard {
 
     private void drawEmpty() {
         boolean none = read && list.getItems().isEmpty();
-        empty.setText(list.size() == 0 ? t("nothing written") : !find.getText().isBlank() ? t("nothing matches")
+        empty.setText(list.size() == 0 ? older != null ? t("nothing since") : t("nothing written") : !find.getText().isBlank() ? t("nothing matches")
                 : t("no error"));
         Parts.show(empty, none);
     }

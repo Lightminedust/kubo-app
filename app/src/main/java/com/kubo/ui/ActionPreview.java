@@ -1,454 +1,740 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.i18n.Words;
+import com.kubo.ui.ActionStory.Lane;
+import com.kubo.ui.ActionStory.Mark;
+import com.kubo.ui.ActionStory.Piece;
+import com.kubo.ui.ActionStory.Sign;
+import com.kubo.ui.ActionStory.State;
 import javafx.animation.PauseTransition;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.control.Labeled;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Stop;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
 import javafx.stage.Popup;
 import javafx.util.Duration;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
-
 /**
- * What an action is about to do, played in a few seconds before it is clicked: the thing stopping, the gap while
- * nothing answers, the thing coming back, what is gone and what is kept.
+ * What a button does, drawn before it is clicked and read at a glance: on top, in one line of words, what it comes down
+ * to; under it the thing as it is now, the click, and what comes after, each with its state written on it. A cut is a
+ * hole between two blocks, and what is never cut has none. Nothing moves.
  *
- * <p>The same pieces as the other drawings, told over time instead of space: the units in the middle, requests
- * arriving on the left when the thing serves any, and along the bottom a line that fills as the action plays,
- * green while something answers and red while nothing does. "Restart" and "reload" read the same in a menu; here
- * one has a red stretch in its line and the other has none.
- *
- * <p>Shown over the button while the pointer rests on it ({@link #on}), and at the top of the card that asks before
- * an action that takes something away ({@link #picture}).
+ * <p>Shown over the button while the pointer rests on it ({@link #on}), and at the top of the card that asks before an
+ * action that takes something away ({@link #picture}).
  */
 public final class ActionPreview extends Flow {
 
-    /** What the action does to the units, each one played its own way. */
+    /** What the action does, each one told its own way. */
     public enum Verb {
         START, STOP,
-        /** Every unit down at once, then back. */
+        /** All of them stopped, then started. */
         RESTART,
-        /** The units one after the other, each down then back. */
+        /** One after the other, each stopped then started. */
         RESTART_EACH,
-        /** The units replaced one at a time while the others answer: no gap. */
+        /** Replaced one after the other while the others answer: no gap, but a call under way may be cut. */
         ROLL,
-        /** The settings read again by the running process: nothing stops. */
+        /** The settings read again by the running program: nothing stops. */
         RELOAD,
         REMOVE,
         /** Removed, then made again by what manages it, as a pod is by its deployment. */
         RECREATE,
         SHUT_DOWN, FORCE_OFF, REBOOT,
-        /** Started at the next boot, or no longer. */
+        /** Started with the server, or no longer. */
         BOOT_ON, BOOT_OFF,
         /** From {@code units} to {@code to}. */
-        SCALE
+        SCALE,
+        /** Run once, out of its schedule. */
+        RUN_ONCE,
+        /** Its next runs left out, or counted again; {@link Scene#at} says when the next one is due. */
+        PAUSE, RESUME,
+        /** A site put where its server reads them. */
+        LINK
     }
 
-    /**
-     * @param units   how many there are now, 1 for a single container, service or machine
-     * @param to      for {@link Verb#SCALE}, how many there will be
-     * @param traffic true when the thing serves requests, drawn arriving from the left
-     * @param running whether it runs now
-     * @param kept    what stays after a removal, such as the image and the volumes of a container
-     */
-    public record Scene(Verb verb, String name, Glyph.Kind sign, int units, int to, boolean traffic,
-                        boolean running, List<String> kept) {
+    /** An action and what is known of the thing it is done to. What was not read is left unsaid. */
+    public static final class Scene {
 
-        public Scene {
-            Objects.requireNonNull(verb, "verb");
-            name = name == null ? "" : name;
-            sign = sign == null ? Glyph.Kind.BOX : sign;
-            units = Math.max(1, units);
-            to = Math.max(0, to);
-            kept = kept == null ? List.of() : List.copyOf(kept);
+        private final Verb verb;
+        private final String name;
+        private final Glyph.Kind sign;
+        private int units = 1;
+        private int to = 1;
+        private IntFunction<String> counted = String::valueOf;
+        private List<String> names = List.of();
+        private int pace = 1;
+        private boolean running = true;
+        private boolean scheduled;
+        private String beside = "";
+        private String at = "";
+        private Boolean back;
+        private String host = "";
+        private String called = "";
+        private String says = "";
+        private List<String> goes = List.of();
+        private List<String> kept = List.of();
+
+        private Scene(Verb verb, String name, Glyph.Kind sign) {
+            this.verb = Objects.requireNonNull(verb, "verb");
+            this.name = name == null ? "" : name;
+            this.sign = sign == null ? Glyph.Kind.BOX : sign;
         }
 
         public static Scene of(Verb verb, String name, Glyph.Kind sign) {
-            return new Scene(verb, name, sign, 1, 1, false, true, List.of());
+            return new Scene(verb, name, sign);
         }
 
-        public Scene units(int count) {
-            return new Scene(verb, name, sign, count, to, traffic, running, kept);
+        /** @param words a number of them in words, such as "4 processes" */
+        public Scene units(int count, IntFunction<String> words) {
+            units = Math.max(1, count);
+            counted = Objects.requireNonNull(words, "words");
+            return this;
         }
 
+        /** What each of them is called, when they do not all go the same way. */
+        public Scene named(List<String> each) {
+            names = List.copyOf(each);
+            return this;
+        }
+
+        /** How many are done at once. */
+        public Scene pace(int atOnce) {
+            pace = Math.max(1, atOnce);
+            return this;
+        }
+
+        /** The others of its kind, in words, which nothing is done to; empty when it is alone. */
+        public Scene beside(String others) {
+            beside = others;
+            return this;
+        }
+
+        /** For {@link Verb#SCALE}, how many there will be. */
         public Scene to(int count) {
-            return new Scene(verb, name, sign, units, count, traffic, running, kept);
+            to = Math.max(0, count);
+            return this;
         }
 
-        public Scene serving(boolean serves) {
-            return new Scene(verb, name, sign, units, to, serves, running, kept);
-        }
-
+        /** Whether it runs now. */
         public Scene running(boolean runs) {
-            return new Scene(verb, name, sign, units, to, traffic, runs, kept);
+            running = runs;
+            return this;
+        }
+
+        /** For what runs at given hours: before the click it waits for the next one. */
+        public Scene scheduled() {
+            scheduled = true;
+            return this;
+        }
+
+        /** Where it answers, such as ":3000"; empty when it answers nobody, or when that was not read. */
+        public Scene at(String address) {
+            at = address == null ? "" : address;
+            return this;
+        }
+
+        /** The ports it answers on, two of them by name. */
+        public Scene ports(List<Integer> open) {
+            List<String> each = open.stream().distinct().sorted().map(port -> ":" + port).toList();
+            return at(switch (each.size()) {
+                case 0 -> "";
+                case 1 -> each.get(0);
+                case 2 -> t("{0} and {1}", each.get(0), each.get(1));
+                default -> t("{0} and {1} more", each.get(0), each.size() - 1);
+            });
+        }
+
+        /** Whether it runs after the server restarts, once this is done; null when nobody could tell. */
+        public Scene back(Boolean withTheServer) {
+            back = withTheServer;
+            return this;
+        }
+
+        /** What restarts, when it is not the server that is looked at. */
+        public Scene host(String words) {
+            host = words;
+            return this;
+        }
+
+        /** The words of the button, when they are not those of the action. */
+        public Scene called(String words) {
+            called = words == null ? "" : words;
+            return this;
+        }
+
+        /** What it comes down to, when the action has more to it than its verb. */
+        public Scene says(String words) {
+            says = words;
+            return this;
+        }
+
+        public Scene deleting(List<String> lost) {
+            goes = List.copyOf(lost);
+            return this;
         }
 
         public Scene keeping(List<String> stays) {
-            return new Scene(verb, name, sign, units, to, traffic, running, stays);
+            kept = List.copyOf(stays);
+            return this;
+        }
+
+        Verb verb() {
+            return verb;
+        }
+
+        String name() {
+            return name;
+        }
+
+        Glyph.Kind sign() {
+            return sign;
+        }
+
+        int units() {
+            return units;
+        }
+
+        int to() {
+            return to;
+        }
+
+        String counted(int count) {
+            return counted.apply(count);
+        }
+
+        List<String> names() {
+            return names;
+        }
+
+        String called(int index) {
+            return index < names.size() ? names.get(index) : Words.context("action", "copy") + " " + (index + 1);
+        }
+
+        int pace() {
+            return pace;
+        }
+
+        String beside() {
+            return beside;
+        }
+
+        boolean running() {
+            return running;
+        }
+
+        boolean isScheduled() {
+            return scheduled;
+        }
+
+        String at() {
+            return at;
+        }
+
+        Boolean back() {
+            return back;
+        }
+
+        String host() {
+            return host.isEmpty() ? t("the server restarts") : host;
+        }
+
+        /** What was said of it, or what its verb says. */
+        String said(String usual) {
+            return says.isEmpty() ? usual : says;
+        }
+
+        List<String> goes() {
+            return goes;
+        }
+
+        List<String> kept() {
+            return kept;
+        }
+
+        String called() {
+            return !called.isEmpty() ? called : switch (verb) {
+                case START -> t("start");
+                case STOP -> t("stop");
+                case RESTART, RESTART_EACH, ROLL -> t("restart");
+                case RELOAD -> t("reload");
+                case REMOVE -> t("delete");
+                case RECREATE -> t("replace");
+                case SHUT_DOWN -> t("shut down");
+                case FORCE_OFF -> t("force off");
+                case REBOOT -> t("reboot");
+                case BOOT_ON -> t("turn on at boot");
+                case BOOT_OFF -> t("turn off at boot");
+                case SCALE -> t("apply");
+                case RUN_ONCE -> t("run now");
+                case PAUSE -> t("pause");
+                case RESUME -> t("resume");
+                case LINK -> t("enable");
+            };
         }
     }
 
-    private enum Look { UP, MOVING, DOWN, GONE, ABSENT }
+    /** How wide it is over a button, without the names of several things. */
+    static final double WIDE = 420;
+    /** The most room their names take. */
+    static final double NAMES = 150;
+    static final double SIDE = 14;
+    private static final double LINE = 17;
+    private static final double TALL = 26;
+    private static final double GAP = 5;
+    private static final double ROW = 18;
+    private static final Font NAME = Font.font("Consolas", FontWeight.BOLD, 12.5);
+    private static final Color RULE = Color.web("#24242f");
 
-    private static final double PLAY = 3.4;
-    private static final double HOLD = 1.0;
-    private static final int SHOWN = 6;
-    private static final Color UP = KuboCard.GREEN;
-    private static final Color MOVING = KuboCard.AMBER;
-    private static final Color DOWN = KuboCard.RED;
-
+    private final boolean named;
     private Scene scene;
-    private double origin = -1;
+    private ActionStory story;
 
-    private ActionPreview(Scene scene, double height) {
-        super(height);
-        show(scene);
+    /** @param named with the name of the thing on top, for a picture that stands alone */
+    private ActionPreview(Scene scene, boolean named) {
+        super(100, false);
+        if (named) {
+            // It has the frame of what floats over a button.
+            getStyleClass().remove("kdiagram");
+        }
+        this.named = named;
+        this.scene = scene;
+        this.story = ActionStory.of(scene);
+        setPrefHeight(Region.USE_COMPUTED_SIZE);
+        setMinHeight(Region.USE_PREF_SIZE);
     }
 
-    /** The preview for the top of a card, playing on its own. */
+    /** The picture for the top of a card, whose question names the thing already. */
     public static ActionPreview picture(Scene scene) {
-        return new ActionPreview(scene, 112);
+        return new ActionPreview(scene, false);
     }
 
-    private void show(Scene next) {
-        scene = next;
-        origin = -1;
-        paint();
+    /** The picture as it is over a button. */
+    static ActionPreview alone(Scene scene) {
+        ActionPreview made = new ActionPreview(scene, true);
+        double wide = WIDE + made.names(NAMES);
+        made.setPrefWidth(wide);
+        made.setMinWidth(wide);
+        return made;
     }
 
-    /** Only for the previews: the action stopped this far through, 0 to 1. */
-    public void freezeAt(double share) {
-        origin = 0;
-        freeze(PLAY * share);
+    /** What the names on the left take, with the room after them; nothing when there is only one thing. */
+    double names(double most) {
+        double wide = story.lanes().stream().mapToDouble(lane -> width(lane.name(), SMALL)).max().orElse(0);
+        return wide == 0 ? 0 : Math.min(most, Math.ceil(wide)) + 14;
+    }
+
+    /** The end of a name too long for its place: that is where names of the same family differ. */
+    private static String tail(String name, double wide) {
+        String shown = name;
+        while (shown.length() > 1 && width(shown.length() < name.length() ? "…" + shown : shown, SMALL) > wide) {
+            shown = shown.substring(1);
+        }
+        return shown.length() < name.length() ? "…" + shown : name;
+    }
+
+    @Override
+    public Orientation getContentBias() {
+        return Orientation.HORIZONTAL;
+    }
+
+    @Override
+    protected double computePrefHeight(double width) {
+        double w = width > 0 ? width : getWidth() > 0 ? getWidth() : WIDE;
+        int rows = rows(story.goes(), w) + rows(story.stays(), w);
+        return 12 + (named ? 21 : 0) + 16 + (says(w).size() - 1) * LINE + 12 + 14 + 7 + story.lanes().size() * (TALL + GAP) - GAP
+                + (story.more() == 0 ? 0 : ROW) + (rows == 0 ? 0 : 12 + rows * ROW) + 12;
     }
 
     @Override
     protected void paint(GraphicsContext gc, double w, double h, double t) {
-        if (scene == null) {
-            return;
+        double y = 12 + 8;
+        if (named) {
+            sign(gc, scene.sign(), SIDE, y - 6.5, 13, MapSigns.DIM);
+            ClickMap.write(gc, ClickMap.cut(scene.name(), NAME, w - 2 * SIDE - 21), SIDE + 21, y, TEXT, NAME);
+            y += 21;
         }
-        if (origin < 0) {
-            origin = t;
+        List<String> says = says(w);
+        for (int i = 0; i < says.size(); i++) {
+            ClickMap.write(gc, says.get(i), SIDE, y + i * LINE, story.ink(), LABEL);
         }
-        double into = (t - origin) % (PLAY + HOLD);
-        double p = Math.min(1, into / PLAY);
-        Verb verb = scene.verb();
-        boolean boot = verb == Verb.BOOT_ON || verb == Verb.BOOT_OFF;
-        int slots = Math.min(SHOWN, verb == Verb.SCALE ? Math.max(scene.units(), scene.to()) : scene.units());
-        double keptWidth = scene.kept().isEmpty() ? 0 : 92;
-        double left = scene.traffic() || boot ? 118 : 18;
-        double right = w - 18 - keptWidth;
-        double mid = boot ? h / 2 - 4 : h / 2 - 12;
+        y += (says.size() - 1) * LINE + 8 + 12 + 7;
 
-        // The units, each in its state at this moment.
-        Look[] looks = looks(slots, p);
-        double gap = 8;
-        double unitWidth = slots == 1 ? Math.min(150, right - left) : Math.min(46, (right - left - gap * (slots - 1))
-                / slots);
-        double unitHeight = slots == 1 ? 34 : 26;
-        double first = left + (right - left - (unitWidth * slots + gap * (slots - 1))) / 2;
-        // Several units sit a little lower, under the rail that shares the requests out.
-        double unitTop = mid - unitHeight / 2 + (slots > 1 && scene.traffic() ? 7 : 0);
-        boolean answering = false;
-        boolean moving = false;
-        for (Look look : looks) {
-            answering |= look == Look.UP;
-            moving |= look == Look.MOVING;
+        double names = names(Math.min(NAMES, w * 0.3));
+        double left = SIDE + names;
+        double right = w - SIDE;
+        double[] places = places(left, right);
+        double top = y + 7 + 7;
+        double bottom = top + story.lanes().size() * (TALL + GAP) - GAP;
+        for (int i = 0; i < places.length; i++) {
+            mark(gc, story.marks().get(i), places[i], y, top, bottom);
         }
-
-        // Requests arriving, or the next boot.
-        if (boot) {
-            Color colour = verb == Verb.BOOT_ON ? UP : QUIET;
-            sign(gc, Glyph.Kind.RESTART, 18, mid - 8, 16, MUTED);
-            String bootWord = Words.context("action", "boot");
-            text(gc, bootWord, 40, mid, MUTED);
-            double start = 48 + bootWord.length() * 6.4;
-            boolean through = verb == Verb.BOOT_ON ? p > 0.35 : p < 0.35;
-            if (through) {
-                path(gc, start, mid, first, mid, colour == QUIET ? UP : colour, true, t, 0);
-            } else {
-                proposed(gc, start, mid, first, mid, QUIET);
-                stop(gc, first - 14, mid, DOWN);
+        for (Lane lane : story.lanes()) {
+            ClickMap.write(gc, tail(lane.name(), names - 14), SIDE, top + TALL / 2, MapSigns.DIM, SMALL);
+            for (Block block : blocks(lane, left, right, places)) {
+                piece(gc, block.piece(), block.from(), block.to(), top);
             }
-        } else if (scene.traffic()) {
-            double railY = slots == 1 ? mid : unitTop - 12;
-            sign(gc, Glyph.Kind.PULSE, 16, railY - 8, 16, MUTED);
-            text(gc, Words.context("action", "requests"), 36, railY, MUTED);
-            if (slots == 1) {
-                boolean up = looks[0] == Look.UP;
-                path(gc, 96, mid, first, mid, up ? UP : QUIET, up, t, 0);
-                if (!up) {
-                    stop(gc, first - 12, mid, DOWN);
-                }
-            } else {
-                // A rail over the units and a drop into each one that answers.
-                double last = first + (slots - 1) * (unitWidth + gap) + unitWidth / 2;
-                path(gc, 96, railY, last, railY, answering ? UP : QUIET, answering, t, 0);
-                for (int i = 0; i < slots; i++) {
-                    double x = first + i * (unitWidth + gap) + unitWidth / 2;
-                    boolean up = looks[i] == Look.UP;
-                    if (looks[i] != Look.ABSENT) {
-                        path(gc, x, railY, x, unitTop, up ? UP : QUIET, up, t, i / (double) slots);
-                    }
-                }
-                if (!answering) {
-                    stop(gc, 108, railY, DOWN);
-                }
+            top += TALL + GAP;
+        }
+        if (story.more() > 0) {
+            ClickMap.write(gc, t("{0} more, the same way", story.more()), left + 9, top - GAP + ROW / 2 + 1, MUTED, SMALL);
+            top += ROW;
+        }
+        y = top - GAP + 12 + ROW / 2;
+        y = things(gc, t("deleted"), story.goes(), MapSigns.ALERT, false, y, w);
+        things(gc, t("kept"), story.stays(), MapSigns.GREEN, true, y, w);
+    }
+
+    /** What it comes down to, on a second line when it is too long for one. */
+    private List<String> says(double w) {
+        return ClickMap.wrapped(story.says(), LABEL, w - 2 * SIDE, 2);
+    }
+
+    // Time
+
+    /** A piece where it is drawn. */
+    record Block(Piece piece, double from, double to) {
+    }
+
+    List<Block> blocks(Lane lane, double left, double right, double[] places) {
+        List<Block> blocks = new ArrayList<>();
+        double from = left;
+        for (Piece piece : lane.pieces()) {
+            double to = along(piece.to(), left, right, places);
+            if (piece.state() == State.MOVES) {
+                // Short, and never shorter than its word.
+                to = Math.max(to, from + width(piece.words(), SMALL) + 26);
             }
+            blocks.add(new Block(piece, from, to));
+            from = to;
         }
+        return blocks;
+    }
 
-        for (int i = 0; i < slots; i++) {
-            double x = first + i * (unitWidth + gap);
-            unit(gc, x, unitTop, unitWidth, unitHeight, looks[i], slots == 1 ? scene.name() : "",
-                    i == SHOWN - 1 && slots < Math.max(scene.units(), scene.to())
-                            ? "+" + (Math.max(scene.units(), scene.to()) - SHOWN + 1) : "", t);
-        }
+    ActionStory story() {
+        return story;
+    }
 
-        // A file going in, for a reload: the settings read again while it runs.
-        if (verb == Verb.RELOAD && p > 0.18 && p < 0.5) {
-            double k = (p - 0.18) / 0.32;
-            double x = first - 40 + k * 40;
-            sign(gc, Glyph.Kind.FILE, x, mid - unitHeight / 2 - 18 + k * 10, 12, KuboCard.CYAN);
-        }
+    /** Whether it says the same as another one. */
+    private boolean says(ActionPreview other) {
+        return scene.name().equals(other.scene.name()) && story.equals(other.story);
+    }
 
-        // What stays.
-        if (!scene.kept().isEmpty()) {
-            double x = w - 18 - keptWidth + 14;
-            double y = mid - (scene.kept().size() - 1) * 12;
-            for (String stays : scene.kept()) {
-                gc.setStroke(UP.deriveColor(0, 1, 1, p > 0.6 ? 0.9 : 0.4));
-                gc.setLineWidth(1);
-                gc.strokeRoundRect(x, y - 9, keptWidth - 14, 18, 6, 6);
-                text(gc, fit(stays, keptWidth - 34, 6.4), x + 8, y, p > 0.6 ? TEXT : MUTED);
-                if (p > 0.6) {
-                    sign(gc, Glyph.Kind.CHECK, x + keptWidth - 30, y - 5, 10, UP);
-                }
-                y += 24;
+    /** Where each moment stands: as far along as the story says, unless the words before it need more room. */
+    double[] places(double left, double right) {
+        List<Mark> marks = story.marks();
+        double[] at = new double[marks.size()];
+        for (int i = 0; i < at.length; i++) {
+            at[i] = left + marks.get(i).at() * (right - left);
+            if (i > 0) {
+                at[i] = Math.max(at[i], at[i - 1] + wide(marks.get(i - 1)) + 12);
             }
         }
+        double limit = right;
+        for (int i = at.length - 1; i > 0; i--) {
+            at[i] = Math.min(at[i], limit - wide(marks.get(i)));
+            limit = at[i] - 12;
+        }
+        for (int i = 0; i < at.length; i++) {
+            at[i] = Math.round(at[i]) + 0.5;
+        }
+        return at;
+    }
 
-        // The word for this moment, under the units.
-        String word = word(verb, looks, p);
-        double wordY = unitTop + unitHeight + 13;
-        gc.setTextAlign(javafx.scene.text.TextAlignment.CENTER);
-        gc.setFont(SMALL);
-        gc.setFill(answering && !moving ? UP : moving ? MOVING : looks[0] == Look.DOWN || looks[0] == Look.GONE
-                || looks[0] == Look.ABSENT ? DOWN : MUTED);
-        gc.fillText(word, (left + right) / 2, wordY);
-        gc.setTextAlign(javafx.scene.text.TextAlignment.LEFT);
+    static double wide(Mark mark) {
+        return width(mark.words(), SMALL) + (mark.sign() == Sign.TIME ? 0 : 13);
+    }
 
-        // The line along the bottom, filled as far as the action has played.
-        if (!boot) {
-            int steps = 120;
-            int reached = (int) Math.floor(p * steps);
-            double y = h - 9;
-            double from = 18;
-            double length = w - 36;
-            double step = length / steps;
-            gc.setStroke(Color.web("#1e1e28"));
-            gc.setLineWidth(2);
-            gc.strokeLine(from, y, from + length, y);
-            for (int i = 0; i < reached; i++) {
-                gc.setStroke(answer(looks(slots, (i + 0.5) / steps)).deriveColor(0, 1, 1, 0.75));
-                gc.strokeLine(from + i * step, y, from + (i + 1) * step, y);
+    /** Where this moment of the story is, between the moments that have a place. */
+    private double along(double moment, double left, double right, double[] places) {
+        double before = 0;
+        double from = left;
+        for (int i = 0; i <= places.length; i++) {
+            double after = i < places.length ? story.marks().get(i).at() : 1;
+            double to = i < places.length ? places[i] : right;
+            if (moment <= after) {
+                return after == before ? to : from + (to - from) * (moment - before) / (after - before);
             }
-            gc.setFill(answer(looks));
-            gc.fillOval(from + reached * step - 2.5, y - 2.5, 5, 5);
+            before = after;
+            from = to;
+        }
+        return right;
+    }
+
+    private static void mark(GraphicsContext gc, Mark mark, double x, double y, double top, double bottom) {
+        boolean click = mark.sign() == Sign.CLICK;
+        Color ink = click ? MapSigns.CYAN : mark.sign() == Sign.LATER ? MapSigns.DIM : MUTED;
+        if (click) {
+            pointer(gc, x, y - 5.5, ink);
+        } else if (mark.sign() == Sign.LATER) {
+            sign(gc, Glyph.Kind.RESTART, x, y - 4.5, 9, ink);
+        }
+        ClickMap.write(gc, mark.words(), x + (mark.sign() == Sign.TIME ? 0 : 13), y, ink, SMALL);
+        if (mark.sign() != Sign.TIME) {
+            gc.setStroke(ink.deriveColor(0, 1, 1, 0.55));
+            gc.setLineWidth(1);
+            gc.strokeLine(x, y + 8, x, bottom);
         }
     }
 
-    /** One unit: a box, its state in its stroke and its dot. */
-    private static void unit(GraphicsContext gc, double x, double y, double width, double height, Look look,
-                             String name, String more, double t) {
-        if (look == Look.ABSENT) {
-            gc.setStroke(QUIET.deriveColor(0, 1, 1, 0.35));
+    /** The pointer, where the click is. */
+    private static void pointer(GraphicsContext gc, double x, double y, Color ink) {
+        gc.setFill(ink);
+        gc.fillPolygon(new double[]{x, x, x + 2.5, x + 4.1, x + 5.6, x + 4, x + 7.2},
+                new double[]{y, y + 10, y + 7.7, y + 11, y + 10.3, y + 7.1, y + 6.9}, 7);
+    }
+
+    // States
+
+    /** How tall a state is. */
+    public static final double BLOCK = TALL;
+
+    /**
+     * A state for another drawing: it runs.
+     *
+     * @param before whether it already did before what is drawn, and {@code on} whether it goes on after it
+     */
+    public static void runs(GraphicsContext gc, double x, double y, double wide, String words, boolean before, boolean on) {
+        block(gc, x, y, wide, MapSigns.GREEN, before, on, false);
+        ClickMap.write(gc, words, x + (before ? 20 : 9), y + TALL / 2, TEXT, SMALL);
+    }
+
+    /** A state for another drawing: it does not run, {@code words} saying why or for how long. */
+    public static void down(GraphicsContext gc, double x, double y, double wide, String words, Color ink) {
+        double after = words.isEmpty() ? x : x + 4 + ClickMap.write(gc, words, x + 4, y + TALL / 2, ink, SMALL) + 7;
+        if (x + wide - after > 6) {
+            gc.setStroke(ink.deriveColor(0, 1, 1, 0.6));
             gc.setLineWidth(1);
-            gc.setLineDashes(2, 4);
-            gc.strokeRoundRect(x + 0.5, y + 0.5, width - 1, height - 1, 7, 7);
+            gc.setLineDashes(2, 5);
+            gc.strokeLine(after, Math.round(y + TALL / 2) + 0.5, x + wide, Math.round(y + TALL / 2) + 0.5);
             gc.setLineDashes();
-            return;
         }
-        double blink = 0.55 + 0.45 * Math.sin(t * 9);
-        Color colour = switch (look) {
-            case UP -> UP;
-            case MOVING -> MOVING;
-            case DOWN -> QUIET;
-            default -> DOWN;
-        };
-        gc.setFill(WELL);
-        gc.fillRoundRect(x, y, width, height, 7, 7);
-        gc.setStroke(look == Look.GONE ? colour.deriveColor(0, 1, 1, blink * 0.6) : colour);
+    }
+
+    private static void piece(GraphicsContext gc, Piece piece, double from, double to, double y) {
+        boolean first = piece.from() <= 0;
+        boolean last = piece.to() >= 1;
+        double x = from + (first ? 0 : 3);
+        double wide = to - (last ? 0 : 3) - x;
+        double middle = y + TALL / 2;
+        String words = piece.words();
+        switch (piece.state()) {
+            case RUNS -> {
+                block(gc, x, y, wide, MapSigns.GREEN, first, last, false);
+                ClickMap.write(gc, words, x + 9, middle, TEXT, SMALL);
+            }
+            case MOVES -> {
+                block(gc, x, y, wide, MapSigns.AMBER, first, last, true);
+                ClickMap.write(gc, words, x + 9, middle, MapSigns.AMBER, SMALL);
+            }
+            case STOPPED, CUT, GONE -> {
+                Color ink = piece.state() == State.STOPPED ? MUTED : MapSigns.ALERT;
+                double said = x + 9;
+                if (piece.state() == State.GONE) {
+                    stop(gc, x + 13, middle, ink);
+                    said += 15;
+                }
+                double after = words.isEmpty() ? x + 9 : said + ClickMap.write(gc, words, said, middle, ink, SMALL) + 7;
+                if (x + wide - after > 6) {
+                    gc.setStroke(ink.deriveColor(0, 1, 1, 0.6));
+                    gc.setLineWidth(1);
+                    gc.setLineDashes(2, 5);
+                    gc.strokeLine(after, Math.round(middle) + 0.5, x + wide - (last ? 0 : 4), Math.round(middle) + 0.5);
+                    gc.setLineDashes();
+                }
+            }
+        }
+    }
+
+    /** It is there. What was before the click, or goes on after, has no end on that side. */
+    private static void block(GraphicsContext gc, double x, double y, double wide, Color ink, boolean before, boolean on,
+                              boolean dashed) {
+        double fade = Math.min(0.4, 26 / Math.max(1, wide));
+        gc.setFill(faded(x, wide, ink, dashed ? 0.05 : 0.13, before ? fade : 0, on ? fade : 0));
+        gc.fillRoundRect(x, y, wide, TALL, 6, 6);
+        gc.setStroke(faded(x, wide, ink, 0.8, before ? fade : 0, on ? fade : 0));
         gc.setLineWidth(1);
-        if (look == Look.DOWN || look == Look.GONE) {
+        if (dashed) {
             gc.setLineDashes(3, 3);
         }
-        gc.strokeRoundRect(x + 0.5, y + 0.5, width - 1, height - 1, 7, 7);
+        gc.strokeRoundRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(wide) - 1, TALL - 1, 6, 6);
         gc.setLineDashes();
-        gc.setFill(look == Look.MOVING ? colour.deriveColor(0, 1, 1, blink) : look == Look.UP ? colour : QUIET);
-        gc.fillOval(x + 7, y + height / 2 - 2.5, 5, 5);
-        String words = !more.isEmpty() ? more : name;
-        if (!words.isEmpty()) {
-            text(gc, fit(words, width - 24, 6.4), x + 17, y + height / 2, look == Look.UP ? TEXT : MUTED);
-        }
     }
 
-    private Look[] looks(int slots, double p) {
-        Look[] looks = new Look[slots];
-        for (int i = 0; i < slots; i++) {
-            looks[i] = look(scene.verb(), i, slots, p);
-        }
-        return looks;
+    private static LinearGradient faded(double x, double wide, Color ink, double opacity, double in, double out) {
+        Color full = ink.deriveColor(0, 1, 1, opacity);
+        Color none = ink.deriveColor(0, 1, 1, 0);
+        return new LinearGradient(x, 0, x + wide, 0, false, CycleMethod.NO_CYCLE, new Stop(0, in > 0 ? none : full),
+                new Stop(in, full), new Stop(1 - out, full), new Stop(1, out > 0 ? none : full));
     }
 
-    /** Green while anything answers, amber while something is on its way, red while nothing does. */
-    private static Color answer(Look[] looks) {
-        boolean moving = false;
-        for (Look look : looks) {
-            if (look == Look.UP) {
-                return UP;
+    // What goes and what stays
+
+    /** How many lines they take, in a picture this wide. */
+    private static int rows(List<String> things, double w) {
+        if (things.isEmpty()) {
+            return 0;
+        }
+        int rows = 1;
+        double x = start();
+        for (String thing : things) {
+            double wide = width(thing, SMALL) + 15;
+            if (x > start() && x + wide > w - SIDE) {
+                rows++;
+                x = start();
             }
-            moving |= look == Look.MOVING;
+            x += wide + 14;
         }
-        return moving ? MOVING : DOWN;
+        return rows;
     }
 
-    /** Where unit {@code i} of {@code n} stands at moment {@code p} of the action. */
-    private Look look(Verb verb, int i, int n, double p) {
-        Look before = scene.running() ? Look.UP : Look.DOWN;
-        double start = 0.12 + i * (0.76 / n);
-        double share = 0.76 / n;
-        double q = (p - start) / share;
-        return switch (verb) {
-            case START -> p < 0.25 ? Look.DOWN : p < 0.5 ? Look.MOVING : Look.UP;
-            case STOP -> p < 0.3 ? Look.UP : p < 0.5 ? Look.MOVING : Look.DOWN;
-            case RESTART -> p < 0.22 ? Look.UP : p < 0.34 ? Look.MOVING : p < 0.56 ? Look.DOWN : p < 0.68
-                    ? Look.MOVING : Look.UP;
-            case RESTART_EACH -> q < 0 || q >= 1 ? Look.UP : q < 0.25 ? Look.MOVING : q < 0.65 ? Look.DOWN
-                    : Look.MOVING;
-            case ROLL -> q < 0 || q >= 1 ? Look.UP : Look.MOVING;
-            case RELOAD -> p > 0.46 && p < 0.6 ? Look.MOVING : Look.UP;
-            case REMOVE -> p < 0.25 ? before : p < 0.6 ? Look.GONE : Look.ABSENT;
-            case RECREATE -> p < 0.22 ? Look.UP : p < 0.45 ? Look.GONE : p < 0.56 ? Look.ABSENT : p < 0.7
-                    ? Look.MOVING : Look.UP;
-            case SHUT_DOWN -> p < 0.2 ? Look.UP : p < 0.7 ? Look.MOVING : Look.DOWN;
-            case FORCE_OFF -> p < 0.3 ? Look.UP : Look.DOWN;
-            case REBOOT -> p < 0.18 ? Look.UP : p < 0.3 ? Look.MOVING : p < 0.62 ? Look.DOWN : p < 0.74
-                    ? Look.MOVING : Look.UP;
-            case BOOT_ON, BOOT_OFF -> before;
-            case SCALE -> {
-                int now = Math.min(SHOWN, scene.units());
-                int then = Math.min(SHOWN, scene.to());
-                double at = 0.2 + 0.6 * (then > now ? (i - now) / (double) Math.max(1, then - now)
-                        : (now - 1 - i) / (double) Math.max(1, now - then));
-                if (i < Math.min(now, then)) {
-                    yield Look.UP;
-                }
-                if (then > now) {
-                    yield p < at ? Look.ABSENT : p < at + 0.12 ? Look.MOVING : Look.UP;
-                }
-                yield p < at ? Look.UP : p < at + 0.12 ? Look.GONE : Look.ABSENT;
+    private static double start() {
+        return SIDE + Math.max(width(t("deleted"), SMALL), width(t("kept"), SMALL)) + 14;
+    }
+
+    private static double things(GraphicsContext gc, String title, List<String> things, Color ink, boolean stays, double y,
+                                 double w) {
+        if (things.isEmpty()) {
+            return y;
+        }
+        ClickMap.write(gc, title, SIDE, y, MUTED, SMALL);
+        double x = start();
+        for (String thing : things) {
+            double wide = width(thing, SMALL) + 15;
+            if (x > start() && x + wide > w - SIDE) {
+                y += ROW;
+                x = start();
             }
-        };
-    }
-
-    /** The state word under the units: what is happening at this moment, nothing more. */
-    private String word(Verb verb, Look[] looks, double p) {
-        Look first = looks[0];
-        long up = java.util.Arrays.stream(looks).filter(look -> look == Look.UP).count();
-        String running = Words.context("action", "running");
-        return switch (verb) {
-            case START -> first == Look.DOWN ? Words.context("action", "stopped") : first == Look.MOVING
-                    ? Words.context("action", "starting") : running;
-            case STOP -> first == Look.UP ? running : first == Look.MOVING ? Words.context("action", "stopping")
-                    : Words.context("action", "stopped");
-            case RESTART -> first == Look.UP ? running : first == Look.DOWN
-                    ? Words.context("action", "nothing answers") : p < 0.5 ? Words.context("action", "stopping")
-                    : Words.context("action", "starting");
-            case REBOOT -> first == Look.UP ? running : first == Look.DOWN ? Words.context("action", "rebooting")
-                    : p < 0.5 ? Words.context("action", "shutting down") : Words.context("action", "starting");
-            case RESTART_EACH -> p < 0.12 || p > 0.88 ? running : Words.context("action", "one after the other");
-            case ROLL -> p < 0.12 || p > 0.88 ? running : Words.context("action", "replaced one by one");
-            case RELOAD -> first == Look.MOVING || (p > 0.18 && p < 0.46) ? Words.context("action", "reloading")
-                    : running;
-            case REMOVE -> p < 0.25 ? (scene.running() ? running : Words.context("action", "stopped")) : p < 0.6
-                    ? Words.context("action", "deleting") : Words.context("action", "gone");
-            case RECREATE -> first == Look.UP ? (p < 0.5 ? running : Words.context("action", "a new one"))
-                    : first == Look.MOVING ? Words.context("action", "starting") : Words.context("action", "deleted");
-            case SHUT_DOWN -> first == Look.UP ? running : first == Look.MOVING
-                    ? Words.context("action", "shutting down") : Words.context("action", "off");
-            case FORCE_OFF -> first == Look.UP ? running : Words.context("action", "cut");
-            case BOOT_ON -> p < 0.35 ? Words.context("action", "not at boot") : Words.context("action", "at boot");
-            case BOOT_OFF -> p < 0.35 ? Words.context("action", "at boot") : Words.context("action", "not at boot");
-            case SCALE -> up + " / " + Math.max(scene.units(), scene.to());
-        };
+            gc.setStroke(ink);
+            gc.setLineWidth(1.2);
+            if (stays) {
+                gc.strokePolyline(new double[]{x, x + 3, x + 8}, new double[]{y, y + 3.5, y - 3.5}, 3);
+            } else {
+                gc.strokeLine(x + 0.5, y - 3.5, x + 7.5, y + 3.5);
+                gc.strokeLine(x + 0.5, y + 3.5, x + 7.5, y - 3.5);
+            }
+            ClickMap.write(gc, thing, x + 15, y, TEXT, SMALL);
+            x += wide + 14;
+        }
+        return y + ROW;
     }
 
     // Over a button
 
     private static Popup popup;
-    private static ActionPreview shown;
     private static Node owner;
     private static final PauseTransition WAIT = new PauseTransition(Duration.millis(320));
+    /** A panel that is drawn again puts another button under the pointer within this time. */
+    private static final PauseTransition AWAY = new PauseTransition(Duration.millis(250));
 
     /**
-     * Plays the scene over {@code trigger} while the pointer rests on it. The scene is asked for at that moment,
-     * so it is drawn from what is on screen then. A disabled button gets no preview: it does nothing.
+     * Shows what {@code trigger} does while the pointer rests on it. The scene is asked for at that moment, so it is
+     * drawn from what is on screen then. A disabled button shows nothing: it does nothing.
      */
     public static void on(Node trigger, Supplier<Scene> scene) {
         Objects.requireNonNull(trigger, "trigger");
         Objects.requireNonNull(scene, "scene");
         trigger.addEventHandler(MouseEvent.MOUSE_ENTERED, event -> {
             owner = trigger;
-            WAIT.setOnFinished(done -> {
-                if (owner == trigger && trigger.isHover() && !trigger.isDisabled()) {
-                    Scene asked = scene.get();
-                    if (asked != null) {
-                        open(trigger, asked);
-                    }
-                }
-            });
+            AWAY.stop();
+            if (popup != null && popup.isShowing()) {
+                // The same button, made again under the pointer: what is said of it stays there.
+                show(trigger, scene);
+                return;
+            }
+            WAIT.setOnFinished(done -> show(trigger, scene));
             WAIT.playFromStart();
         });
-        trigger.addEventHandler(MouseEvent.MOUSE_EXITED, event -> close(trigger));
-        trigger.addEventHandler(MouseEvent.MOUSE_PRESSED, event -> close(trigger));
-        trigger.sceneProperty().addListener((observable, before, now) -> {
-            if (now == null) {
+        trigger.addEventHandler(MouseEvent.MOUSE_EXITED, event -> {
+            if (trigger.getScene() == null) {
+                leave(trigger);
+            } else {
                 close(trigger);
             }
         });
+        trigger.addEventHandler(MouseEvent.MOUSE_PRESSED, event -> close(trigger));
+        trigger.sceneProperty().addListener((observable, before, now) -> {
+            if (now == null) {
+                leave(trigger);
+            }
+        });
+    }
+
+    private static void show(Node trigger, Supplier<Scene> scene) {
+        if (owner != trigger || !trigger.isHover()) {
+            return;
+        }
+        Scene asked = trigger.isDisabled() ? null : scene.get();
+        if (asked == null) {
+            close(trigger);
+            return;
+        }
+        if (asked.called.isEmpty() && trigger instanceof Labeled button) {
+            asked.called(button.getText());
+        }
+        open(trigger, asked);
+    }
+
+    /** Its button was taken off the screen: it goes too, unless another one comes in its place. */
+    private static void leave(Node trigger) {
+        if (owner != trigger) {
+            return;
+        }
+        WAIT.stop();
+        AWAY.setOnFinished(done -> close(trigger));
+        AWAY.playFromStart();
+    }
+
+    /** The picture and its frame, as they are over a button. */
+    static Region framed(Scene scene) {
+        StackPane frame = new StackPane(alone(scene));
+        frame.setPadding(new Insets(1));
+        frame.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        frame.setStyle("-fx-background-color: #0b0b11; -fx-background-radius: 8; -fx-border-color: #2a2a36;"
+                + " -fx-border-radius: 8;");
+        return frame;
     }
 
     private static void open(Node trigger, Scene scene) {
         if (trigger.getScene() == null || trigger.getScene().getWindow() == null) {
             return;
         }
-        if (popup == null) {
-            popup = new Popup();
-            popup.setAutoHide(true);
-            shown = new ActionPreview(scene, 112);
-            shown.setPrefWidth(340);
-            shown.setMinWidth(340);
-            StackPane frame = new StackPane(shown);
-            frame.setPadding(new Insets(4));
-            frame.setStyle("-fx-background-color: #0b0b11; -fx-background-radius: 10; -fx-border-color: #2a2a36;"
-                    + " -fx-border-radius: 10;");
-            popup.getContent().add(frame);
-        }
-        shown.show(scene);
         Bounds bounds = trigger.localToScreen(trigger.getBoundsInLocal());
         if (bounds == null) {
             return;
         }
-        double width = 350;
-        double height = 122;
+        if (popup == null) {
+            popup = new Popup();
+            popup.setAutoHide(true);
+            // The press that puts it away is the one on the button: it has to reach it.
+            popup.setConsumeAutoHidingEvents(false);
+        }
+        Region frame = framed(scene);
+        ActionPreview picture = (ActionPreview) frame.getChildrenUnmodifiable().get(0);
+        if (popup.isShowing() && popup.getContent().get(0) instanceof Region before
+                && before.getChildrenUnmodifiable().get(0) instanceof ActionPreview shown && shown.says(picture)) {
+            return;
+        }
+        popup.getContent().setAll(frame);
+        double width = picture.getPrefWidth() + 4;
+        double height = picture.prefHeight(picture.getPrefWidth()) + 4;
         double x = bounds.getMinX() + bounds.getWidth() / 2 - width / 2;
         double y = bounds.getMinY() - height - 8;
         javafx.geometry.Rectangle2D screen = javafx.stage.Screen.getScreensForRectangle(bounds.getMinX(),
@@ -466,6 +752,7 @@ public final class ActionPreview extends Flow {
             return;
         }
         WAIT.stop();
+        AWAY.stop();
         owner = null;
         if (popup != null) {
             popup.hide();

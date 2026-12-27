@@ -4,17 +4,14 @@ import com.kubo.i18n.Words;
 import com.kubo.library.Book;
 import com.kubo.library.Greeting;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 
-import static com.kubo.i18n.Words.t;
 
 /**
- * The cards about Kubo and its studio, over a screen of the window: the library, the news, help and support, the
- * studio, and the thank-you message. One at a time; opening one closes the one before.
+ * The windows about Kubo and its studio, over a screen: the library and the news, the studio with every way to it, and the thank-you message.
+ * One at a time; opening one closes the one before.
  */
 public final class GemmieSheets {
 
@@ -22,6 +19,8 @@ public final class GemmieSheets {
     private StackPane scrim;
     private Region card;
     private ThanksSheet thanks;
+    private String offered;
+    private Runnable onOffered = () -> { };
 
     /** @param host the screen the cards are laid over */
     public GemmieSheets(StackPane host) {
@@ -42,8 +41,7 @@ public final class GemmieSheets {
     }
 
     public void library() {
-        Book book = Book.load("library", language());
-        BookSheet sheet = new BookSheet(t("library"), t("how Kubo works"), book, language(), null, this::close);
+        BookSheet sheet = new BookSheet(false, Book.load("library", language()), language(), version(), () -> news(null), this::close);
         place(sheet, true);
         sheet.show(0);
     }
@@ -51,20 +49,26 @@ public final class GemmieSheets {
     /** What changed, opened on that version's chapter, or the newest. */
     public void news(String version) {
         Book book = Book.load("news", language());
-        String running = version();
-        BookSheet sheet = new BookSheet(t("what's new"), t("how Kubo changes"), book, language(), running,
-                this::close);
+        BookSheet sheet = new BookSheet(true, book, language(), version(), this::library, this::close);
+        sheet.offer(offered, onOffered);
         place(sheet, true);
         sheet.show(version == null ? (book.chapters().isEmpty() ? "" : book.chapters().get(0).id()) : version);
     }
 
-    public void support() {
-        place(SupportSheet.card(this::library, () -> news(null), () -> thanks(false), this::studio, this::close),
-                false);
+    /** A version that can be had, and the way to it; null when there is none. */
+    public void offer(String version, Runnable act) {
+        offered = version;
+        onOffered = () -> {
+            close();
+            act.run();
+        };
+        if (card instanceof BookSheet sheet) {
+            sheet.offer(offered, onOffered);
+        }
     }
 
-    public void studio() {
-        place(StudioSheet.card(this::support, this::close), false);
+    public void support() {
+        place(new GemmieSheet(version(), this::library, () -> news(null), () -> thanks(false), this::close), false);
     }
 
     /** @param hold whether the message holds the screen a few seconds first */
@@ -181,6 +185,16 @@ public final class GemmieSheets {
             host.applyCss();
             host.layout();
             sheet.scrollForPreview(scrolled);
+        }
+    }
+
+    /** The library with these words looked for. */
+    public void findForPreview(String words) {
+        library();
+        if (card instanceof BookSheet sheet) {
+            host.applyCss();
+            host.layout();
+            sheet.findForPreview(words);
         }
     }
 }

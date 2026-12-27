@@ -1,5 +1,7 @@
 package com.kubo.users;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.files.ShellQuote;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
@@ -8,7 +10,6 @@ import com.kubo.model.users.Login;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,15 +44,17 @@ public final class UserCommands {
     /** Where Kubo writes the SSH server settings it changes: read first, so its values win. */
     public static final String KUBO_SSHD = "/etc/ssh/sshd_config.d/00-kubo.conf";
 
+    /** How many lines of sshd's log are read, the latest ones. */
+    static final int MOST_SIGN_INS = 6000;
     /** The lines of sshd's log that say who got in and who was refused. */
     private static final String SSH_EVENTS = "Accepted |Failed |Invalid user |(closed by|Disconnected from) "
             + "(authenticating|invalid) user ";
 
-    /** A line of sshd's log: when, in one of three forms, the process, and what it said. */
+    /** A line of the log: when, in one of three forms, the program and its process, and what it said. */
     private static final Pattern LOG_LINE = Pattern.compile("^(?:(\\d{9,11})(?:\\.\\d+)?"
             + "|(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d)(?:\\.\\d+)?(Z|[+-]\\d\\d:?\\d\\d)?"
             + "|([A-Z][a-z]{2}) +(\\d{1,2}) (\\d\\d:\\d\\d:\\d\\d))"
-            + " \\S+ sshd(?:-session)?\\[(\\d+)\\]: (.*)$");
+            + " \\S+ (sshd(?:-session)?|sudo|su)(?:\\[(\\d+)\\])?: +(.*)$");
     private static final Pattern ACCEPTED = Pattern.compile(
             "^Accepted (\\S+) for (\\S+) from (\\S+) port \\d+(?: ssh2)?(?:: \\S+ (SHA256:\\S+))?");
     private static final Pattern FAILED = Pattern.compile(
@@ -64,56 +67,43 @@ public final class UserCommands {
     }
 
     /**
-     * One round trip: the clock, who is asking, the accounts, the groups that give sudo and docker, whether
-     * each password is set, the authorized keys, the SSH server's settings, and the sign ins. Run as root when
-     * root is on, which is what makes other accounts' keys, the shadow entries and the failed attempts
-     * readable.
+     * Every account's keys, services included: a key opens tunnels even where the shell is nologin. Without root
+     * most of them are in a folder nobody else enters, where a file that is there looks like one that is not: the
+     * last folder that can be seen on the way to it tells whether anything can be said.
      */
-    public static final String READ = String.join(" ",
+    static final String KEYS = String.join(" ",
+            "echo '@@keys'; getent passwd | while IFS=: read -r u x uid gid g home shell; do",
+            "f=\"$home/.ssh/authorized_keys\"; d=\"$home/.ssh\";",
+            "while [ -n \"$d\" ] && [ ! -d \"$d\" ]; do case \"$d\" in */*) d=\"${d%/*}\";; *) d=;; esac; done;",
+            "if [ -r \"$f\" ]; then echo \"@@@ $u\"; cat \"$f\"; echo;",
+            "elif [ -e \"$f\" ] || [ ! -x \"${d:-/}\" ]; then echo \"@@! $u\"; fi;",
+            "done;");
+
+    /**
+     * How the accounts stand and who is there: the clock, who is asking, the accounts, the groups that give sudo and
+     * docker, whether each password is set, the authorized keys, the SSH server's settings, the open sessions. Run as
+     * root when root is on, which is what makes other accounts' keys and the shadow entries readable.
+     */
+    public static final String STANDS = String.join(" ",
             "echo '@@now'; date +%s; date +%z;",
             "echo '@@login'; echo \"${SUDO_USER:-$(id -un)}\";",
             "echo '@@passwd'; getent passwd;",
             "echo '@@allgroups'; getent group;",
             "echo '@@shells'; grep -v '^#' /etc/shells 2>/dev/null;",
             "echo '@@group'; getent group sudo wheel admin docker 2>/dev/null;",
-            // Of each shadow entry: the first character of the hash, never the hash, and the day the account
-            // expires, in days since 1970.
-            "echo '@@shadow'; getent shadow 2>/dev/null | awk -F: '{ print $1 \":\" substr($2, 1, 1) \":\" $8 }';",
+            // Of each shadow entry: the first character of the hash, never the hash, the day the account expires and
+            // the one its password was last changed, in days since 1970.
+            "echo '@@shadow'; getent shadow 2>/dev/null | awk -F: '{ print $1 \":\" substr($2, 1, 1) \":\" $8 \":\" $3 }';",
             // Where people's accounts start and end: below is the system's.
             "echo '@@uids'; awk '$1 == \"UID_MIN\" || $1 == \"UID_MAX\" { print $1, $2 }' /etc/login.defs"
                     + " 2>/dev/null;",
-            // Every account's keys, services included: a key opens tunnels even where the shell is nologin.
-            "echo '@@keys'; getent passwd | while IFS=: read -r u x uid gid g home shell; do",
-            "f=\"$home/.ssh/authorized_keys\";",
-            "if [ -r \"$f\" ]; then echo \"@@@ $u\"; cat \"$f\"; echo; elif [ -e \"$f\" ]; then echo \"@@! $u\"; fi;",
-            "done;",
+            KEYS,
             "echo '@@sshd'; sshd -T 2>/dev/null | grep -iE '^(port|permitrootlogin|passwordauthentication|"
                     + "pubkeyauthentication|kbdinteractiveauthentication|challengeresponseauthentication|"
                     + "permitemptypasswords|allowtcpforwarding) ';",
             "echo '@@include'; grep -iE '^[[:space:]]*Include[[:space:]].*sshd_config\\.d' /etc/ssh/sshd_config "
                     + "2>/dev/null;",
             "echo '@@kubo'; cat " + KUBO_SSHD + " 2>/dev/null;",
-            // Who may read the system journal: root, and the adm and systemd-journal groups.
-            "echo '@@journal'; if [ \"$(id -u)\" = 0 ] || id -nG 2>/dev/null | grep -qwE 'adm|systemd-journal';"
-                    + " then echo open; fi;",
-            // Every sign in and every refused attempt of two weeks, as sshd logged them: the journal, or the
-            // syslog file when sshd writes there instead. Kubo's own sessions are in it, last is not: sshd
-            // writes wtmp only for sessions with a terminal.
-            "echo '@@sshlog'; j=$(journalctl -q --no-pager -o short-unix --since '14 days ago' -t sshd"
-                    + " -t sshd-session 2>/dev/null | grep -E '" + SSH_EVENTS + "' | tail -n 6000);",
-            "if [ -n \"$j\" ]; then printf '%s\\n' \"$j\"; else for f in /var/log/auth.log /var/log/secure; do"
-                    + " [ -r \"$f\" ] && grep -hE 'sshd(-session)?\\[' \"$f\" | grep -E '" + SSH_EVENTS
-                    + "' | tail -n 6000; done; fi;",
-            // What sudo lets each account do, and whether it asks first: root reads it with sudo -l, which also
-            // sees the rules written straight into sudoers, not only the sudo group.
-            "echo '@@sudo'; if [ \"$(id -u)\" = 0 ] && command -v sudo >/dev/null 2>&1; then getent passwd |"
-                    + " while IFS=: read -r u x uid rest; do if [ \"$uid\" != 0 ];"
-                    + " then echo \"@@@ $u\"; LC_ALL=C sudo -n -l -U \"$u\" </dev/null 2>&1 |"
-                    + " sed -n '/may run the following/,$p;/not allowed/p'; fi; done; fi;",
-            // Where each rule is written, so one without a password can be traced to its file, and Kubo's own
-            // files read back: every line that is not a comment, with its file.
-            "echo '@@sudoers'; if [ \"$(id -u)\" = 0 ]; then for f in /etc/sudoers /etc/sudoers.d/*; do"
-                    + " [ -f \"$f\" ] && grep -HE '^[[:space:]]*[^#[:space:]]' \"$f\" 2>/dev/null; done; fi;",
             // What runs as each account, from /proc: kernel threads have no memory and are left out. The groups
             // a process holds are the ones it started with.
             "echo '@@procs'; cat /proc/[0-9]*/status 2>/dev/null | awk '"
@@ -125,10 +115,47 @@ public final class UserCommands {
             "echo '@@hidepid'; if [ \"$(id -u)\" != 0 ] && grep -qE '^proc /proc proc .*hidepid=([1-9]|invisible|"
                     + "noaccess|ptraceable)' /proc/mounts 2>/dev/null; then echo hidden; fi;",
             "echo '@@tools'; echo \"systemctl $(command -v systemctl)\"; echo \"nologin $(command -v nologin"
-                    + " || ls /usr/sbin/nologin /sbin/nologin 2>/dev/null | head -n 1)\";",
+                    + " || ls /usr/sbin/nologin /sbin/nologin 2>/dev/null | head -n 1)\";" + "\n" + Presence.SCRIPT);
+
+    /**
+     * What is long to read and changes little: who came and who was refused for two weeks, what was asked of root, and what
+     * sudo lets each account do. Of the failed attempts only root is told.
+     */
+    public static final String LONG = String.join(" ",
+            // Who may read the system journal: root, and the adm and systemd-journal groups.
+            "echo '@@journal'; if [ \"$(id -u)\" = 0 ] || id -nG 2>/dev/null | grep -qwE 'adm|systemd-journal';"
+                    + " then echo open; fi;",
+            // Every sign in and every refused attempt of two weeks, as sshd logged them, and what was asked of sudo and
+            // su: the journal, or the file of syslog when they write there instead. Kubo's own sessions are in it, in
+            // last they are not: sshd writes wtmp only for sessions with a terminal. The newest first, and each stops once
+            // it has enough: on a server attacked all day long, what was asked of root is a few lines among many
+            // thousands, and the journal finds them by their name.
+            "echo '@@sshlog'; sorts='(w == 2 || s >= " + MOST_SIGN_INS + ") && (w == 1 || " + RootLog.FULL + ") { exit }"
+                    + " / sshd(-session)?\\[[0-9]+\\]: / { if (s < " + MOST_SIGN_INS + " && /" + SSH_EVENTS + "/) { s++; print }; next } "
+                    + RootLog.FILTER + "'; " + com.kubo.command.JournalFiles.newest(14, 6)
+                    + "; of() { w=$1; shift; timeout 10 journalctl $j -q --no-pager -r -o short-unix --since '14 days ago' \"$@\""
+                    + " 2>/dev/null | LC_ALL=C awk -v w=\"$w\" \"$sorts\" | tac; };"
+                    + " l=$(of 1 -t sshd -t sshd-session; of 2 -t sudo -t su);",
+            "if [ -n \"$l\" ]; then printf '%s\\n' \"$l\"; else for f in /var/log/auth.log /var/log/secure; do"
+                    + " [ -r \"$f\" ] && tail -c 20000000 \"$f\" | tac | LC_ALL=C awk \"$sorts\" | tac; done; fi;",
+            "echo '@@rootlog'; if [ -r /var/log/auth.log ] || [ -r /var/log/secure ] || [ \"$(id -u)\" = 0 ] || id -nG 2>/dev/null"
+                    + " | grep -qwE 'adm|systemd-journal'; then echo open; fi;",
+            // What sudo lets each account do, and whether it asks first: root reads it with sudo -l, which also
+            // sees the rules written straight into sudoers, not only the sudo group.
+            "echo '@@sudo'; if [ \"$(id -u)\" = 0 ] && command -v sudo >/dev/null 2>&1; then getent passwd |"
+                    + " while IFS=: read -r u x uid rest; do if [ \"$uid\" != 0 ];"
+                    + " then echo \"@@@ $u\"; LC_ALL=C sudo -n -l -U \"$u\" </dev/null 2>&1 |"
+                    + " sed -n '/may run the following/,$p;/not allowed/p'; fi; done; fi;",
+            // Where each rule is written, so one without a password can be traced to its file, and Kubo's own
+            // files read back: every line that is not a comment, with its file.
+            "echo '@@sudoers'; if [ \"$(id -u)\" = 0 ]; then for f in /etc/sudoers /etc/sudoers.d/*; do"
+                    + " [ -f \"$f\" ] && grep -HE '^[[:space:]]*[^#[:space:]]' \"$f\" 2>/dev/null; done; fi;",
             "echo '@@last'; LC_ALL=C last -F -w -n 300 2>/dev/null;",
             "echo '@@lastb'; LC_ALL=C lastb -F -w -n 400 2>/dev/null || echo '@@closed';",
             "echo '@@end'");
+
+    /** Both, in one round trip. */
+    public static final String READ = STANDS + "\n" + LONG;
 
     // Reading
 
@@ -673,21 +700,18 @@ public final class UserCommands {
         Set<String> accepted = new HashSet<>();
         boolean any = false;
         for (String line : text.split("\\R")) {
-            Matcher matcher = LOG_LINE.matcher(line.strip());
-            if (!matcher.matches()) {
+            LogLine read = logLine(line, now, offset);
+            if (read == null || !read.program().startsWith("sshd")) {
                 continue;
             }
             any = true;
-            Instant at = logTime(matcher, now, offset);
-            if (at == null) {
-                continue;
-            }
-            String pid = matcher.group(7);
-            String message = matcher.group(8);
+            Instant at = read.at();
+            int pid = read.pid();
+            String message = read.message();
             Matcher found = ACCEPTED.matcher(message);
             if (found.find()) {
                 logins.add(new Login(found.group(2), found.group(3), at, true, found.group(1),
-                        found.group(4) == null ? "" : found.group(4)));
+                        found.group(4) == null ? "" : found.group(4), pid));
                 accepted.add(pid + "|" + found.group(3));
                 continue;
             }
@@ -718,6 +742,43 @@ public final class UserCommands {
         logins.sort((a, b) -> b.at().compareTo(a.at()));
         failures.sort((a, b) -> b.at().compareTo(a.at()));
         return new SshLog(logins, failures, any);
+    }
+
+    /** One line of the log. */
+    record LogLine(Instant at, String program, int pid, String message) {
+    }
+
+    /** Null for a line of something else, or one whose time cannot be read. */
+    static LogLine logLine(String line, Instant now, ZoneOffset offset) {
+        Matcher matcher = LOG_LINE.matcher(line.strip());
+        Instant at = matcher.matches() ? logTime(matcher, now, offset) : null;
+        return at == null ? null : new LogLine(at, matcher.group(7), matcher.group(8) == null ? 0 : (int) number(matcher.group(8)),
+                matcher.group(9));
+    }
+
+    private static long number(String text) {
+        return text.matches("\\d{1,9}") ? Long.parseLong(text) : 0;
+    }
+
+    /** Who is there and what was asked of root. */
+    public static com.kubo.model.users.Comings comings(String output, List<Login> logins, Instant now, ZoneOffset offset) {
+        Map<String, java.time.LocalDate> days = new HashMap<>();
+        for (String line : section(output, "shadow").split("\\R")) {
+            String[] fields = line.strip().split(":", -1);
+            if (fields.length > 3 && number(fields[3]) > 0) {
+                days.put(fields[0], java.time.LocalDate.ofEpochDay(number(fields[3])));
+            }
+        }
+        List<com.kubo.model.users.RootAct> acts = RootLog.parse(section(output, "sshlog"), now, offset);
+        return new com.kubo.model.users.Comings(Presence.parse(output, logins, now, offset), acts, !acts.isEmpty()
+                || !section(output, "rootlog").isBlank(), days, Presence.version(output), since(section(output, "sshlog"), now, offset));
+    }
+
+    /** From when sshd's log was read, when there was more of it than is taken; null when there was not. */
+    static Instant since(String log, Instant now, ZoneOffset offset) {
+        List<String> its = log.lines().filter(line -> line.contains(" sshd")).toList();
+        return its.size() < MOST_SIGN_INS ? null : its.stream().map(line -> logLine(line, now, offset)).filter(line -> line != null)
+                .map(LogLine::at).findFirst().orElse(null);
     }
 
     private static Instant logTime(Matcher matcher, Instant now, ZoneOffset offset) {
@@ -1029,11 +1090,21 @@ public final class UserCommands {
     public static String withoutLine(String file, int index) {
         List<String> lines = new ArrayList<>(List.of(file.split("\\R", -1)));
         if (index < 0 || index >= lines.size()) {
-            throw new IllegalArgumentException("That key is not in the file any more");
+            throw new IllegalArgumentException(t("that key is not in the file any more"));
         }
         lines.remove(index);
         String text = String.join("\n", lines).replaceAll("\\s+$", "");
         return text.isEmpty() ? "" : text + "\n";
+    }
+
+    /** The key file with one of its lines written again, every other as it was. */
+    public static String withLine(String file, int index, String line) {
+        List<String> lines = new ArrayList<>(List.of(file.split("\\R", -1)));
+        if (index < 0 || index >= lines.size()) {
+            throw new IllegalArgumentException(t("that key is not in the file any more"));
+        }
+        lines.set(index, line);
+        return String.join("\n", lines).replaceAll("\\s+$", "") + "\n";
     }
 
     public static String lock(String user) {
@@ -1054,12 +1125,28 @@ public final class UserCommands {
     /** Sets a password: chpasswd reads "account:password" on its standard input, so the password is never in it. */
     public static final String SET_PASSWORD = "chpasswd";
 
+    /** The fingerprint of each key the server proves itself with. */
+    public static final String HOST_PRINTS = "for k in ed25519 ecdsa rsa; do f=/etc/ssh/ssh_host_${k}_key.pub; "
+            + "[ -r \"$f\" ] && ssh-keygen -lf \"$f\" 2>/dev/null; done; true";
+
+    /** Each as ssh says it to who comes for the first time: SHA256:… (ED25519). */
+    public static List<String> hostPrints(String output) {
+        List<String> prints = new ArrayList<>();
+        for (String line : output.split("\\R")) {
+            Matcher found = Pattern.compile("^\\d+ (SHA256:\\S+) .*\\((\\S+)\\)$").matcher(line.strip());
+            if (found.find()) {
+                prints.add(found.group(1) + " (" + found.group(2) + ")");
+            }
+        }
+        return prints;
+    }
+
     /** What chpasswd reads for one account. A line break in the password would start another line: refused. */
     public static byte[] passwordInput(String user, char[] password) {
         checkedUser(user);
         for (char c : password) {
             if (c == '\n' || c == '\r' || c == '\0') {
-                throw new IllegalArgumentException("A password is one line");
+                throw new IllegalArgumentException(t("a password is one line"));
             }
         }
         java.nio.CharBuffer chars = java.nio.CharBuffer.allocate(user.length() + 2 + password.length);
@@ -1171,4 +1258,12 @@ public final class UserCommands {
     public static final String RELOAD_SSHD = "systemctl reload ssh 2>/dev/null || systemctl reload sshd";
     public static final String CHECK_SSHD = "sshd -T 2>/dev/null | grep -iE "
             + "'^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|challengeresponseauthentication) '";
+
+    /** The first of these settings that sshd does not follow, by its name; null when it follows them all. */
+    public static String notTaken(String checked, Map<String, String> wanted) {
+        // sshd says prohibit-password by the name it had before.
+        String now = checked.toLowerCase(java.util.Locale.ROOT).replace("without-password", "prohibit-password");
+        return wanted.entrySet().stream().filter(one -> !now.contains((one.getKey() + " " + one.getValue()).toLowerCase(java.util.Locale.ROOT)))
+                .map(Map.Entry::getKey).findFirst().orElse(null);
+    }
 }

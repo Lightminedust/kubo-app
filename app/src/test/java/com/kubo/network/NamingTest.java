@@ -1,15 +1,14 @@
 package com.kubo.network;
 
+import com.kubo.model.docker.ContainerState;
+import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.DockerNetwork;
-import com.kubo.model.network.Connection;
-import com.kubo.model.network.Conversation;
 import com.kubo.model.network.Identity;
 import com.kubo.model.network.Link;
 import com.kubo.model.network.Naming;
 import com.kubo.model.network.PortNames;
 import com.kubo.model.network.Resolvers;
 import com.kubo.model.network.Route;
-import com.kubo.model.server.ListeningPort.Protocol;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Turning the numbers into places, and twenty five identical sockets into one sentence.
+ * Turning the numbers into places.
  */
 class NamingTest {
 
@@ -40,6 +39,43 @@ class NamingTest {
             new DockerNetwork("41317674355ab9", "app-frontend_default", "bridge", "local", List.of()));
 
     private static final Naming NAMING = Naming.of(MACHINE, NETWORKS);
+
+    private static DockerContainer container(String name, String project, String service) {
+        return new DockerContainer(name + "-id", name, "", ContainerState.RUNNING, null, "", project, service, List.of(),
+                null);
+    }
+
+    @Test
+    void aNameComposeMadeIsShortenedToItsService() {
+        Naming naming = NAMING.calling(List.of(container("home-immich-1", "home", "immich"),
+                container("home_jellyfin_1", "home", "jellyfin"), container("home-immich-cache-1", "home",
+                        "immich-cache")));
+        assertEquals("immich", naming.called("home-immich-1"));
+        assertEquals("jellyfin", naming.called("home_jellyfin_1"));
+        assertEquals("immich-cache", naming.called("home-immich-cache-1"));
+        assertEquals("another", naming.called("another"), "Docker was not asked about it");
+        assertEquals(NAMING.networkName("docker0"), naming.networkName("docker0"), "what else is known stays");
+    }
+
+    @Test
+    void aNameSomebodyChoseIsLeftAlone() {
+        Naming naming = NAMING.calling(List.of(container("gemmie-api", "gemmie", "api"), container("web-1", "", ""),
+                container("home-web-old", "home", "web")));
+        assertEquals("gemmie-api", naming.called("gemmie-api"));
+        assertEquals("web-1", naming.called("web-1"));
+        assertEquals("home-web-old", naming.called("home-web-old"));
+    }
+
+    @Test
+    void twoThatWouldBeCalledAlikeKeepTheirWholeNames() {
+        Naming naming = NAMING.calling(List.of(container("shop-db-1", "shop", "db"), container("blog-db-1", "blog", "db"),
+                container("shop-worker-1", "shop", "worker"), container("shop-worker-2", "shop", "worker"),
+                container("shop-web-1", "shop", "web")));
+        assertEquals("shop-db-1", naming.called("shop-db-1"));
+        assertEquals("blog-db-1", naming.called("blog-db-1"));
+        assertEquals("shop-worker-2", naming.called("shop-worker-2"));
+        assertEquals("web", naming.called("shop-web-1"));
+    }
 
     @Test
     @DisplayName("an address on a Docker bridge is named after the network Docker knows")
@@ -96,44 +132,11 @@ class NamingTest {
     }
 
     @Test
-    @DisplayName("a pool of sockets to one service becomes one line with a count")
-    void groupsAPool() {
-        List<Connection> pool = new java.util.ArrayList<>();
-        for (int port = 54000; port < 54014; port++) {
-            pool.add(new Connection(Protocol.TCP, "172.19.0.1", port, "172.19.0.2", 6379, "node", 900, false));
-        }
-        pool.add(new Connection(Protocol.TCP, "203.0.113.10", 22, "86.15.2.9", 51234, "sshd", 8213, true));
-
-        List<Conversation> conversations = Conversation.group(pool, NAMING);
-
-        assertEquals(2, conversations.size());
-        Conversation ssh = conversations.get(0);
-        assertTrue(ssh.fromTheInternet(), "what came off the internet is read first");
-        assertEquals(1, ssh.count());
-        assertEquals("22 SSH", ssh.service());
-
-        Conversation redis = conversations.get(1);
-        assertEquals(14, redis.count());
-        assertEquals("6379 Redis", redis.service());
-        assertEquals("172.19.0.2  ·  Docker app-frontend_default", redis.remote());
-        assertEquals("node", redis.process());
-    }
-
-    @Test
-    @DisplayName("the same service reached by two different addresses stays two lines")
-    void keepsDifferentEndsApart() {
-        List<Conversation> conversations = Conversation.group(List.of(
-                new Connection(Protocol.TCP, "127.0.0.1", 46904, "127.0.0.1", 6379, "node", 900, false),
-                new Connection(Protocol.TCP, "172.19.0.1", 54032, "172.19.0.2", 6379, "node", 900, false)),
-                NAMING);
-
-        assertEquals(2, conversations.size());
-    }
-
-    @Test
     @DisplayName("a port nobody agreed on keeps its number and gains no name")
     void namesOnlyWhatIsKnown() {
         assertEquals("Redis", PortNames.of(6379));
+        assertEquals("SMB", PortNames.of(445));
+        assertEquals("NFS", PortNames.of(2049));
         assertEquals("", PortNames.of(54032));
         assertEquals("54032", PortNames.describe(54032));
         assertEquals("443 HTTPS", PortNames.describe(443));

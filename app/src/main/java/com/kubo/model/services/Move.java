@@ -93,11 +93,14 @@ public final class Move {
             moved = switch (step) {
                 case START, RESTART -> new ServiceUnit(moved.name(), moved.description(), moved.load(),
                         "active", moved.oneShot() ? "exited" : "running", moved.boot(), moved.type(),
-                        moved.startup());
+                        moved.startup(), ServiceUnit.Spared.NOTHING);
                 case STOP -> new ServiceUnit(moved.name(), moved.description(), moved.load(), "inactive",
-                        "dead", moved.boot(), moved.type(), moved.startup());
+                        "dead", moved.boot(), moved.type(), moved.startup(), ServiceUnit.Spared.NOTHING);
+                case RELOAD -> moved;
                 case ENABLE -> moved.withBoot(BootState.ENABLED);
                 case DISABLE -> moved.withBoot(BootState.DISABLED);
+                // Whether it starts with the server is only known once it is read again.
+                case UNMASK -> moved.withBoot(BootState.UNKNOWN);
             };
         }
         return moved;

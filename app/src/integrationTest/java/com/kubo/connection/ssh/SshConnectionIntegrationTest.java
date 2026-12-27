@@ -101,6 +101,17 @@ class SshConnectionIntegrationTest {
     // Trust and authentication
 
     @Test
+    void theTimeAServerTakesToAnswerIsMeasuredWithoutRunningAnythingOnIt() throws Exception {
+        SshConnection connection = connectWithPassword();
+        java.time.Duration there = connection.roundTrip(java.time.Duration.ofSeconds(5));
+        assertTrue(there != null && !there.isNegative() && there.toMillis() < 5000, "answered in " + there);
+        assertTrue(connection.isConnected(), "a server that does not know the question stays connected");
+        assertEquals("still here", connection.exec("echo still here").output().strip());
+        connection.close();
+        assertEquals(null, connection.roundTrip(java.time.Duration.ofMillis(400)), "nobody answers any more");
+    }
+
+    @Test
     void unknownServerIsAskedAboutOnceThenRemembered() throws Exception {
         try (SshConnection connection = connectWithPassword()) {
             assertTrue(connection.isConnected());

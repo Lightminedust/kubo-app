@@ -66,6 +66,28 @@ public final class MetricsParser {
         return new CpuTimes(total - idle, values[7], total);
     }
 
+    /** How busy the processor was between two lines of /proc/stat, 0 to 1, or -1 when they do not say. */
+    public static double busy(String before, String after) {
+        try {
+            CpuTimes first = cpu(before);
+            CpuTimes second = cpu(after);
+            long total = second.total() - first.total();
+            return total <= 0 ? -1 : Math.max(0, Math.min(1, (second.busy() - first.busy()) / (double) total));
+        } catch (IllegalArgumentException odd) {
+            return -1;
+        }
+    }
+
+    /** Total and available memory in bytes from /proc/meminfo, both 0 when it does not say. */
+    public static long[] memoryOf(List<String> lines) {
+        try {
+            MemoryMetrics read = memory(lines == null ? List.of() : lines);
+            return new long[]{read.totalBytes(), read.availableBytes()};
+        } catch (IllegalArgumentException odd) {
+            return new long[]{0, 0};
+        }
+    }
+
     static MemoryMetrics memory(List<String> lines) {
         Map<String, String> values = Sections.keyValues(lines);
         long total = kilobytes(values, "MemTotal");

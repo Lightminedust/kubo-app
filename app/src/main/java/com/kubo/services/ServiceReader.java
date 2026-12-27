@@ -1,161 +1,127 @@
 package com.kubo.services;
 
+import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
+import com.kubo.command.NoAnswer;
+import com.kubo.command.OnlyReading;
 import com.kubo.connection.ssh.SshConnection;
-import com.kubo.model.services.BootState;
+import com.kubo.i18n.Words;
+import com.kubo.model.services.BootStory;
+import com.kubo.model.services.Change;
+import com.kubo.model.services.Fault;
 import com.kubo.model.services.ServiceUnit;
 import com.kubo.model.services.ServicesReport;
-import com.kubo.model.services.Standing;
-import com.kubo.model.services.Surroundings;
+import com.kubo.privilege.Privilege;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * Reads the services of a server. Nothing here changes anything, and nothing here needs root.
+ * Reads the services of a server. Nothing here changes anything, and all of it is read as root when root is on.
  *
  * <p>Methods block: call them off the UI thread.
  */
 public final class ServiceReader {
 
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(45);
+    private static final Duration READ = Duration.ofSeconds(45);
 
     private final SshConnection connection;
     private final CommandService commands;
+    private final Privilege privilege;
 
     public ServiceReader(SshConnection connection, CommandService commands) {
+        this(connection, commands, null);
+    }
+
+    /** @param privilege how root is reached, null to read as the account whatever is on */
+    public ServiceReader(SshConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
+        this.privilege = privilege;
     }
 
-    /** systemd puts {@code /run/systemd/system} there when, and only when, it is the init system. */
-    public boolean present() {
-        return run(ServiceCommands.PRESENT).output().trim().equals("YES");
-    }
-
-    /**
-     * One reading of every service, with what each does at boot and what it cost the last one.
-     *
-     * <p>Anything that could not be read is named in the report rather than guessed at: a server whose boot
-     * times are missing says so, instead of drawing an axis of zeroes that reads as a fast machine.
-     */
+    /** Every service, with what each takes, what it is tied to and the ports it answers on. */
     public ServicesReport read() {
-        List<String> unreadable = new ArrayList<>();
-        if (!present()) {
-            unreadable.add(ServicesReport.NO_SYSTEMD);
-            return new ServicesReport(List.of(), null, null, unreadable);
-        }
-
-        List<ServiceUnit> listed = ServiceCommands.parseUnits(run(ServiceCommands.UNITS).output());
-        if (listed.isEmpty()) {
-            unreadable.add("no service listed");
-        }
-
-        Map<String, BootState> boots = ServiceCommands.parseUnitFiles(run(ServiceCommands.UNIT_FILES).output());
-        if (boots.isEmpty() && !listed.isEmpty()) {
-            unreadable.add("boot state not read");
-        }
-
-        CommandEntry blame = run(ServiceCommands.BLAME);
-        Map<String, Duration> times = ServiceCommands.parseBlame(blame.output());
-        CommandEntry boot = run(ServiceCommands.BOOT_TIME);
-        Duration total = ServiceCommands.parseTotalBoot(boot.output());
-        if (times.isEmpty()) {
-            // A container, or a machine still booting: systemd-analyze refuses rather than answering zero.
-            unreadable.add("boot time not read");
-        }
-
-        List<ServiceUnit> units = new ArrayList<>();
-        for (ServiceUnit unit : listed) {
-            units.add(unit.withBoot(boots.getOrDefault(unit.name(), BootState.UNKNOWN))
-                    .withStartup(times.get(unit.name())));
-        }
-        return withTypes(new ServicesReport(units, total, ServiceCommands.parseUserspace(boot.output()), unreadable));
+        return ServiceReading.report(whole(ServiceReading.READ, "read every service with systemctl show and ss"));
     }
 
-    /**
-     * Asks systemd the type of the units that look like a problem, and only those.
-     *
-     * <p>A one-shot task is enabled and idle for the whole life of the machine, which is the exact shape of a
-     * service that should be up and is not. Most of them say {@code exited} and are recognised without asking,
-     * but not all, and crying wolf over a setup task that ran at boot would cost the screen its credit. The
-     * question is asked about a handful of units, never about all of them.
-     */
-    private ServicesReport withTypes(ServicesReport report) {
-        List<String> suspects = new ArrayList<>();
-        for (ServiceUnit unit : report.units()) {
-            if (unit.standing() == Standing.NOT_RUNNING) {
-                suspects.add(unit.name());
-            }
-        }
-        if (suspects.isEmpty()) {
-            return report;
-        }
-        Map<String, String> types = ServiceCommands.parseTypes(run(ServiceCommands.types(suspects)).output());
-        if (types.isEmpty()) {
-            return report;
-        }
-        List<ServiceUnit> units = new ArrayList<>();
-        for (ServiceUnit unit : report.units()) {
-            String type = types.get(unit.name());
-            units.add(type == null ? unit : unit.withType(type));
-        }
-        return new ServicesReport(units, report.boot(), report.userspace(), report.unreadable());
+    /** The life of one of them, the settings Kubo gave it and its files; and for one that failed, what would say why. */
+    public ServiceReading.Look look(String unit, ServicesReport report) {
+        ServiceUnit its = report.unit(unit);
+        boolean failed = its != null && (its.failed() || Fault.waits(its, report.facts(unit)));
+        return ServiceReading.look(whole(ServiceReading.look(unit, report.facts(unit), failed), "journalctl --unit "
+                + unit + ", systemctl cat " + unit), report.host().zone(), its == null ? ServiceUnit.of(unit, "", "", "", "")
+                : its);
     }
 
-    /**
-     * Which service needs which, where each file is and what memory each holds. It is a second reading, asked for
-     * only once the board is up: it is the longest of the commands and nothing on the screen waits for it.
-     */
-    public Surroundings surroundings(List<ServiceUnit> units) {
-        if (units.isEmpty()) {
-            return Surroundings.EMPTY;
-        }
-        List<String> names = new ArrayList<>();
-        for (ServiceUnit unit : units) {
-            names.add(unit.name());
-        }
-        String answer = run(ServiceCommands.relations(names)).output();
-        return new Surroundings(ServiceCommands.parseRelations(answer), ServiceCommands.parseFacts(answer));
+    /** What was written since each service started, of what it runs on. */
+    public Map<String, List<Change>> changes(ServicesReport report) {
+        List<String> watched = ServiceSettings.watched(report);
+        return watched.isEmpty() ? Map.of() : ServiceReading.changes(whole(ServiceReading.changed(watched),
+                "look at when the files of the services were written"));
     }
 
-    /** Everything systemd knows about one unit. */
-    public Map<String, String> detail(String unit) {
-        return ServiceCommands.parseShow(run(ServiceCommands.show(unit)).output());
+    /** What the last start of the server waited for, null when systemd does not say. */
+    public BootStory boot() {
+        return ServiceReading.boot(whole(ServiceReading.BOOT, "systemd-analyze critical-chain"));
     }
 
-    /** The unit file as it really is on disk, drop-ins included. */
-    public String unitFile(String unit) {
-        return run(ServiceCommands.cat(unit)).output();
-    }
-
-    /**
-     * The last lines this unit wrote to the journal. Read as the connected user: where the journal is closed
-     * to them, journalctl says so and that refusal is what the screen shows, rather than Kubo quietly asking
-     * for root to read something.
-     */
-    public String journal(String unit, int lines) {
-        return run(ServiceCommands.journal(unit, lines)).output();
-    }
-
-    /** Whatever settings Kubo has already given this unit, or nothing at all. */
-    public String settings(String unit) {
-        return run(ServiceCommands.readDropIn(unit)).output();
+    /** What the units wrote to the journal, as the account reads it: where it is closed to it, journalctl says so. */
+    public ServiceJournal journal() {
+        return new ServiceJournal((script, said, told) -> {
+            CommandEntry raw = connection.exec(script, null, READ);
+            return noted(raw, said, false, told.apply(raw.output()), raw);
+        });
     }
 
     /** Whether a unit of that name is already on the machine, so a new one never writes over it. */
     public boolean exists(String unit) {
-        return run(ServiceCommands.unitExists(unit)).output().contains("YES");
+        return OnlyReading.of(() -> run(ServiceCommands.unitExists(unit)).answered().output().contains("YES"));
+    }
+
+    private boolean rootOn() {
+        return privilege != null && privilege.available() && !privilege.needsPassword();
+    }
+
+    /**
+     * What one of the scripts printed, down to its last line: half an answer is none.
+     *
+     * @param said what the journal of commands shows of it
+     */
+    private String whole(String script, String said) {
+        return OnlyReading.of(() -> {
+            boolean asRoot = rootOn();
+            String sent = AdminPath.with(script);
+            CommandEntry raw;
+            if (asRoot) {
+                Privilege.Command wrapped = privilege.asRoot(sent);
+                raw = connection.exec(wrapped.command(), wrapped.input(), READ);
+            } else {
+                raw = connection.exec(sent, null, READ);
+            }
+            noted(raw, "# " + said, asRoot, "", raw);
+            if (!raw.answered().output().stripTrailing().endsWith("@@end")) {
+                throw new NoAnswer(raw.error().isBlank() ? Words.t("the server did not answer")
+                        : raw.error().strip().lines().findFirst().orElseThrow());
+            }
+            return raw.output();
+        });
     }
 
     private CommandEntry run(String command) {
-        CommandEntry entry = connection.exec(command, null, READ_TIMEOUT);
+        CommandEntry entry = connection.exec(command, null, READ);
         commands.add(entry, Origin.SERVICES);
         return entry;
+    }
+
+    /** @return what is given back to who asked, which is not always what is noted */
+    private CommandEntry noted(CommandEntry raw, String command, boolean asRoot, String output, CommandEntry given) {
+        commands.add(new CommandEntry(raw.executedAt(), command, asRoot, raw.exitCode(), output, raw.error(), raw.duration()),
+                Origin.SERVICES);
+        return given;
     }
 }

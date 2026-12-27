@@ -1,0 +1,6 @@
+#!/bin/sh
+# A program that asks something of a Redis every second, on one line it keeps open.
+while :; do
+    (while :; do echo 'INCR figures:read'; sleep 1; done) | redis-cli -p "$1" -a "$2" --no-auth-warning >/dev/null 2>&1
+    sleep 1
+done

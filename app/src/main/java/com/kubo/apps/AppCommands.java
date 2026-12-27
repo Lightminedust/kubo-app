@@ -46,7 +46,8 @@ public final class AppCommands {
             "echo '@@memory'; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo 2>/dev/null;",
             "echo '@@pm2'; if command -v pm2 >/dev/null 2>&1; then pm2 jlist 2>/dev/null; else echo ABSENT; fi;",
             "echo '@@dump'; cat \"${PM2_HOME:-$HOME/.pm2}/dump.pm2\" 2>/dev/null;",
-            "echo '@@boot'; systemctl is-enabled \"pm2-$(id -un)\" 2>/dev/null;",
+            "echo '@@boot'; if command -v systemctl >/dev/null 2>&1; then b=$(systemctl is-enabled \"pm2-$(id -un)\"",
+            "2>/dev/null); echo \"${b:-absent}\"; fi;",
             "echo '@@sockets'; ss -tlnpH 2>/dev/null;",
             "echo '@@supervisor'; command -v supervisorctl >/dev/null 2>&1 && echo PRESENT || echo ABSENT;",
             "echo '@@who'; id -un; echo \"$HOME\"; command -v pm2 || echo; command -v node || echo;",
@@ -57,12 +58,29 @@ public final class AppCommands {
     /** What supervisord runs. Its socket is usually root's alone. */
     public static final String SUPERVISOR_STATUS = "supervisorctl status";
 
+    /** Whose npm's global folder is: the account's, or somebody else's; or that there is no npm. */
+    public static final String PM2_PLACE = "if ! command -v npm >/dev/null 2>&1; then echo NONE; else d=$(npm root -g 2>/dev/null);"
+            + " while [ -n \"$d\" ] && [ ! -e \"$d\" ]; do d=$(dirname \"$d\"); done; [ -w \"$d\" ] && echo OWN || echo ROOT; fi";
+
+    /** Where {@link #PM2_INSTALL} puts PM2: OWN needs nothing more than the account. */
+    public enum Place { OWN, ROOT, NONE }
+
+    public static final String PM2_INSTALL = "npm install -g pm2 --no-fund --no-audit";
+
     /** Writes PM2's list down, so the same applications come back after a reboot. */
     public static final String PM2_SAVE = "pm2 save";
 
+    /** Starts what the saved list has and PM2 has not, and leaves the others as they are. */
+    public static final String PM2_RESURRECT = "pm2 resurrect";
+
+    /** Empties the saved list: PM2 does not write one down when it has nothing to put in it. */
+    public static final String PM2_CLEAR = "pm2 cleardump";
+
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]{0,31}");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}");
-    private static final Pattern PROGRAM = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}");
+    private static final Pattern PROGRAM = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}(?::\\*)?");
+    /** One of the processes supervisor runs for a program with several: worker:worker_03. */
+    private static final Pattern NUMBERED = Pattern.compile("^(.+):\\1_?(\\d+)$");
     private static final Pattern PATH = Pattern.compile("/[A-Za-z0-9_./@+:-]{0,250}");
     private static final Pattern SUPERVISED = Pattern.compile(
             "^(\\S+)\\s+(RUNNING|STOPPED|STARTING|BACKOFF|STOPPING|EXITED|FATAL|UNKNOWN)\\b\\s*(.*)$");
@@ -107,14 +125,27 @@ public final class AppCommands {
      * @param port      the PORT it is given, or 0 for none
      * @param save      also write PM2's list down, so it comes back after a reboot
      * @param maxMemory restart a process that grows past this many megabytes, or 0 for no limit
+     * @param folder    where a script is run from, empty for the folder it is in
+     * @param env       variables it is given besides its port, such as {@code NODE_ENV=production}
      */
     public record NewApp(String path, boolean npm, String name, int instances, int port, boolean save,
-                         int maxMemory) {
+                         int maxMemory, String folder, List<String> env) {
+
+        public NewApp {
+            env = List.copyOf(env);
+        }
 
         public NewApp(String path, boolean npm, String name, int instances, int port, boolean save) {
             this(path, npm, name, instances, port, save, 0);
         }
+
+        public NewApp(String path, boolean npm, String name, int instances, int port, boolean save, int maxMemory) {
+            this(path, npm, name, instances, port, save, maxMemory, "", List.of());
+        }
     }
+
+    /** The endings PM2 knows another program than Node for: it runs each process of those on its own. */
+    private static final Set<String> NOT_NODE = Set.of("sh", "py", "rb", "php", "pl", "ts", "tsx", "coffee", "ls");
 
     private AppCommands() {
     }
@@ -161,8 +192,9 @@ public final class AppCommands {
         if (app.instances() < 0 || app.instances() > 256) {
             return t("1 to 256 processes");
         }
-        if (app.instances() != 1 && (app.npm() || !isNode(app.path()))) {
-            return t("several processes: a node script");
+        String alone = app.instances() == 1 ? "" : app.npm() ? npmAlone() : sharesPort(app.path()) ? "" : alone(app.port());
+        if (!alone.isEmpty()) {
+            return alone;
         }
         if (app.maxMemory() != 0 && (app.maxMemory() < 32 || app.maxMemory() > 65536)) {
             return t("a limit from 32 to 65536 MB");
@@ -170,9 +202,20 @@ public final class AppCommands {
         return null;
     }
 
-    private static boolean isNode(String path) {
-        String lower = path.toLowerCase(Locale.ROOT);
-        return lower.endsWith(".js") || lower.endsWith(".cjs") || lower.endsWith(".mjs");
+    /** Whether PM2 runs it in its cluster, where several processes answer on the same port: a Node script, by its ending. */
+    public static boolean sharesPort(String path) {
+        String file = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        return !NOT_NODE.contains(file.substring(file.lastIndexOf('.') + 1)) || !file.contains(".");
+    }
+
+    /** Why {@code npm start} is one process: PM2 has no hold on what npm starts. */
+    public static String npmAlone() {
+        return t("npm start is one process only: for several cores, pick a script");
+    }
+
+    /** Why something that is not a Node script is one process, empty when it has no port to answer on. */
+    public static String alone(int port) {
+        return port == 0 ? "" : t("only one process can take port {0}", String.valueOf(port));
     }
 
     // Commands
@@ -203,10 +246,16 @@ public final class AppCommands {
      * Makes PM2 start when the machine boots, or stops it doing so. Run as root: it writes and enables the
      * systemd unit {@code pm2-<account>}. This is the command {@code pm2 startup} prints and asks to be run by
      * hand, with the account, its home and the place Node is in read from the server.
+     *
+     * <p>The way back is not {@code pm2 unstartup}, which stops the unit before it takes it away: a PM2 that came with
+     * the server belongs to that unit, and every application would stop with it.
      */
     public static String pm2Boot(com.kubo.model.apps.AppsReport.Host host, boolean on) {
         if (host == null || !host.known() || !ACCOUNT.matcher(host.account()).matches()) {
             throw new IllegalArgumentException("Kubo could not read who PM2 runs as on this server");
+        }
+        if (!on) {
+            return "systemctl disable " + ShellQuote.quote("pm2-" + host.account());
         }
         List<String> folders = new ArrayList<>();
         for (String program : new String[]{host.pm2(), host.node()}) {
@@ -222,8 +271,8 @@ public final class AppCommands {
         for (String folder : folders) {
             search.append(":").append(folder);
         }
-        return "env " + search + " " + path(host.pm2()) + (on ? " startup" : " unstartup")
-                + " systemd -u " + ShellQuote.quote(host.account()) + " --hp " + path(host.home());
+        return "env " + search + " " + path(host.pm2()) + " startup systemd -u " + ShellQuote.quote(host.account())
+                + " --hp " + path(host.home());
     }
 
     /** Starts a new application from the folder it lives in. */
@@ -232,13 +281,21 @@ public final class AppCommands {
         if (trouble != null) {
             throw new IllegalArgumentException(trouble);
         }
-        String env = app.port() > 0 ? "PORT=" + app.port() + " " : "";
+        StringBuilder env = new StringBuilder();
+        for (String variable : app.env()) {
+            if (!LaunchCommands.VARIABLE.matcher(variable).matches()) {
+                throw new IllegalArgumentException("That variable has characters Kubo does not send to a server");
+            }
+            env.append(variable).append(' ');
+        }
+        // After the others: the port that was typed is the one it gets.
+        env.append(app.port() > 0 ? "PORT=" + app.port() + " " : "");
         String command;
         if (app.npm()) {
             command = "cd " + path(app.path()) + " && " + env + "pm2 start npm --name " + name(app.name()) + " -- start";
         } else {
             int slash = app.path().lastIndexOf('/');
-            String folder = slash <= 0 ? "/" : app.path().substring(0, slash);
+            String folder = !app.folder().isEmpty() ? app.folder() : slash <= 0 ? "/" : app.path().substring(0, slash);
             String workers = app.instances() == 1 ? "" : app.instances() == 0 ? " -i max" : " -i " + app.instances();
             command = "cd " + path(folder) + " && " + env + "pm2 start " + path(app.path()) + " --name "
                     + name(app.name()) + workers;
@@ -431,24 +488,45 @@ public final class AppCommands {
                     started > 0 ? Instant.ofEpochMilli(started) : null, env.path("restart_time").asInt(0), mode,
                     env.path("pm_exec_path").asText(""), env.path("pm_cwd").asText(""),
                     env.path("exec_interpreter").asText(""), env.path("pm_out_log_path").asText(""),
-                    env.path("pm_err_log_path").asText(""), port, env.path("version").asText("")));
+                    env.path("pm_err_log_path").asText(""), port, version(env.path("version").asText("")), rules(env)));
         }
         return List.copyOf(found);
     }
 
-    /** The names in PM2's saved list, the ones it brings back after a reboot. */
-    public static Set<String> savedNames(String dump) {
+    private static AppProcess.Rules rules(JsonNode env) {
+        JsonNode watch = env.path("watch");
+        return new AppProcess.Rules(env.path("max_memory_restart").asLong(0), env.path("cron_restart").isTextual()
+                ? env.path("cron_restart").asText() : "", watch.isArray() ? !watch.isEmpty() : watch.asBoolean(false),
+                !env.path("autorestart").asBoolean(true));
+    }
+
+    /** PM2 says N/A of an application without a package.json. */
+    private static String version(String said) {
+        return said.equals("N/A") ? "" : said;
+    }
+
+    /** The applications in PM2's saved list, with how many processes of each it starts again after a reboot. */
+    public static Map<String, Integer> saved(String dump) {
         JsonNode root = array(dump);
-        Set<String> names = new HashSet<>();
+        Map<String, Integer> found = new LinkedHashMap<>();
         if (root != null) {
             for (JsonNode node : root) {
                 String name = node.path("name").asText("");
                 if (!name.isEmpty()) {
-                    names.add(name);
+                    // What was stopped when the list was written is listed again, and left stopped.
+                    String status = node.path("status").asText("");
+                    found.merge(name, status.equals("stopped") || status.equals("stopping") ? 0 : 1, Integer::sum);
                 }
             }
         }
-        return names;
+        return found;
+    }
+
+    /** Those of the saved list that PM2 would start and does not have among its processes. */
+    public static List<String> dropped(Map<String, Integer> saved, List<AppProcess> processes) {
+        return saved.entrySet().stream().filter(one -> one.getValue() > 0).map(Map.Entry::getKey)
+                .filter(name -> processes.stream().noneMatch(process -> process.manager() == Manager.PM2
+                        && process.app().equals(name))).toList();
     }
 
     /**
@@ -494,11 +572,27 @@ public final class AppCommands {
                         .plusMinutes(Long.parseLong(up.group(3))).plusSeconds(Long.parseLong(up.group(4)));
                 since = now.minus(lasted);
             }
-            found.add(new AppProcess(Manager.SUPERVISOR, row.group(1), -1, 0, row.group(2),
+            Matcher numbered = NUMBERED.matcher(row.group(1));
+            int instance = numbered.matches() ? number(numbered.group(2)) : 0;
+            found.add(new AppProcess(Manager.SUPERVISOR, row.group(1), -1, instance, row.group(2),
                     pid.find() ? Integer.parseInt(pid.group(1)) : 0, 0, 0, since, 0, "program", "", "", "",
                     "", "", 0, ""));
         }
         return List.copyOf(found);
+    }
+
+    private static int number(String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** The application a process belongs to: the processes of one of supervisor's programs share its name. */
+    private static String app(AppProcess process) {
+        Matcher numbered = NUMBERED.matcher(process.app());
+        return process.manager() == Manager.SUPERVISOR && numbered.matches() ? numbered.group(1) : process.app();
     }
 
     /** CPU and memory for each pid, from {@code ps -o pid=,pcpu=,rss=}: [percent, bytes]. */
@@ -573,13 +667,14 @@ public final class AppCommands {
      * Gathers processes into applications, in the order they were listed, and finds each one's ports: those its
      * own processes hold, and the PORT its environment names when a socket listens there. A PM2 cluster's
      * socket is held by PM2's own daemon rather than by a worker, so the environment is often the only way.
+     *
+     * @param saved PM2's saved list, by {@link #saved}
      */
     public static List<App> group(List<AppProcess> processes, Map<Integer, List<App.Listening>> sockets,
-                                  Set<String> saved, boolean savedKnown) {
+                                  Map<String, Integer> saved) {
         Map<String, List<AppProcess>> byApp = new LinkedHashMap<>();
         for (AppProcess process : processes) {
-            byApp.computeIfAbsent(process.manager().word() + ":" + process.app(), key -> new ArrayList<>())
-                    .add(process);
+            byApp.computeIfAbsent(process.manager().word() + ":" + app(process), key -> new ArrayList<>()).add(process);
         }
         List<App> apps = new ArrayList<>();
         for (List<AppProcess> members : byApp.values()) {
@@ -607,8 +702,10 @@ public final class AppCommands {
                 }
             }
             ports.sort(java.util.Comparator.comparingInt(App.Listening::port));
-            boolean isSaved = first.manager() != Manager.PM2 || !savedKnown || saved.contains(first.app());
-            apps.add(new App(first.manager(), first.app(), members, ports, isSaved));
+            apps.add(first.manager() == Manager.PM2
+                    ? new App(Manager.PM2, first.app(), members, ports, saved.containsKey(first.app()),
+                            saved.getOrDefault(first.app(), 0))
+                    : new App(first.manager(), app(first), members, ports, true, -1));
         }
         giveDaemonSockets(apps, sockets.getOrDefault(PM2_DAEMON, List.of()));
         return List.copyOf(apps);
@@ -645,6 +742,6 @@ public final class AppCommands {
         }
         free.sort(java.util.Comparator.comparingInt(App.Listening::port));
         App app = apps.get(orphan);
-        apps.set(orphan, new App(app.manager(), app.name(), app.processes(), free, app.saved()));
+        apps.set(orphan, new App(app.manager(), app.name(), app.processes(), free, app.saved(), app.back()));
     }
 }

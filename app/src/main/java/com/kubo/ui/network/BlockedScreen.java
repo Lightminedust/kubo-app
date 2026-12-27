@@ -191,6 +191,8 @@ final class BlockedScreen extends VBox {
         reading.setRunning(false);
         this.problem = problem == null ? "" : problem;
         all.setAll(BlockedAddress.merge(blocked));
+        table.setPlaceholder(muted("nothing here"));
+        report("", false);
         most = Math.max(1, all.stream().mapToInt(BlockedAddress::times).max().orElse(1));
         resort();
         long active = all.stream().filter(BlockedAddress::active).count();
@@ -198,12 +200,24 @@ final class BlockedScreen extends VBox {
         activeStat.set(active);
         returningStat.set(returning);
         allStat.set(all.size());
-        tally.setText(all.isEmpty() ? "nothing is blocked" : all.size() + " addresses  ·  " + active + " right now");
+        // With a part of it unread, an empty list is only what was seen.
+        tally.setText(!all.isEmpty() ? all.size() + " addresses  ·  " + active + " right now"
+                : this.problem.isEmpty() ? "nothing is blocked" : "none seen");
         listTile.setTag(all.isEmpty() ? "" : all.size() + "");
         if (!this.problem.isEmpty()) {
             report(lower(this.problem), false);
         }
         paintStats();
+    }
+
+    /** The server did not answer: what was read before stays, and the reason stands over it. */
+    void unread(String why) {
+        reading.setRunning(false);
+        tally.setText("not read");
+        if (all.isEmpty()) {
+            table.setPlaceholder(muted("not read"));
+        }
+        report(lower(why), true);
     }
 
     /** Says who owns an address, once it has been asked. */

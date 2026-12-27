@@ -27,6 +27,8 @@ class DockerCommandsTest {
         assertEquals(DockerStatus.Availability.ABSENT, DockerCommands.parseStatus("ABSENT", false).availability());
         assertEquals(DockerStatus.Availability.NO_PERMISSION, DockerCommands.parseStatus("NOPERM", true).availability());
 
+        assertEquals(DockerStatus.Availability.STOPPED, DockerCommands.parseStatus("NO\npermission denied while trying to connect\nDOWN\n", false)
+                .availability(), "an account that is refused hears nothing of a docker that is stopped");
         DockerStatus usable = DockerCommands.parseStatus("OK 24.0.7", true);
         assertTrue(usable.usable());
         assertEquals("24.0.7", usable.version());
@@ -125,10 +127,11 @@ class DockerCommandsTest {
     }
 
     @Test
-    void restartAllQuotesEveryId() {
-        String command = DockerCommands.restartAll(List.of("a1", "b2", "c3"));
+    void oneVerbForSeveralQuotesEveryId() {
+        String command = DockerCommands.each("restart", List.of("a1", "b2", "c3"));
         assertEquals("docker restart 'a1' 'b2' 'c3'", command);
-        assertThrows(IllegalArgumentException.class, () -> DockerCommands.restartAll(List.of()));
+        assertThrows(IllegalArgumentException.class, () -> DockerCommands.each("restart", List.of()));
+        assertThrows(IllegalArgumentException.class, () -> DockerCommands.each("rm", List.of("a1")));
     }
 
     @Test

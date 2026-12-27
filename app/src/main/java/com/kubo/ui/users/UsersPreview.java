@@ -1,9 +1,14 @@
 package com.kubo.ui.users;
 
 import com.kubo.model.users.Account;
+import com.kubo.model.users.AccountChange;
 import com.kubo.model.users.AuthorizedKey;
+import com.kubo.model.users.Comings;
+import com.kubo.model.users.RootAct;
+import com.kubo.model.users.Session;
 import com.kubo.model.users.SshdSettings;
 import com.kubo.model.users.UsersReport;
+import com.kubo.users.KnownAccounts;
 import com.kubo.users.UserCommands;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
@@ -26,6 +31,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
@@ -54,24 +60,40 @@ public final class UsersPreview {
         Platform.startup(() -> {
             try {
                 UsersReport report = report(true);
-                render(output, "users", 1400, 860, report, scope -> scope.pickForPreview("alex"));
-                render(output, "users-other", 1400, 860, report, scope -> scope.pickForPreview("sam"));
-                render(output, "users-postgres", 1400, 860, report, scope -> scope.pickForPreview("postgres"));
-                render(output, "users-git", 1400, 860, report, scope -> scope.pickForPreview("git"));
-                render(output, "users-lea", 1400, 860, report, scope -> scope.pickForPreview("lea"));
-                render(output, "users-processes", 1400, 860, report, scope -> {
-                    scope.pickForPreview("alex");
-                    scope.processesForPreview(SAMPLE);
-                });
-                render(output, "users-sudo", 1400, 860, report, scope -> scope.sudoForPreview("deploy", null));
-                render(output, "users-sudo-vim", 1400, 860, report,
-                        scope -> scope.sudoForPreview("deploy", "/usr/bin/vim /etc/nginx/nginx.conf"));
-                render(output, "users-suspend", 1400, 860, report, scope -> scope.suspendForPreview("deploy"));
-                render(output, "users-leave", 1400, 860, report, scope -> scope.leaveForPreview("alex", "docker"));
-                render(output, "users-failed", 1400, 860, report, scope -> {
-                    scope.pickForPreview("deploy");
-                    scope.failedForPreview();
-                });
+                KnownAccounts.News news = news(report);
+                // Everybody.
+                render(output, "users", report, news, scope -> { });
+                render(output, "users-calm", report, null, scope -> { });
+                render(output, "users-programs", report, null, UsersScope::programsForPreview);
+                UsersReport crowd = crowd(report);
+                render(output, "users-crowd", crowd, news, scope -> { });
+                render(output, "users-crowd-found", crowd, null, scope -> scope.findForPreview("ma"));
+                UsersReport small = small(report);
+                render(output, "users-small", small, null, scope -> { });
+                render(output, "users-small-one", small, null, scope -> scope.pickForPreview("alex"));
+                render(output, "users-small-root", small, null, scope -> scope.pickForPreview("root"));
+                render(output, "users-no-root", report(false), null, scope -> { });
+                render(output, "users-first", null, null, scope -> { });
+                render(output, "users-not-read", null, null, scope -> scope.failed("the server did not answer"));
+                render(output, "users-news", report, news, UsersScope::showNews);
+                // One of them.
+                for (String name : List.of("alex", "sam", "deploy", "lea", "root", "nell", "git", "backup-sync", "postgres")) {
+                    render(output, "users-one-" + name, report, news, scope -> scope.pickForPreview(name));
+                }
+                render(output, "users-one-crowd", crowd, news, scope -> scope.pickForPreview("deploy"));
+                render(output, "users-no-root-alex", report(false), null, scope -> scope.pickForPreview("alex"));
+                render(output, "users-no-root-deploy", report(false), null, scope -> scope.pickForPreview("deploy"));
+                on(output, "days-alex", report, "alex", scope -> scope.daysForPreview("alex", PersonDays.View.ALL, null));
+                on(output, "days-programs", report, "alex", scope -> scope.daysForPreview("alex", PersonDays.View.PROGRAMS, SAMPLE));
+                render(output, "users-days-root", report, null, scope -> scope.daysForPreview(null, PersonDays.View.ROOT, null));
+                render(output, "users-days-all", report, null, scope -> scope.daysForPreview(null, PersonDays.View.ALL, null));
+                // Its keys.
+                on(output, "limit", report, "deploy", scope -> scope.showLimit(report.account("deploy"), report.account("deploy").keys()
+                        .get(1)));
+                on(output, "remove-key", report, "deploy", scope -> scope.confirmRemoveKey(report.account("deploy"), report.account("deploy")
+                        .keys().get(2)));
+                on(output, "refused", report, "alex", scope -> scope.confirmRemoveKey(report.account("alex"), report.account("alex").keys()
+                        .get(0)));
                 List<com.kubo.keys.KeyRing.Entry> mine = List.of(
                         new com.kubo.keys.KeyRing.Entry("1", "kubo_ed25519", "ssh-ed25519",
                                 AuthorizedKey.fingerprint(blob(1)), "ssh-ed25519 " + blob(1) + " alex@laptop",
@@ -79,80 +101,56 @@ public final class UsersPreview {
                         new com.kubo.keys.KeyRing.Entry("2", "ci-runner", "ssh-ed25519",
                                 AuthorizedKey.fingerprint(blob(77)), "ssh-ed25519 " + blob(77) + " ci@runner-04",
                                 "", "", false, 0, List.of()));
-                render(output, "users-add", 1400, 860, report, scope -> scope.addKeyForPreview("deploy",
-                        "ssh-ed25519 " + blob(77) + " ci@runner-04", mine));
-                render(output, "users-add-private", 1400, 860, report, scope -> scope.addKeyForPreview("deploy",
+                on(output, "add", report, "deploy", scope -> scope.addKeyForPreview("deploy", "ssh-ed25519 " + blob(77) + " ci@runner-04", mine));
+                on(output, "add-private", report, "deploy", scope -> scope.addKeyForPreview("deploy",
                         "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ", List.of()));
-                // A new key for an account: kept by Kubo, then written to a folder without and with a passphrase,
-                // then for an account that cannot sign in at all.
-                render(output, "users-make-key", 1400, 860, report,
-                        scope -> scope.makeKeyForPreview("sam", null, false));
-                render(output, "users-make-key-folder", 1400, 860, report,
-                        scope -> scope.makeKeyForPreview("sam", System.getProperty("user.home")
-                                + java.io.File.separator + "Documents" + java.io.File.separator + "keys", false));
-                render(output, "users-make-key-locked", 1400, 860, report,
-                        scope -> scope.makeKeyForPreview("deploy", System.getProperty("user.home")
-                                + java.io.File.separator + "Documents" + java.io.File.separator + "keys", true));
-                render(output, "users-make-key-no-shell", 1400, 860, report,
-                        scope -> scope.makeKeyForPreview("backup-sync", null, false));
-                // The groups, at the size of a laptop's window: by account, by group, adding, one picked, everything
-                // open, and in a small window.
-                groups(output, "users-groups", 1365, 735, report, scope -> scope.groupsForPreview(false, null, null));
-                groups(output, "users-groups-by", 1365, 735, report, scope -> scope.groupsForPreview(true, null, null));
-                // Really clicked: the way to add one more under deploy.
-                groups(output, "users-groups-add", 1365, 735, report, scope -> {
-                    GroupsNet net = scope.groupsForPreview(false, null, null);
-                    scope.applyCss();
-                    scope.layout();
-                    net.clickForPreview("add:deploy");
-                    return net;
-                });
-                groups(output, "users-groups-restrict", 1365, 735, report, scope -> {
-                    GroupsNet net = scope.groupsForPreview(false, null, null);
-                    scope.applyCss();
-                    scope.layout();
-                    net.clickForPreview("link:sam/sudo/restrict");
-                    return net;
-                });
-                groups(output, "users-groups-remove", 1365, 735, report, scope -> {
-                    GroupsNet net = scope.groupsForPreview(false, null, null);
-                    scope.applyCss();
-                    scope.layout();
-                    net.clickForPreview("link:alex/docker/remove");
-                    return net;
-                });
-                groups(output, "users-groups-add-to", 1365, 735, report,
-                        scope -> scope.groupsForPreview(true, "devs", null));
-                groups(output, "users-groups-picked", 1365, 735, report,
-                        scope -> scope.groupsForPreview(true, null, "devs"));
-                groups(output, "users-groups-all", 1365, 735, report, scope -> {
-                    GroupsNet net = scope.groupsForPreview(true, null, null);
-                    net.unfold("ACCESS");
-                    net.unfold("system");
-                    return net;
-                });
-                groups(output, "users-groups-small", 1100, 620, report,
-                        scope -> scope.groupsForPreview(false, "deploy", null));
-                render(output, "users-share", 1400, 860, report, scope -> scope.sharingForPreview("devs",
-                        "/srv/shop", new com.kubo.model.users.Sharing.Facts("deploy", "deploy", 0755, true, 1542,
-                                false)));
-                render(output, "users-processes-deploy", 1400, 860, report, scope -> {
-                    scope.pickForPreview("deploy");
-                    scope.processesForPreview(SAMPLE.replace("alex", "deploy"));
-                });
-                render(output, "users-keys-only", 1400, 860, report, UsersScope::passwordsForPreview);
-                render(output, "users-root-door", 1400, 860, report, UsersScope::rootForPreview);
-                render(output, "users-settings", 1400, 860, report, scope -> scope.settingsForPreview("sam"));
-                render(output, "users-settings-root", 1400, 860, report, scope -> scope.settingsForPreview("root"));
-                render(output, "users-delete", 1400, 860, report, scope -> scope.deleteForPreview("sam"));
-                render(output, "users-deploy", 1400, 860, report, scope -> scope.pickForPreview("deploy"));
-                render(output, "users-root", 1400, 860, report, scope -> scope.pickForPreview("root"));
-                render(output, "users-settings-you", 1400, 860, report, scope -> scope.settingsForPreview("alex"));
-                render(output, "users-new", 1400, 860, report, UsersScope::newAccountForPreview);
-                render(output, "users-no-root", 1400, 860, report(false), scope -> scope.pickForPreview("alex"));
+                // A new key for an account: kept by Kubo, then written to a folder without and with a passphrase.
+                String folder = System.getProperty("user.home") + java.io.File.separator + "Documents" + java.io.File.separator + "keys";
+                on(output, "make-key", report, "sam", scope -> scope.makeKeyForPreview("sam", null, false));
+                on(output, "make-key-folder", report, "sam", scope -> scope.makeKeyForPreview("sam", folder, false));
+                on(output, "make-key-locked", report, "deploy", scope -> scope.makeKeyForPreview("deploy", folder, true));
+                // What it can do.
+                on(output, "sudo", report, "deploy", scope -> scope.sudoForPreview("deploy", null));
+                on(output, "sudo-vim", report, "deploy", scope -> scope.sudoForPreview("deploy", "/usr/bin/vim /etc/nginx/nginx.conf"));
+                on(output, "sudo-all", report, "alex", scope -> scope.sudoForPreview("alex", null));
+                on(output, "give", report, "deploy", scope -> scope.showGive(report.account("deploy")));
+                on(output, "leave", report, "alex", scope -> scope.confirmLeave(report.account("alex"), report.group("docker")));
+                // Its settings.
+                for (String name : List.of("deploy", "alex", "root", "sam", "lea", "postgres")) {
+                    on(output, "settings-" + name, report, name, scope -> scope.showSettings(report.account(name)));
+                }
+                on(output, "password", report, "deploy", scope -> scope.showPassword(report.account("deploy")));
+                on(output, "lock", report, "sam", scope -> scope.confirmLock(report.account("sam"), true));
+                on(output, "rename", report, "sam", scope -> scope.showRename(report.account("sam")));
+                on(output, "shell", report, "sam", scope -> scope.showShell(report.account("sam")));
+                on(output, "end", report, "sam", scope -> scope.showEnd(report.account("sam")));
+                on(output, "delete", report, "sam", scope -> scope.showDelete(report.account("sam")));
+                on(output, "suspend", report, "deploy", scope -> scope.confirmSuspend(report.account("deploy")));
+                on(output, "resume", report, "lea", scope -> scope.confirmResume(report.account("lea")));
+                on(output, "end-all", report, "deploy", scope -> scope.confirmEndAll(report.account("deploy")));
+                on(output, "disconnect", report, "sam", scope -> scope.confirmEndSession(report.comings().of(report.account("sam")).get(0)));
+                // Everybody's.
+                render(output, "users-invite", report, null, scope -> scope.inviteForPreview("marc-dev", List.of(
+                        "ssh-ed25519 " + blob(31) + " marc-dev@github", "ssh-ed25519 " + blob(32) + " marc-dev@github"), null));
+                render(output, "users-invite-empty", report, null, scope -> scope.inviteForPreview(null, List.of(), null));
+                render(output, "users-invite-nothing", report, null, UsersScope::inviteNothingForPreview);
+                render(output, "users-invited", report, null, scope -> scope.inviteForPreview("marc-dev", List.of(),
+                        new InviteCard.Letter("marc-dev", "203.0.113.10", 22, List.of(AuthorizedKey.fingerprint(blob(41))
+                                + " (ED25519)", AuthorizedKey.fingerprint(blob(42)) + " (ECDSA)"),
+                                java.time.LocalDate.of(2026, 11, 24), false)));
+                render(output, "users-door", report, null, scope -> scope.showDoor(null, null));
+                render(output, "users-door-root", small, null, scope -> scope.showDoor(null, null));
+                render(output, "users-door-keys", report, null, scope -> scope.showDoor(false, null));
+                render(output, "users-door-who", report, null, scope -> scope.showDoor(null, null).who());
+                render(output, "users-groups", report, null, UsersScope::showGroups);
+                render(output, "users-groups-all", report, null, UsersScope::allGroupsForPreview);
+                group(output, "group", report, "docker", sheet -> { });
+                group(output, "group-project", report, "devs", sheet -> { });
+                group(output, "group-add", report, "devs", sheet -> sheet.stepForPreview(true, null, null));
+                group(output, "group-share", report, "devs", sheet -> sheet.stepForPreview(false, "/srv/shop",
+                        new com.kubo.model.users.Sharing.Facts("deploy", "deploy", 0755, true, 1542, false)));
+                group(output, "group-new", report, null, sheet -> { });
                 mini(output, report);
-                render(output, "users-narrow", 1100, 720, report, scope -> scope.pickForPreview("alex"));
-                render(output, "users-tall", 1400, 1180, report, scope -> scope.pickForPreview("git"));
             } catch (Throwable e) {
                 e.printStackTrace();
             } finally {
@@ -187,69 +185,67 @@ public final class UsersPreview {
             @@end
             """;
 
-    private static void render(Path output, String name, int width, int height, UsersReport report,
+    /** @param report null for before anything was read */
+    private static void render(Path output, String name, UsersReport report, KnownAccounts.News news,
                                Consumer<UsersScope> then) throws IOException {
+        if (!name.matches(System.getProperty("kubo.only", ".*"))) {
+            return;
+        }
         UsersScope scope = new UsersScope(null);
         StackPane holder = new StackPane(scope);
-        Scene scene = new Scene(holder, width, height, Color.web("#050508"));
+        // What the window's own bar leaves of a screen of 1366 by 768.
+        Scene scene = new Scene(holder, 1365, 732, Color.web("#050508"));
         scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
         holder.applyCss();
         holder.layout();
-        scope.apply(report);
-        if (report.asRoot()) {
-            scope.handsForPreview();
+        if (report != null) {
+            scope.apply(report, news);
+            if (report.asRoot()) {
+                scope.handsForPreview();
+            }
         }
         then.accept(scope);
-        holder.applyCss();
-        holder.layout();
-        scope.board().freezeForPreview(3);
-        holder.applyCss();
-        holder.layout();
-        scope.board().freezeForPreview(3);
-        WritableImage image = scene.snapshot(null);
-        Path file = output.resolve(name + ".png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
-        scope.shutdown();
-        System.out.println("Wrote " + file.toAbsolutePath());
-    }
-
-    /** The groups card over the screen: laid out to its window first, then stopped and drawn. */
-    private static void groups(Path output, String name, int width, int height, UsersReport report,
-                               java.util.function.Function<UsersScope, GroupsNet> then) throws IOException {
-        UsersScope scope = new UsersScope(null);
-        StackPane holder = new StackPane(scope);
-        Scene scene = new Scene(holder, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
-        holder.applyCss();
-        holder.layout();
-        scope.apply(report);
-        scope.handsForPreview();
-        GroupsNet net = then.apply(scope);
         for (int i = 0; i < 4; i++) {
             holder.applyCss();
             holder.layout();
         }
-        scope.board().freezeForPreview(3);
-        net.freeze(1.2);
+        WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
-        ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png", file.toFile());
+        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
         scope.shutdown();
         System.out.println("Wrote " + file.toAbsolutePath());
     }
 
-    /** The card other screens open over themselves. */
+    /** A window while the way of somebody is shown. */
+    private static void on(Path output, String name, UsersReport report, String who, Consumer<UsersScope> then) throws IOException {
+        render(output, "users-" + name, report, null, scope -> {
+            scope.pickForPreview(who);
+            then.accept(scope);
+        });
+    }
+
+    private static void group(Path output, String name, UsersReport report, String which, Consumer<GroupSheet> then) throws IOException {
+        render(output, "users-" + name, report, null, scope -> {
+            scope.showGroups();
+            then.accept(scope.showGroup(which == null ? null : report.group(which)));
+        });
+    }
+
+    /** The window other screens open over themselves. */
     private static void mini(Path output, UsersReport report) throws IOException {
-        UsersMini card = new UsersMini(null, null, (account, addKey) -> { }, () -> { });
+        if (!"users-mini".matches(System.getProperty("kubo.only", ".*"))) {
+            return;
+        }
+        UsersMini card = new UsersMini(null, account -> { }, () -> { });
         StackPane holder = new StackPane(card);
         holder.setStyle("-fx-background-color: #050508;");
-        Scene scene = new Scene(holder, 760, 780, Color.web("#050508"));
+        Scene scene = new Scene(holder, 1365, 732, Color.web("#050508"));
         scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
         card.apply(report);
         holder.applyCss();
         holder.layout();
-        WritableImage image = scene.snapshot(null);
         Path file = output.resolve("users-mini.png");
-        ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+        ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png", file.toFile());
         System.out.println("Wrote " + file.toAbsolutePath());
     }
 
@@ -303,6 +299,7 @@ public final class UsersPreview {
                 sam:x:1002:1002:Sam:/home/sam:/bin/bash
                 backup-sync:x:1003:1003::/srv/backup:/usr/sbin/nologin
                 lea:x:1004:1004:Lea:/home/lea:/bin/bash
+                nell:x:1005:1005:Nell:/home/nell:/bin/bash
                 nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
                 @@uids
                 UID_MIN 1000
@@ -323,6 +320,7 @@ public final class UsersPreview {
                 sam:x:1002:
                 backup-sync:x:1003:
                 lea:x:1004:
+                nell:x:1005:
                 devs:x:1010:sam,alex,deploy
                 @@shells
                 # /etc/shells: valid login shells
@@ -337,7 +335,7 @@ public final class UsersPreview {
                 """);
         out.append("@@shadow\n");
         if (root) {
-            out.append("root:*:\nalex:$:\ndeploy:!:\nsam:$:\nbackup-sync:!:\nlea:$:1\n"
+            out.append("root:*:\nalex:$:\ndeploy:!:\nsam:$:\nbackup-sync:!:\nlea:$:1\nnell:!:\n"
                     + "daemon:*:\nbin:*:\nsys:*:\nwww-data:*:\nbackup:*:\nsystemd-network:!:\nmessagebus:!:\n"
                     + "sshd:!:\npostgres:*:\ngit:!:\nredis:!:\nnobody:*:\n");
         }
@@ -347,12 +345,15 @@ public final class UsersPreview {
         }
         out.append("@@@ git\nssh-ed25519 ").append(blob(9)).append(" gitea-runner\n\n");
         out.append("@@@ lea\nssh-ed25519 ").append(blob(11)).append(" lea@macbook\n\n");
+        out.append("@@@ nell\nrestrict,command=\"internal-sftp\",expiry-time=\"202611241830\" ssh-ed25519 ").append(blob(12))
+                .append(" nell@studio\n\n");
         out.append("@@@ alex\n# my laptop\nssh-ed25519 ").append(blob(1)).append(" alex@laptop\n")
                 .append("ssh-ed25519 ").append(blob(2)).append(" alex@phone\n")
                 .append("from=\"10.0.0.0/8\",no-pty ssh-ed25519 ").append(blob(3)).append(" backup pull\n\n");
         if (root) {
             out.append("@@@ deploy\nssh-ed25519 ").append(blob(4)).append(" github-actions\n")
-                    .append("ssh-ed25519 ").append(blob(5)).append(" ci@runner-03\n\n");
+                    .append("restrict,command=\"/opt/shop/deploy.sh\",from=\"140.82.112.4\" ssh-ed25519 ").append(blob(5))
+                    .append(" ci@runner-03\nssh-ed25519 ").append(blob(11)).append(" lea@macbook\n\n");
         } else {
             out.append("@@! root\n@@! deploy\n");
         }
@@ -449,7 +450,7 @@ public final class UsersPreview {
                     today.minusDays(20), com.kubo.model.users.Standing.Sudo.NONE, List.of()));
             standings.put("lea", new com.kubo.model.users.Standing(com.kubo.model.users.Standing.Expiry.SUSPENDED,
                     java.time.LocalDate.ofEpochDay(1), com.kubo.model.users.Standing.Sudo.NONE, List.of()));
-            for (String service : List.of("daemon", "bin", "sys", "www-data", "backup", "systemd-network",
+            for (String service : List.of("nell", "daemon", "bin", "sys", "www-data", "backup", "systemd-network",
                     "messagebus", "sshd", "postgres", "git", "redis", "nobody")) {
                 standings.put(service, new com.kubo.model.users.Standing(com.kubo.model.users.Standing.Expiry.NEVER,
                         null, com.kubo.model.users.Standing.Sudo.NONE, List.of()));
@@ -458,7 +459,93 @@ public final class UsersPreview {
         return new UsersReport(NOW, OFFSET, "alex", session, accounts, sshd, signIns.logins(), signIns.failures(),
                 signIns.failuresRead(), UserCommands.sudoGroup(UserCommands.groups(text)), notes, root,
                 signIns.from(), UserCommands.allGroups(text), UserCommands.shells(text), standings, services,
-                UserCommands.activity(text), UserCommands.activityRead(text), UserCommands.tools(text));
+                UserCommands.activity(text), UserCommands.activityRead(text), UserCommands.tools(text), comings(root));
+    }
+
+    /** Who is there now, and what was done as root, which only root reads. */
+    private static Comings comings(boolean root) {
+        String laptop = AuthorizedKey.fingerprint(blob(1));
+        List<Session> sessions = List.of(
+                new Session(2091, "alex", "198.51.100.23", ago(3), "publickey", root ? laptop : "", List.of(), List.of(), true),
+                new Session(2101, "alex", "198.51.100.23", ago(128), "publickey", root ? laptop : "", List.of("pts/0"),
+                        List.of("top"), false),
+                new Session(2140, "sam", "192.0.2.80", ago(42), root ? "password" : "", "", List.of("pts/1"),
+                        List.of("vim /etc/nginx/nginx.conf"), false));
+        if (!root) {
+            return new Comings(sessions, List.of(), false, Map.of(), 100000);
+        }
+        return new Comings(sessions, List.of(
+                act(31, "sam", "/usr/bin/vim /etc/nginx/nginx.conf", RootAct.Outcome.RAN, false),
+                act(55, "alex", "/usr/bin/systemctl restart nginx", RootAct.Outcome.RAN, false),
+                act(61, "alex", "/usr/bin/apt-get upgrade -y", RootAct.Outcome.RAN, false),
+                act(62, "alex", "/usr/bin/apt-get update", RootAct.Outcome.RAN, false),
+                act(95, "alex", "/usr/bin/apt-get update", RootAct.Outcome.WRONG_PASSWORD, false),
+                act(180, "deploy", "/usr/bin/systemctl reload nginx", RootAct.Outcome.RAN, false),
+                act(1500, "alex", "", RootAct.Outcome.RAN, false),
+                act(1520, "deploy", "/usr/bin/cat /etc/shadow", RootAct.Outcome.NOT_ALLOWED, false),
+                act(1620, "deploy", "/usr/bin/systemctl reload nginx", RootAct.Outcome.RAN, false),
+                act(3060, "deploy", "/usr/bin/systemctl reload nginx", RootAct.Outcome.RAN, false)), true, Map.of(), 100000);
+    }
+
+    private static Instant ago(long minutes) {
+        return NOW.minus(Duration.ofMinutes(minutes));
+    }
+
+    private static RootAct act(long minutes, String user, String command, RootAct.Outcome outcome, boolean kubo) {
+        return new RootAct(ago(minutes), user, "root", command, "/home/" + user, outcome, kubo);
+    }
+
+    private static KnownAccounts.News news(UsersReport report) {
+        return new KnownAccounts.News(NOW.minus(Duration.ofDays(4)), List.of(
+                new AccountChange(AccountChange.Kind.KEY, "deploy", "lea@macbook", AuthorizedKey.fingerprint(blob(11)), true),
+                new AccountChange(AccountChange.Kind.GROUP, "alex", "docker", "docker", true),
+                new AccountChange(AccountChange.Kind.ACCOUNT, "nell", "1005", "", true)));
+    }
+
+    /** The same server with the people of a company on it. */
+    private static UsersReport crowd(UsersReport of) {
+        List<Account> accounts = new java.util.ArrayList<>(of.accounts());
+        Map<String, com.kubo.model.users.Standing> standings = new java.util.HashMap<>(of.standings());
+        String[] names = {"adele", "bruno", "camille", "dario", "emma", "farid", "gael", "hugo", "ines", "jonas", "karim", "lucie",
+            "malik", "marc-antoine-dev", "nadia", "omar", "paula", "quentin", "rosa", "simon", "thea", "ulysse", "vera", "wassim"};
+        for (int i = 0; i < names.length; i++) {
+            boolean admin = i % 7 == 1;
+            accounts.add(new Account(names[i], 1100 + i, "/home/" + names[i], "/bin/bash", false, admin, i % 5 == 0
+                    ? Account.Password.SET : Account.Password.LOCKED, i % 5 == 0 ? List.of() : List.of(AuthorizedKey.parse(1,
+                    "ssh-ed25519 " + blob(200 + i) + " " + names[i] + "@laptop")), true, ""));
+            standings.put(names[i], new com.kubo.model.users.Standing(com.kubo.model.users.Standing.Expiry.NEVER, null, admin
+                    ? com.kubo.model.users.Standing.Sudo.ASKS : com.kubo.model.users.Standing.Sudo.NONE, List.of()));
+        }
+        return new UsersReport(of.now(), of.offset(), of.login(), of.sessionKey(), accounts, of.sshd(), of.logins(), of.failures(),
+                of.failuresRead(), of.sudoGroup(), of.notes(), of.asRoot(), of.signInsFrom(), of.groups(), of.shells(), standings,
+                of.services(), of.activity(), of.activityRead(), of.tools(), of.comings());
+    }
+
+    /** A server of one person's: root without a key, somebody suspended, many programs, more asked of root than is read. */
+    static UsersReport small(UsersReport of) {
+        List<Account> accounts = List.of(new Account("root", 0, "/root", "/bin/bash", false, false, Account.Password.SET, List.of(), true, ""), of
+                .account("alex"), of.account("lea"));
+        List<Account> services = new java.util.ArrayList<>(of.services().stream().filter(one -> !one.name().equals("git") && !one.name().equals(
+                "postgres")).toList());
+        Map<String, com.kubo.model.users.Activity> activity = new java.util.HashMap<>(of.activity());
+        String[] names = {"systemd-resolve", "systemd-timesync", "_apt", "avahi", "colord", "cups-browsed", "dhcpcd", "dnsmasq", "fwupd-refresh",
+            "games", "gnats", "irc", "landscape", "list", "lp", "mail", "man", "mongodb", "news", "polkitd", "pollinate", "proxy", "rtkit",
+            "syslog", "tcpdump"};
+        int[] memory = {13200, 7400, 0, 0, 0, 0, 0, 2300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 214000, 0, 9100, 0, 0, 0, 6200, 0};
+        for (int i = 0; i < names.length; i++) {
+            services.add(new Account(names[i], 120 + i, "/nonexistent", "/usr/sbin/nologin", false, false, Account.Password.LOCKED, List.of(), true,
+                    ""));
+            if (memory[i] > 0) {
+                activity.put(names[i], new com.kubo.model.users.Activity(1, memory[i], java.util.Set.of()));
+            }
+        }
+        List<RootAct> acts = java.util.stream.IntStream.range(0, Comings.MOST_ACTS).mapToObj(i -> act(20 + i * 9L, "alex", i % 3 == 0
+                ? "/usr/bin/docker ps" : i % 3 == 1 ? "/usr/bin/systemctl restart shop" : "/usr/bin/nano /etc/nginx/sites-available/shop.conf",
+                RootAct.Outcome.RAN, false)).toList();
+        return new UsersReport(of.now(), of.offset(), of.login(), of.sessionKey(), accounts, new SshdSettings(true, "22", "yes", false, true, false,
+                true, ""), of.logins().stream().filter(one -> one.user().equals("alex")).toList(), of.failures(), true, of.sudoGroup(), of.notes(),
+                true, of.signInsFrom(), of.groups(), of.shells(), of.standings(), services, activity, true, of.tools(), new Comings(of.comings()
+                .sessions().stream().filter(one -> one.user().equals("alex")).toList(), acts, true, Map.of(), 100000));
     }
 
     /** Two weeks of sshd's journal: the sign ins with their keys, and the strangers knocking. */

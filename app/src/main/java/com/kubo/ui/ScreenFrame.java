@@ -1,5 +1,7 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 import javafx.geometry.Insets;
@@ -27,6 +29,8 @@ import java.util.function.Consumer;
  */
 public class ScreenFrame extends StackPane {
 
+    /** The screen's name, or everything its window holds when there is more than this screen. */
+    private final HBox names = new HBox();
     private final Label who = new Label();
     private final HBox rootSlot = new HBox();
     private final HBox left = new HBox(18);
@@ -36,40 +40,42 @@ public class ScreenFrame extends StackPane {
     private final Label statusMode = new Label();
     private final Label statusMessage = new Label();
     private final HBox statusFacts = new HBox(14);
-    private final Button software = new Button();
+    private final Button software = new Button(t("tools"));
     private StackPane overlay;
     private StackPane topOverlay;
     private int busy;
     private Runnable dropRoot = () -> { };
     private Journal journal;
+    private final String window;
+    private boolean unread;
 
     /**
      * @param window what the bar calls the screen: "databases"
      */
     public ScreenFrame(String window) {
+        this.window = window;
         getStyleClass().add("scope-view");
-        Label wordmark = RootButton.wordmark();
         Label name = new Label(window);
         name.getStyleClass().add("term-window");
+        names.getChildren().setAll(name);
+        names.setAlignment(Pos.CENTER_LEFT);
+        names.setMinWidth(Region.USE_PREF_SIZE);
         who.getStyleClass().add("term-window-quiet");
         who.setMinWidth(0);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        software.setGraphic(Glyph.of(Glyph.Kind.DOWNLOAD, 15, KuboCard.CYAN));
-        software.getStyleClass().add("kicon-button");
+        software.setGraphic(Glyph.of(Glyph.Kind.DOWNLOAD, 13, KuboCard.CYAN));
+        software.getStyleClass().add("head-button");
         software.setFocusTraversable(false);
         Tooltip.install(software, new Tooltip("software"));
         software.setVisible(false);
         software.setManaged(false);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
-        HBox bar = new HBox(14, wordmark, name, who, spacer, software, rootSlot);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getStyleClass().add("term-bar");
+        HeadBar bar = new HeadBar(ScreenSigns.of(window), names, who, software, rootSlot);
 
         left.setAlignment(Pos.CENTER_LEFT);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         working.setRunning(false);
+        working.getStyleClass().add("frame-working");
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
         HBox actions = new HBox(18, left, gap, working, tally);
@@ -84,11 +90,7 @@ public class ScreenFrame extends StackPane {
         statusMessage.getStyleClass().add("status-message");
         statusMessage.setMinWidth(0);
         statusFacts.setAlignment(Pos.CENTER_RIGHT);
-        Region statusGap = new Region();
-        HBox.setHgrow(statusGap, Priority.ALWAYS);
-        HBox status = new HBox(14, statusMode, statusMessage, statusGap, statusFacts);
-        status.setAlignment(Pos.CENTER_LEFT);
-        status.getStyleClass().add("status-line");
+        FootBar status = new FootBar(statusMode, statusMessage, statusFacts);
 
         VBox page = new VBox(bar, actions, body, status);
         page.getStyleClass().add("scope-view");
@@ -96,6 +98,11 @@ public class ScreenFrame extends StackPane {
     }
 
     // The bar
+
+    /** Puts what the window holds where the screen's name stands: see {@link Doors}. */
+    public void setDoors(Node row) {
+        names.getChildren().setAll(row);
+    }
 
     /** What follows the screen's name in the bar: who is connected, what was found. */
     public void setWho(String text) {
@@ -246,10 +253,29 @@ public class ScreenFrame extends StackPane {
         return busy > 0;
     }
 
+    /**
+     * The last reading got no answer, and why. What was read before stays on screen, and the tag of the bottom line
+     * says so until a reading answers.
+     */
+    public void unread(String why) {
+        unread = true;
+        notice(why, true);
+    }
+
+    /** A reading answered: the tag is the screen's name again, and why the last one did not goes with it. */
+    public void answered() {
+        if (unread) {
+            unread = false;
+            notice("", false);
+        }
+    }
+
     /** The bottom line: what happened last, kept until the next thing does. */
     public void notice(String text, boolean error) {
         statusMessage.setText(text == null ? "" : text);
-        statusMode.getStyleClass().setAll("label", "status-mode", error ? "status-mode-error" : "status-mode-ok");
+        statusMode.setText(unread ? com.kubo.i18n.Words.t("not read") : window);
+        statusMode.getStyleClass().setAll("label", "status-mode",
+                error || unread ? "status-mode-error" : "status-mode-ok");
         if (error) {
             troubled(text);
         }
@@ -268,6 +294,11 @@ public class ScreenFrame extends StackPane {
     }
 
     // Cards over the screen
+
+    /** Whether a card stands over the screen. */
+    public boolean covered() {
+        return overlay != null || topOverlay != null;
+    }
 
     public void showOverlay(Region card) {
         hideOverlay();

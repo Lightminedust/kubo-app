@@ -97,14 +97,26 @@ public final class GitHubService {
     /** One page of the repositories this computer's login can reach, most recently pushed first. */
     public Page account(int page) {
         List<String> request = GitHubCommands.repositories(page);
-        Account account = parseAccount(require(local(GitHubCommands.account(), null)));
+        CommandEntry who = local(GitHubCommands.account(), null);
+        if (!who.success() && server != null) {
+            // Nobody on this computer: whoever the server is signed in as.
+            CommandEntry there = remote(GitHubCommands.account());
+            CommandEntry its = there.success() ? remote(request) : there;
+            if (its.success()) {
+                List<Repository> repositories = parseRepositories(its.output());
+                return new Page(parseAccount(there.output()), repositories, page, repositories.size() == GitHubCommands.PAGE_SIZE);
+            }
+        }
+        Account account = parseAccount(require(who));
         List<Repository> repositories = parseRepositories(require(local(request, null)));
         return new Page(account, repositories, page, repositories.size() == GitHubCommands.PAGE_SIZE);
     }
 
     /** Whether a repository is private, and its default branch. */
     public About about(String repository) {
-        String json = require(local(GitHubCommands.about(repository), null));
+        CommandEntry entry = local(GitHubCommands.about(repository), null);
+        CommandEntry there = entry.success() || server == null ? entry : remote(GitHubCommands.about(repository));
+        String json = require(there.success() ? there : entry);
         try {
             JsonNode node = new ObjectMapper().readTree(json);
             String name = node.path("full_name").asText("");
@@ -128,8 +140,8 @@ public final class GitHubService {
                 return new Listing(parse(remote.output(), view, repository), Source.SERVER);
             }
             throw new IllegalStateException(remote.ran()
-                    ? "gh not installed or not signed in"
-                    : "the server did not answer");
+                    ? com.kubo.i18n.Words.t("gh not installed or not signed in")
+                    : com.kubo.i18n.Words.t("the server did not answer"));
         }
         return new Listing(parse(require(entry), view, repository), Source.THIS_COMPUTER);
     }
@@ -145,8 +157,8 @@ public final class GitHubService {
             source = Source.SERVER;
             entry = remote(GitHubCommands.stats(repository));
             if (!entry.success()) {
-                throw new IllegalStateException(entry.ran() ? "gh not installed or not signed in"
-                        : "the server did not answer");
+                throw new IllegalStateException(entry.ran() ? com.kubo.i18n.Words.t("gh not installed or not signed in")
+                        : com.kubo.i18n.Words.t("the server did not answer"));
             }
         }
         String json = require(entry);
@@ -245,10 +257,10 @@ public final class GitHubService {
     private static String require(CommandEntry entry) {
         if (!entry.success()) {
             if (!entry.ran()) {
-                throw new IllegalStateException(entry.error().isBlank() ? "gh did not answer"
+                throw new IllegalStateException(entry.error().isBlank() ? com.kubo.i18n.Words.t("{0} did not answer", "gh")
                         : entry.error());
             }
-            throw new IllegalStateException("gh auth login needed (exit " + entry.exitCode() + ")");
+            throw new IllegalStateException(com.kubo.i18n.Words.t("gh auth login needed (exit {0})", entry.exitCode()));
         }
         return entry.output();
     }
@@ -328,7 +340,7 @@ public final class GitHubService {
             }
             return List.copyOf(items);
         } catch (IOException exception) {
-            throw new IllegalStateException("unreadable answer from gh", exception);
+            throw new IllegalStateException(com.kubo.i18n.Words.t("unreadable answer from {0}", "gh"), exception);
         }
     }
 
@@ -349,6 +361,6 @@ public final class GitHubService {
     }
 
     private static IllegalStateException unreadable(IOException exception) {
-        return new IllegalStateException("unreadable answer from gh", exception);
+        return new IllegalStateException(com.kubo.i18n.Words.t("unreadable answer from {0}", "gh"), exception);
     }
 }

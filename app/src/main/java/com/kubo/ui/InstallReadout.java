@@ -130,6 +130,11 @@ public final class InstallReadout extends VBox {
         paint(0);
     }
 
+    /** Whether these words, or the first line of them, were among what the server printed. */
+    public boolean printed(String words) {
+        return progress != null && progress.tail().stream().anyMatch(line -> line.contains(words.lines().findFirst().orElse("")));
+    }
+
     public InstallProgress progress() {
         return progress;
     }

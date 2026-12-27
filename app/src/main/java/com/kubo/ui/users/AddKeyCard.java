@@ -7,13 +7,9 @@ import com.kubo.keys.KeyRing;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
 import com.kubo.model.users.SshdSettings;
-import com.kubo.model.users.Standing;
-import com.kubo.ui.Glyph;
-import com.kubo.ui.KuboCard;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.Node;
-import javafx.scene.control.Button;
+import com.kubo.model.users.UsersReport;
+import com.kubo.ui.FineSigns;
+import com.kubo.ui.Sheet;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
@@ -34,25 +30,22 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * A key that signs in as an account: a new one made on this PC, one of this PC's keys, or one pasted.
+ * A key for an account: a new one, one of this PC's, one that is pasted or read from a file, or the ones somebody shows on
+ * GitHub.
  *
- * <p>A new key is made here, never on the server: its private half does not travel, and the server needs nothing
- * installed. Its private half is Kubo's to keep, sealed on this PC and opened in memory only to sign in, with a
- * session ready for the account; or it goes to a folder of the user's, as a .ppk or an OpenSSH key, and Kubo writes
- * down nothing about it.
- *
- * <p>The drawing shows whether the sign in will get through before anything is sent; the line at the bottom says
- * what will be done.
+ * <p>A new key is made on this PC and only its public half is sent. Its private half is Kubo's to keep, sealed on this PC and
+ * opened in memory only to sign in, with a session ready for the account; or it goes to a folder of the user's, as a .ppk or an
+ * OpenSSH key, and Kubo writes down nothing about it.
  */
-final class AddKeyCard extends KuboCard {
+final class AddKeyCard extends Sheet {
 
     /** How the key comes. */
-    enum Way { MAKE, MINE, PASTE }
+    enum Way { MAKE, MINE, PASTE, GITHUB }
 
-    /** What the card is asked to do. */
+    /** What the window is asked to do. */
     interface Hands {
-        /** Puts a public line in the account's authorized_keys. */
-        void add(String publicLine);
+        /** Puts these public lines in the account's authorized_keys. */
+        void add(List<String> publicLines);
 
         /** Makes a key, writes its private half where asked, and puts its public half on the account. */
         void make(Making making);
@@ -65,123 +58,115 @@ final class AddKeyCard extends KuboCard {
      * @param folder     the folder, when not kept
      * @param passphrase what locks the private half in the folder, empty for nothing; wiped once used
      */
-    record Making(KeyMaker.Type type, String name, String comment, boolean kept, Path folder,
-                  KeyMaker.Format format, char[] passphrase) {
+    record Making(KeyMaker.Type type, String name, String comment, boolean kept, Path folder, KeyMaker.Format format, char[] passphrase) {
     }
 
-    /** What the card needs to know about where it is. */
-    record Context(String host, boolean canSeal, SshdSettings sshd, Standing standing) {
+    /** What the window needs to know about where it is. */
+    record Context(String host, boolean canSeal, UsersReport report, GitHubPick.Source github) {
     }
 
     private final Account account;
+    private final Person one;
+    private final RouteStrip route = new RouteStrip();
+    private final Context context;
     private final Hands hands;
-    private final KeyRoute route;
-    private final Choice<Way> way;
-    private final Choice<Boolean> keeping;
-    private final Choice<KeyMaker.Format> format;
+    private final Segments<Way> way;
+    private final Segments<Boolean> keeping;
+    private final Segments<KeyMaker.Format> format;
     private final Field name;
     private final Field folder;
     private final Field passphrase = Field.password(null, t("passphrase, or nothing"));
     private final Field again = Field.password(null, t("the same again"));
     private final TextArea key = new TextArea();
     private final Field pasted = new Field(null, key);
-    private final HBox understood = new HBox(10);
     private final VBox makeBox;
     private final VBox folderBox;
-    private final VBox mineBox;
-    private final VBox pasteBox;
+    private final VBox mineBox = new VBox();
+    private final VBox mineRow;
+    private final VBox pasteRow;
+    private final GitHubPick github;
+    private final VBox hubRow;
     private String mineLine = "";
+    private List<KeyRing.Entry> mine;
 
     AddKeyCard(Account account, List<KeyRing.Entry> mine, Context context, Runnable onClose, Hands hands) {
-        super(Glyph.Kind.KEY, VIOLET, t("a key for {0}", account.name()), "", onClose);
+        super(t("a key for {0}", account.name()), onClose);
         this.account = account;
+        this.context = context;
         this.hands = hands;
-        setPrefWidth(640);
-        route = new KeyRoute(account, context.sshd(), context.standing());
+        this.mine = mine;
+        one = Person.of(context.report(), account);
         pin(route);
 
-        List<Option<Way>> ways = new ArrayList<>();
-        ways.add(new Option<>(Way.MAKE, Glyph.Kind.PLUS, t("a new one"), t("made on this PC"), GREEN));
+        List<Cell<Way>> ways = new ArrayList<>(List.of(new Cell<>(Way.MAKE, t("a new one"))));
         if (!mine.isEmpty()) {
-            ways.add(new Option<>(Way.MINE, Glyph.Kind.KEY, t("one of mine"), mine.size() == 1 ? t("1 key")
-                    : t("{0} keys", mine.size()), VIOLET));
+            ways.add(new Cell<>(Way.MINE, t("one of mine")));
         }
-        ways.add(new Option<>(Way.PASTE, Glyph.Kind.FILE, t("pasted"), t("its public half"), GREY));
-        way = new Choice<>(ways, Way.MAKE, picked -> update());
-        section(t("the key"), way);
+        ways.add(new Cell<>(Way.PASTE, t("pasted")));
+        ways.add(new Cell<>(Way.GITHUB, "GitHub"));
+        way = new Segments<>(ways, Way.MAKE, picked -> update());
+        github = new GitHubPick(context.github(), account::holds, this::update);
+        section(t("key"), way);
 
         // A new key: a name, where the private half goes, and for a folder, the file it is written as.
-        name = Field.text(null, t("its name"), suggestedName(account.name(), context.host()));
-        keeping = new Choice<>(List.of(
-                new Option<>(Boolean.TRUE, Glyph.Kind.LOCK, t("kubo keeps it"), t("sealed on this PC"), GREEN,
-                        context.canSeal() ? null : t("this PC cannot seal a file")),
-                new Option<>(Boolean.FALSE, Glyph.Kind.FOLDER, t("a folder"), t("kubo forgets it"), AMBER)),
-                context.canSeal() ? Boolean.TRUE : Boolean.FALSE, picked -> update());
-        folder = Field.text(null, t("a folder"), defaultFolder().toString());
-        Button browse = ghost(t("choose…"));
-        browse.setGraphic(Glyph.of(Glyph.Kind.FOLDER, 12, GREY));
-        browse.setOnAction(event -> chooseFolder());
-        HBox where = new HBox(10, folder, browse);
+        name = Field.text(null, "", suggestedName(account.name(), context.host()));
+        keeping = new Segments<>(List.of(new Cell<>(Boolean.TRUE, t("kubo keeps it"), t("sealed on this PC"), context.canSeal() ? null
+                : t("this PC cannot seal a file")), new Cell<>(Boolean.FALSE, t("in a folder"), t("kubo forgets it"))), context.canSeal()
+                ? Boolean.TRUE : Boolean.FALSE, picked -> update());
+        folder = Field.text(null, "", defaultFolder().toString());
+        HBox where = new HBox(18, folder, link(t("choose…"), this::chooseFolder));
         HBox.setHgrow(folder, Priority.ALWAYS);
-        where.setAlignment(Pos.TOP_LEFT);
-        format = new Choice<>(List.of(
-                new Option<>(KeyMaker.Format.PPK, Glyph.Kind.FILE, ".ppk", "PuTTY", VIOLET),
-                new Option<>(KeyMaker.Format.OPENSSH, Glyph.Kind.FILE, "OpenSSH", "ssh, git, WinSCP", GREY)),
-                KeyMaker.Format.PPK, picked -> update());
-        HBox secret = new HBox(10, passphrase, again);
+        where.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        format = new Segments<>(List.of(new Cell<>(KeyMaker.Format.PPK, ".ppk", "PuTTY"), new Cell<>(KeyMaker.Format.OPENSSH, "OpenSSH",
+                "ssh, git, WinSCP")), KeyMaker.Format.PPK, picked -> update());
+        HBox secret = new HBox(24, passphrase, again);
         HBox.setHgrow(passphrase, Priority.ALWAYS);
         HBox.setHgrow(again, Priority.ALWAYS);
-        folderBox = new VBox(14, labelled(t("folder"), where), labelled(t("format"), format),
-                labelled(t("passphrase"), secret));
-        makeBox = new VBox(14, labelled(t("name"), name), labelled(t("private half"), keeping), folderBox);
+        folderBox = new VBox(16, row(t("folder"), where), row(t("format"), format), row(t("locked by"), secret));
+        makeBox = new VBox(16, row(t("name"), name), row(t("private half"), keeping), folderBox);
         for (Field field : List.of(name, folder, passphrase, again)) {
             field.input().textProperty().addListener((observable, before, now) -> update());
         }
+        drawMine();
 
-        // One of this PC's keys.
-        mineBox = new VBox(10);
-        if (!mine.isEmpty()) {
-            List<Option<String>> options = new ArrayList<>();
-            for (KeyRing.Entry entry : mine) {
-                String state = entry.publicOnly() ? t("public half") : entry.protection().equals(KeyRing.KEPT)
-                        ? t("sealed by kubo") : entry.protection().equals("passphrase") ? t("passphrase")
-                        : t("no passphrase");
-                options.add(new Option<>(entry.publicLine(), Glyph.Kind.KEY, entry.name(), entry.shortType()
-                        + "  ·  " + state, VIOLET, account.holds(entry.fingerprint())
-                        ? t("{0} already has this key", account.name()) : null));
-            }
-            mineBox.getChildren().add(labelled(t("my keys"), new Choice<>(options, null, line -> {
-                mineLine = line;
-                update();
-            })));
-        }
-
-        // Pasted.
         key.setWrapText(true);
-        key.setPrefRowCount(3);
+        key.setPrefRowCount(4);
+        key.setMinHeight(28 + 4 * 19);
         key.setPromptText("ssh-ed25519 AAAAC3Nza… you@laptop");
         key.textProperty().addListener((observable, before, now) -> update());
-        Button file = ghost(t("a .pub file…"));
-        file.setGraphic(Glyph.of(Glyph.Kind.FILE, 12, GREY));
-        file.setOnAction(event -> readFile());
-        understood.setAlignment(Pos.CENTER_LEFT);
-        understood.getStyleClass().add("kunderstood");
-        understood.setPadding(new Insets(10, 12, 10, 12));
-        pasteBox = new VBox(10, labelled(t("public half"), new VBox(8, pasted, file)), understood);
-
+        HBox file = new HBox(link(t("a .pub file…"), this::readFile));
         add(makeBox);
-        add(mineBox);
-        add(pasteBox);
-
-        secondary(t("cancel"), onClose);
-        primary(t("add it"), this::go).setDisable(true);
+        mineRow = section(t("this PC"), mineBox);
+        pasteRow = section(t("public half"), new VBox(10, pasted, file));
+        hubRow = section(t("on github"), github);
+        primary(t("add"), this::go).setDisable(true);
         update();
     }
 
-    private static Node labelled(String words, Node content) {
-        Label label = new Label(words);
-        label.getStyleClass().add("ksection-title");
-        return new VBox(9, label, content);
+    /** The keys of this PC, the one that is picked in full light. */
+    private void drawMine() {
+        List<HBox> lines = new ArrayList<>();
+        for (KeyRing.Entry entry : mine) {
+            boolean has = account.holds(entry.fingerprint());
+            String state = has ? t("it has this key already") : entry.publicOnly() ? t("public half") : entry.protection().equals(KeyRing.KEPT)
+                    ? t("sealed by kubo") : entry.protection().equals("passphrase") ? t("passphrase") : t("no passphrase");
+            boolean on = entry.publicLine().equals(mineLine);
+            Label called = name(entry.name());
+            if (!on) {
+                called.setStyle("-fx-text-fill: " + (has ? "#6b6b80" : "#a9abbd") + ";");
+            }
+            HBox line = line(called, quiet(entry.shortType() + ", " + state));
+            line.setPadding(new javafx.geometry.Insets(8, 12, 8, 12));
+            if (on) {
+                line.getStyleClass().add("sheet-picked");
+            }
+            lines.add(has ? line : pick(line, () -> {
+                mineLine = entry.publicLine();
+                drawMine();
+                update();
+            }));
+        }
+        mineBox.getChildren().setAll(lines(lines));
     }
 
     /** "olivier_srv": the account and the server, in letters a file name takes. */
@@ -245,14 +230,14 @@ final class AddKeyCard extends KuboCard {
 
     /** Only for the previews. */
     void fillForPreview(String text) {
-        way.pick(Way.PASTE, false);
+        way.choose(Way.PASTE);
         key.setText(text);
         update();
     }
 
     /** Only for the previews: a key to be made into a folder, with or without a passphrase. */
     void folderForPreview(String path, boolean locked) {
-        keeping.pick(Boolean.FALSE, false);
+        keeping.choose(Boolean.FALSE);
         folder.input().setText(path);
         if (locked) {
             passphrase.input().setText("a long passphrase");
@@ -261,11 +246,7 @@ final class AddKeyCard extends KuboCard {
         update();
     }
 
-    KeyRoute routeForPreview() {
-        return route;
-    }
-
-    /** Asks for what the card is set to, once it is all there. */
+    /** Asks for what the window is set to, once it is all there. */
     private void go() {
         if (way.chosen() == Way.MAKE) {
             if (nameProblem() != null || folderProblem() != null || againProblem() != null) {
@@ -281,15 +262,15 @@ final class AddKeyCard extends KuboCard {
             again.input().clear();
             primaryButton().setDisable(true);
             say(Tone.WORKING, t("making the key"));
-            hands.make(new Making(KeyMaker.Type.ED25519, fileName, comment(), kept,
-                    kept ? null : Path.of(folder.text().strip()), format.chosen(), secret));
+            hands.make(new Making(KeyMaker.Type.ED25519, fileName, comment(), kept, kept ? null : Path.of(folder.text().strip()), format
+                    .chosen(), secret));
             return;
         }
-        String line = currentLine();
-        if (AuthorizedKey.problem(line) == null) {
+        List<String> lines = way.chosen() == Way.GITHUB ? github.taken() : List.of(currentLine());
+        if (!lines.isEmpty() && lines.stream().allMatch(line -> AuthorizedKey.problem(line) == null)) {
             primaryButton().setDisable(true);
             say(Tone.WORKING, t("adding the key to {0}", account.name()));
-            hands.add(line);
+            hands.add(lines);
         }
     }
 
@@ -309,14 +290,11 @@ final class AddKeyCard extends KuboCard {
             return t("letters, digits, dots, dashes and underscores");
         }
         if (Boolean.TRUE.equals(keeping.chosen())) {
-            return Files.exists(com.kubo.keys.KeptKeys.ROOT.resolve(fileName)) ? t("kubo keeps a key of that name")
-                    : null;
+            return Files.exists(com.kubo.keys.KeptKeys.ROOT.resolve(fileName)) ? t("kubo keeps a key of that name") : null;
         }
         Path file = target();
-        if (file != null && (Files.exists(file) || Files.exists(KeyMaker.publicFileOf(file)))) {
-            return t("a key of that name is there already");
-        }
-        return null;
+        return file != null && (Files.exists(file) || Files.exists(KeyMaker.publicFileOf(file))) ? t("a key of that name is there already")
+                : null;
     }
 
     private String folderProblem() {
@@ -336,33 +314,46 @@ final class AddKeyCard extends KuboCard {
     }
 
     private String againProblem() {
-        if (Boolean.TRUE.equals(keeping.chosen())) {
-            return null;
-        }
-        return passphrase.text().equals(again.text()) ? null : t("the two are not the same");
+        return Boolean.TRUE.equals(keeping.chosen()) || passphrase.text().equals(again.text()) ? null : t("the two are not the same");
     }
 
     /** The private file a new key would be written to, or null when the folder is not one. */
     private Path target() {
         try {
             String where = folder.text().strip();
-            return where.isEmpty() ? null : Path.of(where).resolve(name.text().strip()
-                    + (format.chosen() == KeyMaker.Format.PPK ? ".ppk" : ""));
+            return where.isEmpty() ? null : Path.of(where).resolve(name.text().strip() + (format.chosen() == KeyMaker.Format.PPK ? ".ppk" : ""));
         } catch (InvalidPathException notAPath) {
             return null;
         }
     }
 
-    private void update() {
-        Way chosen = way.chosen();
-        shown(makeBox, chosen == Way.MAKE);
-        shown(mineBox, chosen == Way.MINE);
-        shown(pasteBox, chosen == Way.PASTE);
-        boolean kept = Boolean.TRUE.equals(keeping.chosen());
-        shown(folderBox, chosen == Way.MAKE && !kept);
+    /** Why a key would not get in once it is there, or empty when it would. */
+    private String refusal() {
+        SshdSettings sshd = context.report().sshd();
+        if (sshd.readable() && !sshd.keys()) {
+            return t("ssh refuses keys");
+        }
+        if (account.root() && sshd.readable() && sshd.rootLogin().equalsIgnoreCase("no")) {
+            return t("ssh lets nobody in as root");
+        }
+        if (!account.canSignIn()) {
+            return t("{0} opens no session", account.name());
+        }
+        return context.report().standing(account.name()).ended() ? t("{0} is shut out for now", account.name()) : "";
+    }
 
+    private void update() {
+        if (primaryButton() == null) {
+            return;
+        }
+        Way chosen = way.chosen();
+        boolean kept = Boolean.TRUE.equals(keeping.chosen());
+        show(makeBox, chosen == Way.MAKE);
+        show(folderBox, !kept);
+        show(mineRow, chosen == Way.MINE);
+        show(pasteRow, chosen == Way.PASTE);
+        show(hubRow, chosen == Way.GITHUB);
         boolean ready;
-        String summary;
         if (chosen == Way.MAKE) {
             String nameProblem = nameProblem();
             String folderProblem = folderProblem();
@@ -371,61 +362,46 @@ final class AddKeyCard extends KuboCard {
             folder.say(folderProblem == null ? "" : folderProblem, false);
             again.say(againProblem == null || again.text().isEmpty() ? "" : againProblem, false);
             ready = nameProblem == null && folderProblem == null && againProblem == null;
-            route.show(ready, false, kept, kept ? "" : folder.text().strip());
-            summary = kept ? "ed25519  ·  " + t("sealed by kubo")
-                    : "ed25519  ·  " + (format.chosen() == KeyMaker.Format.PPK ? ".ppk" : "OpenSSH") + "  ·  "
-                    + (passphrase.text().isEmpty() ? t("no passphrase") : t("passphrase"));
+        } else if (chosen == Way.GITHUB) {
+            ready = !github.taken().isEmpty();
         } else {
             String line = currentLine();
             String trouble = line.isEmpty() ? null : AuthorizedKey.problem(line);
-            if (chosen == Way.PASTE) {
-                pasted.say(trouble == null ? "" : trouble, false);
-            }
             AuthorizedKey parsed = trouble == null && !line.isEmpty() ? AuthorizedKey.parse(0, line) : null;
             boolean held = parsed != null && account.holds(parsed.fingerprint());
             ready = parsed != null && !held;
-            understand(parsed, held);
-            route.show(parsed != null, held, false, "");
-            summary = parsed == null ? "" : parsed.type().replace("ssh-", "") + "  ·  "
-                    + (parsed.comment().isBlank() ? t("no name") : parsed.comment());
+            if (chosen == Way.PASTE) {
+                pasted.say(trouble != null ? trouble : parsed == null ? "" : held ? t("it has this key already") : AccountWords.type(parsed) + "  "
+                        + (parsed.comment().isBlank() ? "" : parsed.comment() + "  ") + parsed.fingerprint(), ready);
+            }
         }
-        String refusal = route.refusal();
-        if (!summary.isEmpty() && !refusal.isEmpty()) {
-            summary += "  ·  " + refusal;
-        }
-        say(Tone.NOTE, summary);
-        if (primaryButton() != null) {
-            primaryButton().setText(chosen == Way.MAKE ? t("make and add") : t("add it"));
-            primaryButton().setDisable(!ready);
-        }
+        say(Tone.NOTE, "");
+        primaryButton().setText(chosen == Way.MAKE ? t("make and add") : t("add"));
+        primaryButton().setDisable(!ready);
+        draw(ready);
     }
 
-    /** The key pasted, as Kubo understood it: its type, fingerprint and name. */
-    private void understand(AuthorizedKey parsed, boolean held) {
-        understood.getChildren().clear();
-        boolean shown = parsed != null && way.chosen() == Way.PASTE;
-        shown(understood, shown);
-        if (!shown) {
-            return;
+    /** The way the key opens, or where it is stopped. */
+    private void draw(boolean ready) {
+        String called = switch (way.chosen()) {
+            case MAKE -> name.text().strip();
+            case MINE -> mine.stream().filter(entry -> entry.publicLine().equals(mineLine)).map(KeyRing.Entry::name).findFirst().orElse(t(
+                    "a key"));
+            case PASTE -> ready ? AuthorizedKey.parse(0, currentLine()).label() : t("a key");
+            case GITHUB -> github.taken().size() > 1 ? t("{0} keys", github.taken().size()) : github.taken().isEmpty() ? t("a key") : github
+                    .field().text().strip();
+        };
+        String refusal = refusal();
+        RouteStrip.Stop gate = refusal.isEmpty() ? Routes.gate(one.report()) : RouteStrip.gate(FineSigns.FAULT, refusal);
+        List<RouteStrip.Stop> all = List.of(RouteStrip.earth(t("internet")), RouteStrip.key(called.isEmpty() ? t("a key") : called), gate, Routes
+                .who(one), Routes.to(one));
+        if (!refusal.isEmpty()) {
+            route.show(all, 2);
+        } else if (ready) {
+            route.show(all);
+        } else {
+            route.waits(all, 1);
         }
-        Label kind = new Label(parsed.type().replace("ssh-", ""));
-        kind.getStyleClass().add("ktile-title");
-        Label print = new Label(parsed.fingerprint());
-        print.getStyleClass().add("ktile-line");
-        Label called = new Label(parsed.comment().isBlank() ? t("no name") : parsed.comment());
-        called.getStyleClass().add("ktile-line");
-        VBox words = new VBox(2, kind, print, called);
-        words.setMinWidth(0);
-        HBox.setHgrow(words, Priority.ALWAYS);
-        understood.getChildren().addAll(Glyph.badge(Glyph.Kind.KEY, 34, held ? AMBER : GREEN), words);
-        if (held) {
-            understood.getChildren().add(locked(t("already there"), t("{0} already has this key", account.name())));
-        }
-    }
-
-    private static void shown(Node node, boolean shown) {
-        node.setVisible(shown);
-        node.setManaged(shown);
     }
 
     /** Wipes a passphrase that was never sent. */
@@ -439,7 +415,6 @@ final class AddKeyCard extends KuboCard {
     static String home(Path path) {
         String home = System.getProperty("user.home");
         String text = path.toString();
-        return text.toLowerCase(Locale.ROOT).startsWith(home.toLowerCase(Locale.ROOT))
-                ? "~" + text.substring(home.length()) : text;
+        return text.toLowerCase(Locale.ROOT).startsWith(home.toLowerCase(Locale.ROOT)) ? "~" + text.substring(home.length()) : text;
     }
 }

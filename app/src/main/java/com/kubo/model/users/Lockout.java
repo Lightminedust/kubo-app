@@ -1,5 +1,7 @@
 package com.kubo.model.users;
 
+import static com.kubo.i18n.Words.t;
+
 /**
  * The changes that would shut the person using Kubo out of their own server, refused rather than confirmed.
  *
@@ -16,19 +18,30 @@ public final class Lockout {
     /** Why this key may not be removed, or null. */
     public static String removingKey(UsersReport report, Account account, AuthorizedKey key) {
         if (account.name().equals(report.login()) && key.fingerprint().equals(report.sessionKey())) {
-            return "This session signed in with this key.";
+            return t("This session signed in with this key.");
         }
         return null;
+    }
+
+    /** Why this key may not be held to less, or null: a mistake in it would leave Kubo outside. */
+    public static String limitingKey(UsersReport report, Account account, AuthorizedKey key) {
+        return removingKey(report, account, key);
+    }
+
+    /** Why this session may not be ended, or null. */
+    public static String ending(Session session) {
+        return session.kubo() ? t("Kubo reads the server through this session.") : session.console()
+                ? t("Somebody is at the machine itself.") : null;
     }
 
     /** Why password sign ins may not be turned off, or null. */
     public static String passwordsOff(UsersReport report) {
         if (report.sessionKey() == null) {
-            return "This session signed in with a password: connect with a key first.";
+            return t("This session signed in with a password: connect with a key first.");
         }
         Account own = report.account(report.login());
         if (own == null || !own.holds(report.sessionKey())) {
-            return "This session's key is not in the authorized keys of " + report.login() + ".";
+            return t("This session's key is not in the authorized keys of {0}.", report.login());
         }
         return null;
     }
@@ -36,7 +49,7 @@ public final class Lockout {
     /** Why root's sign in may not be turned off, or null. */
     public static String rootLoginOff(UsersReport report) {
         if (report.login().equals("root")) {
-            return "This session is root.";
+            return t("This session is root.");
         }
         return null;
     }
@@ -44,7 +57,7 @@ public final class Lockout {
     /** Why this account's password may not be locked, or null. */
     public static String locking(UsersReport report, Account account) {
         if (account.name().equals(report.login())) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         return null;
     }
@@ -52,10 +65,10 @@ public final class Lockout {
     /** Why this account may not be renamed, or null. */
     public static String renaming(UsersReport report, Account account) {
         if (account.root()) {
-            return "root keeps its name.";
+            return t("root keeps its name.");
         }
         if (account.name().equals(report.login())) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         return null;
     }
@@ -63,13 +76,13 @@ public final class Lockout {
     /** Why this account may not be deleted, or null. */
     public static String deleting(UsersReport report, Account account) {
         if (account.root()) {
-            return "root cannot be deleted.";
+            return t("root cannot be deleted.");
         }
         if (account.name().equals(report.login())) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         if (account.uid() < 1000) {
-            return "A system account.";
+            return t("A system account.");
         }
         return null;
     }
@@ -83,11 +96,11 @@ public final class Lockout {
             return null;
         }
         if (account.root()) {
-            return "root does not expire.";
+            return t("root does not expire.");
         }
         if (account.name().equals(report.login())
-                && !day.isAfter(java.time.LocalDate.ofInstant(report.now(), report.offset()))) {
-            return "Kubo is signed in as this account.";
+                && !day.isAfter(report.expiryDay())) {
+            return t("Kubo is signed in as this account.");
         }
         return null;
     }
@@ -95,10 +108,10 @@ public final class Lockout {
     /** Why this account may not be suspended, or null: root, and the account Kubo is signed in as, never. */
     public static String suspending(UsersReport report, Account account) {
         if (account.root()) {
-            return "root is never suspended.";
+            return t("root is never suspended.");
         }
         if (account.name().equals(report.login())) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         return null;
     }
@@ -106,10 +119,10 @@ public final class Lockout {
     /** Why everything that runs as this account may not be ended, or null. */
     public static String endingAll(UsersReport report, Account account) {
         if (account.root()) {
-            return "root runs the server.";
+            return t("root runs the server.");
         }
         if (account.name().equals(report.login())) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         return null;
     }
@@ -120,10 +133,10 @@ public final class Lockout {
      */
     public static String endingProcess(UsersReport report, Account account, Running.Process process) {
         if (account.root()) {
-            return "root runs the server.";
+            return t("root runs the server.");
         }
         if (account.name().equals(report.login()) && process.session()) {
-            return "This may be Kubo's own session.";
+            return t("This may be Kubo's own session.");
         }
         return null;
     }
@@ -131,7 +144,7 @@ public final class Lockout {
     /** Why this account's sudo rule may not be written, or null. */
     public static String writingSudo(UsersReport report, Account account) {
         if (account.root()) {
-            return "root does not need sudo.";
+            return t("root does not need sudo.");
         }
         return null;
     }
@@ -140,7 +153,7 @@ public final class Lockout {
     public static String shell(UsersReport report, Account account, String shell) {
         String base = shell.substring(shell.lastIndexOf('/') + 1);
         if (account.name().equals(report.login()) && (base.equals("nologin") || base.equals("false"))) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         return null;
     }
@@ -156,10 +169,10 @@ public final class Lockout {
     /** Why this account may not lose sudo, or null. */
     public static String removingSudo(UsersReport report, Account account) {
         if (account.name().equals(report.login())) {
-            return "Kubo is signed in as this account.";
+            return t("Kubo is signed in as this account.");
         }
         if (account.root()) {
-            return "root does not need sudo.";
+            return t("root does not need sudo.");
         }
         return null;
     }

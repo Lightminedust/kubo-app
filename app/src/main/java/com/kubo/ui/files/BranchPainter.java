@@ -11,13 +11,13 @@ import static com.kubo.ui.files.BranchStyle.FILE_TEXT;
 import static com.kubo.ui.files.BranchStyle.FOLDER;
 import static com.kubo.ui.files.BranchStyle.FOLDER_TEXT;
 import static com.kubo.ui.files.BranchStyle.HEADER_FONT;
+import static com.kubo.ui.files.BranchStyle.LINK;
 import static com.kubo.ui.files.BranchStyle.LOCAL;
 import static com.kubo.ui.files.BranchStyle.MUTED;
 import static com.kubo.ui.files.BranchStyle.RULE;
 import static com.kubo.ui.files.BranchStyle.SELECTED_TEXT;
 import static com.kubo.ui.files.BranchStyle.SELECTION;
 import static com.kubo.ui.files.BranchStyle.SMALL_FONT;
-import static com.kubo.ui.files.BranchStyle.SPINE;
 import static com.kubo.ui.files.BranchStyle.STRAND;
 import static com.kubo.ui.files.BranchStyle.TEXT;
 import static com.kubo.ui.files.BranchStyle.TOOLTIP_FONT;
@@ -25,16 +25,15 @@ import static com.kubo.ui.files.BranchStyle.clamp;
 import static com.kubo.ui.files.BranchStyle.color;
 import static com.kubo.ui.files.BranchStyle.hash;
 import static com.kubo.ui.files.BranchStyle.textWidth;
-import static com.kubo.ui.files.BranchTree.COLUMN_GAP;
 import static com.kubo.ui.files.BranchTree.LABEL_MIN_FONT;
-import static com.kubo.ui.files.BranchTree.LANE;
+import static com.kubo.ui.files.BranchTree.NAME;
 import static com.kubo.ui.files.BranchTree.ROW;
-import static com.kubo.ui.files.BranchTree.columnX;
 import static com.kubo.ui.files.BranchTree.indexOf;
 
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.BranchCamera;
 import com.kubo.ui.Flow;
+import com.kubo.ui.FolderSign;
 import com.kubo.ui.Spinner;
 import com.kubo.ui.files.BranchCanvas.MenuRequest;
 import com.kubo.ui.files.BranchTree.Column;
@@ -59,6 +58,7 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 import javafx.stage.Window;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -69,13 +69,14 @@ import java.util.Set;
 /**
  * Draws the tree as seen through the camera, in Kubo's hand: hair-thin lines, few colours, a terminal's type.
  *
- * <p>Each column is a spine with one row per entry: a small mark by kind (a folder a square, a file a dot in the
- * colour of what it is, a link a diamond), as big as what it holds, the name, and on the right of the lane what it
- * weighs. An opened folder's row is plugged into a cable that leaves the end of its lane and opens, at a ferrule,
+ * <p>Each column has one row per entry. What opens has the drawing of a folder, the only one there is; a file is its
+ * name at the end of its own fibre, the ending in the colour of what it is; a link says where it leads. Beside the name
+ * stands what the entry is for on this server when that is known, and on the right of the lane what the column is
+ * sorted by. An opened folder's row is plugged into a cable that leaves the end of its lane and opens, at a ferrule,
  * into one fibre per entry of the next column; a signal runs along the open path from the server root to where the
  * user is. Opening a folder plays like a listing coming in: the cable reaches out while the folder is read, the
- * fibres grow, each mark lands and its name is typed. What the canvas marks (pointer, selection, an open card, a
- * drop, a transfer) is said with inverse video, crop marks and lines, never with halos.
+ * fibres grow and each name is typed. What the canvas marks (pointer, selection, an open card, a drop, a transfer) is
+ * said with inverse video, crop marks and lines, never with halos.
  */
 final class BranchPainter {
 
@@ -102,6 +103,10 @@ final class BranchPainter {
     private static final Color TIP_LINE = Color.web("#262633");
     private static final Color WAITING = Color.web("#e8c35a");
 
+    /**
+     * A word of a column's heading that is clicked: what it is ordered by, or no key to show
+     * it whole again.
+     */
     record SortChip(int column, SortKey key, double x, double y, double width, double height) {
         boolean contains(double px, double py) {
             return px >= x && px <= x + width && py >= y && py <= y + height;
@@ -113,6 +118,7 @@ final class BranchPainter {
     private final List<SortChip> chips = new ArrayList<>();
     private final Map<Integer, Font> labelFonts = new HashMap<>();
     private double clock;
+    private Instant now = Instant.now();
     private double width;
     private double height;
 
@@ -126,6 +132,10 @@ final class BranchPainter {
     // Marks set by the canvas.
     Hit hovered;
     String selectedPath;
+    /** The entries picked together with the one selected, by path; empty when it is alone. */
+    Set<String> together = Set.of();
+    /** The server's name, over its root. */
+    String serverName = "";
     String measuringPath;
     MenuRequest menuTarget;
     int shownSpace = -1;
@@ -157,6 +167,7 @@ final class BranchPainter {
 
     void paint(GraphicsContext gc, double width, double height) {
         this.clock = tree.clock;
+        this.now = Instant.now();
         this.width = width;
         this.height = height;
         List<Column> columns = tree.columns();
@@ -176,7 +187,6 @@ final class BranchPainter {
         if (dropColumn >= 1) {
             drawSpace(gc, dropColumn, true, dropColor, 1, dropCaption);
         }
-        drawSpines(gc);
         paintFibres(gc, width, height);
         for (int k = 1; k < columns.size(); k++) {
             drawTrunk(gc, k);
@@ -209,14 +219,14 @@ final class BranchPainter {
         return camera.sy(worldY);
     }
 
-    /** The column's spine, where its entries' marks sit. */
+    /** Where a column's rows start: the end of the fibres that reach it. */
     private double spine(int k) {
-        return sx(columnX(k));
+        return sx(tree.columnX(k));
     }
 
     /** The end of a column's lane: where an opened folder's cable leaves its row. */
     private double port(int k) {
-        return sx(columnX(k) + LANE);
+        return sx(tree.columnX(k) + tree.lane(k));
     }
 
     /** Where the cable to column k opens into its entries' fibres. */
@@ -225,21 +235,26 @@ final class BranchPainter {
         return from + (spine(k) - from) * SPLICE;
     }
 
-    /** How big an entry's mark is on screen, from the room a row has. */
-    private double markSize() {
-        return clamp(ROW * camera.zoom * 0.3, 1.6, 7.5);
+    /** How big a folder is drawn, from the room a row has: names shrink less than the tree, and so does what is by them. */
+    private double signScale() {
+        return clamp(BranchTree.nameSize(camera.zoom) / 11, 0.35, 1);
     }
 
-    /** The box of an entry's row on screen: its mark, its name and what it weighs. */
-    private double[] rowBox(double spineX, double y) {
+    /** Where a row's name starts, from where its fibre ends. */
+    private double nameLeft() {
+        return NAME * signScale();
+    }
+
+    /** The box of an entry's row on screen: its folder, its name and what stands on its right. */
+    private double[] rowBox(double left, double y, double lane) {
         double row = ROW * camera.zoom;
-        double mark = markSize();
-        return new double[]{spineX - mark - 5, y - row * 0.46, spineX + LANE * camera.zoom - 4, y + row * 0.46};
+        return new double[]{left - 4, y - row * 0.46, left + lane * camera.zoom - 4, y + row * 0.46};
     }
 
+    /** Where an entry's row starts on screen, and how far it reaches in the tree's own measure. */
     private double[] screenPoint(String path) {
         double[] world = tree.nodePoint(path);
-        return world == null ? null : new double[]{sx(world[0]), sy(world[1])};
+        return world == null ? null : new double[]{sx(world[0]), sy(world[1]), world[2]};
     }
 
     private int firstVisible(Column column) {
@@ -257,59 +272,6 @@ final class BranchPainter {
     }
 
     // The structure
-
-    /**
-     * Each column's spine, from its first entry to its last, with a short bar across each end. The user's own
-     * folders have theirs in violet, the system's in grey. While a listing comes in, the spine grows with it, down
-     * to the last mark that has landed.
-     */
-    private void drawSpines(GraphicsContext gc) {
-        gc.setLineWidth(1);
-        for (int k = 0; k < tree.size(); k++) {
-            Column column = tree.column(k);
-            if (column.loading || !column.error.isEmpty() || column.visible.isEmpty()) {
-                continue;
-            }
-            double x = crisp(spine(k));
-            if (x < -10 || x > width + 10) {
-                continue;
-            }
-            int landed = landed(k, column);
-            if (landed < 0) {
-                continue;
-            }
-            double top = sy(column.top - ROW * 0.5);
-            boolean whole = landed == column.visible.size() - 1;
-            double bottom = sy(column.top + (landed + (whole ? 0.5 : 0)) * ROW);
-            if (bottom < HEADER_HEIGHT || top > height) {
-                continue;
-            }
-            boolean user = k > 0 && !tree.isSystemSide(column.directory);
-            boolean archive = column.tag != null;
-            gc.setStroke(archive ? ARCHIVE : user ? FOLDER : SPINE);
-            gc.setGlobalAlpha(archive ? 0.5 : user ? 0.32 : 0.95);
-            gc.strokeLine(x, Math.max(top, HEADER_HEIGHT), x, Math.min(bottom, height));
-            if (top >= HEADER_HEIGHT) {
-                gc.strokeLine(x - 3, crisp(top), x + 3, crisp(top));
-            }
-            if (whole && bottom <= height) {
-                gc.strokeLine(x - 3, crisp(bottom), x + 3, crisp(bottom));
-            }
-        }
-    }
-
-    /** The last entry of a column whose mark has landed, or -1 while none has: entries land in order. */
-    private int landed(int k, Column column) {
-        int last = column.visible.size() - 1;
-        if (k == 0 || tree.progress(column, last) >= FIBRE_SHARE) {
-            return last;
-        }
-        int landed = -1;
-        while (landed < last && tree.progress(column, landed + 1) >= FIBRE_SHARE) {
-            landed++;
-        }
-        return landed;
-    }
 
     /**
      * A folder's space: a faint field behind its branch, then crop marks and a caption over it.
@@ -380,7 +342,7 @@ final class BranchPainter {
         if (point == null) {
             return;
         }
-        double[] box = rowBox(point[0], point[1]);
+        double[] box = rowBox(point[0], point[1], point[2]);
         corners(gc, box[0], box[1], box[2], box[3], 6, color, 0.95);
         gc.setGlobalAlpha(1);
         gc.setFill(color);
@@ -405,7 +367,7 @@ final class BranchPainter {
         if (carried != null) {
             double[] point = screenPoint(carried);
             if (point != null) {
-                double[] box = rowBox(point[0], point[1]);
+                double[] box = rowBox(point[0], point[1], point[2]);
                 corners(gc, box[0], box[1], box[2], box[3], 6, CODE, 0.9);
             }
         }
@@ -422,7 +384,7 @@ final class BranchPainter {
         }
         double cornerX = -10;
         double cornerY = height - 40;
-        double endX = point[0] - markSize() - 3;
+        double endX = point[0] - 3;
         double reach = endX - cornerX;
         Flow.Strand strand = Flow.Strand.cubic(cornerX, cornerY, cornerX + reach * 0.5, cornerY,
                 endX - reach * 0.5, point[1], endX, point[1]);
@@ -436,7 +398,7 @@ final class BranchPainter {
         gc.setStroke(colour.deriveColor(0, 1, 1, 0.45));
         strand.stroke(gc);
         Flow.light(gc, inward ? strand : strand.reversed(), colour, 3, clock, hash(path, 3));
-        double[] box = rowBox(point[0], point[1]);
+        double[] box = rowBox(point[0], point[1], point[2]);
         corners(gc, box[0], box[1], box[2], box[3], 6, colour, 0.9);
     }
 
@@ -467,19 +429,21 @@ final class BranchPainter {
         boolean failed = !column.error.isEmpty();
         if (failed || column.visible.isEmpty()) {
             Color colour = failed ? ALERT : MUTED;
-            cable(gc, from, splice, py, colour, 1, failed ? 0.85 : 0.5);
+            // The cable reaches the place of the column, under its title, and is cut there when the folder did not open.
+            double at = spine(k);
+            cable(gc, from, failed ? at - 5 : at, py, colour, 1, failed ? 0.85 : 0.5);
             if (failed) {
-                // The folder refused: the cable is cut where it would have opened.
                 gc.setGlobalAlpha(1);
-                Flow.stop(gc, splice + 6, py, ALERT);
+                Flow.stop(gc, at, py, ALERT);
             }
             gc.setGlobalAlpha(1);
-            gc.setFont(labelFont(clamp(ROW * camera.zoom * 0.5, LABEL_MIN_FONT, 11), false));
+            gc.setFont(labelFont(Math.max(LABEL_MIN_FONT, BranchTree.nameSize(camera.zoom)), false));
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setTextBaseline(VPos.CENTER);
             gc.setFill(colour);
-            String message = failed ? column.error : column.entries.isEmpty() ? t("empty folder") : t("no match");
-            gc.fillText(message, splice + (failed ? 18 : 8), py);
+            String message = !failed ? column.entries.isEmpty() ? t("empty folder") : t("all hidden")
+                    : column.tag == null && column.missed.isEmpty() ? t("permission denied") : column.error;
+            gc.fillText(message, at + 12, py);
             return;
         }
         double sheath = cable(gc, from, splice, py, cableColour, column.visible.size(), 0.8);
@@ -570,7 +534,6 @@ final class BranchPainter {
      */
     private void drawPath(GraphicsContext gc) {
         List<double[]> points = new ArrayList<>();
-        double mark = markSize();
         gc.setLineDashes();
         for (int k = 0; k < tree.size() - 1; k++) {
             Column column = tree.column(k);
@@ -583,7 +546,7 @@ final class BranchPainter {
             gc.setGlobalAlpha(0.6);
             gc.setStroke(FOLDER);
             gc.setLineWidth(1);
-            gc.strokeLine(spine(k) + mark * 0.8 + 2, crisp(y), end, crisp(y));
+            gc.strokeLine(spine(k) + nameLeft(), crisp(y), end, crisp(y));
             if (points.isEmpty()) {
                 points.add(new double[]{spine(k), y});
             }
@@ -651,7 +614,8 @@ final class BranchPainter {
         }
         double py = sy(tree.nodeY(parentColumn, parentIndex));
         double from = splice(k);
-        double to = spine(k) - markSize() * 0.8 - 3;
+        double to = spine(k);
+        double name = to + nameLeft() - 5;
         if (to - from < 2) {
             return;
         }
@@ -684,8 +648,12 @@ final class BranchPainter {
             Color end = denied ? ALERT : color(child);
             Color start = gradients && !denied && !lit ? STRAND : null;
             double alpha = lit ? 0.9 : denied ? Math.max(0.5, baseAlpha) : baseAlpha * (visible ? 1 : 0.6);
-            sink.fibre(from, py, to, y, Math.min(1, progress / FIBRE_SHARE), start, end, alpha,
-                    lit ? lineWidth * 1.3 : lineWidth);
+            double thick = lit ? lineWidth * 1.3 : lineWidth;
+            sink.fibre(from, py, to, y, Math.min(1, progress / FIBRE_SHARE), start, end, alpha, thick);
+            if (visible && !tree.opens(child) && progress >= FIBRE_SHARE) {
+                // Nothing stands between a file's name and its fibre: the line goes on to it.
+                sink.fibre(to, y, name, y, 1, null, end, alpha, thick);
+            }
         }
     }
 
@@ -849,18 +817,16 @@ final class BranchPainter {
         Column column = tree.column(k);
         double zoom = camera.zoom;
         double x = spine(k);
-        if (x + LANE * zoom < -20 || x > width + 40) {
+        if (x + column.lane * zoom < -20 || x > width + 40) {
             return;
         }
         double row = ROW * zoom;
-        double mark = markSize();
-        double fontSize = Math.min(11, row * 0.5);
+        double scale = signScale();
+        double fontSize = BranchTree.nameSize(zoom);
         boolean labels = fontSize >= LABEL_MIN_FONT;
-        Font plain = labelFont(fontSize, false);
-        Font bold = labelFont(fontSize, true);
-        double metaSize = Math.max(LABEL_MIN_FONT, fontSize * 0.9);
-        Font meta = labelFont(metaSize, false);
-        double nameX = x + Math.max(mark, 4) + 8;
+        RowFonts fonts = new RowFonts(fontSize, labelFont(fontSize, false), labelFont(fontSize, true),
+                labelFont(Math.max(LABEL_MIN_FONT, fontSize * 0.9), false));
+        double nameX = x + nameLeft();
         double laneEnd = port(k) - 10;
         Column next = k + 1 < tree.size() ? tree.column(k + 1) : null;
         gc.setTextBaseline(VPos.CENTER);
@@ -879,6 +845,7 @@ final class BranchPainter {
                 break;
             }
         }
+        double heaviest = column.sortKey == SortKey.SIZE ? heaviest(column) : 0;
         for (int i = first; i <= last; i++) {
             double progress = k == 0 ? 1 : tree.progress(column, i);
             if (progress <= 0) {
@@ -887,110 +854,204 @@ final class BranchPainter {
             RemoteEntry entry = column.visible.get(i);
             double y = sy(tree.nodeY(column, i));
             boolean opened = entry.path().equals(column.openedPath);
-            boolean selected = entry.path().equals(selectedPath);
+            boolean selected = entry.path().equals(selectedPath) || together.contains(entry.path());
             boolean hover = hovered != null && hovered.column() == k && hovered.entry().path().equals(entry.path());
-            // The fibre arrives, the mark lands, then the name is typed.
+            // The fibre arrives, the folder appears at its end, then the name is typed.
             double landed = k == 0 ? 1 : clamp((progress - FIBRE_SHARE + 0.05) / 0.2, 0, 1);
 
             if (hover && labels) {
                 gc.setGlobalAlpha(1);
                 gc.setFill(HOVER_BAND);
-                gc.fillRect(x - mark - 4, y - row * 0.46, laneEnd + 6 - (x - mark - 4), row * 0.92);
+                gc.fillRect(x - 4, y - row * 0.46, laneEnd + 6 - (x - 4), row * 0.92);
             }
-            Color colour = entry.isDirectory() && !entry.readable() ? ALERT : color(entry);
-            if (tree.opensLikeFolder(entry)) {
-                bundle(gc, colour, x, y, mark * (0.55 + 0.45 * landed), weight(entry), opened || selected, landed);
-            } else {
-                mark(gc, entry.type(), colour, x, y, mark * (0.55 + 0.45 * landed), weight(entry),
-                        opened || selected, landed);
+            if (tree.opens(entry)) {
+                Color colour = entry.isDirectory() && !entry.readable() ? ALERT : color(entry);
+                FolderSign.draw(gc, x, y, scale, colour, BACKGROUND, opened ? FolderSign.State.OPEN
+                        : entry.isDirectory() ? FolderSign.State.CLOSED : FolderSign.State.PACKED, landed);
             }
             if (labels && progress > 0.6) {
-                boolean refreshing = opened && next != null && next.refreshing;
-                drawLabel(gc, entry, nameX, laneEnd, y, fontSize, plain, bold, meta, metaSize, progress, i == front,
-                        opened, selected, hover, refreshing);
+                boolean busy = entry.path().equals(measuringPath) || opened && next != null && next.refreshing
+                        || column.weighing && entry.isDirectory() && entry.readable();
+                drawLabel(gc, column, entry, nameX, laneEnd, y, fonts, progress, i == front, opened, selected, hover,
+                        busy, heaviest);
             }
             Double born = column.born.get(entry.path());
             if (born != null && clock - born < 1.4) {
                 // Just created, copied or moved here.
-                double[] box = rowBox(x, y);
+                double[] box = rowBox(x, y, column.lane);
                 corners(gc, box[0], box[1], box[2], box[3], 5, CODE, 1 - (clock - born) / 1.4);
             }
             if (menuTarget != null && !menuTarget.onSpace() && entry.path().equals(menuTarget.entry().path())) {
-                double[] box = rowBox(x, y);
+                double[] box = rowBox(x, y, column.lane);
                 corners(gc, box[0], box[1], box[2], box[3], 6, FOLDER, 0.95);
             }
         }
-        drawGhosts(gc, column, x, nameX, plain, fontSize, labels);
+        drawGhosts(gc, column, x, nameX, fonts.plain(), labels);
+    }
+
+    /** The fonts of a column's rows at the zoom of the moment. */
+    private record RowFonts(double size, Font plain, Font bold, Font small) {
+    }
+
+    /** What the heaviest entry of a column holds, which every gauge is measured against. */
+    private static double heaviest(Column column) {
+        double most = 0;
+        for (RemoteEntry entry : column.visible) {
+            most = Math.max(most, bytes(column, entry));
+        }
+        return most;
+    }
+
+    /** What an entry holds in bytes, or -1 for a folder that was not weighed. */
+    private static double bytes(Column column, RemoteEntry entry) {
+        return switch (entry.type()) {
+            case DIRECTORY -> column.weights.getOrDefault(entry.path(), -1L);
+            case FILE -> entry.sizeBytes();
+            default -> -1;
+        };
     }
 
     /**
-     * An entry's name, typed in as it appears, and on the right of the lane what it weighs: a folder's entries, a
-     * file's bytes, a spinner while it is measured or read again. Picked, the name is in inverse video; opened, it
-     * is in bold over the line of the open path.
+     * An entry's row: its name, typed in as it appears, its ending in the colour of what it is, where a link leads,
+     * what it is for on this server, and on the right what the column is sorted by. Picked, the name is in inverse
+     * video; opened, it is in bold over the line of the open path. What a row has no room for is left out rather than
+     * cut, the name last of all.
      */
-    private void drawLabel(GraphicsContext gc, RemoteEntry entry, double nameX, double laneEnd, double y,
-                           double fontSize, Font plain, Font bold, Font metaFont, double metaSize, double progress,
-                           boolean cursor, boolean opened, boolean selected, boolean hover, boolean refreshing) {
-        boolean measuring = entry.path().equals(measuringPath);
-        String meta = measuring || refreshing ? Spinner.glyph(clock) : weightWords(entry);
-        Font font = opened || selected ? bold : plain;
-        double metaWidth = textWidth(meta, metaFont);
-        double room = laneEnd - nameX - (meta.isEmpty() ? 0 : metaWidth + 12);
-        String name = fit(entry.name().replace('\n', ' '), room, font);
+    private void drawLabel(GraphicsContext gc, Column column, RemoteEntry entry, double nameX, double laneEnd, double y,
+                           RowFonts fonts, double progress, boolean cursor, boolean opened, boolean selected,
+                           boolean hover, boolean busy, double heaviest) {
+        double fontSize = fonts.size();
+        double row = ROW * camera.zoom;
+        boolean denied = entry.isDirectory() && !entry.readable();
+        String value = busy ? Spinner.glyph(clock) : RowWords.value(column, entry, now);
+        Font font = opened || selected ? fonts.bold() : fonts.plain();
+        String whole = entry.name().replace('\n', ' ');
+        double valueWidth = textWidth(value, fonts.small());
+        double room = laneEnd - nameX - (value.isEmpty() ? 0 : valueWidth + 12);
+        double gauge = heaviest > 0 && bytes(column, entry) >= 0 && camera.zoom > 0.6 ? BranchTree.GAUGE * camera.zoom : 0;
+        double nameWide = textWidth(whole, font);
+        if (gauge > 0) {
+            room -= gauge + 8;
+        }
+        if (nameWide > room && gauge > 0) {
+            room += gauge + 8;
+            gauge = 0;
+        }
+        if (nameWide > room && !value.isEmpty()) {
+            value = "";
+            room = laneEnd - nameX;
+        }
+        String name = fit(whole, room, font);
         int typed = progress >= 1 ? name.length()
                 : (int) Math.ceil(name.length() * clamp((progress - 0.6) / 0.4, 0, 1));
-        String shown = name.substring(0, typed);
         double fullWidth = textWidth(name, font);
         double letter = name.isEmpty() ? fontSize * 0.55 : fullWidth / name.length();
         double nameWidth = typed >= name.length() ? fullWidth : typed * letter;
+        double wordsEnd = nameX + nameWidth;
 
         if (opened || selected) {
             // The open path's line runs under the row: it stops at the words.
             gc.setGlobalAlpha(1);
             gc.setFill(selected ? SELECTION : BACKGROUND);
-            gc.fillRect(nameX - 4, y - fontSize * 0.78, nameWidth + 8, fontSize * 1.56);
-            if (!meta.isEmpty()) {
-                gc.setFill(BACKGROUND);
-                gc.fillRect(laneEnd - metaWidth - 4, y - fontSize * 0.7, metaWidth + 8, fontSize * 1.4);
-            }
+            double tall = Math.min(row, fontSize * 1.56);
+            gc.fillRect(nameX - 4, y - tall / 2, nameWidth + 8, tall);
         }
-        boolean denied = entry.isDirectory() && !entry.readable();
+        double faint = entry.isHidden() && !selected && !opened && !hover ? 0.7 : 1;
         Color colour = selected ? SELECTED_TEXT : denied ? DENIED_TEXT : opened || hover ? TEXT
-                : entry.isDirectory() ? FOLDER_TEXT : FILE_TEXT;
-        gc.setGlobalAlpha(entry.isHidden() && !selected && !opened && !hover ? 0.7 : 1);
+                : tree.opens(entry) ? FOLDER_TEXT : FILE_TEXT;
+        int ending = name.equals(whole) ? Math.min(RowWords.ending(entry), typed) : typed;
+        String stem = name.substring(0, ending);
+        gc.setGlobalAlpha(faint);
         gc.setFont(font);
-        gc.setFill(colour);
         gc.setTextAlign(TextAlignment.LEFT);
-        gc.fillText(shown, nameX, y);
+        gc.setFill(colour);
+        gc.fillText(stem, nameX, y);
+        if (ending < typed) {
+            gc.setFill(selected ? SELECTED_TEXT : color(entry));
+            gc.fillText(name.substring(ending, typed), nameX + textWidth(stem, font), y);
+        }
         if (cursor && typed < name.length()) {
             // A terminal's cursor, while the name comes in.
             gc.setGlobalAlpha(0.85);
             gc.setFill(TEXT);
             gc.fillRect(nameX + nameWidth + 1, y - fontSize * 0.5, letter * 0.85, fontSize);
         }
-        double metaAlpha = clamp((progress - 0.85) / 0.15, 0, 1);
-        if (!meta.isEmpty() && metaAlpha > 0) {
-            gc.setGlobalAlpha(metaAlpha);
-            gc.setFont(metaFont);
-            gc.setFill(measuring ? CODE : refreshing || opened ? FOLDER : MUTED);
+        double after = clamp((progress - 0.85) / 0.15, 0, 1);
+        if (after <= 0) {
+            return;
+        }
+        double free = nameX + room;
+        if (!entry.linkTarget().isEmpty()) {
+            wordsEnd = aside(gc, "→ " + entry.linkTarget(), wordsEnd + 8, free, y, fonts.small(), LINK, after * 0.85,
+                    opened);
+        }
+        PlaceWords.Use use = opened ? tree.use(entry).opened() : tree.use(entry);
+        if (!use.words().isEmpty()) {
+            aside(gc, use.words(), wordsEnd + 12, free, y, fonts.small(), use.colour(), after * 0.85, opened);
+        }
+        if (!value.isEmpty()) {
+            if (opened) {
+                gc.setGlobalAlpha(1);
+                gc.setFill(BACKGROUND);
+                gc.fillRect(laneEnd - valueWidth - 4, y - fontSize * 0.7, valueWidth + 8, fontSize * 1.4);
+            }
+            gc.setGlobalAlpha(after);
+            gc.setFont(fonts.small());
+            gc.setFill(busy ? WAITING : denied ? ALERT : opened ? FOLDER : MUTED);
             gc.setTextAlign(TextAlignment.RIGHT);
-            gc.fillText(meta, laneEnd, y);
+            gc.fillText(value, laneEnd, y);
             gc.setTextAlign(TextAlignment.LEFT);
+        }
+        if (gauge > 0) {
+            // Every gauge of the column starts at the same place: the heavy ones are seen without reading a figure.
+            double left = laneEnd - 58 * camera.zoom - gauge;
+            double line = crisp(y);
+            gc.setLineWidth(1);
+            gc.setGlobalAlpha(after);
+            gc.setStroke(RULE);
+            gc.strokeLine(left, line, left + gauge, line);
+            gc.setLineWidth(2);
+            gc.setStroke(color(entry));
+            gc.strokeLine(left, line, left + Math.max(1, gauge * bytes(column, entry) / heaviest), line);
+            gc.setLineWidth(1);
         }
     }
 
     /**
-     * Deleted or moved away: the name is struck through in red and fades, its mark shrinking to nothing.
+     * Words beside a name, written only where they fit whole.
+     *
+     * @return where the row's words end
      */
-    private void drawGhosts(GraphicsContext gc, Column column, double x, double nameX, Font font, double fontSize,
-                            boolean labels) {
+    private double aside(GraphicsContext gc, String text, double left, double end, double y, Font font, Color colour,
+                         double alpha, boolean over) {
+        double wide = textWidth(text, font);
+        if (left + wide > end) {
+            return left - 8;
+        }
+        if (over) {
+            gc.setGlobalAlpha(1);
+            gc.setFill(BACKGROUND);
+            gc.fillRect(left - 4, y - 7, wide + 8, 14);
+        }
+        gc.setGlobalAlpha(alpha);
+        gc.setFont(font);
+        gc.setFill(colour);
+        gc.fillText(text, left, y);
+        return left + wide;
+    }
+
+    /**
+     * Deleted or moved away: the name is struck through in red and fades.
+     */
+    private void drawGhosts(GraphicsContext gc, Column column, double x, double nameX, Font font, boolean labels) {
         column.ghosts.removeIf(ghost -> clock - ghost.start() > 1.0);
-        double mark = markSize();
         for (Ghost ghost : column.ghosts) {
             double t = (clock - ghost.start()) / 1.0;
             double y = sy(ghost.worldY());
             RemoteEntry entry = ghost.entry();
-            mark(gc, entry.type(), ALERT, x, y, mark * (1 - t), weight(entry), false, 1 - t);
+            if (tree.opens(entry)) {
+                FolderSign.draw(gc, x, y, signScale(), ALERT, BACKGROUND, FolderSign.State.CLOSED, 1 - t);
+            }
             if (!labels) {
                 continue;
             }
@@ -1009,127 +1070,36 @@ final class BranchPainter {
     }
 
     /**
-     * An entry's mark on its spine: a folder a square, filled once opened or picked; a file a dot in the colour of
-     * its kind, ringed once picked; a link a diamond; anything else a ring. Its weight, 0 to 1, makes it a little
-     * bigger. Far out, every mark is a speck.
+     * A name cut to the room it has in a font, in its middle: files side by side often start alike, and it is the
+     * date or the extension at their end that tells them apart.
      */
-    static void mark(GraphicsContext gc, RemoteEntry.Type type, Color colour, double x, double y, double size,
-                     double weight, boolean filled, double alpha) {
-        if (alpha <= 0.01 || size <= 0.2) {
-            return;
-        }
-        gc.setGlobalAlpha(alpha);
-        gc.setLineWidth(1);
-        gc.setLineDashes();
-        if (size < 2.2) {
-            gc.setFill(colour);
-            gc.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
-            return;
-        }
-        switch (type) {
-            case DIRECTORY -> {
-                double side = Math.max(3, Math.round(size * (0.75 + 0.35 * weight)));
-                double left = Math.floor(x - side / 2) + 0.5;
-                double top = Math.floor(y - side / 2) + 0.5;
-                gc.setFill(filled ? colour : BACKGROUND);
-                gc.fillRect(left - 0.5, top - 0.5, side + 1, side + 1);
-                gc.setStroke(colour);
-                gc.strokeRect(left, top, side, side);
-            }
-            case LINK -> {
-                double r = size * 0.62;
-                double[] xs = {x, x + r, x, x - r};
-                double[] ys = {y - r, y, y + r, y};
-                gc.setFill(filled ? colour : BACKGROUND);
-                gc.fillPolygon(xs, ys, 4);
-                gc.setStroke(colour);
-                gc.strokePolygon(xs, ys, 4);
-            }
-            case OTHER -> {
-                double r = size * 0.42;
-                gc.setFill(BACKGROUND);
-                gc.fillOval(x - r, y - r, r * 2, r * 2);
-                gc.setStroke(colour);
-                gc.strokeOval(x - r, y - r, r * 2, r * 2);
-            }
-            default -> {
-                double d = size * (0.45 + 0.4 * weight);
-                gc.setFill(colour);
-                gc.fillOval(x - d / 2, y - d / 2, d, d);
-                if (filled) {
-                    double ring = d / 2 + 2.5;
-                    gc.setStroke(colour);
-                    gc.strokeOval(x - ring, y - ring, ring * 2, ring * 2);
-                }
-            }
-        }
-    }
-
-    /**
-     * An archive's mark: a square like a folder's, as it opens like one, held by a band across its middle. Filled
-     * once opened or picked, the band then cut out of it.
-     */
-    static void bundle(GraphicsContext gc, Color colour, double x, double y, double size, double weight,
-                       boolean filled, double alpha) {
-        if (alpha <= 0.01 || size <= 0.2) {
-            return;
-        }
-        gc.setGlobalAlpha(alpha);
-        gc.setLineWidth(1);
-        gc.setLineDashes();
-        if (size < 2.2) {
-            gc.setFill(colour);
-            gc.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
-            return;
-        }
-        double side = Math.max(4, Math.round(size * (0.85 + 0.3 * weight)));
-        double left = Math.floor(x - side / 2) + 0.5;
-        double top = Math.floor(y - side / 2) + 0.5;
-        double middle = Math.floor(y) + 0.5;
-        gc.setFill(filled ? colour : BACKGROUND);
-        gc.fillRect(left - 0.5, top - 0.5, side + 1, side + 1);
-        gc.setStroke(colour);
-        gc.strokeRect(left, top, side, side);
-        gc.setStroke(filled ? BACKGROUND : colour);
-        gc.strokeLine(left - (filled ? 0 : 1.5), middle, left + side + (filled ? 0 : 1.5), middle);
-    }
-
-    /** How much an entry holds, 0 to 1: a folder by its entries, a file by its bytes, both on a log scale. */
-    private static double weight(RemoteEntry entry) {
-        if (entry.isDirectory()) {
-            return entry.childCount() <= 0 ? 0 : clamp(Math.log1p(entry.childCount()) / Math.log1p(400), 0, 1);
-        }
-        return clamp(Math.log10(1 + entry.sizeBytes()) / 9, 0, 1);
-    }
-
-    /** What an entry weighs, in words: a folder's entries, a file's bytes. */
-    private static String weightWords(RemoteEntry entry) {
-        return switch (entry.type()) {
-            case DIRECTORY -> entry.childCount() >= 0 ? String.valueOf(entry.childCount()) : "";
-            case FILE -> Format.bytes(entry.sizeBytes());
-            default -> "";
-        };
-    }
-
-    /** A name cut with an ellipsis to the room it has in a font. */
     private static String fit(String name, double room, Font font) {
         double whole = textWidth(name, font);
         if (whole <= room || name.length() <= 3) {
             return name;
         }
-        int most = Math.max(3, (int) Math.floor(room / (whole / name.length())));
-        String cut = name.substring(0, Math.min(name.length(), most) - 1) + "…";
-        while (cut.length() > 3 && textWidth(cut, font) > room) {
-            cut = cut.substring(0, cut.length() - 2) + "…";
+        int most = Math.clamp((int) Math.floor(room / (whole / name.length())), 3, name.length() - 1);
+        String cut = cutMiddle(name, most);
+        while (most > 3 && textWidth(cut, font) > room) {
+            cut = cutMiddle(name, --most);
         }
         return cut;
+    }
+
+    /** A name in so many characters, the ellipsis included. */
+    static String cutMiddle(String name, int most) {
+        if (name.length() <= most) {
+            return name;
+        }
+        int end = (most - 1) / 2;
+        return name.substring(0, most - 1 - end) + "…" + name.substring(name.length() - end);
     }
 
     // Titles
 
     /**
-     * Sticky column titles over a plain band: whose side it is, the folder's name, what it holds, and its own sort,
-     * the order in force in inverse video.
+     * Sticky column titles over a plain band: the folder's name and what it is for, how many entries it has, and its
+     * own order, the one in force in inverse video.
      */
     private void drawHeaders(GraphicsContext gc) {
         chips.clear();
@@ -1140,26 +1110,24 @@ final class BranchPainter {
         gc.setLineWidth(1);
         gc.strokeLine(0, HEADER_HEIGHT - 0.5, width, HEADER_HEIGHT - 0.5);
 
-        double columnWidth = COLUMN_GAP * camera.zoom;
         gc.setTextBaseline(VPos.BASELINE);
         for (int k = 0; k < tree.size(); k++) {
             Column column = tree.column(k);
             double x = spine(k);
+            boolean lastOne = k == tree.size() - 1;
+            double columnWidth = lastOne ? Math.max(360, width - x) : spine(k + 1) - x;
             // Too close together to title every column: keep the last one.
-            if (x > width || x + Math.max(columnWidth, 120) < 0 || columnWidth < 70 && k < tree.size() - 1) {
+            if (x > width || x + Math.max(columnWidth, 120) < 0 || columnWidth < 70 && !lastOne) {
                 continue;
             }
-            double titleX = x + 12;
-            String title = k == 0 ? t("server") : column.directory.path().equals("/") ? "root"
-                    : column.directory.name();
-            title = fit(title, Math.min(LANE * camera.zoom, 300) - 12, HEADER_FONT);
-            boolean system = k == 0 || tree.isSystemSide(column.directory);
+            double titleX = x;
+            String title = k == 0 ? serverName.isEmpty() ? t("server") : serverName
+                    : column.directory.path().equals("/") ? "/" : column.directory.name();
+            // Up to the next column's own title.
+            double titleRoom = Math.min(columnWidth - 24, 460);
+            title = fit(title, titleRoom, HEADER_FONT);
             boolean failed = !column.error.isEmpty();
 
-            gc.setFont(SMALL_FONT);
-            gc.setFill(column.tag != null ? ARCHIVE : system ? MUTED : FOLDER);
-            gc.setTextAlign(TextAlignment.RIGHT);
-            gc.fillText(column.tag != null ? column.tag : system ? "sys" : "usr", x - 6, 30);
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setFont(HEADER_FONT);
             gc.setFill(failed ? ALERT : TEXT);
@@ -1167,45 +1135,83 @@ final class BranchPainter {
             if (columnWidth < 150) {
                 continue;
             }
+            double titleEnd = titleX + textWidth(title, HEADER_FONT) + 12;
+            // Said already beside the folder's name when the column holding it is in sight.
+            PlaceWords.Use what = k <= 1 || spine(k - 1) >= 0 ? PlaceWords.Use.NONE : tree.use(column.directory).opened();
+            String use = column.tag != null ? column.tag : what.words();
+            if (!use.isEmpty() && titleEnd + textWidth(use, SMALL_FONT) < titleX + titleRoom) {
+                gc.setFont(SMALL_FONT);
+                gc.setFill(column.tag != null ? ARCHIVE : what.colour());
+                gc.fillText(use, titleEnd, 30);
+            }
 
             gc.setFont(SMALL_FONT);
             String detail = headerDetail(k, column);
-            if (column.loading || column.refreshing) {
+            if (column.loading || column.refreshing || column.weighing) {
                 gc.setFill(WAITING);
                 gc.fillText(Spinner.glyph(clock), titleX, 47);
                 gc.setFill(MUTED);
-                gc.fillText(detail, titleX + 14, 47);
+                gc.fillText(column.weighing ? t("weighing its folders") + "  " + seconds(clock - column.weighStart)
+                        : detail, titleX + 14, 47);
+            } else if (!column.narrow.isEmpty()) {
+                // What is being typed to narrow the folder, as a terminal shows a search.
+                double typed = textWidth(column.narrow, CHIP_FONT);
+                gc.setFill(SELECTION);
+                gc.fillRect(titleX, 36, typed + 14, 15);
+                gc.setFill(SELECTED_TEXT);
+                gc.setFont(CHIP_FONT);
+                gc.fillText(column.narrow + "_", titleX + 4, 47);
+                gc.setFont(SMALL_FONT);
+                gc.setFill(column.visible.isEmpty() ? ALERT : MUTED);
+                String count = t("{0} of {1}", Format.count(column.visible.size()), Format.count(column.entries.size()));
+                gc.fillText(count, titleX + typed + 24, 47);
+                String whole = t("show all");
+                double at = titleX + typed + 24 + textWidth(count, SMALL_FONT) + 14;
+                SortChip all = new SortChip(k, null, at - 5, 36, textWidth(whole, SMALL_FONT) + 10, 16);
+                gc.setFill(all.contains(mouseX, mouseY) ? SELECTION : LOCAL);
+                gc.fillText(whole, at, 47);
+                chips.add(all);
             } else {
-                gc.setFill(failed ? ALERT : MUTED);
-                gc.fillText(detail, titleX, 47);
+                boolean old = !failed && !column.missed.isEmpty();
+                String again = t("not read again");
+                double room = titleX + textWidth(detail, SMALL_FONT) + 12;
+                boolean both = old && room + textWidth(again, SMALL_FONT) < x + columnWidth - 8;
+                gc.setFill(failed || old && !both ? ALERT : MUTED);
+                gc.fillText(old && !both ? again : detail, titleX, 47);
+                if (both) {
+                    gc.setFill(ALERT);
+                    gc.fillText(again, room, 47);
+                }
             }
 
-            if (k == 0 || column.loading || failed || column.entries.isEmpty() || columnWidth < 200) {
+            if (k == 0 || column.loading || failed || column.entries.isEmpty() || columnWidth < 230) {
                 continue;
             }
             double chipX = titleX;
-            gc.setFill(MUTED);
-            gc.fillText(t("sort"), chipX, 70);
-            chipX += textWidth(t("sort"), SMALL_FONT) + 12;
             gc.setFont(CHIP_FONT);
             for (SortKey key : SortKey.values()) {
                 boolean active = column.sortKey == key;
-                String text = t(key.label) + (active ? (column.ascending ? " ↑" : " ↓") : "");
+                String text = active ? RowWords.order(key, column.ascending) : t(key.label);
                 double chipWidth = textWidth(text, CHIP_FONT);
+                double pad = active ? 4 : 0;
                 if (active) {
                     // The order in force, in inverse video, as a terminal shows what is picked.
                     gc.setFill(SELECTION);
-                    gc.fillRect(chipX - 4, 59, chipWidth + 8, 15);
+                    gc.fillRect(chipX, 59, chipWidth + 8, 15);
                     gc.setFill(SELECTED_TEXT);
                 } else {
                     gc.setFill(MUTED);
                 }
-                gc.fillText(text, chipX, 70);
-                chips.add(new SortChip(k, key, chipX - 4, 57, chipWidth + 8, 19));
-                chipX += chipWidth + 14;
+                gc.fillText(text, chipX + pad, 70);
+                chips.add(new SortChip(k, key, chipX - 4, 57, chipWidth + pad * 2 + 8, 19));
+                chipX += chipWidth + pad * 2 + 14;
             }
         }
         gc.setTextBaseline(VPos.CENTER);
+    }
+
+    private static String seconds(double t) {
+        return String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, "%.1f s", t);
     }
 
     private static String headerDetail(int k, Column column) {
@@ -1220,7 +1226,8 @@ final class BranchPainter {
         }
         if (!column.error.isEmpty()) {
             // An archive says what stopped it: a program missing, a damaged file.
-            return column.tag != null ? column.error.lines().findFirst().orElse("") : t("permission denied");
+            return column.tag != null ? column.error.lines().findFirst().orElse("")
+                    : column.missed.isEmpty() ? t("permission denied") : t("not read");
         }
         int filtered = column.entries.size() - column.visible.size();
         return (column.entries.size() == 1 ? t("1 item") : t("{0} items", column.entries.size()))
@@ -1232,11 +1239,11 @@ final class BranchPainter {
      * When zoomed too far out for names, the entry under the cursor still says its name and what it weighs.
      */
     private void drawHoverName(GraphicsContext gc) {
-        if (hovered == null || ROW * camera.zoom * 0.5 >= LABEL_MIN_FONT || mouseX < 0) {
+        if (hovered == null || BranchTree.nameSize(camera.zoom) >= LABEL_MIN_FONT || mouseX < 0) {
             return;
         }
         String name = hovered.entry().name().replace('\n', ' ');
-        String weight = weightWords(hovered.entry());
+        String weight = RowWords.value(tree.column(hovered.column()), hovered.entry(), now);
         String text = weight.isEmpty() ? name : name + "   " + weight;
         double wide = textWidth(text, TOOLTIP_FONT);
         double left = mouseX + 14;

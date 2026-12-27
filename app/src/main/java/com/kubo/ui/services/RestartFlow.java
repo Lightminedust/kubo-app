@@ -2,19 +2,39 @@ package com.kubo.ui.services;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.ActionPreview;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.MapSigns;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
-import javafx.scene.text.TextAlignment;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * The life of a service as the choices make it: what starts it on the left, the program in the middle as the account
- * it runs under, and on the right its two ways to end. Each comes back round to it after the wait chosen, or stays
- * on a cross.
+ * What becomes of a service, as the choices make it: a line for each thing that can happen to it, read from left to right.
+ * What it did before is on the left of the moment, what it does after on the right.
  */
 final class RestartFlow extends Flow {
+
+    /**
+     * @param before whether it ran until then
+     * @param pause  what stands between that moment and its coming back, empty for nothing
+     * @param after  whether it runs then
+     */
+    private record Case(Glyph.Kind sign, Color colour, String words, boolean before, String pause, boolean after) {
+    }
+
+    private static final Font NAME = Font.font("Consolas", FontWeight.BOLD, 12.5);
+    private static final double SIDE = 18;
+    private static final double HEAD = 34;
+    private static final double ROW = 32;
+    private static final double BEFORE = 104;
+    private static final double GAP = 92;
 
     private String name = "";
     private String under = "";
@@ -23,8 +43,9 @@ final class RestartFlow extends Flow {
     private String policy = "on-failure";
     private int wait = 5;
 
-    RestartFlow() {
-        super(164);
+    /** @param starts whether what starts it is to be said too */
+    RestartFlow(boolean starts) {
+        super(HEAD + (starts ? 4 : 2) * ROW + 6, false);
     }
 
     /**
@@ -43,69 +64,62 @@ final class RestartFlow extends Flow {
         paint();
     }
 
-    @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
-        boolean sources = boot != null || now != null;
-        double left = 18;
-        double boxW = Math.min(190, w * 0.3);
-        double boxX = sources ? Math.max(150, w * 0.27) : 40;
-        double boxH = 48;
-        double mid = h / 2;
-        double boxTop = mid - boxH / 2;
-        double boxRight = boxX + boxW;
-        double endX = boxRight + Math.max(46, w * 0.09);
-        double wordsX = endX + 22;
-
-        boolean starts = false;
+    private List<Case> cases() {
+        List<Case> all = new ArrayList<>();
         if (boot != null) {
-            double y = now == null ? mid : mid - 22;
-            source(gc, Glyph.Kind.RESTART, left, y, boot ? KuboCard.GREEN : QUIET, t("at boot"));
-            lane(gc, left + 34 + width(t("at boot"), SMALL) + 8, y, boxX, mid - (now == null ? 0 : 8), boot, t, 0);
-            starts = boot;
+            all.add(new Case(Glyph.Kind.RESTART, MapSigns.DIM, t("at boot"), false, "", boot));
         }
         if (now != null) {
-            double y = boot == null ? mid : mid + 22;
-            source(gc, Glyph.Kind.PULSE, left, y, now ? KuboCard.GREEN : QUIET, t("now"));
-            lane(gc, left + 34 + width(t("now"), SMALL) + 8, y, boxX, mid + (boot == null ? 0 : 8), now, t, 0.4);
-            starts |= now;
+            all.add(new Case(Glyph.Kind.PULSE, MapSigns.DIM, t("now"), false, "", now));
         }
-
-        boolean afterError = !policy.equals("no") && !policy.isEmpty();
-        boolean afterEnd = policy.equals("always");
-        ending(gc, Glyph.Kind.CROSS, KuboCard.RED, t("an error"), boxRight, mid - 10, endX, mid - 38, wordsX,
-                boxX + boxW / 2, boxTop, 14, afterError, t);
-        ending(gc, Glyph.Kind.CHECK, KuboCard.CYAN, t("its end"), boxRight, mid + 10, endX, mid + 38, wordsX,
-                boxX + boxW / 2, boxTop + boxH, h - 14, afterEnd, t);
-
-        Color colour = !sources || starts ? KuboCard.GREEN : QUIET;
-        box(gc, boxX, boxTop, boxW, boxH, colour, name.isEmpty() ? "…" : name, under);
+        String gap = wait < 0 ? "" : wait == 0 ? t("at once") : t("{0} s", wait);
+        all.add(new Case(Glyph.Kind.CROSS, KuboCard.RED, t("an error"), true, gap, !policy.equals("no") && !policy.isEmpty()));
+        all.add(new Case(Glyph.Kind.CHECK, KuboCard.CYAN, t("its end"), true, gap, policy.equals("always")));
+        return all;
     }
 
-    private static void lane(GraphicsContext gc, double x1, double y1, double x2, double y2, boolean on, double t,
-                             double offset) {
-        if (on) {
-            path(gc, x1, y1, x2, y2, KuboCard.GREEN, true, t, offset);
-        } else {
-            proposed(gc, x1, y1, x2, y2, QUIET);
-            stop(gc, (x1 + x2) / 2, (y1 + y2) / 2, QUIET);
+    @Override
+    protected void paint(GraphicsContext gc, double w, double h, double t) {
+        List<Case> cases = cases();
+        double at = SIDE;
+        if (!name.isEmpty()) {
+            at += write(gc, name, at, 19, TEXT, NAME) + 12;
+        }
+        write(gc, under, at, 19, MUTED, SMALL);
+        double words = cases.stream().mapToDouble(one -> width(one.words(), LABEL)).max().orElse(0);
+        double from = Math.round(SIDE + 22 + words + 20);
+        double moment = from + BEFORE;
+        double y = HEAD;
+        for (Case one : cases) {
+            Glyph.draw(gc, one.sign(), SIDE, y + ROW / 2 - 6.5, 13, one.colour());
+            write(gc, one.words(), SIDE + 22, y + ROW / 2, TEXT, LABEL);
+            double top = y + (ROW - ActionPreview.BLOCK) / 2;
+            if (one.before()) {
+                ActionPreview.runs(gc, from, top, BEFORE - 7, t("running"), true, false);
+            } else {
+                ActionPreview.down(gc, from, top, BEFORE - 7, "", MUTED);
+            }
+            gc.setStroke(one.colour().deriveColor(0, 1, 1, 0.8));
+            gc.setLineWidth(1.4);
+            gc.strokeLine(moment + 0.5, y + 4, moment + 0.5, y + ROW - 4);
+            double next = moment + 8;
+            if (one.after() && !one.pause().isEmpty()) {
+                ActionPreview.down(gc, next, top, GAP, one.pause(), MapSigns.AMBER);
+                next += GAP + 6;
+            }
+            if (one.after()) {
+                ActionPreview.runs(gc, next, top, w - SIDE - next, t("running"), false, true);
+            } else {
+                ActionPreview.down(gc, next, top, w - SIDE - next, t("stays down"), one.before() ? KuboCard.RED : MUTED);
+            }
+            y += ROW;
         }
     }
 
-    /** One way to end: out of the box, then back round to it, or on a cross. */
-    private void ending(GraphicsContext gc, Glyph.Kind sign, Color colour, String words, double x1, double y1,
-                        double x2, double y2, double wordsX, double backX, double backY, double over, boolean back,
-                        double t) {
-        path(gc, x1, y1, x2, y2, colour, true, t, 0.2);
-        sign(gc, sign, x2 + 2, y2 - 7, 14, colour);
-        text(gc, words, wordsX, y2 - 7, TEXT);
-        if (!back) {
-            text(gc, t("stays down"), wordsX, y2 + 7, MUTED);
-            return;
-        }
-        text(gc, wait < 0 ? t("comes back") : wait == 0 ? t("comes back at once") : t("comes back after {0} s", wait),
-                wordsX, y2 + 7, KuboCard.GREEN);
-        arc(gc, x2 + 8, y2 + (over < y2 ? -9 : 9), backX, backY, over * 2 - (y2 + backY) / 2, KuboCard.GREEN, true, t,
-                0.6);
-        gc.setTextAlign(TextAlignment.LEFT);
+    private static double write(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+        text(gc, "", x, y, colour);
+        gc.setFont(font);
+        gc.fillText(words, x, y);
+        return width(words, font);
     }
 }

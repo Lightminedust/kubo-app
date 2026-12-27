@@ -1,8 +1,11 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -22,6 +25,7 @@ public final class Tile extends StackPane {
     private final Label name = new Label();
     private final Label tag = new Label();
     private final VBox body = new VBox();
+    private final HBox edge = new HBox();
 
     public Tile(String title, Node content) {
         getStyleClass().add("tile");
@@ -37,7 +41,7 @@ public final class Tile extends StackPane {
 
         // Both labels are lifted onto the frame and carry the page's own colour behind them, which is what
         // cuts the line where the words are.
-        HBox edge = new HBox(name, new javafx.scene.layout.Region(), tag);
+        edge.getChildren().addAll(name, new javafx.scene.layout.Region(), tag);
         HBox.setHgrow(edge.getChildren().get(1), Priority.ALWAYS);
         edge.setAlignment(Pos.CENTER_LEFT);
         edge.setPickOnBounds(false);
@@ -61,6 +65,34 @@ public final class Tile extends StackPane {
         tag.setText(shown ? text : "");
         tag.setVisible(shown);
         tag.setManaged(shown);
+    }
+
+    /** Something to press on the right of the top edge, where it covers nothing of what is inside. */
+    public Tile corner(Node node) {
+        edge.getChildren().add(node);
+        return this;
+    }
+
+    /** Something to press on the left of the top edge, before its name. */
+    public Tile before(Node node) {
+        edge.getChildren().add(0, node);
+        return this;
+    }
+
+    /** What leads back from what a frame shows: the same word at the same place on each of them. */
+    public static Button back(Runnable act) {
+        return way("\u2039 " + t("back"), act);
+    }
+
+    /** A word on the edge of a frame that leads out of what it shows. */
+    public static Button way(String words, Runnable act) {
+        Button way = new Button(words);
+        way.getStyleClass().setAll("button", "tile-way");
+        way.setMnemonicParsing(false);
+        way.setMinWidth(USE_PREF_SIZE);
+        way.setFocusTraversable(false);
+        way.setOnAction(event -> act.run());
+        return way;
     }
 
     /** Colours the frame's name: "tile-cyan", "tile-violet", "tile-amber", "tile-green", or none for red. */

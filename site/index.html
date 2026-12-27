@@ -427,8 +427,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
         <a class="btn" href="#download" data-download data-explain="exe" lang="fr">télécharger pour windows</a>
         <a class="act" href="#download" data-go data-tab="mac">macos</a>
         <a class="act" href="#download" data-go data-tab="linux">linux</a>
-        <span class="small" lang="en">free · java included · <span data-version>v1.5.0</span></span>
-        <span class="small" lang="fr">gratuit · java inclus · <span data-version>v1.5.0</span></span>
+        <span class="small" lang="en">free · java included · <span data-version>v2.0.0</span></span>
+        <span class="small" lang="fr">gratuit · java inclus · <span data-version>v2.0.0</span></span>
       </div>
     </div>
 
@@ -666,14 +666,14 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
       <h2 lang="fr">Root, tenu de près.</h2>
       <div class="log" lang="en">
         <div class="ln" style="--i:0"><span>[ <span class="ok">ok</span> ]</span><span>host key checked, refused if it ever changes</span></div>
-        <div class="ln" style="--i:1"><span>[ <span class="ok">ok</span> ]</span><span>passwords erased after use, saved only if you ask</span></div>
+        <div class="ln" style="--i:1"><span>[ <span class="ok">ok</span> ]</span><span>passwords held for the session, saved only if you ask</span></div>
         <div class="ln" style="--i:2"><span>[ <span class="ok">ok</span> ]</span><span>root only when you turn it on</span></div>
         <div class="ln" style="--i:3"><span>[ <span class="ok">ok</span> ]</span><span>type the name before anything is deleted</span></div>
         <div class="ln" style="--i:4"><span>[ <span class="ok">ok</span> ]</span><span>ssh and the network are never stopped</span></div>
       </div>
       <div class="log" lang="fr">
         <div class="ln" style="--i:0"><span>[ <span class="ok">ok</span> ]</span><span>clé d'hôte vérifiée, refusée si elle change</span></div>
-        <div class="ln" style="--i:1"><span>[ <span class="ok">ok</span> ]</span><span>mots de passe effacés après usage, gardés seulement si vous le demandez</span></div>
+        <div class="ln" style="--i:1"><span>[ <span class="ok">ok</span> ]</span><span>mots de passe tenus le temps de la session, enregistrés seulement si vous le demandez</span></div>
         <div class="ln" style="--i:2"><span>[ <span class="ok">ok</span> ]</span><span>root seulement quand vous l'activez</span></div>
         <div class="ln" style="--i:3"><span>[ <span class="ok">ok</span> ]</span><span>le nom à taper avant toute suppression</span></div>
         <div class="ln" style="--i:4"><span>[ <span class="ok">ok</span> ]</span><span>ssh et le réseau ne sont jamais arrêtés</span></div>
@@ -686,7 +686,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
            data-word-fr="télécharger" data-en="free. no account" data-fr="gratuit. sans compte">
     <div class="tile t-red reveal">
       <span class="name" lang="en">download</span><span class="name" lang="fr">télécharger</span>
-      <span class="tag" data-version>v1.5.0</span>
+      <span class="tag" data-version>v2.0.0</span>
       <h2 lang="en">Free. No account.</h2>
       <h2 lang="fr">Gratuit. Sans compte.</h2>
       <p class="total" data-dl-total hidden lang="en"><b data-dl-total-n></b>downloads so far</p>
@@ -854,7 +854,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;justif
   <span class="msg" id="status-msg"></span>
   <span class="fact" data-dl-total hidden lang="en"><b data-dl-total-n></b>downloads</span>
   <span class="fact" data-dl-total hidden lang="fr"><b data-dl-total-n></b>téléchargements</span>
-  <span class="fact" data-version>v1.5.0</span>
+  <span class="fact" data-version>v2.0.0</span>
   <span class="fact" id="status-pct">top</span>
 </div>
 
@@ -898,7 +898,7 @@ var COUNTER_URL = "/api/count";
 /* Leave it "" while no release has Linux packages: the whole Linux block stays hidden instead of offering
    three links that 404. The links themselves no longer carry the version; this one is only shown in the
    install commands until /_stats/public answers with the current one. */
-var LINUX_VERSION = "1.5.0";
+var LINUX_VERSION = "2.0.0";
 
 /* Where the download counts come from: the same server that counts the clicks. "" switches it off. */
 var STATS_URL = "/_stats/public";

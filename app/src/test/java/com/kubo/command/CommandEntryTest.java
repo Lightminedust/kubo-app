@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.time.Instant;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,6 +39,23 @@ class CommandEntryTest {
 
         assertFalse(entry.success());
         assertFalse(entry.ran());
+    }
+
+    @Test
+    void whatRanAnsweredWhateverItsExitCode() {
+        CommandEntry refused = withExitCode(126);
+
+        assertSame(refused, refused.answered());
+    }
+
+    @Test
+    void whatDidNotRunFailsWithTheFirstLineOfItsReason() {
+        CommandEntry cut = new CommandEntry(Instant.now(), "docker ps", false, CommandEntry.NOT_RUN, "",
+                "\nthe line is cut\nand more\n", Duration.ofMillis(40));
+
+        assertEquals("the line is cut", assertThrows(NoAnswer.class, cut::answered).getMessage());
+        assertEquals("the server did not answer",
+                assertThrows(NoAnswer.class, withExitCode(CommandEntry.NOT_RUN)::answered).getMessage());
     }
 
     @Test

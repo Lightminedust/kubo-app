@@ -18,7 +18,7 @@ public final class KeysWindow {
         ScreenWindow.open("keys", connection, KeysScope.ATTENTION, () -> {
             RemoteRunner runner = new RemoteRunner(connection, commands, root, CommandService.Origin.KEYS);
             SecretsService service = new SecretsService(runner);
-            KeysScope scope = new KeysScope(service, connection.target().toString(), new KeysScope.Hands() {
+            KeysScope scope = new KeysScope(service, connection.target().toString(), new KeysBoard.Hands() {
                 @Override
                 public void reveal(String path, boolean folder) {
                     com.kubo.ui.files.FilesWindow.reveal(connection, commands, root, path, folder);
@@ -41,7 +41,7 @@ public final class KeysWindow {
             }, runner::verify), scope::rootChanged);
             scope.openJournal(commands, CommandService.Origin.KEYS, connection.target().username() + "@"
                     + connection.target().host(), command -> command != null && command.equals(SecretsService.SCAN)
-                    ? "keys, tokens, certificates" : null);
+                    ? com.kubo.i18n.Words.t("keys, tokens, certificates") : null);
             scope.start();
             return scope;
         }, KeysScope::shutdown);

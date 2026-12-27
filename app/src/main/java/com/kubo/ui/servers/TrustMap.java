@@ -345,6 +345,7 @@ final class TrustMap extends Pane {
     private Region row(Region mark, Label name, Node top, Label under, Label side, double width, boolean chosen,
                        Runnable click) {
         VBox words = new VBox(0, top, under);
+        words.setAlignment(Pos.CENTER_LEFT);
         HBox row = new HBox(8, mark, words);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPrefSize(width, ROW - 6);

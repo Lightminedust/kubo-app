@@ -226,7 +226,7 @@ class FileCommandsTest {
         assertEquals(List.of("find", "stat"), FileCommands.parseMissingTools(success("find stat ")));
         assertEquals(List.of(), FileCommands.parseMissingTools(
                 new CommandEntry(Instant.EPOCH, "x", false, CommandEntry.NOT_RUN, "", "lost", Duration.ZERO)));
-        assertTrue(FileCommands.GNU_TOOLS.contains("grep -q GNU"));
+        assertTrue(FileCommands.GNU_TOOLS.contains("grep -qE 'GNU|uutils'"));
     }
 
     @Test

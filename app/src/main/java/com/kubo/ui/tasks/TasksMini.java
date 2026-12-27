@@ -5,14 +5,18 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.model.services.JournalEntry;
 import com.kubo.model.tasks.CronSource;
+import com.kubo.model.tasks.Run;
 import com.kubo.model.tasks.Task;
 import com.kubo.model.tasks.TasksReport;
 import com.kubo.privilege.RootSession;
 import com.kubo.tasks.TaskService;
+import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ActionPreview;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.LogList;
 import com.kubo.ui.Parts;
 import com.kubo.ui.Pulse;
 import javafx.animation.KeyFrame;
@@ -25,6 +29,7 @@ import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
@@ -35,15 +40,26 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
- * The tasks screen as a card any other screen can put over itself: the day drawn, a lane per cron line and timer,
- * and under it the one picked, with what it runs and "run now".
+ * The tasks screen as a card any other screen can put over itself: every task in the order of time, and the one that is
+ * picked with what it does and how its runs went.
  *
- * <p>It is the short version on purpose. Writing a new task, changing when one runs, turning one off or reading
- * its journal are in the full screen, which the card opens on the task that is picked.
+ * <p>It is the short version on purpose. Writing a task, changing its hours, pausing one or reading what a run wrote are
+ * in the full screen, which the card opens on the task that is picked.
  */
 public final class TasksMini extends KuboCard {
 
     private static final System.Logger LOG = System.getLogger(TasksMini.class.getName());
+    private static final double LIST = 300;
+    /** Narrower than this, the list is over the picture and not beside it. */
+    private static final double BESIDE = 800;
+    /** The head of the card, its foot and what is left around it. */
+    private static final double AROUND = 250;
+    private static final double LINE = 30;
+    /** The least a log is read in. */
+    private static final double LINES = 70;
+    private static final long AGE = 30_000_000_000L;
+    /** While one of them runs, its end is looked for this often. */
+    private static final long SOON = 4_000_000_000L;
 
     private final TaskService service;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -52,30 +68,46 @@ public final class TasksMini extends KuboCard {
         return thread;
     });
     // Held back while another Kubo window is in front, like every other screen's reads: one connection.
-    private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(30), event -> {
-        if (com.kubo.ui.Attentive.inFront(this)) {
-            refresh();
-        }
-    }));
-    private final TasksDay day = new TasksDay();
-    private final VBox detail = new VBox(10);
+    private final Timeline beat = new Timeline(new KeyFrame(Duration.millis(1_500), event -> beat()));
+    private final Agenda agenda = new Agenda().brief();
+    private final TaskPicture picture = new TaskPicture().brief();
+    private final RunsStrip strip = new RunsStrip();
+    private final HBox line = new HBox(16);
+    /** What the run that is picked wrote, where there is room for it under the bars. */
+    private final LogList log = new LogList(count -> { });
+    private final VBox detail = new VBox(8, line, picture, strip, log);
+    private final StackPane frame = new StackPane();
     private final ChangeListener<Number> fit = (observable, before, now) -> fit();
     private final Consumer<String> onOpenFull;
 
     private TasksReport report = TasksReport.EMPTY;
     private List<Task> tasks = List.of();
+    private long readAt = System.nanoTime();
     private String chosen;
+    /** Somebody picked the task on screen; until then it is the first there is to look at. */
+    private boolean theirs;
+    private Run picked;
+    /** The run what is in {@link #log} is from. */
+    private String logOf = "";
+    /** The last reading of it got no answer: what was read before stays, and it is asked again at the next look. */
+    private boolean logUnread;
+    /** When the first reading got no answer: nothing is known yet, and it is asked again. */
+    private long unreadAt;
+    private boolean logReading;
     private boolean reading;
+    private final com.kubo.command.Pace pace = com.kubo.ui.Attentive.pace(this);
+    /** Something was started while it was being read: what comes back may not have it yet. */
+    private boolean readingOld;
     private boolean everRead;
     private boolean closed;
-    /** True while something is being run: the line at the bottom says so until it answers. */
-    private boolean busy;
-    private boolean answered;
+    /** What is being done, null when nothing is. */
+    private String doing;
+    private Boolean beside;
 
     /**
      * The card for this server, reading through its own connection.
      *
-     * @param focus   the key or title of the task to open on, or null for the worst one
+     * @param focus   the key or title of the task to open on, or null for the first there is to look at
      * @param onClose puts the card away
      */
     public static TasksMini open(SshConnection connection, CommandService commands, RootSession root, String focus,
@@ -95,23 +127,28 @@ public final class TasksMini extends KuboCard {
         super(Glyph.Kind.CLOCK, CYAN, t("tasks"), "", onClose);
         this.service = service;
         this.chosen = focus;
+        this.theirs = focus != null;
         this.onOpenFull = onOpenFull;
         setMark("cron");
-        setPrefWidth(860);
-        day.setOnPick(key -> {
-            chosen = key;
+        agenda.setOnSelect(task -> {
+            theirs = true;
+            chosen = task.key();
+            picked = null;
             draw();
         });
-        pin(day);
-        Parts.show(day, false);
-        Pulse first = new Pulse();
-        first.setText(t("reading"));
-        first.setRunning(service != null);
-        detail.getChildren().add(first);
-        add(detail);
-        primary(t("full screen"), () -> onOpenFull.accept(chosen()));
+        agenda.setMinSize(0, 0);
+        picture.setMinSize(0, 0);
+        line.setAlignment(Pos.CENTER_LEFT);
+        line.setMinHeight(LINE);
+        detail.setMinSize(0, 0);
+        HBox.setHgrow(detail, Priority.ALWAYS);
+        frame.getChildren().setAll(service == null ? new Region() : Pulse.waiting(t("reading")));
+        frame.setAlignment(Pos.TOP_LEFT);
+        pin(frame);
+        showBody(false);
+        primary(t("full screen"), () -> onOpenFull.accept(chosenKey()));
 
-        poll.setCycleCount(Timeline.INDEFINITE);
+        beat.setCycleCount(Timeline.INDEFINITE);
         // It reads while it is on a screen, and stops the moment it is taken off.
         sceneProperty().addListener((observable, before, now) -> {
             if (before != null) {
@@ -127,37 +164,72 @@ public final class TasksMini extends KuboCard {
             fit();
             if (service != null && !closed) {
                 refresh();
-                poll.play();
+                beat.play();
             }
         });
     }
 
-    /** As much of the day as the window shows, the picked task under it. */
+    /** The list beside the picture, or over it in a narrow window; as tall as what is in them, or as the window. */
     private void fit() {
         if (getScene() == null) {
             return;
         }
-        double wide = Math.max(480, Math.min(960, getScene().getWidth() - 72));
+        double wide = Math.max(480, Math.min(980, getScene().getWidth() - 72));
         setPrefWidth(wide);
         setMaxWidth(wide);
-        double tall = Math.max(120, Math.min(day.content(), getScene().getHeight() - 400));
-        day.setMinHeight(tall);
-        day.setPrefHeight(tall);
-        day.setMaxHeight(tall);
+        Task task = chosen();
+        if (task == null) {
+            double alone = everRead ? agenda.content(wide - 48) : 40;
+            hold(frame, Math.min(alone, getScene().getHeight() - AROUND));
+            return;
+        }
+        boolean side = wide >= BESIDE;
+        double room = Math.max(200, getScene().getHeight() - AROUND);
+        double inner = wide - 48;
+        double drawn = picture.needed();
+        double runs = RunsStrip.tall(task);
+        double needed = LINE + 8 + drawn + 8 + runs;
+        if (beside == null || beside != side) {
+            beside = side;
+            frame.getChildren().setAll(side ? new HBox(24, agenda, detail) : new VBox(12, agenda, detail));
+        }
+        double listed = agenda.content(LIST);
+        // Over the picture, the list has at least four tasks in sight.
+        double over = side ? 0 : Math.min(listed, Math.max(130, room - needed - 12));
+        double tall = side ? Math.min(room, Math.max(needed, listed)) : Math.min(room, over + 12 + needed);
+        agenda.setPrefWidth(side ? LIST : inner);
+        agenda.setMinWidth(side ? LIST : 0);
+        agenda.setPrefHeight(side ? tall : over);
+        agenda.setMinHeight(side ? 0 : over);
+        picture.setPrefHeight(drawn);
+        hold(strip, runs);
+        hold(frame, tall);
+        double left = (side ? tall : tall - over - 12) - needed - 8;
+        Parts.show(log, left >= LINES && log.size() > 0);
+        VBox.setVgrow(log, Priority.ALWAYS);
+        // The runs stay right under the picture: it only gives way when the window is too low for both.
+        VBox.setVgrow(picture, left >= 0 ? Priority.NEVER : Priority.ALWAYS);
+        picture.setMinHeight(left >= 0 ? drawn : 0);
+    }
+
+    private static void hold(Region region, double tall) {
+        region.setMinHeight(tall);
+        region.setPrefHeight(tall);
+        region.setMaxHeight(tall);
     }
 
     private void shutdown() {
         closed = true;
-        poll.stop();
+        beat.stop();
         worker.shutdownNow();
     }
 
-    private String chosen() {
-        Task task = task();
+    private String chosenKey() {
+        Task task = chosen();
         return task == null ? null : task.key();
     }
 
-    private Task task() {
+    private Task chosen() {
         for (Task task : tasks) {
             if (task.key().equals(chosen) || task.title().equals(chosen)) {
                 return task;
@@ -168,26 +240,77 @@ public final class TasksMini extends KuboCard {
 
     // Reading
 
+    private Instant now() {
+        return service == null ? report.now() : report.now().plusNanos(System.nanoTime() - readAt);
+    }
+
+    private void beat() {
+        if (!com.kubo.ui.Attentive.inFront(this)) {
+            return;
+        }
+        if (!everRead) {
+            if (unreadAt != 0 && pace.rested() && System.nanoTime() - unreadAt > AGE) {
+                refresh();
+            }
+            return;
+        }
+        agenda.tick();
+        picture.tick();
+        strip.tick();
+        long age = System.nanoTime() - readAt;
+        if (pace.rested() && (age > AGE || age > SOON && tasks.stream().anyMatch(task -> task.state() == Task.State.RUNNING))) {
+            refresh();
+        }
+    }
+
     private void refresh() {
         if (reading || service == null || closed || worker.isShutdown()) {
             return;
         }
         reading = true;
+        pace.begins();
+        boolean first = !everRead;
         worker.execute(() -> {
             TasksReport read;
             try {
                 read = service.read();
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "Reading the tasks failed", e);
-                read = new TasksReport(Instant.now(), java.time.ZoneOffset.UTC, "", List.of(), List.of(), List.of(),
-                        List.of(), null, false, List.of(), List.of(e.getMessage() == null ? t("the reading failed")
-                        : e.getMessage()));
+                Platform.runLater(() -> {
+                    reading = false;
+                    pace.ends();
+                    unreadAt = System.nanoTime();
+                    if (!closed) {
+                        say(Tone.PROBLEM, TasksScope.reason(e));
+                        com.kubo.ui.Missed.in(this, this::refresh);
+                    }
+                });
+                return;
             }
-            TasksReport answer = read;
+            if (first) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        apply(read);
+                    }
+                });
+            }
+            TasksReport seen = read;
+            try {
+                seen = service.look(read);
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Looking at how the tasks went failed", e);
+            }
+            TasksReport answer = seen;
             Platform.runLater(() -> {
                 reading = false;
-                if (!closed) {
-                    apply(answer);
+                pace.ends();
+                if (closed) {
+                    return;
+                }
+                apply(answer);
+                if (readingOld) {
+                    readingOld = false;
+                    refresh();
                 }
             });
         });
@@ -195,125 +318,174 @@ public final class TasksMini extends KuboCard {
 
     /** Shows a reading. Also the way the previews fill the card without a server. */
     void apply(TasksReport read) {
+        boolean told = !report.found().read() && read.found().read();
         report = read;
+        readAt = System.nanoTime();
         everRead = true;
-        // Worst first: what failed or did not run is what the card is opened for.
-        tasks = Task.of(read).stream().sorted((a, b) -> Integer.compare(a.state().ordinal(), b.state().ordinal()))
-                .toList();
-        Task picked = task();
-        chosen = picked != null ? picked.key() : tasks.isEmpty() ? null : tasks.get(0).key();
-        draw();
-        if (answered) {
-            // The answer stays until the next reading.
-            answered = false;
-        } else if (!busy) {
-            long failed = tasks.stream().filter(task -> task.state() == Task.State.FAILED).count();
-            long missed = tasks.stream().filter(task -> task.state() == Task.State.MISSED).count();
-            say(Tone.NOTE, (tasks.size() == 1 ? t("1 task") : t("{0} tasks", tasks.size()))
-                    + (failed > 0 ? "  ·  " + (failed == 1 ? t("1 failed") : t("{0} failed", failed)) : "")
-                    + (missed > 0 ? "  ·  " + (missed == 1 ? t("1 not seen running")
-                    : t("{0} not seen running", missed)) : ""));
+        tasks = Task.of(read);
+        Task task = chosen();
+        if (task == null || told && !theirs) {
+            task = Agenda.first(read, tasks);
         }
+        chosen = task == null ? null : task.key();
+        draw();
+    }
+
+    // Drawing
+
+    private void draw() {
+        agenda.show(report, tasks, this::now);
+        Task task = chosen();
+        if (task == null) {
+            beside = null;
+            frame.getChildren().setAll(agenda);
+            fit();
+            return;
+        }
+        agenda.choose(task.key());
+        if (picked == null || task.runs().stream().noneMatch(run -> RunsStrip.same(run, picked))) {
+            Run last = task.last();
+            picked = last != null || task.runs().isEmpty() ? last : task.runs().get(task.runs().size() - 1);
+        }
+        picture.show(report, task, this::now, null);
+        strip.show(report, task, this::now, picked, new RunsStrip.Hands() {
+            @Override
+            public void pick(Run run) {
+                picked = run;
+                draw();
+            }
+
+            @Override
+            public Runnable enlarge() {
+                return null;
+            }
+
+            @Override
+            public Runnable root() {
+                return null;
+            }
+        });
+        drawLine(task);
+        fit();
+        readLog(task);
+    }
+
+    /** What the picked run wrote; again while it runs. */
+    private void readLog(Task task) {
+        Run run = picked;
+        String of = run == null ? task.key() : task.key() + "|" + run.at() + "|" + run.result();
+        boolean goes = run != null && run.result() == Run.Result.RUNNING;
+        if (logReading || of.equals(logOf) && !goes && !logUnread) {
+            return;
+        }
+        if (!of.equals(logOf)) {
+            logOf = of;
+            log.show("", List.of());
+            fit();
+        }
+        if (service == null || closed || worker.isShutdown() || !TaskService.readable(task, run)) {
+            return;
+        }
+        logReading = true;
+        worker.execute(() -> {
+            List<JournalEntry> read = null;
+            try {
+                read = service.written(task, run, 100).lines();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Reading what a task wrote failed", e);
+            }
+            List<JournalEntry> answer = read;
+            Platform.runLater(() -> {
+                logReading = false;
+                if (closed) {
+                    return;
+                }
+                logUnread = answer == null;
+                if (of.equals(logOf) && !logUnread) {
+                    log.show(TaskWords.writer(answer), answer);
+                    fit();
+                } else if (!of.equals(logOf) && chosen() != null) {
+                    readLog(chosen());
+                }
+            });
+        });
     }
 
     /** Only for the previews. */
-    void freezeForPreview() {
-        day.freeze(2.4);
-    }
-
-    private void draw() {
-        detail.getChildren().clear();
-        Parts.show(day, !tasks.isEmpty());
-        if (!everRead) {
-            return;
-        }
-        if (tasks.isEmpty()) {
-            detail.getChildren().add(line(!report.notes().isEmpty() ? report.notes().get(0) : t("nothing scheduled")));
-            return;
-        }
-        day.show(report, tasks, chosen);
+    void writtenForPreview(String text) {
+        List<JournalEntry> read = JournalEntry.lines(text);
+        log.show(TaskWords.writer(read), read);
         fit();
-        Task task = task();
-        if (task == null) {
-            return;
-        }
-        detail.getChildren().add(Parts.head(TasksBoard.colour(task.state()), task.title(),
-                TaskWords.state(task.state())));
-        if (!task.command().isEmpty()) {
-            Label runs = new Label(task.command());
-            runs.getStyleClass().add("journal-command");
-            runs.setWrapText(true);
-            runs.setMinWidth(0);
-            runs.setMinHeight(Region.USE_PREF_SIZE);
-            runs.setMnemonicParsing(false);
-            detail.getChildren().add(runs);
-        }
-        detail.getChildren().add(actions(task));
     }
 
-    private HBox actions(Task task) {
-        HBox actions = new HBox(16);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        boolean runs = task.state() != Task.State.OFF
-                && (task.kind() == Task.Kind.TIMER || task.cron().parsedSchedule() != null);
-        if (runs) {
-            Button now = TasksScope.action(t("run now"), event -> runNow(task));
-            now.getStyleClass().add("apps-lit");
-            now.setDisable(busy);
-            ActionPreview.on(now, () -> ActionPreview.Scene.of(ActionPreview.Verb.START, task.title(),
-                    Glyph.Kind.CLOCK).running(false));
-            actions.getChildren().add(now);
-        }
-        actions.getChildren().add(TasksScope.action(task.state() == Task.State.FAILED ? t("why it failed")
-                : task.state() == Task.State.MISSED ? t("its runs") : t("detail"),
-                event -> onOpenFull.accept(task.key())));
+    /** When it runs, and beside it what can be done from here. */
+    private void drawLine(Task task) {
+        Label when = new Label(TaskWords.when(task, report) + (task.next() == null || task.off() || task.state() == Task.State.NEVER ? ""
+                : "  ·  " + TaskWords.in(java.time.Duration.between(now(), task.next()))));
+        when.getStyleClass().add("home-muted");
+        when.setMinWidth(40);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        Label as = new Label(t("as {0}", task.user().isEmpty() ? "root" : task.user()));
-        as.getStyleClass().add("home-muted");
-        as.setMinWidth(Region.USE_PREF_SIZE);
-        actions.getChildren().addAll(gap, as);
-        return actions;
-    }
-
-    /** True when running this task needs root: a timer, or anybody else's cron line. */
-    private boolean needsRoot(Task task) {
-        if (task.kind() == Task.Kind.TIMER) {
-            return true;
-        }
-        return task.cron().source().kind() == CronSource.Kind.FILE || !task.cron().user().equals(report.login());
-    }
-
-    private void runNow(Task task) {
-        if (service == null || closed) {
+        line.getChildren().setAll(when, gap);
+        if (doing != null) {
+            line.getChildren().add(Pulse.waiting(doing));
             return;
         }
-        if (needsRoot(task) && !service.rootOn()) {
+        boolean runs = task.state() == Task.State.RUNNING;
+        Button act = TasksScope.action(runs ? t("stop") : t("run now"), event -> act(task, runs));
+        if (!runs) {
+            act.getStyleClass().add("apps-lit");
+        }
+        act.setDisable(service == null || closed);
+        ActionPreview.on(act, () -> TasksScope.scene(task, runs ? ActionPreview.Verb.STOP : ActionPreview.Verb.RUN_ONCE, now(),
+                report));
+        line.getChildren().add(act);
+    }
+
+    // Acting
+
+    /** Starts it or stops it, and says how it went once the server answered. */
+    private void act(Task task, boolean stop) {
+        if (service == null || closed || doing != null) {
+            return;
+        }
+        boolean own = task.kind() == Task.Kind.CRON && task.cron().source().kind() == CronSource.Kind.USER
+                && task.cron().user().equals(report.login());
+        if (!own && !service.rootOn()) {
             say(Tone.PROBLEM, t("needs root"));
             return;
         }
-        busy = true;
+        doing = (stop ? t("stop") : t("run now")) + "  ·  " + task.title();
+        say(Tone.NOTE, "");
+        picked = null;
         draw();
-        say(Tone.WORKING, t("running {0}", task.title()));
         worker.execute(() -> {
-            String said;
-            boolean good;
+            String trouble = null;
             try {
-                CommandEntry entry = task.kind() == Task.Kind.TIMER ? service.runTimer(task.timer())
-                        : service.runCron(task.cron(), report.login());
-                good = entry.success();
-                said = good ? t("{0} ran", task.title()) : t("{0} ended on code {1}", task.title(), entry.exitCode());
+                if (stop) {
+                    CommandEntry entry = service.stop(task, false);
+                    trouble = entry == null || entry.success() ? null : entry.exitCode() == 3
+                            ? t("{0} does not stop", task.title()) : TasksScope.problem(entry);
+                } else if (task.kind() == Task.Kind.CRON && !report.host().keeps()) {
+                    int code = service.runHere(task, report, said -> { }).code();
+                    trouble = code == 0 ? null : TaskWords.ended("", code);
+                } else {
+                    service.start(task, report);
+                }
             } catch (RuntimeException e) {
-                good = false;
-                said = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                trouble = TasksScope.reason(e);
             }
-            boolean outcome = good;
-            String words = said;
+            String said = trouble;
             Platform.runLater(() -> {
-                busy = false;
+                doing = null;
+                if (closed) {
+                    return;
+                }
+                if (said != null) {
+                    say(Tone.PROBLEM, said);
+                }
                 draw();
-                say(outcome ? Tone.DONE : Tone.PROBLEM, words);
-                answered = true;
+                readingOld = reading;
                 refresh();
             });
         });

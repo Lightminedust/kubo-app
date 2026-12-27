@@ -3,6 +3,7 @@ package com.kubo.ui.logs;
 import com.kubo.KuboApp;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.shell.StreamCall;
+import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -33,7 +34,8 @@ public final class StreamWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + call.title());
-        stage.setMinWidth(Math.min(640, screen.getWidth() - 32));
+        Servers.bind(stage, Servers.of(connection), null);
+        stage.setMinWidth(Math.min(720, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(360, screen.getHeight() - 48));
         // Where a second window goes: beside what opened it, not on top of it.
         stage.setX(Math.max(0, screen.getMinX() + screen.getWidth() - Math.min(1080, screen.getWidth() - 120) - 40));

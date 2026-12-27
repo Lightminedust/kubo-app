@@ -11,7 +11,6 @@ import javafx.application.Platform;
 import javafx.scene.control.PasswordField;
 
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * Asks for the sudo password once, when a root action needs it. The password is checked with a harmless
@@ -99,16 +98,5 @@ public final class SudoPrompt extends KuboCard {
 
     void cancel() {
         onCancel.run();
-    }
-
-    /**
-     * A cover that runs {@code action} once root is ready, asking for the password first if needed.
-     */
-    static void ensureRoot(Privilege privilege, Supplier<SudoPrompt> prompt, Runnable ifReady) {
-        if (privilege.needsPassword()) {
-            prompt.get();
-        } else {
-            ifReady.run();
-        }
     }
 }

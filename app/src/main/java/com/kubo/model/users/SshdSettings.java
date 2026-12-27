@@ -48,20 +48,13 @@ public record SshdSettings(boolean readable, String port, String rootLogin, bool
         return !rootLogin.equalsIgnoreCase("no");
     }
 
+    /** True when root may sign in with this key. */
+    public boolean rootKey(AuthorizedKey key) {
+        return rootAllowed() && (!rootLogin.equalsIgnoreCase("forced-commands-only") || !key.command().isEmpty());
+    }
+
     /** True when root may sign in with a password, where passwords are accepted. */
     public boolean rootPassword() {
         return rootLogin.equalsIgnoreCase("yes");
-    }
-
-    /** Root's sign in in words: with anything, keys only, never. */
-    public String rootWords() {
-        return switch (rootLogin.toLowerCase(Locale.ROOT)) {
-            case "yes" -> passwordsAccepted() ? "root signs in with a password or a key"
-                    : "root signs in with a key";
-            case "prohibit-password", "without-password" -> "root signs in with a key only";
-            case "forced-commands-only" -> "root signs in for fixed commands only";
-            case "no" -> "root cannot sign in";
-            default -> "root: " + rootLogin;
-        };
     }
 }

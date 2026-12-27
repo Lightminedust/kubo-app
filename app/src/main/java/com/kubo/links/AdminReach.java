@@ -51,7 +51,7 @@ public final class AdminReach implements AutoCloseable {
         Objects.requireNonNull(via, "via");
         SshConnection opened = SshConnection.openThrough(via, target, credentials, prompt, List.of());
         CommandEntry detected = opened.exec(RootAccess.DETECT);
-        RootAccess access = detected.ran() ? RootAccess.parse(detected.output()) : RootAccess.NONE;
+        RootAccess access = detected.ran() ? RootAccess.parse(detected.output()) : RootAccess.UNKNOWN;
         AdminReach reach = new AdminReach(opened, access, journal == null ? entry -> { } : journal);
         reach.commands.add(detected, CommandService.Origin.LINKS);
         return reach;
@@ -76,6 +76,7 @@ public final class AdminReach implements AutoCloseable {
      * Gives sudo the account's password, checked at once.
      *
      * @return true once sudo took it
+     * @throws com.kubo.command.NoAnswer when the server did not answer: the password is then neither right nor wrong
      */
     public boolean sudo(char[] password) {
         root.privilege().setPassword(password);
@@ -85,6 +86,9 @@ public final class AdminReach implements AutoCloseable {
             return true;
         }
         root.privilege().wipe();
+        if (checked != null) {
+            checked.answered();
+        }
         return false;
     }
 

@@ -19,16 +19,17 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * The servers of this session: the one connected to from this computer first, then the ones found through links,
- * open or not. The main window shows one of them at a time; every other window belongs to one. Used on the JavaFX
- * thread only.
+ * The servers of this session: the ones connected to from this computer, each followed by the ones found through its
+ * links, open or not. The other servers saved on this computer wait apart, in {@link #saved()}, and join the session
+ * when they are opened. The main window shows one server at a time; every other window belongs to one. Used on the
+ * JavaFX thread only.
  */
 public final class Servers {
 
     /** What opens and closes a server's screens: the main window. */
     public interface Opener {
 
-        /** Reaches a known server through the one it was found on, then shows its screen. */
+        /** Reaches a known server, through the one it was found on or from this computer, then shows its screen. */
         void open(Server server);
 
         /** Closes an open server's screens and its connection. */
@@ -48,6 +49,8 @@ public final class Servers {
 
     private static final ObservableList<Server> ALL = FXCollections.observableArrayList();
     private static final ObservableList<Server> READ_ONLY = FXCollections.unmodifiableObservableList(ALL);
+    private static final ObservableList<Server> SAVED = FXCollections.observableArrayList();
+    private static final ObservableList<Server> SAVED_READ_ONLY = FXCollections.unmodifiableObservableList(SAVED);
     private static final ReadOnlyObjectWrapper<Server> SHOWN = new ReadOnlyObjectWrapper<>();
     private static final Map<Server, Map<String, Stage>> WINDOWS = new HashMap<>();
     private static final Map<Server, List<Consumer<Server>>> WAITING = new HashMap<>();
@@ -65,6 +68,11 @@ public final class Servers {
         return READ_ONLY;
     }
 
+    /** The servers saved on this computer that are not part of the session. */
+    public static ObservableList<Server> saved() {
+        return SAVED_READ_ONLY;
+    }
+
     /** The server the main window shows. */
     public static ReadOnlyObjectProperty<Server> shownProperty() {
         return SHOWN.getReadOnlyProperty();
@@ -74,9 +82,10 @@ public final class Servers {
         return SHOWN.get();
     }
 
-    /** The server connected to from this computer, or null. */
+    /** The first server connected to from this computer, an open one when there is one; or null. */
     public static Server first() {
-        return ALL.isEmpty() ? null : ALL.get(0);
+        return ALL.stream().filter(one -> one.via() == null && one.open()).findFirst()
+                .orElse(ALL.isEmpty() ? null : ALL.get(0));
     }
 
     public static List<Server> open() {
@@ -138,12 +147,84 @@ public final class Servers {
         return server;
     }
 
+    /**
+     * Says which servers are saved on this computer. One line per server, whatever the accounts saved there; the
+     * servers of the session take the accounts that are theirs, the others wait in {@link #saved()}.
+     *
+     * @param sessions the last used first
+     */
+    public static void saved(List<com.kubo.connection.SavedSession> sessions) {
+        Map<String, List<com.kubo.connection.SavedSession>> byPlace = new LinkedHashMap<>();
+        for (com.kubo.connection.SavedSession session : sessions) {
+            byPlace.computeIfAbsent(place(session.host(), session.port()), key -> new ArrayList<>()).add(session);
+        }
+        for (Server server : ALL) {
+            if (server.via() == null) {
+                List<com.kubo.connection.SavedSession> mine = byPlace.remove(placeOf(server));
+                server.save(mine == null ? List.of() : mine);
+            }
+        }
+        List<Server> waiting = new ArrayList<>();
+        byPlace.forEach((place, accounts) -> {
+            Server known = SAVED.stream().filter(one -> placeOf(one).equals(place)).findFirst().orElse(null);
+            Server server = known != null ? known : new Server(accounts.get(0).title(), null, null,
+                    Server.State.KNOWN);
+            server.save(accounts);
+            waiting.add(server);
+        });
+        SAVED.stream().filter(one -> !waiting.contains(one)).forEach(Servers::dropLent);
+        if (!SAVED.equals(waiting)) {
+            SAVED.setAll(waiting);
+        }
+    }
+
+    private static String place(String host, int port) {
+        return host.toLowerCase(java.util.Locale.ROOT) + " " + port;
+    }
+
+    /** The server at an address, in the session or saved on this computer; or null. */
+    public static Server at(String host) {
+        return java.util.stream.Stream.concat(ALL.stream(), SAVED.stream()).filter(one -> host.equalsIgnoreCase(
+                one.connection() != null ? one.connection().target().host() : one.link() != null ? one.link().host()
+                : one.saved() != null ? one.saved().host() : "")).findFirst().orElse(null);
+    }
+
+    private static String placeOf(Server server) {
+        if (server.connection() != null) {
+            return place(server.connection().target().host(), server.connection().target().port());
+        }
+        return server.saved() == null ? "" : place(server.saved().host(), server.saved().port());
+    }
+
+    /** Closes the connection lent to a server nobody will open with it. */
+    private static void dropLent(Server server) {
+        SshConnection lent = server.lent();
+        server.lend(null);
+        if (lent != null) {
+            Thread closing = new Thread(lent::close, "kubo-disconnect");
+            closing.setDaemon(true);
+            closing.start();
+        }
+    }
+
     /** Only for the previews: a session on a server of that name, as if connected to, with no connection. */
     public static Server forPreview(String name) {
         clear();
         Server server = new Server(name, null, null, Server.State.OPEN);
         ALL.add(server);
         SHOWN.set(server);
+        return server;
+    }
+
+    /** Only for the previews: where the line to that server stands. */
+    public static void lineForPreview(Server server, com.kubo.connection.ssh.LineState line) {
+        server.lineForPreview(line);
+    }
+
+    /** Only for the previews: the same, saved on this computer. */
+    public static Server forPreview(com.kubo.connection.SavedSession saved) {
+        Server server = forPreview(saved.title());
+        server.save(List.of(saved));
         return server;
     }
 
@@ -195,11 +276,38 @@ public final class Servers {
             return;
         }
         WAITING.computeIfAbsent(server, key -> new ArrayList<>()).add(then);
-        if (server.state() == Server.State.OPENING || opener == null || server.via() == null) {
+        if (server.state() == Server.State.OPENING || opener == null
+                || server.via() == null && server.saved() == null) {
             return;
+        }
+        if (server.via() == null && !ALL.contains(server)) {
+            SAVED.remove(server);
+            ALL.add(server);
         }
         server.opening();
         opener.open(server);
+    }
+
+    /** Called by the opener when the opening was given up by the user: the server waits again, with no complaint. */
+    public static void letGo(Server server) {
+        WAITING.remove(server);
+        server.closed();
+        backToSaved(server);
+    }
+
+    /** A saved server leaves the session: it waits with the others, the last used first. */
+    private static void backToSaved(Server server) {
+        if (server.via() != null || !ALL.contains(server)) {
+            return;
+        }
+        remove(server);
+        if (server.saved() != null && !SAVED.contains(server)) {
+            int at = 0;
+            while (at < SAVED.size() && SAVED.get(at).saved().lastUsedMillis() > server.saved().lastUsedMillis()) {
+                at++;
+            }
+            SAVED.add(at, server);
+        }
     }
 
     /** Shows a server in the main window, opening it first when needed. */
@@ -228,13 +336,13 @@ public final class Servers {
     }
 
     /** Called by the opener when the server could not be reached. */
-    public static void failed(Server server, String why) {
+    public static void failed(Server server, String why, Server.Met met) {
         WAITING.remove(server);
-        server.failed(why);
+        server.failed(why, met);
     }
 
     /**
-     * Closes a server and every server reached through it, the furthest first. The one connected to from this
+     * Closes a server and every server reached through it, the furthest first. The last one connected to from this
      * computer ends the session.
      */
     public static void close(Server server) {
@@ -265,16 +373,29 @@ public final class Servers {
             }
         }
         if (server.via() == null) {
-            clear();
-            return;
+            if (!goesOn()) {
+                clear();
+                return;
+            }
+            // The others stay: what was reached through this one goes with it.
+            List.copyOf(ALL).stream().filter(one -> one.behind(server)).forEach(Servers::remove);
+            backToSaved(server);
         }
-        if (SHOWN.get() == server) {
-            SHOWN.set(server.via().open() ? server.via() : first());
+        if (SHOWN.get() == server || SHOWN.get() != null && !ALL.contains(SHOWN.get())) {
+            SHOWN.set(server.via() != null && server.via().open() ? server.via() : first());
         }
     }
 
+    /** True while a server connected to from this computer is open: the session goes on. */
+    public static boolean goesOn() {
+        return ALL.stream().anyMatch(one -> one.via() == null && one.open());
+    }
+
     public static void clear() {
+        ALL.forEach(Servers::dropLent);
+        SAVED.forEach(Servers::dropLent);
         ALL.clear();
+        SAVED.clear();
         WINDOWS.clear();
         PLACING.clear();
         WAITING.clear();

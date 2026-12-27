@@ -260,15 +260,18 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
      * What switching it off would mean.
      *
      * <p>Always worth a confirmation while it is enforcing. Turning a firewall off does not open one port, it
-     * opens every port anything on the machine is listening on, to the whole internet, in one command. There is
-     * no partial version of this to be careless about.
+     * opens every port anything on the machine is listening on, to whoever can come as far as the server, in one
+     * command. There is no partial version of this to be careless about.
+     *
+     * @param behind true when a router is in front of the server, so that whoever is the local network
      */
-    public Lockout ifSwitchedOff() {
+    public Lockout ifSwitchedOff(boolean behind) {
         if (!isEnforcing()) {
             return new Lockout(false, "");
         }
         String counted = rules.isEmpty() ? "" : " " + rules.size() + (rules.size() == 1 ? " rule kept." : " rules kept.");
-        return new Lockout(true, "Every listening port opens to the internet." + counted);
+        return new Lockout(true, "Every listening port opens to the " + (behind ? "local network" : "internet") + "."
+                + counted);
     }
 
     /**

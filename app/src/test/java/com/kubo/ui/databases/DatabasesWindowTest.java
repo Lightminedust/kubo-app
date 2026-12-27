@@ -11,18 +11,17 @@ class DatabasesWindowTest {
 
     @Test
     void theJournalNamesEachRead() {
-        assertEquals("postgres and mysql", DatabasesWindow.words(DbCommands.DETECT));
-        assertEquals("containers", DatabasesWindow.words(DbCommands.dockerPs()));
         assertEquals("postgres",
-                DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.POSTGRES, ""), null)));
+                DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.POSTGRES, ""), null, false)));
         assertEquals("mysql",
-                DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.MYSQL, ""), null)));
+                DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.MYSQL, ""), null, false)));
         assertEquals("shop-db",
-                DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.POSTGRES, "shop-db"), "orders")));
+                DatabasesWindow.words(DbCommands.client(new Db.Instance(Db.Engine.POSTGRES, "shop-db"), "orders", false)));
     }
 
     @Test
     void otherCommandsAreLeftOut() {
+        assertEquals("redis", DatabasesWindow.words("redis-cli ping"));
         assertNull(DatabasesWindow.words("uptime"));
         assertNull(DatabasesWindow.words(null));
     }

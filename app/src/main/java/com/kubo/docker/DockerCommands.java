@@ -37,11 +37,14 @@ public final class DockerCommands {
 
     /**
      * Tells whether Docker is installed and reachable. Prints "ABSENT", "OK &lt;version&gt;", or "NO" followed by
-     * what Docker said, which tells a refused account from a daemon that does not run.
+     * what Docker said, which tells a refused account from a daemon that does not run. An account that is refused hears nothing else
+     * while Docker is stopped, for its door stays where it was: systemd says it then, with "DOWN".
      */
     public static final String STATUS = "if ! command -v docker >/dev/null 2>&1; then echo ABSENT; exit 0; fi; "
             + "V=$(docker version --format '{{.Server.Version}}' 2>/dev/null) && printf 'OK %s\\n' \"$V\" "
-            + "|| { echo NO; docker version --format '{{.Server.Version}}' 2>&1 | tail -n 3; }";
+            + "|| { echo NO; docker version --format '{{.Server.Version}}' 2>&1 | tail -n 3; "
+            + "s() { systemctl show -p LoadState -p ActiveState \"$1\" 2>/dev/null | tr '\\n' ' '; }; "
+            + "case $(s docker.service) in *=loaded*=inactive*|*=loaded*=failed*) case $(s docker.socket) in *=active*) ;; *) echo DOWN;; esac;; esac; }";
 
     public static final String LIST = "docker ps -a --no-trunc --format '{{json .}}'";
 
@@ -50,6 +53,11 @@ public final class DockerCommands {
         return "docker ps -a --no-trunc --filter " + ShellQuote.quote("label=com.docker.compose.project.working_dir="
                 + folder) + " --format '{{json .}}'";
     }
+
+    /** Where the stacks that have containers were started from, one a line: the folder, then the stack. */
+    public static final String STACK_FOLDERS = "docker ps -a --filter label=com.docker.compose.project "
+            + "--format '{{.Label \"com.docker.compose.project.working_dir\"}}|"
+            + "{{.Label \"com.docker.compose.project\"}}' | sort -u";
     public static final String STATS = "docker stats --no-stream --no-trunc --format '{{json .}}'";
 
     public static DockerStatus parseStatus(String output, boolean needsRoot) {
@@ -67,6 +75,9 @@ public final class DockerCommands {
             return new DockerStatus(Availability.ABSENT, "", false);
         }
         String said = text.startsWith("NO") ? text.substring(2).strip() : text;
+        if (said.equals("DOWN") || said.endsWith("\nDOWN")) {
+            return new DockerStatus(Availability.STOPPED, "", needsRoot);
+        }
         String lower = said.toLowerCase(Locale.ROOT);
         if (said.isEmpty() || lower.contains("permission denied")) {
             return new DockerStatus(Availability.NO_PERMISSION, "", needsRoot);
@@ -102,6 +113,16 @@ public final class DockerCommands {
         return "docker restart " + ShellQuote.quote(id);
     }
 
+    /** One verb for several containers at once: start, stop or restart. */
+    public static String each(String verb, List<String> ids) {
+        if (!List.of("start", "stop", "restart").contains(verb) || ids.isEmpty()) {
+            throw new IllegalArgumentException("Not asked of containers: " + verb);
+        }
+        StringBuilder command = new StringBuilder("docker ").append(verb);
+        ids.forEach(id -> command.append(' ').append(ShellQuote.quote(id)));
+        return command.toString();
+    }
+
     public static String unpause(String id) {
         return "docker unpause " + ShellQuote.quote(id);
     }
@@ -118,20 +139,6 @@ public final class DockerCommands {
      */
     public static String exec(String id, String command) {
         return "docker exec " + ShellQuote.quote(id) + " /bin/sh -c " + ShellQuote.quote(command);
-    }
-
-    /**
-     * Restarts several containers at once, e.g. a whole Compose stack.
-     */
-    public static String restartAll(List<String> ids) {
-        if (ids.isEmpty()) {
-            throw new IllegalArgumentException("No containers to restart");
-        }
-        StringBuilder command = new StringBuilder("docker restart");
-        for (String id : ids) {
-            command.append(' ').append(ShellQuote.quote(id));
-        }
-        return command.toString();
     }
 
     /** Removes these containers and nothing else; one that started meanwhile is refused by Docker and stays. */
@@ -171,15 +178,6 @@ public final class DockerCommands {
 
     public static final String IMAGES = "docker images --format '{{json .}}'";
 
-    public static String removeImage(String id) {
-        return "docker rmi " + ShellQuote.quote(id);
-    }
-
-    /**
-     * Removes only dangling (untagged) images.
-     */
-    public static final String PRUNE_IMAGES = "docker image prune -f";
-
     public static List<DockerImage> parseImages(String output) {
         List<DockerImage> images = new ArrayList<>();
         for (String line : output.split("\\R")) {
@@ -206,15 +204,20 @@ public final class DockerCommands {
 
     /**
      * Everything Docker keeps on the disk, with what each image shares and which volumes are linked. One object, not
-     * a line per thing; slower than a listing, because Docker measures before it answers.
+     * a line per thing; slower than a listing, because Docker measures before it answers. It names each image once, by the first of
+     * its names: they are all listed after it.
      */
-    public static final String DISK = "docker system df -v --format '{{json .}}'";
+    public static final String DISK = "docker system df -v --format '{{json .}}' || exit $?\n"
+            // The object comes without an end of line.
+            + "echo; echo '@@names'\n"
+            + "docker images --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}}'";
 
     /** Reads {@link #DISK}; null when it is not the answer expected, such as from a Docker too old for it. */
     public static DockerDisk parseDisk(String output) {
+        String[] parts = output.split("(?m)^@@names$", 2);
         JsonNode root;
         try {
-            root = MAPPER.readTree(output.strip());
+            root = MAPPER.readTree(parts[0].strip());
         } catch (com.fasterxml.jackson.core.JacksonException e) {
             return null;
         }
@@ -235,6 +238,9 @@ public final class DockerCommands {
                     || tag.equals("<none>"), unique.isEmpty() || unique.equals("N/A") ? -1 : parseSize(unique)));
         }
         images.sort((a, b) -> Long.compare(b.sizeBytes(), a.sizeBytes()));
+        if (parts.length > 1) {
+            images.replaceAll(image -> image.named(others(image, parts[1])));
+        }
         List<DockerDisk.Volume> volumes = new ArrayList<>();
         for (JsonNode node : root.path("Volumes")) {
             String name = node.path("Name").asText("");
@@ -257,6 +263,21 @@ public final class DockerCommands {
             }
         }
         return new DockerDisk(images, volumes, cache, idle, true);
+    }
+
+    private static List<String> others(DockerImage image, String listed) {
+        return listed.lines().map(line -> line.strip().split(" ", 2)).filter(one -> one.length == 2 && !one[1].contains("<none>")
+                && image.is(one[0]) && !one[1].equals(image.reference())).map(one -> one[1]).distinct().toList();
+    }
+
+    /** One line for each image, where a listing has one for each of its names. */
+    static List<DockerImage> once(List<DockerImage> listed) {
+        Map<String, DockerImage> all = new LinkedHashMap<>();
+        for (DockerImage one : listed) {
+            all.merge(one.id(), one, (first, next) -> first.named(java.util.stream.Stream.concat(first.others().stream(),
+                    java.util.stream.Stream.of(next.reference())).toList()));
+        }
+        return List.copyOf(all.values());
     }
 
     private static int number(String text) {
@@ -344,6 +365,13 @@ public final class DockerCommands {
     /** What Docker does with a container when the server starts again: "unless-stopped" or "no". */
     public static String restartPolicy(String id, boolean comesBack) {
         return "docker update --restart " + (comesBack ? "unless-stopped" : "no") + " " + ShellQuote.quote(id);
+    }
+
+    /** What is left out stays as it is: Docker takes no word for "no limit" once there is one. */
+    public static String limits(String id, long memory, double cores, String policy) {
+        return "docker update" + (memory > 0 ? " --memory " + memory + " --memory-swap " + memory * 2 : "")
+                + (cores > 0 ? " --cpus " + Recipe.figure(cores) : "") + (policy.isEmpty() ? "" : " --restart " + ShellQuote.quote(policy))
+                + " " + ShellQuote.quote(id);
     }
 
     public static final String NETWORKS = "docker network ls --format '{{json .}}'";
@@ -618,7 +646,7 @@ public final class DockerCommands {
         }
     }
 
-    private static List<PortMapping> parseInspectPorts(JsonNode ports) {
+    static List<PortMapping> parseInspectPorts(JsonNode ports) {
         List<PortMapping> result = new ArrayList<>();
         if (!ports.isObject()) {
             return result;
@@ -659,7 +687,7 @@ public final class DockerCommands {
         return result;
     }
 
-    private static List<Mount> parseMounts(JsonNode mounts) {
+    static List<Mount> parseMounts(JsonNode mounts) {
         List<Mount> result = new ArrayList<>();
         if (mounts.isArray()) {
             for (JsonNode mount : mounts) {

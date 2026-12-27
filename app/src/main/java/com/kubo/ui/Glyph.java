@@ -16,7 +16,7 @@ public final class Glyph {
     public enum Kind {
         KEY, USER, SHIELD, SHIELD_CHECK, GLOBE, CLOCK, LOCK, CHECK, CROSS, TERMINAL, PORT, PULSE, WRENCH, LINK,
         TRASH, PLUS, PACKAGE, FOLDER, FILE, PEOPLE, BOX, LOG, EYE, ARROWS, SERVER, LAPTOP, RESTART, DOWNLOAD,
-        BRANCH, COMMIT, MAIL, POWER
+        BRANCH, COMMIT, MAIL, POWER, DATABASE, WINDOW, CRATES, LINKED
     }
 
     private Glyph() {
@@ -223,6 +223,35 @@ public final class Glyph {
                 gc.strokeRoundRect(s * 0.1, s * 0.56, s * 0.8, s * 0.34, s * 0.1, s * 0.1);
                 gc.fillOval(s * 0.22, s * 0.24, s * 0.08, s * 0.08);
                 gc.fillOval(s * 0.22, s * 0.7, s * 0.08, s * 0.08);
+            }
+            case DATABASE -> {
+                gc.strokeOval(s * 0.14, s * 0.06, s * 0.72, s * 0.26);
+                gc.strokeLine(s * 0.14, s * 0.19, s * 0.14, s * 0.81);
+                gc.strokeLine(s * 0.86, s * 0.19, s * 0.86, s * 0.81);
+                gc.strokeArc(s * 0.14, s * 0.37, s * 0.72, s * 0.26, 180, 180, javafx.scene.shape.ArcType.OPEN);
+                gc.strokeArc(s * 0.14, s * 0.68, s * 0.72, s * 0.26, 180, 180, javafx.scene.shape.ArcType.OPEN);
+            }
+            case WINDOW -> {
+                // A program that runs: its window, and what starts it.
+                gc.strokeRoundRect(s * 0.06, s * 0.12, s * 0.88, s * 0.76, s * 0.14, s * 0.14);
+                gc.strokeLine(s * 0.06, s * 0.32, s * 0.94, s * 0.32);
+                gc.fillPolygon(new double[]{s * 0.4, s * 0.4, s * 0.66}, new double[]{s * 0.44, s * 0.76, s * 0.6}, 3);
+            }
+            case CRATES -> {
+                gc.strokeRect(s * 0.04, s * 0.52, s * 0.44, s * 0.38);
+                gc.strokeRect(s * 0.52, s * 0.52, s * 0.44, s * 0.38);
+                gc.strokeRect(s * 0.28, s * 0.1, s * 0.44, s * 0.38);
+                gc.strokeLine(s * 0.26, s * 0.62, s * 0.26, s * 0.8);
+                gc.strokeLine(s * 0.74, s * 0.62, s * 0.74, s * 0.8);
+                gc.strokeLine(c, s * 0.2, c, s * 0.38);
+            }
+            case LINKED -> {
+                // Two servers and the line between them.
+                gc.strokeRoundRect(s * 0.04, s * 0.16, s * 0.3, s * 0.68, s * 0.08, s * 0.08);
+                gc.strokeRoundRect(s * 0.66, s * 0.16, s * 0.3, s * 0.68, s * 0.08, s * 0.08);
+                gc.strokeLine(s * 0.34, c, s * 0.66, c);
+                gc.fillOval(s * 0.14, s * 0.28, s * 0.1, s * 0.1);
+                gc.fillOval(s * 0.76, s * 0.28, s * 0.1, s * 0.1);
             }
             case LAPTOP -> {
                 gc.strokeRoundRect(s * 0.16, s * 0.18, s * 0.68, s * 0.46, s * 0.08, s * 0.08);

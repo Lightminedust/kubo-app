@@ -14,6 +14,7 @@ import java.util.Optional;
  * @param readable    false for a folder the connected user cannot open
  * @param access      what the connected user may do with it as the server answered, ACLs included: "rwx", "r-x"...;
  *                    empty when not read, as when the folder was listed as root
+ * @param holds       for a folder, what the files right inside it say it is, "git node"; empty when they say nothing
  */
 public record RemoteEntry(
         String name,
@@ -27,7 +28,8 @@ public record RemoteEntry(
         String linkTarget,
         int childCount,
         boolean readable,
-        String access
+        String access,
+        String holds
 ) {
 
     public enum Type { DIRECTORY, FILE, LINK, OTHER }
@@ -44,6 +46,7 @@ public record RemoteEntry(
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(linkTarget, "linkTarget");
         Objects.requireNonNull(access, "access");
+        Objects.requireNonNull(holds, "holds");
         if (name.isEmpty() || path.isEmpty()) {
             throw new IllegalArgumentException("name and path cannot be empty");
         }
@@ -56,6 +59,13 @@ public record RemoteEntry(
         if (!access.isEmpty() && !access.matches("[r-][w-][x-]")) {
             throw new IllegalArgumentException("access must be empty or like rwx");
         }
+    }
+
+    /** An entry nothing is said of beyond its own facts. */
+    public RemoteEntry(String name, String path, Type type, long sizeBytes, Instant modified, String permissions,
+                       String owner, String group, String linkTarget, int childCount, boolean readable, String access) {
+        this(name, path, type, sizeBytes, modified, permissions, owner, group, linkTarget, childCount, readable, access,
+                "");
     }
 
     /** An entry whose access for the connected user was not read: only its mode tells. */
@@ -73,7 +83,7 @@ public record RemoteEntry(
 
     public RemoteEntry withChildCount(int count) {
         return new RemoteEntry(name, path, type, sizeBytes, modified, permissions, owner, group, linkTarget, count, readable,
-                access);
+                access, holds);
     }
 
     public boolean isDirectory() {

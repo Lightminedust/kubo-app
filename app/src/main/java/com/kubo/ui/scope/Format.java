@@ -24,7 +24,7 @@ public final class Format {
         }
         String number = unit == 0 || value >= 100
                 ? String.format(Locale.ROOT, "%.0f", value)
-                : String.format(Locale.ROOT, "%.1f", value);
+                : String.format(Locale.ROOT, "%.1f", value).replace(".0", "");
         boolean french = com.kubo.i18n.Words.french();
         return (french ? number.replace('.', ',') : number) + " " + (french ? FRENCH_UNITS : UNITS)[unit];
     }
@@ -34,11 +34,11 @@ public final class Format {
         return String.format(Locale.ROOT, "%,d", value).replace(',', ' ');
     }
 
-    static String rate(long bytesPerSecond) {
+    public static String rate(long bytesPerSecond) {
         return bytes(bytesPerSecond) + "/s";
     }
 
-    static String percent(double value) {
+    public static String percent(double value) {
         String said = String.format(Locale.ROOT, value >= 10 ? "%.0f %%" : "%.1f %%", value);
         return com.kubo.i18n.Words.french() ? said.replace('.', ',') : said;
     }

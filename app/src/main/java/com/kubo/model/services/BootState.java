@@ -15,13 +15,13 @@ public enum BootState {
 
     public static BootState of(String text) {
         String value = text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
-        // "enabled-runtime" and "disabled-runtime" exist too: they say the same thing about the next boot.
-        return switch (value.startsWith("enabled") ? "enabled" : value.startsWith("disabled") ? "disabled" : value) {
+        return switch (value.startsWith("disabled") ? "disabled" : value) {
             case "enabled" -> ENABLED;
             case "disabled" -> DISABLED;
             case "static" -> STATIC;
             case "masked", "masked-runtime" -> MASKED;
-            case "generated" -> GENERATED;
+            // Made again each time the server starts, by the systemd of that start.
+            case "generated", "enabled-runtime" -> GENERATED;
             case "indirect" -> INDIRECT;
             case "transient" -> TRANSIENT;
             default -> UNKNOWN;

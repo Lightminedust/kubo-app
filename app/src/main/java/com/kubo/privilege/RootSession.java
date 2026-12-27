@@ -161,6 +161,7 @@ public final class RootSession {
         return switch (access()) {
             case ROOT, SUDO_NOPASSWD, SUDO_PASSWORD -> "";
             case NONE -> com.kubo.i18n.Words.t("this account is not root and the server has no sudo");
+            case UNKNOWN -> com.kubo.i18n.Words.t("the server did not say how this account becomes root");
         };
     }
 

@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.Set;
 
 /**
@@ -260,6 +259,16 @@ public final class FileCommands {
                 : "rm -f -- " + ShellQuote.quote(entry.path());
     }
 
+    /** Several entries at once, as {@link #delete} does one. */
+    static String deleteAll(List<RemoteEntry> entries) {
+        StringBuilder command = new StringBuilder("rm -rf --one-file-system --");
+        for (RemoteEntry entry : entries) {
+            requireRemovable(entry.path());
+            command.append(' ').append(ShellQuote.quote(entry.path()));
+        }
+        return command.toString();
+    }
+
     public static String copy(String source, String destination) {
         return transfer("cp -a -T", source, destination);
     }
@@ -295,16 +304,27 @@ public final class FileCommands {
         if (error.isEmpty()) {
             return entry.ran() ? t("Failed with exit code {0}", entry.exitCode()) : t("Could not run");
         }
-        List<String> lines = error.lines().limit(3).toList();
+        List<String> lines = error.lines().limit(3).map(FileCommands::ours).toList();
         return String.join("\n", lines);
+    }
+
+    /** What Kubo's own commands say when they stop, in the language spoken; the words of the server stay its own. */
+    private static String ours(String line) {
+        return switch (line) {
+            case "Something with this name is already there" -> t("Something with this name is already there");
+            case "Not in the trash any more" -> t("Not in the trash any more");
+            case "No such folder" -> t("No such folder");
+            default -> line;
+        };
     }
 
     /**
      * GNU tools Kubo's commands rely on (find -printf, stat -c, mv -T, readlink -f, tar --format). Prints the ones
-     * that are missing or not GNU, separated by spaces.
+     * that are missing or not GNU, separated by spaces. The ones rewritten in Rust, which Ubuntu ships since 25.10,
+     * take the same options and count as GNU.
      */
     static final String GNU_TOOLS = "for T in find stat mv cp readlink tar mktemp du df; do "
-            + "\"$T\" --version 2>/dev/null | head -n 1 | grep -q GNU || printf '%s ' \"$T\"; done";
+            + "\"$T\" --version 2>/dev/null | head -n 1 | grep -qE 'GNU|uutils' || printf '%s ' \"$T\"; done";
 
     static List<String> parseMissingTools(CommandEntry entry) {
         if (!entry.ran()) {

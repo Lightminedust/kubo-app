@@ -1,9 +1,7 @@
 package com.kubo.ui.shell;
 
 import com.kubo.KuboApp;
-import com.kubo.command.CommandService;
 import com.kubo.ui.KuboWindow;
-import com.kubo.ui.redis.RedisConsole;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -16,10 +14,9 @@ import javafx.stage.Stage;
 public final class LocalShellWindow {
 
     private final Stage stage = new Stage();
-    private final RedisConsole console;
+    private final LocalConsole console = new LocalConsole();
 
-    public LocalShellWindow(CommandService commands) {
-        console = new RedisConsole(commands, true);
+    public LocalShellWindow() {
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
         Scene scene = new Scene(KuboWindow.install(stage, console),
                 Math.min(1180, screen.getWidth() - 60), Math.min(760, screen.getHeight() - 60),

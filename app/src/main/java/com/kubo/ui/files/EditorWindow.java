@@ -1,6 +1,5 @@
 package com.kubo.ui.files;
 
-import static com.kubo.i18n.Words.t;
 
 import com.kubo.KuboApp;
 import com.kubo.files.FileBrowser;
@@ -69,6 +68,18 @@ public final class EditorWindow {
         });
         stage.setOnHidden(event -> editor.shutdown());
         editor.load();
+    }
+
+    /** What the file is in the repository around it, when it is in one; null to ask nothing. */
+    public EditorWindow git(com.kubo.github.GitService git) {
+        editor.setGit(git);
+        return this;
+    }
+
+    /** Goes to this line, counted from 1, once the file is there. */
+    public EditorWindow at(int line) {
+        editor.openAt(line);
+        return this;
     }
 
     public void show() {

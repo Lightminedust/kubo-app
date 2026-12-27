@@ -1,10 +1,13 @@
 package com.kubo.model.shell;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A typed command that will never finish on its own, because following a log is the whole point of it.
@@ -32,6 +35,10 @@ public record StreamCall(String command, String title) {
 
     private static final Set<String> FOLLOW_FLAGS =
             Set.of("-f", "-F", "--follow", "-w", "--wait", "--follow=true");
+
+    /** A container's log, which is printed whole from its first line unless told since when. */
+    private static final Pattern WHOLE = Pattern.compile(
+            "((?:sudo\\s+|doas\\s+)?(?:\\S*/)?(?:docker|docker\\s+compose|podman|kubectl)\\s+logs)(?=\\s)");
 
     public StreamCall {
         Objects.requireNonNull(command, "command");
@@ -68,6 +75,19 @@ public record StreamCall(String command, String title) {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * What is sent to go on following after nothing was heard for a while. A container's log then starts where it was
+     * left, not at its first line. The rest print a few lines before they follow, and are sent as they were typed.
+     */
+    public static String again(String command, Duration unheard) {
+        Matcher whole = WHOLE.matcher(command);
+        if (command.contains("--since") || !whole.lookingAt()) {
+            return command;
+        }
+        // One second more than was measured: a line shown twice is better than one that is missing.
+        return whole.group(1) + " --since=" + (Math.max(0, unheard.toSeconds()) + 2) + "s" + command.substring(whole.end());
     }
 
     private static boolean follows(String word) {

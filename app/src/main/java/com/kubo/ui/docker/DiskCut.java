@@ -2,96 +2,133 @@ package com.kubo.ui.docker;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.model.docker.DockerDisk;
+import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
-import com.kubo.ui.Heart;
-import com.kubo.ui.KuboCard;
-import com.kubo.ui.scope.Format;
+import com.kubo.ui.MapSigns;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
 
-import java.util.List;
-
-/**
- * What Docker takes on the disk, lying down, and what is about to go lifted out of it: what stays on the left of the
- * line under it, what comes back on the right.
- */
+/** What Docker takes on the disk, on the bar the screen shows it with, and what is about to go lifted out of it. */
 final class DiskCut extends Flow {
 
-    /** Something about to go. */
-    record Slice(String name, long size) {
+    /** What a part of it is taken by. */
+    enum Of {
+        IMAGES(FineSigns.VIOLET), VOLUMES(MapSigns.CYAN), CACHE(MapSigns.AMBER);
+
+        private final Color colour;
+
+        Of(Color colour) {
+            this.colour = colour;
+        }
+
+        private String words() {
+            return switch (this) {
+                case IMAGES -> t("images");
+                case VOLUMES -> t("volumes");
+                case CACHE -> t("build cache");
+            };
+        }
     }
 
-    private static final double LIFT = 30;
-    private static final double THICK = 24;
-    private static final Font FIGURE = Font.font("Consolas", FontWeight.BOLD, 13);
+    /** Something about to go. */
+    record Slice(String name, long size, Of of) {
+    }
 
-    private long total;
+    private static final double TALL = 128;
+    private static final double SIDE = 26;
+    private static final double LIFTED = 40;
+    private static final double BAR = 72;
+    private static final double THICK = 16;
+    private static final double LEAST = 4;
+
+    private final Map<Of, Long> stays = new EnumMap<>(Of.class);
     private List<Slice> taken = List.of();
+    private boolean picked;
+    private double bar = BAR;
 
     DiskCut() {
-        super(124, false);
+        super(TALL, false);
+        getStyleClass().remove("kdiagram");
     }
 
-    void show(long total, List<Slice> taken) {
-        this.total = total;
-        this.taken = taken.stream().sorted((a, b) -> Long.compare(b.size(), a.size())).toList();
+    void show(DockerDisk disk, List<Slice> taken) {
+        picked = !taken.isEmpty();
+        this.taken = taken.stream().filter(one -> one.size() > 0).sorted((a, b) -> Long.compare(b.size(), a.size())).toList();
+        for (Of one : Of.values()) {
+            long all = switch (one) {
+                case IMAGES -> disk.imagesSize();
+                case VOLUMES -> disk.volumesSize();
+                case CACHE -> Math.max(0, disk.cache());
+            };
+            stays.put(one, Math.max(0, all - this.taken.stream().filter(slice -> slice.of() == one).mapToLong(Slice::size).sum()));
+        }
         paint();
+    }
+
+    /** Nothing else will be picked: with nothing to lift, the room above the bar goes. */
+    DiskCut settled() {
+        bar = taken.isEmpty() ? BAR - LIFTED - THICK : BAR;
+        setMinHeight(TALL - BAR + bar);
+        setPrefHeight(TALL - BAR + bar);
+        return this;
     }
 
     @Override
     protected void paint(GraphicsContext gc, double w, double h, double t) {
         long gone = taken.stream().mapToLong(Slice::size).sum();
-        long all = Math.max(1, Math.max(total, gone));
-        double left = 8;
-        double wide = w - 16;
-        double y = 56;
-        // The slices as they were, then out of their place.
-        double least = 3;
-        double lifted = Math.min(wide * 0.94, taken.stream().mapToDouble(one -> Math.max(least, wide * one.size() / all))
-                .sum());
-        double stays = wide - lifted;
-        gc.setFill(Heart.LILAC.deriveColor(0, 1, 1, 0.1));
-        gc.fillRect(left, y, stays, THICK);
-        gc.setStroke(Heart.LILAC.deriveColor(0, 1, 1, 0.7));
-        gc.setLineWidth(1);
-        gc.strokeRect(left + 0.5, y + 0.5, stays - 1, THICK - 1);
-        gc.setStroke(KuboCard.AMBER.deriveColor(0, 1, 1, 0.35));
-        gc.setLineDashes(2, 4);
-        if (!taken.isEmpty()) {
-            gc.strokeRect(left + stays + 0.5, y + 0.5, lifted - 1, THICK - 1);
-        }
-        gc.setLineDashes();
+        long kept = stays.values().stream().mapToLong(Long::longValue).sum();
+        double all = Math.max(1, kept + gone);
+        double wide = w - 2 * SIDE;
+        double sum = taken.stream().mapToDouble(one -> Math.max(LEAST, one.size() / all * wide)).sum();
+        double lifted = Math.min(wide * 0.94, sum);
+        gc.setTextBaseline(javafx.geometry.VPos.CENTER);
+        String back = gone > 0 ? t("{0} freed", BoxWords.size(gone)) : picked ? t("nothing freed") : t("nothing picked");
+        double end = SIDE + wide - width(back, FineSigns.STRONG);
+        FineSigns.text(gc, back, end, bar + THICK + 18, gone > 0 ? MapSigns.AMBER : MUTED, FineSigns.STRONG);
 
-        double x = left + stays;
-        double sum = taken.stream().mapToDouble(one -> Math.max(least, wide * one.size() / all)).sum();
-        double nameEnd = left;
-        for (Slice slice : taken) {
-            double part = Math.max(least, wide * slice.size() / all) / Math.max(1, sum) * lifted;
-            gc.setFill(KuboCard.AMBER.deriveColor(0, 1, 1, 0.16));
-            gc.fillRect(x, y - LIFT, part - 1, THICK);
-            gc.setStroke(KuboCard.AMBER.deriveColor(0, 1, 1, 0.85));
-            gc.strokeRect(Math.round(x) + 0.5, y - LIFT + 0.5, Math.max(1, part - 2), THICK - 1);
-            String name = fit(slice.name(), part - 10, 6.4);
-            if (part > 46) {
-                text(gc, name, x + 6, y - LIFT + THICK / 2, TEXT);
-            } else if (nameEnd < x - 4 && taken.size() == 1) {
-                // Too thin to be written in: named above it.
-                String whole = slice.name();
-                text(gc, whole, Math.min(x, left + wide - width(whole, SMALL)), y - LIFT - 10, MUTED);
+        double x = SIDE;
+        double said = SIDE;
+        for (Map.Entry<Of, Long> one : stays.entrySet()) {
+            if (one.getValue() <= 0) {
+                continue;
             }
-            x += part;
+            double its = Math.max(LEAST, one.getValue() / (double) kept * (wide - lifted));
+            gc.setFill(MapSigns.faded(one.getKey().colour, one.getKey() == Of.CACHE ? 0.4 : 0.85));
+            gc.fillRect(x, bar, Math.max(1, its - 3), THICK);
+            String words = one.getKey().words() + " " + BoxWords.size(one.getValue());
+            double from = Math.max(said, x);
+            if (from + width(words, FineSigns.SAID) < end - 14) {
+                FineSigns.text(gc, words, from, bar + THICK + 18, MUTED, FineSigns.SAID);
+                said = from + width(words, FineSigns.SAID) + 16;
+            }
+            x += its;
         }
-
-        double under = y + THICK + 22;
-        Color quiet = MUTED;
-        String stay = t("{0} stays", Format.bytes(Math.max(0, total - gone)));
-        gc.setFont(FIGURE);
-        gc.setFill(TEXT);
-        gc.fillText(stay, left, under);
-        String back = gone > 0 ? t("{0} freed", Format.bytes(gone)) : t("nothing picked");
-        gc.setFill(gone > 0 ? KuboCard.AMBER : quiet);
-        gc.fillText(back, left + wide - width(back, FIGURE), under);
+        if (taken.isEmpty()) {
+            return;
+        }
+        // Where they were, then each one out of its place.
+        double start = SIDE + wide - lifted;
+        gc.setStroke(MapSigns.faded(MapSigns.AMBER, 0.45));
+        gc.setLineWidth(1);
+        gc.setLineDashes(2, 4);
+        gc.strokeRect(Math.round(start) + 0.5, bar + 0.5, lifted - 1, THICK - 1);
+        gc.setLineDashes();
+        double at = start;
+        for (Slice slice : taken) {
+            double part = Math.max(LEAST, slice.size() / all * wide) / sum * lifted;
+            FineSigns.box(gc, Math.round(at), LIFTED, Math.max(3, part - 3), THICK, MapSigns.AMBER, 0.3, MapSigns.AMBER, 1.2);
+            String name = slice.name();
+            double named = width(name, FineSigns.SAID);
+            if (taken.size() == 1) {
+                FineSigns.text(gc, name, Math.min(Math.max(SIDE, at), SIDE + wide - named), LIFTED - 14, TEXT, FineSigns.SAID);
+            } else if (named < part - 4) {
+                FineSigns.text(gc, name, at, LIFTED - 14, TEXT, FineSigns.SAID);
+            }
+            at += part;
+        }
     }
 }

@@ -1,11 +1,12 @@
 package com.kubo.ui.tasks;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
-import com.kubo.tasks.TaskCommands;
 import com.kubo.tasks.TaskService;
 import com.kubo.ui.KuboWindow;
 import javafx.application.Platform;
@@ -92,7 +93,7 @@ public final class TasksWindow {
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
         String who = connection.target().username() + "@" + connection.target().host();
-        journal.start("reading", who);
+        journal.start(t("reading"), who);
         stopJournal = journal.follow(commands, CommandService.Origin.TASKS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -100,7 +101,7 @@ public final class TasksWindow {
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
-        stage.setTitle("Kubo — tasks — " + connection.target());
+        stage.setTitle("Kubo — " + com.kubo.i18n.Words.t("tasks") + " — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "tasks");
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
@@ -114,7 +115,7 @@ public final class TasksWindow {
 
         Thread thread = new Thread(() -> {
             RootSession session = rootSession != null ? rootSession
-                    : new RootSession(RootAccess.parse(connection.exec(RootAccess.DETECT).output()));
+                    : new RootSession(RootAccess.parse(connection.read(RootAccess.DETECT).output()));
             TaskService service = new TaskService(connection, commands, session.privilege());
             Platform.runLater(() -> {
                 scope = new TasksScope(service);
@@ -129,7 +130,7 @@ public final class TasksWindow {
                 // A file a task is made of opens in Kubo's editor, on this connection; a look at it stays here.
                 TasksScope opened = scope;
                 scope.setEditor(path -> com.kubo.ui.files.FilesWindow.edit(connection, commands, session, path,
-                        saved -> opened.forgetAnatomies()));
+                        saved -> opened.resume()));
                 if (wanted != null) {
                     scope.prefer(wanted);
                 }
@@ -146,16 +147,13 @@ public final class TasksWindow {
         if (command == null) {
             return null;
         }
-        if (command.equals(TaskCommands.READ)) {
-            return "crontabs and timers";
+        if (command.contains("read the scheduled tasks")) {
+            return t("crontabs and timers");
         }
-        if (command.contains("systemctl show")) {
-            return "timers";
+        if (command.contains("look at how the tasks went")) {
+            return t("how they went");
         }
-        if (command.equals(TaskCommands.CRON_LOG)) {
-            return "cron log";
-        }
-        return null;
+        return command.contains("look at what the tasks use and write") ? t("what they use and write") : null;
     }
 
     public void show() {

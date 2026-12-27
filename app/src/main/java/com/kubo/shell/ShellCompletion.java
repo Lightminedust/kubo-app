@@ -23,7 +23,7 @@ public final class ShellCompletion {
 
     public enum Context { COMMAND, OPTION, WORD, VARIABLE, PATH, NONE }
 
-    public enum ItemKind { SNIPPET, FUNCTION, COMMAND, OPTION, VERB, VARIABLE, FOLDER, FILE }
+    public enum ItemKind { SNIPPET, FUNCTION, COMMAND, OPTION, VERB, VARIABLE, FOLDER, FILE, KEY, VALUE, NAME }
 
     /** Marks where the caret goes in a snippet. */
     public static final char CARET = '\u0001';

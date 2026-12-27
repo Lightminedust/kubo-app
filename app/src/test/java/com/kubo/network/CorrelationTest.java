@@ -13,6 +13,7 @@ import com.kubo.model.network.ServiceOwner;
 import com.kubo.model.network.Vhost;
 import com.kubo.model.server.ListeningPort;
 import com.kubo.model.server.ListeningPort.Protocol;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -46,6 +47,26 @@ class CorrelationTest {
         assertEquals("gemmie-api", owner.label());
         assertEquals("gemmie-api", owner.handle());
         assertTrue(owner.isManaged());
+    }
+
+    @Test
+    void aProcessAnApplicationStartedIsThatApplication() {
+        // One that runs on several processors: PM2 itself holds the port, whatever its version.
+        PmApp web = new PmApp("shop-web", 1, 3001, "online", 2.5, 1024, 0, 0, true, 3080);
+        List<Endpoint> endpoints = NetworkService.correlate(List.of(socket("0.0.0.0", 3080, "PM2 v5.4.3: God", 900)),
+                List.of(web), List.of(), List.of(), active(""));
+        assertEquals(ServiceOwner.Kind.PM2, endpoints.get(0).owner().kind());
+        assertEquals("shop-web", endpoints.get(0).owner().handle(), "what restarts it is its name, not the pid of PM2");
+    }
+
+    @Test
+    void aPortPm2HoldsForNobodyInParticularIsNamedPm2() {
+        PmApp web = new PmApp("shop-web", 1, 3001, "online", 2.5, 1024, 0, 0, true, 0);
+        PmApp admin = new PmApp("shop-admin", 2, 3002, "online", 2.5, 1024, 0, 0, true, 0);
+        ServiceOwner owner = NetworkService.correlate(List.of(socket("0.0.0.0", 3080, "PM2 v5.4.3: God", 900)),
+                List.of(web, admin), List.of(), List.of(), active("")).get(0).owner();
+        assertEquals("pm2", owner.label());
+        assertFalse(owner.isManaged());
     }
 
     @Test
@@ -87,6 +108,23 @@ class CorrelationTest {
                 .orElseThrow().reach());
         assertEquals(Endpoint.Reach.SHIELDED, endpoints.stream().filter(e -> e.port() == 5432).findFirst()
                 .orElseThrow().reach());
+    }
+
+    @Test
+    @DisplayName("a port Docker's proxy holds is open past the firewall even when no container could be named")
+    void aPortDockerPublishesIsOpenEvenWithoutItsContainer() {
+        List<Endpoint> endpoints = NetworkService.correlate(
+                List.of(socket("0.0.0.0", 6379, "docker-proxy", 900), socket("127.0.0.1", 8080, "docker-proxy", 901)),
+                List.of(), List.of(), List.of(), active("[ 1] 22                         ALLOW IN    Anywhere"));
+        assertEquals(Endpoint.Reach.OPEN, endpoints.get(0).reach());
+        assertTrue(endpoints.get(0).pastTheFirewall());
+        assertEquals(Risk.Level.ALERT, Risk.of(endpoints.get(0)).orElseThrow().level());
+        assertEquals(Endpoint.Reach.ISOLATED, endpoints.get(1).reach());
+
+        List<Endpoint> both = NetworkService.correlate(List.of(socket("0.0.0.0", 6379, "docker-proxy", 900),
+                socket("[::]", 6379, "docker-proxy", 902)), List.of(), List.of(), List.of(), Firewall.absent());
+        assertEquals(2, both.size());
+        assertEquals(1, NetworkService.risksOf(both).size(), "IPv4 and IPv6 of one port are one worry");
     }
 
     @Test

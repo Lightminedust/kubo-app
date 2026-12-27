@@ -78,7 +78,7 @@ public final class NameSearch {
             found.add(new Found(parts[2], kind, size));
         }
         if (found.isEmpty() && !error.isBlank() && error.contains("No such folder")) {
-            return new Result(List.of(), false, "No such folder");
+            return new Result(List.of(), false, com.kubo.i18n.Words.t("No such folder"));
         }
         return new Result(found, more, "");
     }

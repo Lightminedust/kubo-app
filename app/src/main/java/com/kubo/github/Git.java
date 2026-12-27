@@ -1,5 +1,7 @@
 package com.kubo.github;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,8 +32,31 @@ public final class Git {
         }
     }
 
-    /** One changed file. */
-    public record Change(String file, Kind kind, boolean staged) {
+    /**
+     * One changed file.
+     *
+     * @param from what it was called before, empty unless it was renamed
+     */
+    public record Change(String file, Kind kind, boolean staged, String from) {
+
+        public Change(String file, Kind kind, boolean staged) {
+            this(file, kind, staged, "");
+        }
+    }
+
+    /**
+     * Who a commit made here would be from, and what is under way.
+     *
+     * @param name    empty when git does not know it
+     * @param merging a merge was begun and is not over: everything goes in one commit
+     */
+    public record Author(String name, String email, boolean merging) {
+
+        public static final Author NOBODY = new Author("", "", false);
+
+        public boolean known() {
+            return !name.isEmpty() && !email.isEmpty();
+        }
     }
 
     /** One commit. */
@@ -100,7 +125,20 @@ public final class Git {
     public record Repository(String path, String owner, String branch, String head, String upstream, int ahead,
                              int behind, boolean upstreamGone, List<Change> changes, List<Commit> history,
                              List<Commit> incoming, List<Commit> outgoing, List<Branch> branches, String origin,
-                             String github, int stashes, Instant fetched, String key, String problem) {
+                             String github, int stashes, Instant fetched, String key, String problem, Author author) {
+
+        public Repository(String path, String owner, String branch, String head, String upstream, int ahead, int behind,
+                          boolean upstreamGone, List<Change> changes, List<Commit> history, List<Commit> incoming,
+                          List<Commit> outgoing, List<Branch> branches, String origin, String github, int stashes,
+                          Instant fetched, String key, String problem) {
+            this(path, owner, branch, head, upstream, ahead, behind, upstreamGone, changes, history, incoming, outgoing,
+                    branches, origin, github, stashes, fetched, key, problem, Author.NOBODY);
+        }
+
+        /** Whether what is committed here has not reached GitHub yet: a branch that follows nothing never did. */
+        public boolean unsent() {
+            return !branch.isEmpty() && !origin.isEmpty() && (ahead > 0 || (upstream.isEmpty() || upstreamGone) && !head.isEmpty());
+        }
 
         public boolean kubosKey() {
             return key.contains("/.ssh/kubo_");
@@ -325,7 +363,9 @@ public final class Git {
                 header.gone, List.copyOf(changes), commits(section(output, "log")),
                 commits(section(output, "incoming")), commits(section(output, "outgoing")), List.copyOf(branches),
                 origin, GitHubCommands.repository(origin).orElse(""), number(section(output, "stash").strip()),
-                seconds(section(output, "fetched").strip()), section(output, "key").strip(), problem);
+                seconds(section(output, "fetched").strip()), section(output, "key").strip(), problem,
+                new Author(section(output, "name").strip(), section(output, "email").strip(),
+                        section(output, "merging").strip().equals("yes")));
     }
 
     /** One line of porcelain v2 status, or null for a header or a line it cannot read. */
@@ -349,7 +389,7 @@ public final class Git {
             String file = parts[9];
             int tab = file.indexOf('\t');
             return new Change(unquote(tab < 0 ? file : file.substring(0, tab)), Kind.RENAMED,
-                    parts[1].charAt(0) != '.');
+                    parts[1].charAt(0) != '.', tab < 0 ? "" : unquote(file.substring(tab + 1)));
         }
         if (line.startsWith("u ")) {
             parts = line.split(" ", 11);
@@ -394,15 +434,31 @@ public final class Git {
     }
 
     /** A C-quoted path as git prints one with unusual characters, read back as far as plain text goes. */
-    static String unquote(String file) {
+    public static String unquote(String file) {
         if (file.length() < 2 || !file.startsWith("\"") || !file.endsWith("\"")) {
             return file;
         }
-        return file.substring(1, file.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\")
-                .replace("\\t", "\t");
+        // Quoted like a C string, an accent as the octal of each of its bytes.
+        byte[] bytes = file.substring(1, file.length() - 1).getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream plain = new ByteArrayOutputStream(bytes.length);
+        for (int i = 0; i < bytes.length; i++) {
+            if (bytes[i] != '\\' || i + 1 == bytes.length) {
+                plain.write(bytes[i]);
+                continue;
+            }
+            char next = (char) bytes[++i];
+            if (next >= '0' && next <= '3' && i + 2 < bytes.length) {
+                plain.write((next - '0') * 64 + (bytes[i + 1] - '0') * 8 + bytes[i + 2] - '0');
+                i += 2;
+            } else {
+                int known = "abtnvfr".indexOf(next);
+                plain.write(known < 0 ? next : 7 + known);
+            }
+        }
+        return plain.toString(StandardCharsets.UTF_8);
     }
 
-    private static String section(String output, String name) {
+    static String section(String output, String name) {
         return com.kubo.network.LinkCommands.section(output, name);
     }
 

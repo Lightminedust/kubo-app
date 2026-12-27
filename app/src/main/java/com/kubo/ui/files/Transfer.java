@@ -40,6 +40,12 @@ final class Transfer {
     String destination;
     Path saved;
     double finishedAt = -1;
+    /** True while it waits for the line it broke with: it starts again once that one is back. */
+    boolean cut;
+    /** How many times it started again by itself. */
+    int again;
+    /** When it was last asked for. */
+    java.time.Instant started = java.time.Instant.now();
     /** For a copy from another server: that server's files, its name, and what is sent. */
     final com.kubo.files.FileBrowser from;
     final String fromName;
@@ -152,6 +158,15 @@ final class Transfer {
         state = State.SENDING;
     }
 
+    /** What is sent is measured again before it starts again: it may have changed since. */
+    void forget() {
+        scan = null;
+        if (between()) {
+            total = -1;
+            estimated = false;
+        }
+    }
+
     /**
      * Updates the smoothed speed, at most four times a second so it does not jitter.
      */
@@ -218,7 +233,7 @@ final class Transfer {
         }
         return switch (state) {
             case READING -> download || between() ? t("measuring…") : t("reading…");
-            case WAITING -> t("waiting  ·  {0}", where());
+            case WAITING -> cut ? t("line cut, starts again once it is back  ·  {0}", where()) : t("waiting  ·  {0}", where());
             case SENDING -> {
                 String approx = estimated ? "~" : "";
                 String left = speed > 1 && total > sent

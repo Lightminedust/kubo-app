@@ -31,7 +31,7 @@ class ServiceRiskTest {
 
     @Test
     void everythingElseIsOrdinaryAndGoesInTheBatch() {
-        for (String unit : new String[]{"pm2-xana.service", "fail2ban.service", "nginx.service",
+        for (String unit : new String[]{"pm2-nell.service", "fail2ban.service", "nginx.service",
                 "postfix@-.service", "cron.service", "docker.service", "redis-server.service"}) {
             assertEquals(ServiceRisk.ORDINARY, ServiceRisk.of(unit), unit);
             assertTrue(ServiceRisk.safeToBatch(unit), unit);
@@ -68,8 +68,8 @@ class ServiceRiskTest {
     }
 
     @Test
-    void theRebootCommandWorksWithAndWithoutSystemd() {
-        assertTrue(AptCommands.REBOOT.contains("systemctl reboot"));
-        assertTrue(AptCommands.REBOOT.contains("shutdown -r"), "not every machine has systemd");
+    void theServerStartsAgainWithAndWithoutSystemd() {
+        assertTrue(PackageCommands.WORK.contains("systemctl reboot"));
+        assertTrue(PackageCommands.WORK.contains("shutdown -r"), "not every machine has systemd");
     }
 }

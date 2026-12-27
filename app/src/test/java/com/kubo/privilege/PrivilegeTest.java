@@ -32,7 +32,10 @@ class PrivilegeTest {
         assertEquals(RootAccess.ROOT, RootAccess.parse("ROOT\n"));
         assertEquals(RootAccess.SUDO_NOPASSWD, RootAccess.parse("SUDO_NOPASSWD"));
         assertEquals(RootAccess.SUDO_PASSWORD, RootAccess.parse("SUDO_PASSWORD"));
-        assertEquals(RootAccess.NONE, RootAccess.parse("anything else"));
+        assertEquals(RootAccess.NONE, RootAccess.parse("NONE"));
+        assertEquals(RootAccess.UNKNOWN, RootAccess.parse(""), "no answer is not an account without sudo");
+        assertEquals(RootAccess.UNKNOWN, RootAccess.parse("anything else"));
+        assertFalse(RootAccess.UNKNOWN.available());
         assertTrue(RootAccess.DETECT.contains("sudo -n true"));
     }
 

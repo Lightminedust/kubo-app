@@ -2,6 +2,7 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.connection.ssh.LineState;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import javafx.beans.InvalidationListener;
@@ -13,7 +14,6 @@ import javafx.collections.WeakMapChangeListener;
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.stage.Stage;
@@ -23,8 +23,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * The servers of the session in a window's title bar, the way tmux lists its windows: the one this window shows
- * lit, the others beside it. In the main window a server is shown by clicking it. A window that holds every server,
+ * The other servers of the session in a window's bar, beside the one it shows. In the main window a server is shown by clicking it. A window that holds every server,
  * such as Files, shows the clicked one inside itself. In another screen's window, the same screen of another server
  * takes this one's place. Nothing is ever split in two.
  */
@@ -64,11 +63,13 @@ public final class ServerChips extends HBox {
     private void watchServers() {
         for (Server server : watched) {
             server.stateProperty().removeListener(weakRedraw);
+            server.lineProperty().removeListener(weakRedraw);
             server.nameProperty().removeListener(weakRedraw);
         }
         watched.clear();
         for (Server server : Servers.all()) {
             server.stateProperty().addListener(weakRedraw);
+            server.lineProperty().addListener(weakRedraw);
             server.nameProperty().addListener(weakRedraw);
             watched.add(server);
         }
@@ -80,17 +81,17 @@ public final class ServerChips extends HBox {
         boolean main = Servers.isMain(stage);
         String screen = Servers.screenOf(stage);
         List<Server> all = List.copyOf(Servers.all());
-        boolean shown = here != null && all.contains(here) && (main ? !all.isEmpty() : screen != null && all.size() > 1);
+        boolean shown = here != null && all.contains(here) && (main || screen != null && all.size() > 1);
         setVisible(shown);
         setManaged(shown);
         if (!shown) {
             return;
         }
-        Label bar = new Label("│");
-        bar.getStyleClass().add("server-chips-bar");
-        getChildren().add(bar);
         for (Server server : all) {
-            getChildren().add(chip(server, server == here, main, screen));
+            // The one shown is drawn at the start of the bar.
+            if (server != here) {
+                getChildren().add(chip(server, main, screen));
+            }
         }
         if (main) {
             Button add = new Button("+");
@@ -99,27 +100,28 @@ public final class ServerChips extends HBox {
             add.setOnAction(event -> {
                 Server shownServer = Servers.shown();
                 if (shownServer != null) {
-                    shownServer.openScreen("link");
+                    // The saved ones wait on the servers screen, where one can be linked too.
+                    shownServer.openScreen(Servers.saved().isEmpty() ? "link" : "servers");
                 }
             });
-            Tips.later(add, t("link a server"));
+            Tips.later(add, t("another server"));
             getChildren().add(add);
         }
     }
 
-    private Button chip(Server server, boolean current, boolean main, String screen) {
+    private Button chip(Server server, boolean main, String screen) {
         Server.State state = server.state();
         String text = server.name() + (state == Server.State.OPENING ? " …" : "");
         Button chip = new Button(text);
         chip.getStyleClass().add("server-chip");
         chip.setFocusTraversable(false);
         chip.setMnemonicParsing(false);
-        if (current) {
-            chip.getStyleClass().add("server-chip-current");
-        } else if (state == Server.State.FAILED) {
+        if (state == Server.State.FAILED) {
             chip.getStyleClass().add("server-chip-failed");
         } else if (state != Server.State.OPEN) {
             chip.getStyleClass().add("server-chip-closed");
+        } else if (server.line() != null && !server.line().up()) {
+            chip.getStyleClass().add(server.line().stage() == LineState.Stage.QUIET ? "server-chip-quiet" : "server-chip-failed");
         }
         List<String> said = new ArrayList<>();
         if (server.via() != null) {
@@ -129,16 +131,14 @@ public final class ServerChips extends HBox {
             said.add(com.kubo.i18n.Words.context("access", server.access().word()));
         }
         said.add(switch (state) {
-            case OPEN -> com.kubo.i18n.Words.context("state", "open");
+            case OPEN -> server.line() == null || server.line().up() ? com.kubo.i18n.Words.context("state", "open")
+                    : LineWords.of(server.line(), java.time.Instant.now());
             case OPENING -> t("opening");
             case KNOWN -> t("not open");
             case FAILED -> server.problem().isBlank() ? t("unreachable") : server.problem();
         });
         Tips.later(chip, String.join("  ·  ", said));
         chip.setOnAction(event -> {
-            if (current) {
-                return;
-            }
             if (main) {
                 Servers.show(server);
             } else if (stage.getProperties().get(INSIDE) instanceof Consumer<?> inside) {

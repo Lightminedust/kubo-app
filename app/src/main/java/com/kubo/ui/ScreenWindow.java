@@ -11,6 +11,7 @@ import javafx.stage.Stage;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -25,7 +26,8 @@ public final class ScreenWindow {
     private final SshConnection connection;
     private final Region content;
 
-    private ScreenWindow(String name, SshConnection connection, Region content, String attention, Runnable onHidden) {
+    private ScreenWindow(String name, SshConnection connection, Region content, String attention, Runnable onHidden,
+                         Runnable onResume) {
         this.connection = connection;
         this.content = content;
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -33,7 +35,7 @@ public final class ScreenWindow {
                 Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
-        stage.setTitle("Kubo — " + name + " — " + connection.target());
+        stage.setTitle("Kubo — " + com.kubo.i18n.Words.context("screen", name) + " — " + connection.target());
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(640, screen.getHeight() - 48));
         KuboWindow.maximize(stage);
@@ -45,7 +47,7 @@ public final class ScreenWindow {
             }
             onHidden.run();
         });
-        Attentive.bind(stage, attention);
+        Attentive.bind(stage, attention, onResume);
     }
 
     /**
@@ -55,9 +57,15 @@ public final class ScreenWindow {
      * @param onHidden called when the window closes, to stop what the screen runs
      * @return the screen shown, new or already open
      */
+    public static <T extends Region> T open(String name, SshConnection connection, String attention, Supplier<T> build,
+                                            Consumer<T> onHidden) {
+        return open(name, connection, attention, build, onHidden, screen -> { });
+    }
+
+    /** @param onResume called when the window comes back to the front, to catch up on what it did not read */
     @SuppressWarnings("unchecked")
     public static <T extends Region> T open(String name, SshConnection connection, String attention, Supplier<T> build,
-                                            java.util.function.Consumer<T> onHidden) {
+                                            Consumer<T> onHidden, Consumer<T> onResume) {
         Map<String, ScreenWindow> windows = OPEN.computeIfAbsent(connection, key -> new HashMap<>());
         ScreenWindow window = windows.get(name);
         if (window == null || !window.stage.isShowing()) {
@@ -65,7 +73,8 @@ public final class ScreenWindow {
                 window.stage.close();
             }
             T content = build.get();
-            window = new ScreenWindow(name, connection, content, attention, () -> onHidden.accept(content));
+            window = new ScreenWindow(name, connection, content, attention, () -> onHidden.accept(content),
+                    () -> onResume.accept(content));
             windows.put(name, window);
         }
         window.stage.show();

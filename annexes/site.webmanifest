@@ -1,12 +1,12 @@
 {
   "name": "Kubo",
   "short_name": "Kubo",
-  "description": "Kubo reads a Linux server over SSH and draws it: open ports, firewall, Docker, nginx, files, scripts, cron, sudo. Nothing installed on the server. Free for Windows, macOS and Linux.",
+  "description": "Kubo reads a Linux server over SSH and draws it: ports, firewall, Docker, databases, keys, users, files, git. Nothing installed on the server. Free for Windows, macOS and Linux.",
   "start_url": "/",
   "scope": "/",
   "display": "browser",
-  "background_color": "#08080d",
-  "theme_color": "#08080d",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/assets/icons/android-chrome-192x192.png",

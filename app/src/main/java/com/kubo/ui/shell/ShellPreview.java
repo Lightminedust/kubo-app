@@ -1,6 +1,8 @@
 package com.kubo.ui.shell;
 
 import com.kubo.KuboApp;
+import com.kubo.command.CommandEntry;
+import com.kubo.i18n.Words;
 import com.kubo.model.shell.Pm2Process;
 import com.kubo.model.shell.ProcessReading;
 import com.kubo.ui.logs.StreamView;
@@ -15,6 +17,7 @@ import javax.imageio.ImageIO;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -39,16 +42,26 @@ public final class ShellPreview {
                 ProcessView table = new ProcessView(null, null);
                 table.showForPreview(processes());
                 snapshot(table, output.resolve("shell-pm2.png"), 1240, 620);
+                table.unreadForPreview(unanswered("pm2 jlist"));
+                snapshot(table, output.resolve("shell-pm2-unread.png"), 1240, 620);
                 table.shutdown();
 
                 TopView top = new TopView(null, null, null);
                 top.showForPreview(ProcessReading.parse(PS));
                 snapshot(top, output.resolve("shell-top.png"), 1320, 620);
+                top.unreadForPreview(unanswered(ProcessReading.COMMAND));
+                snapshot(top, output.resolve("shell-top-unread.png"), 1320, 620);
                 top.shutdown();
 
                 StreamView stream = new StreamView(null, "pm2 logs");
                 stream.showForPreview(lines());
                 snapshot(stream, output.resolve("shell-stream.png"), 1080, 620);
+                Instant cut = Instant.parse("2026-09-25T12:05:22Z");
+                List<String> after = lines().subList(12, 15);
+                stream.cutForPreview(cut, cut.plusSeconds(35), after, false);
+                snapshot(stream, output.resolve("shell-stream-cut.png"), 1080, 620);
+                stream.cutForPreview(cut.plusSeconds(600), cut.plusSeconds(612), after, true);
+                snapshot(stream, output.resolve("shell-stream-over.png"), 720, 360);
                 stream.shutdown();
             } catch (IOException e) {
                 e.printStackTrace();
@@ -60,7 +73,15 @@ public final class ShellPreview {
         Platform.exit();
     }
 
+    private static CommandEntry unanswered(String command) {
+        return new CommandEntry(Instant.now(), command, false, CommandEntry.NOT_RUN, "",
+                Words.t("the server did not answer"), Duration.ofSeconds(12));
+    }
+
     private static void snapshot(Parent view, Path file, int width, int height) throws IOException {
+        if (view.getScene() != null) {
+            view.getScene().setRoot(new javafx.scene.Group());
+        }
         Scene scene = new Scene(view, width, height, Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         view.applyCss();

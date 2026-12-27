@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ListingParserTest {
 
     private static String record(String type, long size, String modified, String mode, String name, String link) {
-        return String.join("\0", type, String.valueOf(size), modified, mode, "xana", "xana", link, name) + "\0";
+        return String.join("\0", type, String.valueOf(size), modified, mode, "nell", "nell", link, name) + "\0";
     }
 
     private static String output(String entries, String... grandchildren) {
@@ -32,7 +32,7 @@ class ListingParserTest {
                 + record("d", 4096, "1726390100.0000000000", "drwxr-xr-x", "projects", "")
                 + record("l", 11, "1726390200.0000000000", "lrwxrwxrwx", "logs", "/var/log/app");
 
-        DirectoryListing listing = ListingParser.parse("/home/xana",
+        DirectoryListing listing = ListingParser.parse("/home/nell",
                 output(entries, "projects/kubo", "projects/site", "projects/.git"), "");
 
         assertFalse(listing.failed());
@@ -40,7 +40,7 @@ class ListingParserTest {
         assertEquals(List.of("projects", "logs", "notes.md"), listing.entries().stream().map(RemoteEntry::name).toList());
 
         RemoteEntry projects = listing.entries().get(0);
-        assertEquals("/home/xana/projects", projects.path());
+        assertEquals("/home/nell/projects", projects.path());
         assertEquals(Type.DIRECTORY, projects.type());
         assertEquals(3, projects.childCount());
         assertTrue(projects.readable());
@@ -54,7 +54,7 @@ class ListingParserTest {
         assertEquals(2048, notes.sizeBytes());
         assertEquals(Instant.ofEpochMilli(1726390000500L), notes.modified());
         assertEquals("-rw-r--r--", notes.permissions());
-        assertEquals("xana", notes.owner());
+        assertEquals("nell", notes.owner());
     }
 
     @Test
@@ -62,7 +62,7 @@ class ListingParserTest {
         String entries = record("f", 1, "1.0", "-rw-r--r--", "it's a \"test\"\nfile.txt", "")
                 + record("d", 1, "1.0", "drwxr-xr-x", "my folder", "");
 
-        DirectoryListing listing = ListingParser.parse("/home/xana", output(entries, "my folder/a b"), "");
+        DirectoryListing listing = ListingParser.parse("/home/nell", output(entries, "my folder/a b"), "");
 
         assertEquals("my folder", listing.entries().get(0).name());
         assertEquals(1, listing.entries().get(0).childCount());
@@ -73,9 +73,9 @@ class ListingParserTest {
     void foldersTheUserCannotOpenAreMarked() {
         String entries = record("d", 4096, "1.0", "drwx------", "private", "")
                 + record("d", 4096, "1.0", "drwxr-xr-x", "public", "");
-        String error = "find: ‘/home/xana/private’: Permission denied\n";
+        String error = "find: ‘/home/nell/private’: Permission denied\n";
 
-        DirectoryListing listing = ListingParser.parse("/home/xana", output(entries), error);
+        DirectoryListing listing = ListingParser.parse("/home/nell", output(entries), error);
 
         RemoteEntry locked = listing.entries().get(0);
         assertFalse(locked.readable());
@@ -139,8 +139,25 @@ class ListingParserTest {
 
     @Test
     void commandQuotesThePath() {
-        String command = ListingParser.command("/home/xana/it's here");
+        String command = ListingParser.command("/home/nell/it's here");
 
-        assertTrue(command.startsWith("P='/home/xana/it'\\''s here'; "));
+        assertTrue(command.startsWith("P='/home/nell/it'\\''s here'; "));
+    }
+
+    @Test
+    void aFolderSaysWhatItIsByWhatItHolds() {
+        String entries = record("d", 1, "1.0", "drwxr-xr-x", "shop", "") + record("d", 1, "1.0", "drwxr-xr-x", "docs", "")
+                + record("f", 1, "1.0", "-rw-r--r--", "run.sh", "");
+
+        DirectoryListing listing = ListingParser.parse("/srv",
+                output(entries, "shop/package.json", "shop/.git", "shop/src", "docs/one.md"), "");
+
+        assertEquals("git node", entry(listing, "shop").holds());
+        assertEquals("", entry(listing, "docs").holds());
+        assertEquals("", entry(listing, "run.sh").holds());
+    }
+
+    private static RemoteEntry entry(DirectoryListing listing, String name) {
+        return listing.entries().stream().filter(one -> one.name().equals(name)).findFirst().orElseThrow();
     }
 }

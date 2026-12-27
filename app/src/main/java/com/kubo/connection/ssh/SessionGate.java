@@ -17,7 +17,6 @@ final class SessionGate {
 
     /** Successful opens at the limit before it is raised by one. */
     private static final int GROW_AFTER = 40;
-
     private final int ceiling;
     private int limit;
     private int inUse;
@@ -33,9 +32,14 @@ final class SessionGate {
      *
      * @return false when none came free in time
      */
-    synchronized boolean enter(long timeoutMillis) throws InterruptedException {
+    boolean enter(long timeoutMillis) throws InterruptedException {
+        return enter(timeoutMillis, false);
+    }
+
+    /** @param reading true for what may wait: it leaves the last places to changes */
+    synchronized boolean enter(long timeoutMillis, boolean reading) throws InterruptedException {
         long end = System.nanoTime() + timeoutMillis * 1_000_000L;
-        while (inUse >= limit) {
+        while (inUse >= places(reading)) {
             long left = (end - System.nanoTime()) / 1_000_000L;
             if (left <= 0) {
                 return false;
@@ -46,11 +50,23 @@ final class SessionGate {
         return true;
     }
 
-    /** The session opened: one more without a refusal. */
-    synchronized void opened() {
-        if (inUse >= limit && limit < ceiling && ++calm >= GROW_AFTER) {
+    /**
+     * The places there are. Readings leave some free, two or the only one a small server can spare: what somebody
+     * clicked does not wait behind what screens read by themselves.
+     */
+    private int places(boolean reading) {
+        return reading ? Math.max(1, limit - (limit > 4 ? 2 : 1)) : limit;
+    }
+
+    /**
+     * The session opened: one more without a refusal, with as many open as its kind may have. Counted for readings by
+     * their own places: they never fill the others, and a line that only reads would stay slow for good.
+     */
+    synchronized void opened(boolean reading) {
+        if (inUse >= places(reading) && limit < ceiling && ++calm >= GROW_AFTER) {
             limit++;
             calm = 0;
+            notifyAll();
         }
     }
 

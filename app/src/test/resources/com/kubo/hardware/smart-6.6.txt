@@ -1,0 +1,151 @@
+@@tool
+yes
+@@disk sda
+smartctl 6.6 2017-11-05 r4594 [x86_64-linux-6.12.122+deb13-amd64] (local build)
+Copyright (C) 2002-17, Bruce Allen, Christian Franke, www.smartmontools.org
+
+=== START OF INFORMATION SECTION ===
+Vendor:               QEMU
+Product:              QEMU HARDDISK
+Revision:             2.5+
+User Capacity:        67,108,864 bytes [67.1 MB]
+Logical block size:   512 bytes
+LU is thin provisioned, LBPRZ=0
+Serial number:        KUBOSCSI
+Device type:          disk
+Local Time is:        Tue Dec 22 19:24:41 2026 UTC
+SMART support is:     Unavailable - device lacks SMART capability.
+
+=== START OF READ SMART DATA SECTION ===
+Current Drive Temperature:     0 C
+Drive Trip Temperature:        0 C
+
+Device does not support Self Test logging
+@@disk sdb
+smartctl 6.6 2017-11-05 r4594 [x86_64-linux-6.12.122+deb13-amd64] (local build)
+Copyright (C) 2002-17, Bruce Allen, Christian Franke, www.smartmontools.org
+
+=== START OF INFORMATION SECTION ===
+Device Model:     QEMU HARDDISK
+Serial Number:    KUBOATA1
+Firmware Version: 2.5+
+User Capacity:    67,108,864 bytes [67.1 MB]
+Sector Size:      512 bytes logical/physical
+Device is:        Not in smartctl database [for details use: -P showall]
+ATA Version is:   ATA/ATAPI-7, ATA/ATAPI-5 published, ANSI NCITS 340-2000
+Local Time is:    Tue Dec 22 19:24:41 2026 UTC
+SMART support is: Available - device has SMART capability.
+SMART support is: Enabled
+Power mode is:    ACTIVE or IDLE
+
+=== START OF READ SMART DATA SECTION ===
+SMART overall-health self-assessment test result: PASSED
+
+General SMART Values:
+Offline data collection status:  (0x82)	Offline data collection activity
+					was completed without error.
+					Auto Offline Data Collection: Enabled.
+Self-test execution status:      (   0)	The previous self-test routine completed
+					without error or no self-test has ever 
+					been run.
+Total time to complete Offline 
+data collection: 		(  288) seconds.
+Offline data collection
+capabilities: 			 (0x19) SMART execute Offline immediate.
+					No Auto Offline data collection support.
+					Suspend Offline collection upon new
+					command.
+					Offline surface scan supported.
+					Self-test supported.
+					No Conveyance Self-test supported.
+					No Selective Self-test supported.
+SMART capabilities:            (0x0003)	Saves SMART data before entering
+					power-saving mode.
+					Supports SMART auto save timer.
+Error logging capability:        (0x01)	Error logging supported.
+					No General Purpose Logging support.
+Short self-test routine 
+recommended polling time: 	 (   2) minutes.
+Extended self-test routine
+recommended polling time: 	 (  54) minutes.
+
+SMART Attributes Data Structure revision number: 1
+Vendor Specific SMART Attributes with Thresholds:
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  1 Raw_Read_Error_Rate     0x0003   100   100   006    Pre-fail  Always       -       0
+  3 Spin_Up_Time            0x0003   100   100   000    Pre-fail  Always       -       16
+  4 Start_Stop_Count        0x0002   100   100   020    Old_age   Always       -       100
+  5 Reallocated_Sector_Ct   0x0003   100   100   036    Pre-fail  Always       -       0
+  9 Power_On_Hours          0x0003   100   100   000    Pre-fail  Always       -       1
+ 12 Power_Cycle_Count       0x0003   100   100   000    Pre-fail  Always       -       0
+190 Airflow_Temperature_Cel 0x0003   069   069   050    Pre-fail  Always       -       31 (Min/Max 31/31)
+
+SMART Self-test log structure revision number 1
+No self-tests have been logged.  [To run self-tests, use: smartctl -t]
+@@disk sdc
+smartctl 6.6 2017-11-05 r4594 [x86_64-linux-6.12.122+deb13-amd64] (local build)
+Copyright (C) 2002-17, Bruce Allen, Christian Franke, www.smartmontools.org
+
+Smartctl open device: /dev/sdc failed: No such device
+@@disk nvme0n1
+smartctl 6.6 2017-11-05 r4594 [x86_64-linux-6.12.122+deb13-amd64] (local build)
+Copyright (C) 2002-17, Bruce Allen, Christian Franke, www.smartmontools.org
+
+=== START OF INFORMATION SECTION ===
+Model Number:                       QEMU NVMe Ctrl
+Serial Number:                      KUBONVME
+Firmware Version:                   10.0.13
+PCI Vendor ID:                      0x1b36
+PCI Vendor Subsystem ID:            0x1af4
+IEEE OUI Identifier:                0x525400
+Controller ID:                      0
+Number of Namespaces:               256
+Namespace 1 Size/Capacity:          67,108,864 [67.1 MB]
+Namespace 1 Formatted LBA Size:     512
+Local Time is:                      Tue Dec 22 19:24:42 2026 UTC
+Firmware Updates (0x03):            1 Slot, Slot 1 R/O
+Optional Admin Commands (0x012a):   Format NS_Mngmt Directvs Drbl_Bf_Cfg
+Optional NVM Commands (0x075d):     Comp DS_Mngmt Wr_Zero Sav/Sel_Feat Timestmp *Other*
+Maximum Data Transfer Size:         128 Pages
+Warning  Comp. Temp. Threshold:     70 Celsius
+Critical Comp. Temp. Threshold:     100 Celsius
+Namespace 1 Features (0x34):        Dea/Unw_Error *Other*
+
+Supported Power States
+St Op     Max   Active     Idle   RL RT WL WT  Ent_Lat  Ex_Lat
+ 0 +    25.00W       -        -    0  0  0  0       16       4
+
+Supported LBA Sizes (NSID 0x1)
+Id Fmt  Data  Metadt  Rel_Perf
+ 0 +     512       0         0
+ 1 -     512       8         0
+ 2 -     512      16         0
+ 3 -     512      64         0
+ 4 -    4096       0         0
+ 5 -    4096       8         0
+ 6 -    4096      16         0
+ 7 -    4096      64         0
+
+=== START OF SMART DATA SECTION ===
+SMART overall-health self-assessment test result: PASSED
+
+SMART/Health Information (NVMe Log 0x02, NSID 0x1)
+Critical Warning:                   0x00
+Temperature:                        50 Celsius
+Available Spare:                    0%
+Available Spare Threshold:          0%
+Percentage Used:                    0%
+Data Units Read:                    2 [1.02 MB]
+Data Units Written:                 0
+Host Read Commands:                 46
+Host Write Commands:                0
+Controller Busy Time:               0
+Power Cycles:                       0
+Power On Hours:                     0
+Unsafe Shutdowns:                   0
+Media and Data Integrity Errors:    0
+Error Information Log Entries:      0
+Warning  Comp. Temperature Time:    0
+Critical Comp. Temperature Time:    0
+@@errors
+@@end

@@ -11,6 +11,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** What each process used at each reading, for as long as the drawing of an application goes back. */
 final class ProcessHistory {
@@ -47,6 +48,17 @@ final class ProcessHistory {
 
     List<Sample> of(App app, AppProcess process) {
         return List.copyOf(samples.getOrDefault(key(app, process), new ArrayDeque<>()));
+    }
+
+    /** The same for all of its processes together, by the reading. */
+    List<Sample> of(App app) {
+        Map<Instant, Sample> sums = new TreeMap<>();
+        for (AppProcess process : app.processes()) {
+            for (Sample one : samples.getOrDefault(key(app, process), new ArrayDeque<>())) {
+                sums.merge(one.at(), one, (a, b) -> new Sample(a.at(), a.cpu() + b.cpu(), a.memory() + b.memory()));
+            }
+        }
+        return List.copyOf(sums.values());
     }
 
     /** PM2 keeps an id through a restart; a supervisor program is its name. */

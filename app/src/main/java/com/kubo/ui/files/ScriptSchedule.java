@@ -8,11 +8,12 @@ import com.kubo.model.tasks.CronJob;
 import com.kubo.model.tasks.CronSchedule;
 import com.kubo.model.tasks.CronSource;
 import com.kubo.model.tasks.TasksReport;
-import com.kubo.tasks.TaskCommands;
+import com.kubo.tasks.Crontab;
 import com.kubo.tasks.TaskService;
+import com.kubo.tasks.TaskWords;
 import com.kubo.ui.KuboCard;
-import com.kubo.ui.tasks.ScheduleStrip;
-import com.kubo.ui.tasks.TaskWords;
+import com.kubo.ui.Parts;
+import com.kubo.ui.tasks.NextRuns;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -36,6 +37,7 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -77,7 +79,7 @@ final class ScriptSchedule extends VBox {
     private final ToggleGroup whose = new ToggleGroup();
     private final Label preview = ScriptPanel.lineLabel("");
     private final Label formProblem = ScriptPanel.quiet("");
-    private ScheduleStrip strip;
+    private NextRuns strip;
     private final Button add;
 
     ScriptSchedule(FileBrowser browser, ExecutorService worker, String path) {
@@ -190,7 +192,7 @@ final class ScriptSchedule extends VBox {
 
     private Node jobBlock(CronJob job) {
         CronSchedule schedule = job.parsedSchedule();
-        String words = schedule == null ? job.schedule() : TaskWords.when(schedule.words());
+        String words = schedule == null ? job.schedule() : TaskWords.when(schedule, job.env(), report);
         Label title = ScriptPanel.lineLabel(words);
         title.getStyleClass().add("script-strong");
         Label where = ScriptPanel.quiet(job.user() + "  ·  " + (job.source().kind() == CronSource.Kind.USER
@@ -198,10 +200,10 @@ final class ScriptSchedule extends VBox {
         HBox top = new HBox(8, ScriptPanel.status(job.off() ? "OFF" : "ON", job.off() ? KuboCard.GREY : KuboCard.GREEN),
                 title);
         top.setAlignment(Pos.CENTER_LEFT);
-        ScheduleStrip drawn = new ScheduleStrip(report.now(), report.offset());
-        drawn.show(job.off() ? null : schedule);
-        drawn.setPrefHeight(118);
-        drawn.setMinHeight(118);
+        NextRuns drawn = new NextRuns(report).unnamed();
+        drawn.show(schedule, job.env());
+        // Paused, or at a time nobody can tell, it has no next run.
+        Parts.show(drawn, schedule != null && !job.off() && report.zone(job.env()) != null);
         Label command = ScriptPanel.lineLabel(job.schedule() + "  " + job.command());
         command.setWrapText(true);
         command.setMinHeight(Region.USE_PREF_SIZE);
@@ -209,8 +211,8 @@ final class ScriptSchedule extends VBox {
         command.getStyleClass().add("script-command");
 
         Button pause = KuboCard.smallQuiet(job.off() ? t("resume") : t("pause"),
-                () -> change(job, job.off() ? TaskCommands.Change.ON : TaskCommands.Change.OFF));
-        Button remove = KuboCard.smallDanger(t("remove"), () -> change(job, TaskCommands.Change.DELETE));
+                () -> change(job, job.off() ? Crontab.Change.ON : Crontab.Change.OFF));
+        Button remove = KuboCard.smallDanger(t("remove"), () -> change(job, Crontab.Change.DELETE));
         pause.setDisable(busy);
         remove.setDisable(busy);
         FlowPane actions = new FlowPane(8, 6, pause, remove);
@@ -272,7 +274,7 @@ final class ScriptSchedule extends VBox {
     }
 
     /** Turns a line off, on again, or removes it; cron is read again after. */
-    private void change(CronJob job, TaskCommands.Change change) {
+    private void change(CronJob job, Crontab.Change change) {
         if (busy) {
             return;
         }
@@ -284,7 +286,7 @@ final class ScriptSchedule extends VBox {
             String failed = "";
             try {
                 TaskService tasks = browser.tasks();
-                String text = TaskCommands.withLine(job.source().text(), job.line(), change);
+                String text = Crontab.with(job.source().text(), job.line(), change);
                 var result = tasks.write(job.source(), text, report.login());
                 if (!result.success()) {
                     failed = result.error().isBlank() ? t("refused") : result.error().strip();
@@ -448,7 +450,7 @@ final class ScriptSchedule extends VBox {
         String schedule = scheduleText();
         String command = commandText();
         String wrong = schedule == null ? t("this time is not one cron takes")
-                : TaskCommands.problem(schedule, command, name);
+                : Crontab.problem(schedule, command, name);
         preview.setText((schedule == null ? "?" : schedule) + "  " + command);
         formProblem.setText(wrong == null ? "" : t(wrong));
         formProblem.setVisible(wrong != null);
@@ -456,9 +458,7 @@ final class ScriptSchedule extends VBox {
         add.setDisable(wrong != null || busy || report == null || browser == null);
         if (report != null) {
             if (strip == null) {
-                strip = new ScheduleStrip(report.now(), report.offset());
-                strip.setPrefHeight(118);
-                strip.setMinHeight(118);
+                strip = new NextRuns(report);
             }
             CronSchedule parsed = null;
             if (wrong == null) {
@@ -468,7 +468,8 @@ final class ScriptSchedule extends VBox {
                     parsed = null;
                 }
             }
-            strip.show(parsed);
+            CronSource source = report.source(CronSource.Kind.USER, intoWhose());
+            strip.show(parsed, source == null ? Map.of() : Crontab.settings(source));
             if (!form.getChildren().contains(strip)) {
                 form.getChildren().add(form.getChildren().indexOf(preview), strip);
             }
@@ -493,7 +494,10 @@ final class ScriptSchedule extends VBox {
             pick.setUserData(owner);
             pick.setToggleGroup(whose);
             pick.setFocusTraversable(false);
-            pick.setOnAction(event -> pick.setSelected(true));
+            pick.setOnAction(event -> {
+                pick.setSelected(true);
+                refreshPreview();
+            });
             row.getChildren().add(pick);
             if (owner.equals(before) || before == null && owner.equals(report.login())) {
                 pick.setSelected(true);
@@ -502,14 +506,17 @@ final class ScriptSchedule extends VBox {
         form.getChildren().set(Math.max(0, form.getChildren().indexOf(arguments) + 2), row);
     }
 
+    private String intoWhose() {
+        return whose.getSelectedToggle() == null ? report.login() : (String) whose.getSelectedToggle().getUserData();
+    }
+
     private void addLine() {
         String schedule = scheduleText();
         String command = commandText();
-        if (busy || report == null || schedule == null || TaskCommands.problem(schedule, command, name) != null) {
+        if (busy || report == null || schedule == null || Crontab.problem(schedule, command, name) != null) {
             return;
         }
-        String owner = whose.getSelectedToggle() == null ? report.login()
-                : (String) whose.getSelectedToggle().getUserData();
+        String owner = intoWhose();
         CronSource source = report.source(CronSource.Kind.USER, owner);
         CronSource target = source != null ? source : new CronSource(CronSource.Kind.USER, owner, "");
         busy = true;
@@ -518,7 +525,7 @@ final class ScriptSchedule extends VBox {
         worker.execute(() -> {
             String failed = "";
             try {
-                String text = TaskCommands.withAdded(target.text(), name, TaskCommands.line(schedule, command));
+                String text = Crontab.added(target.text(), name, Crontab.line(schedule, null, command));
                 var result = browser.tasks().write(target, text, report.login());
                 if (!result.success()) {
                     failed = result.error().isBlank() ? t("refused") : result.error().strip();

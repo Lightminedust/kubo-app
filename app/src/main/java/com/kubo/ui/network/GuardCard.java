@@ -105,6 +105,13 @@ final class GuardCard extends KuboCard {
         certificates.getChildren().setAll(certificateList(found, now));
     }
 
+    /** The server did not answer about them, which is not a server without certificates. */
+    void unreadCertificates(String why) {
+        Label said = line("not read: " + lower(why));
+        said.setStyle("-fx-text-fill: " + hex(RED) + ";");
+        certificates.getChildren().setAll(said);
+    }
+
     /** What came of the last ban or unban. */
     void report(String trouble, String done) {
         busy = false;

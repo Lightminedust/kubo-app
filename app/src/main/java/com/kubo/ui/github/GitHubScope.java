@@ -7,6 +7,8 @@ import com.kubo.github.Git;
 import com.kubo.github.GitHubCommands;
 import com.kubo.github.GitHubService;
 import com.kubo.github.GitService;
+import com.kubo.github.RepoFiles;
+import com.kubo.github.GitWords;
 import com.kubo.model.files.PathKind;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
@@ -15,7 +17,6 @@ import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
 import com.kubo.ui.PathPicker;
 import com.kubo.ui.Pulse;
-import com.kubo.ui.Stat;
 import com.kubo.ui.Tile;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -28,13 +29,10 @@ import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -62,11 +60,10 @@ import java.util.function.Consumer;
 /**
  * The git repositories on the server and the GitHub they come from.
  *
- * <p>The left is every repository Kubo found, one row each, coloured by what it needs: a conflict, changes made on
- * the server, commits waiting to be pulled, commits not pushed. The counts on top choose which rows show. The right
- * is the one picked: where it is, what it follows, the buttons that act on it, and below, its changes with the
- * diff in place, its history with what a pull would bring, its branches and its GitHub activity. "my github" swaps
- * the left for the repositories of the account signed in with gh on this computer, each one a click from a clone.
+ * <p>The left is a map: GitHub and the account that goes there, and under the wall of the server every repository by what it needs,
+ * the commits that wait drawn on its line. The right is what waits for somebody, then the one picked: its line and GitHub's, what can
+ * be done to it, and below, its changes with the diff in place and what makes a commit of them, its history, its branches and its
+ * GitHub activity. "my github" swaps the left for the repositories of the account signed in with gh, each one a click from a clone.
  */
 public final class GitHubScope extends StackPane {
 
@@ -77,6 +74,9 @@ public final class GitHubScope extends StackPane {
 
         /** Shows a path in the files window. */
         void openFiles(String path, boolean folder);
+
+        /** Shows one file in the editor, that is written there when it does not exist yet. */
+        void edit(String path, Runnable saved);
 
         /** Opens the download page over this screen. */
         void software(Consumer<Region> show, Runnable hide);
@@ -103,8 +103,10 @@ public final class GitHubScope extends StackPane {
 
     private enum Panel { CHANGES, HISTORY, BRANCHES, GITHUB }
 
-    private enum Only { ALL, BEHIND, CHANGED, AHEAD }
-
+    /** From here on there is a field to find one of them. */
+    private static final int MANY = 12;
+    /** How many workflows are named one by one. */
+    private static final int FLOWS = 5;
     private static final Color FAINT = Color.web("#4a4a5c");
 
     private final GitService git;
@@ -124,8 +126,24 @@ public final class GitHubScope extends StackPane {
     });
 
     private final ObservableList<Git.Summary> found = FXCollections.observableArrayList();
-    private final FilteredList<Git.Summary> shown = new FilteredList<>(found);
-    private final RepoBoard board = new RepoBoard();
+    private final RepoMap map = new RepoMap();
+    private final RepoNow waiting = new RepoNow();
+    /** Who the server is signed in to GitHub as, null while that is not known. */
+    private com.kubo.github.ServerGitHub.State account;
+    private Tile nowTile;
+    private final Button fromRepo = Tile.back(this::letGo);
+    /** The changed files that stay out of the next commit. */
+    private final Set<String> leftOut = new HashSet<>();
+    /** The files of the repository that are about git itself, and whose they are. */
+    private RepoFiles files;
+    private String filesOf = "";
+    private final TextField message = new TextField();
+    private final TextField authorName = new TextField();
+    private final TextField authorEmail = new TextField();
+    private final VBox commitBox = new VBox(8);
+    private Button commitButton;
+    /** GitHub did not take the account or the key it was asked with. */
+    private boolean refused;
     private final ObservableList<GitHubService.Repository> mine = FXCollections.observableArrayList();
     private final FilteredList<GitHubService.Repository> mineShown = new FilteredList<>(mine);
     private final MineBoard mineBoard = new MineBoard();
@@ -176,7 +194,6 @@ public final class GitHubScope extends StackPane {
     private final VBox panelBody = new VBox(6);
     private final ScrollPane panelScroll = new ScrollPane(panelBody);
     private final Label panelNote = new Label();
-    private Tile panelTile;
     private final ToggleGroup viewGroup = new ToggleGroup();
     private final ToggleButton prsView = filter(t("pull requests"), GitHubCommands.View.PULL_REQUESTS);
     private final ToggleButton issuesView = filter(t("issues"), GitHubCommands.View.ISSUES);
@@ -193,11 +210,9 @@ public final class GitHubScope extends StackPane {
     private final Label statusMode = new Label("github");
     private final Label statusMessage = new Label();
     private final Label versionFact = new Label();
-    private final Label countFact = new Label();
 
     private Mode mode = Mode.SERVER;
     private Panel panel = Panel.CHANGES;
-    private Only only = Only.ALL;
     private GitHubCommands.View view = GitHubCommands.View.PULL_REQUESTS;
     private Instant now = Instant.now();
 
@@ -256,6 +271,115 @@ public final class GitHubScope extends StackPane {
         drawPanel();
     }
 
+    // Lent to another screen
+
+    /** The screen that shows one repository of its own, with the right side of this one: what it is told, and what it does instead. */
+    public interface Borrower {
+        /** A repository was read, again after each action; null when the folder is none. */
+        void read(Git.Repository repository);
+
+        /** It could not be read: why, and what asks again, null when asking again would not help. */
+        void unread(String why, Runnable again);
+
+        /** What is being asked of the server, empty once it is over. */
+        void doing(String words);
+
+        /** What was asked of git went well, or why it did not. */
+        void done(String words, boolean failed);
+
+        /** Nothing more to go back from: the screen shows its own side again. */
+        void close();
+
+        void show(Region card);
+
+        void hide();
+
+        /** The history of this repository as a graph. */
+        void graph(String path);
+    }
+
+    private Borrower borrower;
+
+    /** Gives the side of the repository picked to another screen; this one is then never shown itself. */
+    public Region lend(Borrower borrower) {
+        this.borrower = borrower;
+        searched = true;
+        ((StackPane) repoTile.getParent()).getChildren().remove(repoTile);
+        show(repoTile, true);
+        readAccount();
+        return repoTile;
+    }
+
+    /** One step back, as "back" and Escape do. */
+    public void stepBack() {
+        if (!back()) {
+            borrower.close();
+        }
+    }
+
+    /** Reads the repository shown again, when something else changed its files. */
+    public void readAgain() {
+        if (pickedPath != null && !acting) {
+            read(pickedPath, repo == null ? null : repo.owner());
+        }
+    }
+
+    /** The same once gh is there: who the server is signed in as may have changed too. */
+    public void againWithAccount() {
+        readAgain();
+        readAccount();
+    }
+
+    /** What the repository needs, done from the screen that borrowed it. */
+    public void pullOrJoin() {
+        if (repo != null) {
+            if (repo.ahead() > 0 && repo.behind() > 0) {
+                join();
+            } else {
+                pull();
+            }
+        }
+    }
+
+    public void pushNow() {
+        push();
+    }
+
+    public void askGitHub() {
+        if (repo != null) {
+            fetch();
+        }
+    }
+
+    /** Its changes, with what makes a commit of them; one of them open when named. */
+    public void showChanges(String file) {
+        setPanel(Panel.CHANGES);
+        if (repo == null) {
+            return;
+        }
+        repo.changes().stream().filter(change -> change.file().equals(file)).findFirst().ifPresent(change -> {
+            openFolders.add(parentOf(file));
+            if (!file.equals(diffFile)) {
+                loadDiff(change);
+            }
+        });
+        if (repo.conflicts() == 0) {
+            message.requestFocus();
+        }
+    }
+
+    /** Opens the graph of this repository. */
+    public void openGraph(String path) {
+        toDo = () -> setMode(Mode.GRAPH);
+        toDoTo = path;
+        if (repo != null && repo.path().equals(path)) {
+            toDo = null;
+            setMode(Mode.GRAPH);
+        } else {
+            open(path);
+        }
+    }
+
     // Starting and opening
 
     /** Asks for git's version, then looks for repositories. */
@@ -287,8 +411,10 @@ public final class GitHubScope extends StackPane {
                 }
                 gitVersion = answer;
                 showFound(repositories);
+                readAccount();
                 if (said != null) {
                     notice(t("search failed: {0}", said), true);
+                    com.kubo.ui.Missed.in(this, this::start);
                 }
             });
         });
@@ -299,6 +425,15 @@ public final class GitHubScope extends StackPane {
         if (path == null || path.isBlank()) {
             return;
         }
+        if (borrower != null) {
+            // Entered again: what was known of it is shown while it is read.
+            boolean same = repo != null && repo.path().equals(path);
+            if (same) {
+                borrower.read(repo);
+            }
+            read(path, same ? repo.owner() : null);
+            return;
+        }
         setMode(Mode.SERVER);
         if (!searched) {
             wantedPath = path;
@@ -306,11 +441,8 @@ public final class GitHubScope extends StackPane {
         }
         for (Git.Summary summary : found) {
             if (summary.path().equals(path)) {
-                only = Only.ALL;
                 search.clear();
-                applyFilter();
                 pickSummary(summary);
-                board.reveal(summary.path());
                 return;
             }
         }
@@ -343,7 +475,7 @@ public final class GitHubScope extends StackPane {
             if (secretsRead != null || secretsProblem != null) {
                 readKeys(true);
             }
-            if (gitVersion == null || gitVersion.isEmpty()) {
+            if (borrower == null && (gitVersion == null || gitVersion.isEmpty())) {
                 return;
             }
             refind();
@@ -399,23 +531,18 @@ public final class GitHubScope extends StackPane {
     // Building
 
     private HBox buildBar() {
-        Label wordmark = com.kubo.ui.RootButton.wordmark();
         Label window = new Label("github");
         window.getStyleClass().add("term-window");
         who.getStyleClass().add("term-window-quiet");
         who.setText(target);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button software = new Button();
-        software.setGraphic(Glyph.of(Glyph.Kind.DOWNLOAD, 15, KuboCard.terminal(KuboCard.CYAN)));
-        software.getStyleClass().add("kicon-button");
+        Button software = new Button(t("tools"));
+        software.setGraphic(Glyph.of(Glyph.Kind.DOWNLOAD, 13, KuboCard.terminal(KuboCard.CYAN)));
+        software.getStyleClass().add("head-button");
         software.setFocusTraversable(false);
         com.kubo.ui.Tips.later(software, t("software"));
         software.setOnAction(event -> hands.software(this::showOverlay, this::hideOverlay));
         rootSlot.setAlignment(Pos.CENTER_LEFT);
-        HBox bar = new HBox(14, wordmark, window, who, spacer, software, rootSlot);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getStyleClass().add("term-bar");
+        HBox bar = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("github"), window, who, software, rootSlot);
         return bar;
     }
 
@@ -426,7 +553,10 @@ public final class GitHubScope extends StackPane {
         graphTab.setDisable(true);
         keysTab.setOnAction(event -> setMode(Mode.KEYS));
         show(keysTab, false);
-        findButton.setOnAction(event -> refind());
+        findButton.setOnAction(event -> {
+            refind();
+            readAccount();
+        });
         Button clone = bar(t("clone from github"));
         clone.getStyleClass().add("apps-lit");
         clone.setOnAction(event -> clone(null, null, null));
@@ -441,7 +571,9 @@ public final class GitHubScope extends StackPane {
         working.setRunning(false);
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(18, serverTab, accountTab, graphTab, keysTab, rule, findButton, clone, openPath, spacer,
+        search.setPrefWidth(150);
+        show(search, false);
+        HBox row = new HBox(18, serverTab, accountTab, graphTab, keysTab, rule, findButton, clone, openPath, search, spacer,
                 working, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
@@ -453,30 +585,32 @@ public final class GitHubScope extends StackPane {
         search.getStyleClass().add("kfind");
         search.setPromptText(t("filter"));
         search.textProperty().addListener((observable, before, text) -> applyFilter());
-        board.setHands(new RepoBoard.Hands() {
+        RepoMap.Hands its = new RepoMap.Hands() {
             @Override
-            public void pick(Git.Summary summary) {
-                pickSummary(summary);
+            public void open(Git.Summary one) {
+                if (one.path().equals(pickedPath)) {
+                    letGo();
+                } else {
+                    pickSummary(one);
+                }
             }
 
             @Override
-            public void pull(Git.Summary summary) {
-                pullFrom(summary);
+            public void act(Git.Summary one) {
+                actOn(one);
             }
 
             @Override
-            public void only(String which) {
-                GitHubScope.this.only(switch (which) {
-                    case "behind" -> Only.BEHIND;
-                    case "changed" -> Only.CHANGED;
-                    case "ahead" -> Only.AHEAD;
-                    default -> Only.ALL;
-                });
+            public void account() {
+                signIn(null);
             }
-        });
-        VBox.setVgrow(board, Priority.ALWAYS);
+        };
+        map.setHands(its);
+        map.setOnBlank(this::letGo);
+        waiting.setHands(its);
+        VBox.setVgrow(map, Priority.ALWAYS);
         emptyBox.setMinHeight(Region.USE_PREF_SIZE);
-        serverBox.getChildren().setAll(search, emptyBox, board);
+        serverBox.getChildren().setAll(emptyBox, map);
         VBox.setVgrow(serverBox, Priority.ALWAYS);
 
         // The repositories of the account signed in on this computer.
@@ -510,7 +644,7 @@ public final class GitHubScope extends StackPane {
         VBox.setVgrow(accountBox, Priority.ALWAYS);
 
         StackPane left = new StackPane(serverBox, accountBox);
-        leftTile = new Tile(t("on the server"), left).accent("tile-cyan");
+        leftTile = new Tile(t("map"), left).accent("tile-amber");
         leftTile.setMinWidth(500);
         HBox.setHgrow(leftTile, Priority.ALWAYS);
 
@@ -531,8 +665,6 @@ public final class GitHubScope extends StackPane {
         detailScroll.getStyleClass().add("track-scroll");
         detailScroll.setMinHeight(0);
         detail.heightProperty().addListener((observable, before, now) -> detailScroll.requestLayout());
-        repoTile = new Tile(t("repository"), detailScroll).accent("tile-violet");
-        repoTile.setMinHeight(0);
 
         // Its changes, history, branches and github.
         changesTab.setOnAction(event -> setPanel(Panel.CHANGES));
@@ -550,33 +682,52 @@ public final class GitHubScope extends StackPane {
         panelScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         panelScroll.getStyleClass().add("track-scroll");
         VBox.setVgrow(panelScroll, Priority.ALWAYS);
-        VBox panelBox = new VBox(10, tabs, panelScroll);
-        panelTile = new Tile(t("changes"), panelBox).accent("tile-green");
-        panelTile.setMinHeight(0);
-        panelTile.setPrefHeight(120);
-        VBox.setVgrow(panelTile, Priority.ALWAYS);
+        panelScroll.setMinHeight(0);
+        panelScroll.setPrefHeight(60);
+        tabs.setMinHeight(Region.USE_PREF_SIZE);
+        commitBox.setMinHeight(Region.USE_PREF_SIZE);
+        prepareCommit();
 
-        // The repository takes what it needs, its changes everything else, and never less than a third.
-        VBox right = new VBox(18, repoTile, panelTile) {
+        // The repository takes what it needs, its changes everything else, and never less than half.
+        VBox desk = new VBox(12, detailScroll, tabs, panelScroll, commitBox) {
             @Override
             protected void layoutChildren() {
-                double room = getHeight() - getSpacing();
-                double wanted = Math.min(Math.max(120, room - Math.max(170, room * 0.34)),
-                        repoTile.prefHeight(getWidth()));
-                repoTile.setMinHeight(wanted);
-                repoTile.setMaxHeight(wanted);
+                double room = getHeight();
+                // Few changes leave it more.
+                double under = tabs.prefHeight(getWidth()) + panelBody.prefHeight(getWidth()) + 48
+                        + (commitBox.isManaged() ? commitBox.prefHeight(getWidth()) + 12 : 0);
+                double wanted = Math.min(Math.max(110, room - Math.min(under,
+                        Math.max(200, room * (borrower != null && diffFile != null ? 0.74 : 0.5)))), detailScroll.prefHeight(getWidth()));
+                detailScroll.setMinHeight(wanted);
+                detailScroll.setMaxHeight(wanted);
                 super.layoutChildren();
             }
         };
+        desk.setMinHeight(0);
+        repoTile = new Tile(t("repository"), desk).accent("tile-violet").before(fromRepo);
+        repoTile.setMinHeight(0);
+        nowTile = new Tile(t("right now"), waiting).accent("tile-green");
+        nowTile.setMinHeight(0);
+        StackPane right = new StackPane(nowTile, repoTile);
         right.setMinHeight(0);
         right.setMinWidth(440);
-        right.setPrefWidth(540);
+        right.setPrefWidth(460);
         right.setMaxWidth(620);
 
         mainBody = new HBox(18, leftTile, right);
         mainBody.widthProperty().addListener((observable, before, now) ->
-                right.setPrefWidth(Math.max(440, Math.min(600, now.doubleValue() * 0.41))));
-        mainBody.getStyleClass().addAll("home-body", "tiles");
+                right.setPrefWidth(Math.max(440, Math.min(560, now.doubleValue() * 0.34))));
+        mainBody.getStyleClass().addAll("home-body", "tiles", "people-tiles");
+        addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, event -> {
+            if (event.getButton() == javafx.scene.input.MouseButton.BACK && overlay == null && back()) {
+                event.consume();
+            }
+        });
+        addEventHandler(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == javafx.scene.input.KeyCode.ESCAPE && overlay == null && back()) {
+                event.consume();
+            }
+        });
         graphScreen = new GraphScreen(git, worker, hands::browse, () -> setMode(Mode.SERVER));
         show(graphScreen, false);
         keysScreen.getStyleClass().addAll("home-body", "tiles");
@@ -590,13 +741,7 @@ public final class GitHubScope extends StackPane {
         statusMessage.getStyleClass().add("status-message");
         statusMessage.setMinWidth(0);
         versionFact.getStyleClass().add("status-fact");
-        countFact.getStyleClass().add("status-fact");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox line = new HBox(14, statusMode, statusMessage, spacer, countFact, versionFact);
-        line.setAlignment(Pos.CENTER_LEFT);
-        line.getStyleClass().add("status-line");
-        return line;
+        return new com.kubo.ui.FootBar(statusMode, statusMessage, versionFact);
     }
 
     // The two sides
@@ -633,15 +778,15 @@ public final class GitHubScope extends StackPane {
         boolean server = wanted == Mode.SERVER;
         show(serverBox, server);
         show(accountBox, !server);
-        leftTile.setTitle(server ? t("on the server") : t("my github"));
-        leftTile.getStyleClass().removeAll("tile-cyan", "tile-violet");
-        leftTile.accent(server ? "tile-cyan" : "tile-violet");
+        leftTile.setTitle(server ? t("map") : t("my github"));
+        leftTile.getStyleClass().removeAll("tile-amber", "tile-violet");
+        leftTile.accent(server ? "tile-amber" : "tile-violet");
         if (!server && page == null && !accountLoading && accountProblem == null) {
             loadAccount(1);
         }
         if (!server) {
             panel = Panel.GITHUB;
-        } else if (panel == Panel.GITHUB && repo == null) {
+        } else if (panel == Panel.GITHUB) {
             panel = Panel.CHANGES;
         }
         drawAccount();
@@ -662,7 +807,7 @@ public final class GitHubScope extends StackPane {
                         Runnable allKeys) {
         secrets = service;
         this.allKeys = allKeys == null ? () -> { } : allKeys;
-        keysBoard = new com.kubo.ui.secrets.KeysBoard(new com.kubo.ui.secrets.KeysBoard.Hands() {
+        keysBoard = new com.kubo.ui.secrets.KeysBoard(service, worker, new com.kubo.ui.secrets.KeysBoard.Hands() {
             @Override
             public void reveal(String path, boolean folder) {
                 hands.reveal(path, folder);
@@ -677,12 +822,33 @@ public final class GitHubScope extends StackPane {
             public void repository(String path) {
                 open(path);
             }
+        }, new com.kubo.ui.secrets.KeysBoard.Screen() {
+            @Override
+            public void notice(String words, boolean bad) {
+                GitHubScope.this.notice(bad ? lower(words) : words, bad);
+            }
 
             @Override
-            public void restrict(String path) {
-                restrictKey(path);
+            public void cover(Region card) {
+                showOverlay(card);
             }
-        }, t("what reaches github"));
+
+            @Override
+            public void uncover() {
+                hideOverlay();
+            }
+
+            @Override
+            public void again() {
+                readKeys(true);
+            }
+
+            @Override
+            public void root() {
+                rootSlot.getChildren().stream().filter(com.kubo.ui.RootButton.class::isInstance).map(com.kubo.ui.RootButton.class::cast).findFirst()
+                        .ifPresent(com.kubo.ui.RootButton::fire);
+            }
+        }, true);
         VBox.setVgrow(keysBoard, Priority.ALWAYS);
         keysScreen.getChildren().setAll(keysTop, keysBoard);
         show(keysTab, true);
@@ -696,6 +862,7 @@ public final class GitHubScope extends StackPane {
         if (!quiet) {
             begin(t("looking for keys"));
         }
+        Runnable over = quiet ? () -> { } : keysBoard.over(t("reading"), t("keys, tokens, certificates"));
         drawKeys();
         worker.execute(() -> {
             com.kubo.model.secrets.Secrets answer = null;
@@ -709,6 +876,7 @@ public final class GitHubScope extends StackPane {
             String said = trouble;
             Platform.runLater(() -> {
                 secretsReading = false;
+                over.run();
                 if (!quiet) {
                     end();
                 }
@@ -723,29 +891,9 @@ public final class GitHubScope extends StackPane {
                     if (mode == Mode.KEYS) {
                         notice(lower(said), true);
                     }
+                    com.kubo.ui.Missed.in(keysTop, () -> readKeys(false));
                 }
                 drawKeys();
-            });
-        });
-    }
-
-    private void restrictKey(String path) {
-        begin(t("keeping it to its owner"));
-        worker.execute(() -> {
-            com.kubo.command.CommandEntry entry;
-            try {
-                entry = secrets.restrict(path);
-            } catch (RuntimeException failed) {
-                entry = null;
-            }
-            com.kubo.command.CommandEntry done = entry;
-            Platform.runLater(() -> {
-                end();
-                boolean ok = done != null && done.success();
-                notice(ok ? t("only its owner can read it now") : done == null ? t("the server did not answer")
-                        : done.error().isBlank() ? t("it said no (exit {0})", done.exitCode())
-                        : lower(done.error().strip().lines().findFirst().orElse("")), !ok);
-                readKeys(true);
             });
         });
     }
@@ -756,37 +904,16 @@ public final class GitHubScope extends StackPane {
         }
         keysTop.getChildren().clear();
         com.kubo.model.secrets.Secrets read = secretsRead;
-        List<com.kubo.model.secrets.Secrets.Secret> shown = read == null ? List.of() : read.github();
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox line = new HBox(12);
+        HBox line = new HBox(18);
         line.setAlignment(Pos.CENTER_LEFT);
-        if (read != null) {
-            long risky = shown.stream().filter(one -> one.tone() == com.kubo.model.secrets.Secrets.Tone.BAD).count();
-            line.getChildren().add(KuboCard.pill(shown.size() == 1 ? t("1 secret") : t("{0} secrets", shown.size()),
-                    KuboCard.VIOLET));
-            if (risky > 0) {
-                line.getChildren().add(KuboCard.pill(t("{0} at risk", risky), KuboCard.RED));
-            }
-            line.getChildren().add(KuboCard.line(read.me().equals("root")
-                    ? com.kubo.i18n.Words.context("state", "read as root") : t("read as {0}", read.me())));
-        } else if (secretsProblem != null) {
-            line.getChildren().addAll(KuboCard.pill(t("failed"), KuboCard.RED), KuboCard.line(lower(secretsProblem)));
+        if (read == null && secretsProblem != null) {
+            line.getChildren().add(KuboCard.line(lower(secretsProblem)));
         }
-        line.getChildren().addAll(gap, KuboCard.smallQuiet(t("re-read"), () -> readKeys(false)),
-                KuboCard.smallQuiet(t("every key of the server"), allKeys));
+        line.getChildren().addAll(com.kubo.ui.ScreenFrame.action(t("new key"), keysBoard::make),
+                com.kubo.ui.ScreenFrame.action(t("read again"), () -> readKeys(false)),
+                com.kubo.ui.ScreenFrame.action(t("every key of the server"), allKeys));
         keysTop.getChildren().add(line);
-        if (read != null && !read.closed().isEmpty()) {
-            // What could not be opened is unknown, not empty.
-            List<String> paths = read.closed().size() > 4 ? read.closed().subList(0, 4) : read.closed();
-            String more = read.closed().size() > 4 ? "  +" + (read.closed().size() - 4) : "";
-            Label words = KuboCard.line(String.join("  ·  ", paths) + more);
-            HBox row = new HBox(12, Glyph.of(Glyph.Kind.LOCK, 13, KuboCard.terminal(KuboCard.AMBER)),
-                    KuboCard.pill(t("needs root"), KuboCard.AMBER), words);
-            row.setAlignment(Pos.CENTER_LEFT);
-            keysTop.getChildren().add(row);
-        }
-        keysBoard.show(read, shown, secretsReading, t("no key or token for github on this server"));
+        keysBoard.show(read, t("no key or token for github on this server"));
         if (mode == Mode.KEYS) {
             notice(read == null ? "" : t("keys and tokens that reach github"), false);
         }
@@ -808,6 +935,10 @@ public final class GitHubScope extends StackPane {
 
     private void refind() {
         if (git == null || closed) {
+            return;
+        }
+        if (borrower != null) {
+            readAgain();
             return;
         }
         begin(t("searching"));
@@ -841,18 +972,15 @@ public final class GitHubScope extends StackPane {
         ordered.sort(Comparator.comparing((Git.Summary summary) -> summary.state().ordinal())
                 .thenComparing(Git.Summary::name, String.CASE_INSENSITIVE_ORDER));
         found.setAll(ordered);
-        versionFact.setText(gitVersion == null || gitVersion.isEmpty() ? t("no git") : "git " + gitVersion);
-        who.setText(target + (gitVersion == null || gitVersion.isEmpty() ? "" : "  ·  git " + gitVersion));
-        paintStats();
-        applyFilter();
+        versionFact.setText(gitVersion == null || gitVersion.isEmpty() ? t("no git") : t("read at {0}",
+                java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").format(java.time.LocalTime.now())));
+        who.setText(target);
         drawEmpty();
         drawTally();
         if (wantedPath != null) {
             String path = wantedPath;
             wantedPath = null;
             open(path);
-        } else if (pickedPath == null && !shown.isEmpty()) {
-            pickSummary(shown.get(0));
         }
         drawBoard();
         notice(gitVersion != null && gitVersion.isEmpty() ? t("git is not on this server") : found.isEmpty()
@@ -860,17 +988,81 @@ public final class GitHubScope extends StackPane {
                 : t("{0} repositories found", found.size()), false);
     }
 
-    private void paintStats() {
-        drawBoard();
+    private void drawBoard() {
+        show(search, mode == Mode.SERVER && (found.size() >= MANY || !search.getText().isEmpty()));
+        map.show(found, search.getText(), git == null ? "" : git.me(), gitVersion);
+        map.choose(pickedPath);
+        waiting.show(found);
+        drawRight();
     }
 
-    private void drawBoard() {
-        board.show(found, List.copyOf(shown), pickedPath, switch (only) {
-            case BEHIND -> "behind";
-            case CHANGED -> "changed";
-            case AHEAD -> "ahead";
-            case ALL -> "all";
-        }, git == null ? "" : git.me());
+    /** What waits, or the one that is picked. */
+    private void drawRight() {
+        boolean one = mode != Mode.SERVER || pickedPath != null;
+        show(nowTile, !one);
+        show(repoTile, one);
+        show(fromRepo, mode == Mode.SERVER);
+    }
+
+    /** All of them again. */
+    private void letGo() {
+        if (borrower != null) {
+            borrower.close();
+            return;
+        }
+        if (acting) {
+            return;
+        }
+        pickedPath = null;
+        repo = null;
+        notRepository = null;
+        diffFile = null;
+        graphTab.setDisable(true);
+        drawBoard();
+        drawDetail();
+        drawPanel();
+    }
+
+    private void seeGraph() {
+        if (borrower != null) {
+            borrower.graph(repo.path());
+        } else {
+            setMode(Mode.GRAPH);
+        }
+    }
+
+    /** One step back from what is shown. False when there is nowhere to go. */
+    private boolean back() {
+        if (mode != Mode.SERVER) {
+            setMode(Mode.SERVER);
+            return true;
+        }
+        if (pickedPath == null || acting) {
+            return false;
+        }
+        if (diffFile != null) {
+            diffFile = null;
+            drawPanel();
+        } else if (borrower != null) {
+            return false;
+        } else {
+            letGo();
+        }
+        return true;
+    }
+
+    /** What a repository needs, from the map: the one thing that is sure to be wanted, the others shown first. */
+    private void actOn(Git.Summary one) {
+        switch (RepoMap.Need.of(one)) {
+            case BEHIND -> whenRead(one, this::pull);
+            case AHEAD -> whenRead(one, this::push);
+            default -> whenRead(one, () -> {
+                setPanel(one.changes() > 0 ? Panel.CHANGES : Panel.HISTORY);
+                if (one.conflicts() == 0 && one.changes() > 0) {
+                    message.requestFocus();
+                }
+            });
+        }
     }
 
     /** A repository picked on the board: read in full unless it is the one already shown. */
@@ -881,31 +1073,21 @@ public final class GitHubScope extends StackPane {
         drawBoard();
     }
 
-    /** Pulls from the board: the repository is read first when it is not the one shown. */
-    private void pullFrom(Git.Summary summary) {
+    /** Does something to a repository, read first when it is not the one shown. */
+    private void whenRead(Git.Summary summary, Runnable act) {
         if (repo != null && repo.path().equals(summary.path())) {
-            pull();
+            act.run();
             return;
         }
-        pullWhenRead = summary.path();
+        toDo = act;
+        toDoTo = summary.path();
         pickSummary(summary);
     }
 
-    private String pullWhenRead;
-
-    private void only(Only which) {
-        only = only == which && which != Only.ALL ? Only.ALL : which;
-        paintStats();
-        applyFilter();
-    }
+    private Runnable toDo;
+    private String toDoTo;
 
     private void applyFilter() {
-        String text = search.getText() == null ? "" : search.getText().strip().toLowerCase(Locale.ROOT);
-        shown.setPredicate(summary -> (only != Only.BEHIND || summary.behind() > 0)
-                && (only != Only.CHANGED || summary.changes() > 0)
-                && (only != Only.AHEAD || summary.ahead() > 0)
-                && (text.isEmpty() || (summary.path() + " " + summary.branch() + " " + summary.github())
-                .toLowerCase(Locale.ROOT).contains(text)));
         drawBoard();
     }
 
@@ -915,8 +1097,7 @@ public final class GitHubScope extends StackPane {
         boolean noGit = gitVersion != null && gitVersion.isEmpty();
         boolean none = searched && found.isEmpty() && !noGit;
         show(emptyBox, noGit || none);
-        show(board, !noGit && !none);
-        show(search, !noGit && !none);
+        show(map, !noGit && !none);
         if (noGit) {
             HBox actions = new HBox(10, KuboCard.small(t("add git"), () -> hands.software(this::showOverlay,
                     this::hideOverlay)));
@@ -937,9 +1118,21 @@ public final class GitHubScope extends StackPane {
             return;
         }
         pickedPath = path;
-        diffFile = null;
-        diffText = null;
-        openFolders.clear();
+        if (repo == null || !repo.path().equals(path)) {
+            repo = null;
+            notRepository = null;
+            diffFile = null;
+            diffText = null;
+            openFolders.clear();
+            leftOut.clear();
+            message.clear();
+            actionNote = "";
+            refused = false;
+            live.clear();
+            panel = Panel.CHANGES;
+            drawDetail();
+            drawPanel();
+        }
         drawBoard();
         begin(t("reading {0}", path));
         worker.execute(() -> {
@@ -949,7 +1142,17 @@ public final class GitHubScope extends StackPane {
             } catch (RuntimeException failed) {
                 Platform.runLater(() -> {
                     end();
+                    Runnable again = () -> {
+                        if (path.equals(pickedPath)) {
+                            read(path, owner);
+                        }
+                    };
+                    if (borrower != null) {
+                        borrower.unread(t("the server does not answer"), again);
+                        return;
+                    }
                     notice(failed.getMessage(), true);
+                    com.kubo.ui.Missed.in(statusMode, again);
                 });
                 return;
             }
@@ -973,10 +1176,16 @@ public final class GitHubScope extends StackPane {
             repo = read;
             notRepository = null;
             replaceSummary(read);
+            readFiles(read);
         }
         if (repo != null && !repo.github().equals(activityFor)) {
             activity = null;
             activityProblem = null;
+        }
+        if (borrower != null && repo == null && notRepositoryWhy.contains("dubious ownership")) {
+            borrower.unread(GitWords.explain(notRepositoryWhy, ""), null);
+        } else if (borrower != null) {
+            borrower.read(repo);
         }
         graphTab.setDisable(repo == null);
         if (mode == Mode.GRAPH) {
@@ -989,11 +1198,11 @@ public final class GitHubScope extends StackPane {
         drawDetail();
         drawPanel();
         drawTally();
-        if (repo != null && repo.path().equals(pullWhenRead)) {
-            pullWhenRead = null;
-            if (repo.behind() > 0 && repo.changes().isEmpty()) {
-                pull();
-            }
+        if (repo != null && repo.path().equals(toDoTo)) {
+            Runnable act = toDo;
+            toDo = null;
+            toDoTo = null;
+            act.run();
         }
     }
 
@@ -1009,17 +1218,17 @@ public final class GitHubScope extends StackPane {
                             updated.conflicts(), updated.origin(), updated.github(), updated.last(),
                             updated.lastSubject(), updated.fetched());
                     found.set(i, kept);
-                    paintStats();
+                    drawBoard();
                 }
                 return;
             }
         }
         found.add(updated);
-        paintStats();
+        drawBoard();
         drawEmpty();
     }
 
-    private static Git.Summary summaryOf(Git.Repository read) {
+    static Git.Summary summaryOf(Git.Repository read) {
         Git.Commit last = read.history().isEmpty() ? null : read.history().get(0);
         return new Git.Summary(read.path(), read.owner(), read.branch(), read.upstream(), read.ahead(),
                 read.behind(), read.changes().size(), (int) read.conflicts(), read.origin(), read.github(),
@@ -1053,7 +1262,9 @@ public final class GitHubScope extends StackPane {
         Git.Summary summary = summaryOf(repo);
         Color colour = colour(summary.state());
         repoTile.setTag(repo.github().isEmpty() ? "" : "github");
-        HBox head = Parts.head(colour, summary.name(), t(summary.state().word()));
+        boolean both = repo.ahead() > 0 && repo.behind() > 0 && repo.conflicts() == 0;
+        HBox head = both ? Parts.head(KuboCard.RED, summary.name(), t("both sides moved")) : Parts.head(colour, summary.name(),
+                t(summary.state().word()));
         head.setPadding(Insets.EMPTY);
         detail.getChildren().add(head);
 
@@ -1073,6 +1284,7 @@ public final class GitHubScope extends StackPane {
             line.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
         }
         Button files = action(t("files"), "apps-inline", () -> hands.openFiles(repo.path(), true));
+        show(files, borrower == null);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox whereRow = new HBox(10, line, gap, files);
@@ -1097,24 +1309,43 @@ public final class GitHubScope extends StackPane {
             }
             detail.getChildren().add(known);
         }
+        drawFiles();
 
-        Button graph = action(t("graph"), null, () -> setMode(Mode.GRAPH));
+        Button graph = action(t("graph"), null, this::seeGraph);
         Button fetch = action(t("ask github"), null, this::fetch);
-        Button pull = action(repo.behind() == 1 ? t("pull 1 commit") : repo.behind() > 1
+        Button pull = both ? action(t("join both sides"), "apps-lit", this::join) : action(repo.behind() == 1 ? t("pull 1 commit") : repo.behind() > 1
                 ? t("pull {0} commits", repo.behind()) : t("pull"), repo.behind() > 0 ? "apps-lit" : null, this::pull);
         pull.setDisable(repo.upstream().isEmpty() || repo.upstreamGone());
         FlowPane actions = actions(graph, fetch, pull);
+        if (repo.unsent()) {
+            actions.getChildren().add(action(repo.ahead() == 0 ? t("push the branch") : repo.ahead() == 1 ? t("push 1 commit")
+                    : t("push {0} commits", repo.ahead()), repo.behind() == 0 ? "apps-lit" : null, this::push));
+            actions.getChildren().get(3).setDisable(both);
+        }
         if (!repo.changes().isEmpty()) {
             actions.getChildren().add(action(t("set the changes aside"), "apps-warn", this::stash));
         } else if (repo.stashes() > 0) {
             actions.getChildren().add(action(t("take them back"), null, this::unstash));
         }
-        if (!repo.github().isEmpty() && !repo.kubosKey() && repo.origin().startsWith("https://")) {
+        boolean https = repo.origin().startsWith("https://");
+        if (!repo.github().isEmpty() && account != null && (refused || !account.in())) {
+            if (!account.in()) {
+                actions.getChildren().add(action(t("sign in to github"), refused ? "apps-lit" : null, () -> signIn(repo.owner())));
+            } else if (!https || !account.git()) {
+                actions.getChildren().add(action(t("go through @{0}", account.login()), "apps-lit", this::useAccount));
+            }
+        }
+        if (!repo.github().isEmpty() && !repo.kubosKey() && https && (account == null || !account.in())) {
             actions.getChildren().add(action(t("deploy key"), null, this::giveKey));
         }
         actions.getChildren().forEach(node -> node.setDisable(node.isDisable() || acting));
         detail.getChildren().add(actions);
 
+        if (!actionNote.isEmpty()) {
+            Label note = KuboCard.line(actionNote);
+            note.setStyle("-fx-text-fill: " + KuboCard.hex(actionNoteBad ? KuboCard.RED : KuboCard.GREEN) + ";");
+            detail.getChildren().add(note);
+        }
         if (acting || !live.isEmpty()) {
             VBox lines = new VBox(2);
             if (acting) {
@@ -1123,11 +1354,6 @@ public final class GitHubScope extends StackPane {
             live.forEach(said -> lines.getChildren().add(KuboCard.mono(said)));
             detail.getChildren().add(KuboCard.block(acting ? KuboCard.CYAN : KuboCard.GREY,
                     lines.getChildren().toArray(Node[]::new)));
-        }
-        if (!actionNote.isEmpty()) {
-            Label note = KuboCard.line(actionNote);
-            note.setStyle("-fx-text-fill: " + KuboCard.hex(actionNoteBad ? KuboCard.RED : KuboCard.GREEN) + ";");
-            detail.getChildren().add(note);
         }
         if (offerFollowUp && followUp != null && followUp.path().equals(repo.path())) {
             Button again = action(followUp.words(), "apps-lit", () -> {
@@ -1138,6 +1364,86 @@ public final class GitHubScope extends StackPane {
             });
             detail.getChildren().add(again);
         }
+    }
+
+    /** The files that are about git and GitHub themselves, each one a click from its page. */
+    private void drawFiles() {
+        if (files == null || !filesOf.equals(repo.path())) {
+            return;
+        }
+        String root = repo.path().replaceFirst("/$", "") + "/";
+        FlowPane its = new FlowPane(12, 4);
+        its.setAlignment(Pos.CENTER_LEFT);
+        its.getChildren().add(muted(t("set by")));
+        for (String one : files.others()) {
+            its.getChildren().add(action(one.equals(".git/config") ? t("git settings") : one.substring(one.lastIndexOf('/') + 1), "apps-inline",
+                    () -> hands.edit(root + one, this::readAgain)));
+        }
+        List<String> flows = files.workflows();
+        int shown = flows.size() <= FLOWS ? flows.size() : FLOWS - 1;
+        flows.stream().limit(shown).forEach(one -> its.getChildren().add(action(one.substring(one.lastIndexOf('/') + 1), "apps-inline",
+                () -> hands.edit(root + one, this::readAgain))));
+        if (shown < flows.size()) {
+            its.getChildren().add(action("+" + (flows.size() - shown), "apps-inline", () -> hands.openFiles(root + RepoFiles.WORKFLOWS, true)));
+        }
+        if (files.open()) {
+            if (!files.has(".gitignore")) {
+                its.getChildren().add(action("+ .gitignore", "apps-inline", () -> hands.edit(root + ".gitignore", this::readAgain)));
+            }
+            if (!repo.github().isEmpty()) {
+                its.getChildren().add(action("+ " + t("workflow"), "apps-inline", () -> write(files.next())));
+                if (!files.has("dependabot.yml") && !files.has("dependabot.yaml")) {
+                    its.getChildren().add(action("+ dependabot", "apps-inline", () -> write(".github/dependabot.yml")));
+                }
+            }
+        }
+        detail.getChildren().add(its);
+    }
+
+    private void readFiles(Git.Repository read) {
+        if (git == null) {
+            return;
+        }
+        worker.execute(() -> {
+            RepoFiles now;
+            try {
+                now = git.files(read.path(), read.owner());
+            } catch (RuntimeException failed) {
+                return;
+            }
+            Platform.runLater(() -> {
+                boolean same = now.equals(files) && filesOf.equals(read.path());
+                files = now;
+                filesOf = read.path();
+                if (!same && !closed && repo != null && repo.path().equals(read.path()) && mode != Mode.ACCOUNT) {
+                    drawDetail();
+                }
+            });
+        });
+    }
+
+    /** One more file for GitHub: its folder is made when there is none, the file only once it is saved. */
+    private void write(String file) {
+        Git.Repository in = repo;
+        begin(t("reading {0}", file));
+        worker.execute(() -> {
+            CommandEntry entry = null;
+            String trouble = "";
+            try {
+                entry = git.roomFor(in.path(), in.owner(), file);
+            } catch (RuntimeException failed) {
+                trouble = String.valueOf(failed.getMessage());
+            }
+            String why = entry != null && !entry.success() ? GitService.firstLine(entry) : trouble;
+            Platform.runLater(() -> {
+                end();
+                if (!why.isEmpty()) {
+                    notice(why, true);
+                } else {
+                    hands.edit(in.path().replaceFirst("/$", "") + "/" + file, this::readAgain);
+                }
+            });
+        });
     }
 
     private static FlowPane actions(Node... buttons) {
@@ -1336,12 +1642,7 @@ public final class GitHubScope extends StackPane {
             case BRANCHES -> drawBranches();
             case GITHUB -> drawGitHub();
         }
-        panelTile.setTitle(switch (panel) {
-            case CHANGES -> t("changes");
-            case HISTORY -> t("history");
-            case BRANCHES -> t("branches");
-            case GITHUB -> "github";
-        });
+        drawCommit();
     }
 
     /**
@@ -1433,7 +1734,17 @@ public final class GitHubScope extends StackPane {
         count.getStyleClass().add("redis-row-ttl");
         count.setMinWidth(34);
         count.setAlignment(Pos.CENTER_RIGHT);
-        HBox row = new HBox(10, Glyph.of(Glyph.Kind.FOLDER, 13, KuboCard.terminal(KuboCard.AMBER)), name, bar, count);
+        long in = changes.stream().filter(change -> !leftOut.contains(change.file())).count();
+        HBox row = new HBox(10, tick(in == changes.size(), in > 0, () -> {
+            changes.forEach(change -> {
+                if (in == changes.size()) {
+                    leftOut.add(change.file());
+                } else {
+                    leftOut.remove(change.file());
+                }
+            });
+            drawPanel();
+        }), Glyph.of(Glyph.Kind.FOLDER, 13, KuboCard.terminal(KuboCard.AMBER)), name, bar, count);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(5, 8, 5, 8));
         row.getStyleClass().add("kmenu-item");
@@ -1463,7 +1774,15 @@ public final class GitHubScope extends StackPane {
         Label word = new Label(t(change.kind().word()) + (change.staged() ? "  ·  " + t("staged") : ""));
         word.getStyleClass().add("redis-row-ttl");
         word.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(10, letter, file, word);
+        boolean in = !leftOut.contains(change.file());
+        HBox row = new HBox(10, tick(in, in, () -> {
+            if (in) {
+                leftOut.add(change.file());
+            } else {
+                leftOut.remove(change.file());
+            }
+            drawPanel();
+        }), letter, file, word);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(4, 8, 4, inFolder ? 30 : 8));
         row.getStyleClass().add("kmenu-item");
@@ -1480,6 +1799,27 @@ public final class GitHubScope extends StackPane {
             }
         });
         return row;
+    }
+
+    /** Whether it goes in the next commit: a small square, half full when only some of a folder does. */
+    private static Node tick(boolean all, boolean some, Runnable act) {
+        javafx.scene.canvas.Canvas box = new javafx.scene.canvas.Canvas(13, 13);
+        javafx.scene.canvas.GraphicsContext gc = box.getGraphicsContext2D();
+        Color colour = some ? com.kubo.ui.MapSigns.GREEN : com.kubo.ui.FineSigns.DEAD;
+        com.kubo.ui.FineSigns.box(gc, 0, 0, 13, 13, colour, 0.1, colour, 1.2);
+        if (some) {
+            gc.setFill(colour);
+            gc.fillRect(4, all ? 4 : 6, 5, all ? 5 : 1.5);
+        }
+        StackPane around = new StackPane(box);
+        around.setPadding(new Insets(3));
+        around.setCursor(Cursor.HAND);
+        around.setPickOnBounds(true);
+        around.setOnMouseClicked(event -> {
+            event.consume();
+            act.run();
+        });
+        return around;
     }
 
     private void loadDiff(Git.Change change) {
@@ -1533,7 +1873,7 @@ public final class GitHubScope extends StackPane {
     }
 
     /** A diff as Kubo shows one: the lines taken out in red, the lines put in in green, the headers left out. */
-    static VBox diffLines(String text) {
+    public static VBox diffLines(String text) {
         VBox box = new VBox(1);
         String[] lines = text == null ? new String[0] : text.split("\\R");
         int shown = 0;
@@ -1565,7 +1905,7 @@ public final class GitHubScope extends StackPane {
         if (repo == null) {
             return;
         }
-        HBox open = new HBox(10, KuboCard.small(t("graph"), () -> setMode(Mode.GRAPH)));
+        HBox open = new HBox(10, KuboCard.small(t("graph"), this::seeGraph));
         open.setAlignment(Pos.CENTER_LEFT);
         open.setPadding(new Insets(0, 0, 6, 0));
         panelBody.getChildren().add(open);
@@ -1620,6 +1960,12 @@ public final class GitHubScope extends StackPane {
         words.setMinWidth(0);
         HBox.setHgrow(words, Priority.ALWAYS);
         HBox row = new HBox(10, rail, hash, words);
+        if (repo != null && mode == Mode.SERVER && repo.ahead() > 0 && !repo.history().isEmpty() && commit == repo.history().get(0)
+                && repo.history().size() > 1) {
+            Button take = action(com.kubo.i18n.Words.context("commit", "take it back"), null, this::uncommit);
+            take.setDisable(acting);
+            row.getChildren().add(take);
+        }
         if (!tag.isEmpty()) {
             Label pill = KuboCard.pill(tag, colour);
             HBox.setMargin(pill, new Insets(3, 0, 0, 0));
@@ -1648,6 +1994,19 @@ public final class GitHubScope extends StackPane {
             }
         }
         panelNote.setText(t("{0} here", locals.size()) + "  ·  " + t("{0} on github", ordered.size() - locals.size()));
+        TextField fresh = new TextField();
+        fresh.getStyleClass().add("kfind");
+        fresh.setPromptText(t("new branch, from {0}", repo.branch().isEmpty() ? repo.head() : repo.branch()));
+        HBox.setHgrow(fresh, Priority.ALWAYS);
+        Button make = KuboCard.small(t("create"), () -> newBranch(fresh.getText().strip()));
+        make.setDisable(true);
+        fresh.textProperty().addListener((observable, before, text) -> make.setDisable(acting
+                || !com.kubo.github.GitCommands.validBranch(text.strip()) || locals.contains(text.strip())));
+        fresh.setOnAction(event -> make.fire());
+        HBox line = new HBox(10, fresh, make);
+        line.setAlignment(Pos.CENTER_LEFT);
+        line.setPadding(new Insets(0, 0, 6, 0));
+        panelBody.getChildren().add(line);
         for (Git.Branch branch : ordered) {
             panelBody.getChildren().add(branchRow(branch));
         }
@@ -1875,6 +2234,181 @@ public final class GitHubScope extends StackPane {
                 watch -> git.pull(repo.path(), repo.owner(), watch), t("pulled"), true, true);
     }
 
+    /** Each side has commits the other has not: a merge here, then there is only to push. */
+    private void join() {
+        boolean known = repo.author().known();
+        act(t("joining both sides"), watch -> git.join(repo.path(), repo.owner(), known, watch), t("joined"), true, true);
+    }
+
+    private void push() {
+        if (repo == null) {
+            return;
+        }
+        String branch = repo.branch();
+        act(repo.ahead() == 1 ? t("pushing 1 commit") : repo.ahead() > 1 ? t("pushing {0} commits", repo.ahead()) : t("pushing {0}", branch),
+                watch -> git.push(repo.path(), repo.owner(), branch, watch), t("on github"), true);
+    }
+
+    // A commit
+
+    private void prepareCommit() {
+        for (TextField field : List.of(message, authorName, authorEmail)) {
+            field.getStyleClass().add("kfind");
+            field.setMinWidth(0);
+            field.textProperty().addListener((observable, before, text) -> readyToCommit());
+            field.setOnAction(event -> commit());
+        }
+        message.setPromptText(t("what changed, in a few words"));
+        authorName.setPromptText(t("your name"));
+        authorEmail.setPromptText(t("your address"));
+        HBox.setHgrow(message, Priority.ALWAYS);
+        HBox.setHgrow(authorName, Priority.ALWAYS);
+        HBox.setHgrow(authorEmail, Priority.ALWAYS);
+        commitButton = KuboCard.small(com.kubo.i18n.Words.context("git", "commit"), this::commit);
+        commitButton.setMinWidth(Region.USE_PREF_SIZE);
+    }
+
+    private List<Git.Change> goingIn() {
+        return repo == null ? List.of() : repo.changes().stream().filter(change -> !leftOut.contains(change.file())).toList();
+    }
+
+    /** What makes a commit of the changes that are ticked: its message, and who it is from when git does not know. */
+    private void drawCommit() {
+        boolean some = mode == Mode.SERVER && panel == Panel.CHANGES && repo != null && !repo.changes().isEmpty() && repo.conflicts() == 0;
+        show(commitBox, some);
+        if (!some) {
+            return;
+        }
+        List<Node> rows = new ArrayList<>();
+        if (!repo.author().known()) {
+            if (authorName.getText().isEmpty() && account != null && account.in()) {
+                authorName.setText(account.login());
+            }
+            rows.add(new HBox(10, authorName, authorEmail));
+        }
+        HBox line = new HBox(10, message, commitButton);
+        line.setAlignment(Pos.CENTER_LEFT);
+        rows.add(line);
+        if (!commitBox.getChildren().equals(rows)) {
+            commitBox.getChildren().setAll(rows);
+        }
+        readyToCommit();
+    }
+
+    private void readyToCommit() {
+        int many = goingIn().size();
+        commitButton.setText(many == 1 ? t("commit 1 file") : t("commit {0} files", many));
+        commitButton.setDisable(acting || many == 0 || message.getText().isBlank() || repo == null || !repo.author().known()
+                && (authorName.getText().isBlank() || !authorEmail.getText().strip().matches("[^\\s<>@]+@[^\\s<>@]+")));
+    }
+
+    private void commit() {
+        if (repo == null || commitButton.isDisabled()) {
+            return;
+        }
+        List<Git.Change> its = goingIn();
+        List<Git.Change> which = its.size() == repo.changes().size() ? null : its;
+        String said = message.getText().strip();
+        boolean known = repo.author().known();
+        String name = authorName.getText().strip();
+        String email = authorEmail.getText().strip();
+        act(its.size() == 1 ? t("committing 1 file") : t("committing {0} files", its.size()), watch -> {
+            if (!known) {
+                CommandEntry signed = git.author(repo.path(), repo.owner(), name, email);
+                if (!signed.success()) {
+                    return signed;
+                }
+            }
+            CommandEntry entry = git.commit(repo.path(), repo.owner(), which, said);
+            if (entry.success()) {
+                Platform.runLater(() -> {
+                    message.clear();
+                    leftOut.clear();
+                });
+            }
+            return entry;
+        }, t("committed"), false);
+    }
+
+    private void uncommit() {
+        act(t("taking the commit back"), watch -> git.uncommit(repo.path(), repo.owner()), t("taken back, its changes are still here"), false);
+    }
+
+    private void newBranch(String name) {
+        act(t("making {0}", name), watch -> git.newBranch(repo.path(), repo.owner(), name), t("on {0}", name), false);
+    }
+
+    // The account of the server
+
+    private void readAccount() {
+        if (git == null || closed) {
+            return;
+        }
+        hubWorker.execute(() -> {
+            try {
+                com.kubo.github.ServerGitHub.State read = git.signedIn(null);
+                Platform.runLater(() -> showAccountOf(read));
+            } catch (RuntimeException unknown) {
+                // Not told: it stays unknown, and is asked again with the next reading.
+            }
+        });
+    }
+
+    private void showAccountOf(com.kubo.github.ServerGitHub.State read) {
+        if (closed) {
+            return;
+        }
+        account = read;
+        map.account(read);
+        waiting.account(read);
+        drawDetail();
+    }
+
+    /** @param owner whose repository it is for: that account signs in when root is on, the one Kubo is in as otherwise */
+    private void signIn(String owner) {
+        if (account == null) {
+            return;
+        }
+        String who = owner == null || owner.isEmpty() || git == null || !git.elevated() ? git == null ? "deploy" : git.me() : owner;
+        boolean mine = git == null || who.equals(git.me());
+        SignInCard card = new SignInCard(git, who, hostOf(target), mine ? account : new com.kubo.github.ServerGitHub.State(account.installed(),
+                "", false, false), new SignInCard.Hands() {
+            @Override
+            public void browse(String url) {
+                hands.browse(url);
+            }
+
+            @Override
+            public void install() {
+                hideOverlay();
+                hands.software(GitHubScope.this::showOverlay, GitHubScope.this::hideOverlay);
+            }
+
+            @Override
+            public void changed(com.kubo.github.ServerGitHub.State state) {
+                refused = false;
+                if (mine) {
+                    page = null;
+                    accountProblem = null;
+                    showAccountOf(state);
+                } else {
+                    drawDetail();
+                }
+            }
+
+            @Override
+            public void close() {
+                hideOverlay();
+            }
+        });
+        showOverlay(card);
+    }
+
+    private void useAccount() {
+        String name = repo.github();
+        act(t("going through github's page"), watch -> git.useAccount(repo.path(), name, repo.owner()), t("goes through the account"), false);
+    }
+
     private void stash() {
         act(t("setting the changes aside"), watch -> git.stash(repo.path(), repo.owner()), t("set aside"), false);
     }
@@ -1905,6 +2439,7 @@ public final class GitHubScope extends StackPane {
         acting = true;
         actingWords = doing;
         actionNote = "";
+        refused = false;
         offerFollowUp = false;
         live.clear();
         begin(doing);
@@ -1941,6 +2476,9 @@ public final class GitHubScope extends StackPane {
             actionNoteBad = true;
             notice(actionNote, true);
         }
+        if (borrower != null) {
+            borrower.done(actionNote, actionNoteBad);
+        }
         if (path.equals(pickedPath)) {
             read(path, owner);
         }
@@ -1948,6 +2486,9 @@ public final class GitHubScope extends StackPane {
     }
 
     private void liveLine(String line) {
+        if (line.startsWith("@@")) {
+            return;
+        }
         String text = line.strip();
         if (text.isEmpty()) {
             return;
@@ -1965,32 +2506,8 @@ public final class GitHubScope extends StackPane {
 
     /** What git said, in words that say what to do about it. */
     private String explain(String why, String owner) {
-        String text = why == null ? "" : why;
-        if (text.contains("Not possible to fast-forward") || text.contains("diverge")) {
-            return t("diverged: merge in the shell");
-        }
-        if (text.contains("would be overwritten") || text.contains("commit your changes or stash")) {
-            return t("changes here in the way: set them aside, pull, take them back");
-        }
-        if (text.contains("no tracking information") || text.contains("There is no tracking")) {
-            return t("follows nothing");
-        }
-        if (text.contains("Permission denied (publickey)") || text.contains("Could not read from remote")
-                || text.contains("could not read Username") || text.contains("Authentication failed")
-                || text.contains("Repository not found")) {
-            return t("github refused: give it a deploy key");
-        }
-        if (text.contains("dubious ownership")) {
-            return t("belongs to {0}: turn root on", owner == null || owner.isEmpty() ? t("another account") : owner);
-        }
-        if (text.contains("Permission denied") || text.contains("unable to create") || text.contains("insufficient "
-                + "permission")) {
-            return t("not writable: turn root on");
-        }
-        if (text.contains("runuser")) {
-            return t("no runuser on this server");
-        }
-        return lower(text);
+        refused |= GitWords.unknown(why);
+        return GitWords.explain(why, owner);
     }
 
     /**
@@ -2098,6 +2615,9 @@ public final class GitHubScope extends StackPane {
                 }
             }
         }, hostOf(target), preset, privatePreset, into, this::hideOverlay);
+        if (account != null && account.in() && account.git()) {
+            card.signedIn(account.login());
+        }
         showOverlay(card);
     }
 
@@ -2139,6 +2659,10 @@ public final class GitHubScope extends StackPane {
     }
 
     private void showOverlay(Region card) {
+        if (borrower != null) {
+            borrower.show(card);
+            return;
+        }
         hideOverlay();
         Region scrim = new Region();
         scrim.getStyleClass().add("picker-scrim");
@@ -2149,6 +2673,10 @@ public final class GitHubScope extends StackPane {
     }
 
     private void hideOverlay() {
+        if (borrower != null) {
+            borrower.hide();
+            return;
+        }
         hideTop();
         if (overlay != null) {
             getChildren().remove(overlay);
@@ -2179,12 +2707,18 @@ public final class GitHubScope extends StackPane {
         busy++;
         working.setText(doing);
         working.setRunning(true);
+        if (borrower != null) {
+            borrower.doing(doing);
+        }
     }
 
     private void end() {
         busy = Math.max(0, busy - 1);
         if (busy == 0) {
             working.setRunning(false);
+            if (borrower != null) {
+                borrower.doing("");
+            }
             if (journal != null) {
                 journal.idle(() -> busy == 0);
             }
@@ -2207,9 +2741,8 @@ public final class GitHubScope extends StackPane {
             tally.setText(found.isEmpty() ? "" : (found.size() == 1 ? t("1 repository") : t("{0} repositories",
                     found.size())) + (behind == 0 ? "" : "  ·  " + t("{0} can pull", behind)));
         }
-        countFact.setText(found.isEmpty() ? "" : t("{0} on the server", found.size()));
         leftTile.setTag(mode == Mode.ACCOUNT ? page == null ? "" : String.valueOf(page.repositories().size())
-                : found.isEmpty() ? "" : String.valueOf(found.size()));
+                : "");
     }
 
     // Rows
@@ -2370,7 +2903,7 @@ public final class GitHubScope extends StackPane {
         return row;
     }
 
-    static Button action(String text, String style, Runnable run) {
+    public static Button action(String text, String style, Runnable run) {
         Button button = bar(text);
         if (style != null) {
             button.getStyleClass().add(style);
@@ -2466,6 +2999,24 @@ public final class GitHubScope extends StackPane {
             prsView.setSelected(true);
         }
         panel = Panel.valueOf(panelName);
+        drawPanel();
+    }
+
+    /** Only for the previews: who the server is signed in as, and its card with a code when there is one. */
+    void previewSignedIn(com.kubo.github.ServerGitHub.State state, boolean card, String code) {
+        showAccountOf(state);
+        if (card) {
+            signIn(null);
+            if (code != null) {
+                ((SignInCard) overlay.getChildren().get(1)).given(code);
+            }
+        }
+    }
+
+    /** Only for the previews: a commit half written. */
+    void previewMessage(String said, String left) {
+        message.setText(said);
+        leftOut.add(left);
         drawPanel();
     }
 

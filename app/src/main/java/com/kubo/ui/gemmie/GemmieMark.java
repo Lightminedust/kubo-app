@@ -74,8 +74,13 @@ public final class GemmieMark {
     private static Text letter(String text, Color colour, double size) {
         Text letter = new Text(text);
         letter.setFill(colour);
-        letter.setFont(Font.font(MONO, FontWeight.BOLD, size));
+        letter.setFont(font(size));
         return letter;
+    }
+
+    /** The type it is written in. */
+    public static Font font(double size) {
+        return Font.font(MONO, FontWeight.BOLD, size);
     }
 
     /** The terminal's type where this computer has it, as the style sheet asks for it. */

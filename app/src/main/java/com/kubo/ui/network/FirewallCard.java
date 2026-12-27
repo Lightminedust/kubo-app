@@ -1,5 +1,7 @@
 package com.kubo.ui.network;
 
+import com.kubo.model.network.Edge;
+import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
 import com.kubo.model.network.FirewallRule;
 import com.kubo.model.network.PortNames;
@@ -52,27 +54,34 @@ final class FirewallCard extends KuboCard {
     private final Firewall firewall;
     private final Hands hands;
     private final int sshPort;
+    private final boolean behind;
     private final VBox confirmBox = new VBox(10);
     private final FirewallFlow flow;
     private final List<Button> busyButtons = new ArrayList<>();
     private boolean busy;
 
     /**
+     * @param hostname  what the server is called on the network map
      * @param sshPort   the port Kubo's own connection came in on, which is what a lockout would close
      * @param endpoints every port the server listens on, for what answers behind each door
+     * @param edge      what is in front of the server: the internet itself, or the router of a house
      */
-    FirewallCard(Firewall firewall, Hands hands, int sshPort, List<com.kubo.model.network.Endpoint> endpoints,
+    FirewallCard(Firewall firewall, String hostname, Hands hands, int sshPort, List<Endpoint> endpoints, Edge edge,
                  Runnable onClose) {
         super(Glyph.Kind.SHIELD, firewall.isEnforcing() ? GREEN : firewall.isKnown() ? RED : GREY,
-                firewall.title().toLowerCase(Locale.ROOT), "", onClose);
+                firewall.kind() == Firewall.Kind.NONE ? state(firewall) : firewall.title().toLowerCase(Locale.ROOT),
+                "", onClose);
         this.firewall = firewall;
         this.hands = hands;
         this.sshPort = sshPort;
+        this.behind = edge.behind();
         setPrefWidth(720);
         boolean writable = firewall.kind() == Firewall.Kind.UFW;
-        setSubtitle(subtitle());
+        // With no firewall to name, how it is doing is the title already.
+        boolean there = firewall.kind() != Firewall.Kind.NONE;
+        setSubtitle(there ? subtitle() : "");
 
-        flow = new FirewallFlow(firewall, sshPort, endpoints);
+        flow = new FirewallFlow(firewall, hostname, sshPort, endpoints, edge);
         if (firewall.isKnown()) {
             pin(flow);
         }
@@ -87,10 +96,10 @@ final class FirewallCard extends KuboCard {
 
         if (!firewall.isKnown()) {
             add(line(lower(firewall.problem())));
-        } else if (firewall.rules().isEmpty()) {
+        } else if (there && firewall.rules().isEmpty()) {
             // Two different things: a firewall enforcing nothing, and one switched off that shows nobody its rules.
             add(line(firewall.isEnforcing() ? "no rule" : "off: rules unreadable"));
-        } else {
+        } else if (there) {
             List<Firewall.RuleGroup> groups = firewall.grouped();
             VBox rows = new VBox(6);
             for (Firewall.RuleGroup group : groups) {
@@ -100,22 +109,25 @@ final class FirewallCard extends KuboCard {
         }
         if (writable) {
             section("add a rule", ruleForm());
-        } else if (firewall.isKnown()) {
+        } else if (there && firewall.isKnown()) {
             add(locked("ufw only", null));
         }
     }
 
-    private String subtitle() {
-        String state = switch (firewall.shortState()) {
+    private static String state(Firewall firewall) {
+        return switch (firewall.shortState()) {
             case "ON" -> "on";
             case "OFF" -> "off";
             case "NONE" -> "not installed";
             default -> "not readable";
         };
+    }
+
+    private String subtitle() {
         if (!firewall.defaults().known()) {
-            return state;
+            return state(firewall);
         }
-        return state + "  ·  default in " + firewall.defaults().incoming().toLowerCase(Locale.ROOT)
+        return state(firewall) + "  ·  default in " + firewall.defaults().incoming().toLowerCase(Locale.ROOT)
                 + ", out " + firewall.defaults().outgoing().toLowerCase(Locale.ROOT);
     }
 
@@ -339,7 +351,7 @@ final class FirewallCard extends KuboCard {
      * {@code --force}: asking it here is what makes skipping it acceptable.
      */
     private void askToSwitch(boolean on) {
-        Firewall.Lockout warning = on ? firewall.ifSwitchedOn(sshPort) : firewall.ifSwitchedOff();
+        Firewall.Lockout warning = on ? firewall.ifSwitchedOn(sshPort) : firewall.ifSwitchedOff(behind);
         flow.pending(new FirewallFlow.Switching(on));
         if (!warning.risky()) {
             working(on ? "switching it on" : "switching it off");

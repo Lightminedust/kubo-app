@@ -8,7 +8,9 @@ import com.kubo.model.services.Action;
 import com.kubo.model.services.Lifeline;
 import com.kubo.model.services.Removal;
 import com.kubo.model.services.Resource;
+import com.kubo.model.services.ServiceUnit;
 import com.kubo.model.services.Signal;
+import com.kubo.model.services.UnitFacts;
 import com.kubo.privilege.Privilege;
 
 import java.nio.charset.StandardCharsets;
@@ -18,7 +20,7 @@ import java.util.Objects;
 /**
  * Starting, stopping and enabling services. This is the half of the screen that changes the server.
  *
- * <p>Two things are deliberately not here. Nothing takes a command as text: the verb comes from a five-value
+ * <p>Two things are deliberately not here. Nothing takes a command as text: the verb comes from a closed
  * enum and the unit name is quoted, so there is no shape of input that turns into a second command. And the
  * refusal that protects the connection is checked here as well as in the screen above, because a guard that
  * lives only in a button is one refactor away from being gone.
@@ -30,6 +32,7 @@ public final class ServiceControl {
     /** Some units take their time stopping; systemd's own default before it gives up is ninety seconds. */
     private static final Duration TIMEOUT = Duration.ofMinutes(2);
     private static final Duration CHECK = Duration.ofSeconds(20);
+    private static final Duration READ = Duration.ofSeconds(45);
 
     private final SshConnection connection;
     private final CommandService commands;
@@ -57,7 +60,7 @@ public final class ServiceControl {
     }
 
     /**
-     * Runs one of the five verbs on one unit.
+     * Runs one of the verbs on one unit.
      *
      * @throws IllegalStateException when the unit is the one carrying this connection and the verb would cut it
      */
@@ -67,6 +70,40 @@ public final class ServiceControl {
             throw new IllegalStateException(refusal);
         }
         return runAsRoot(ServiceCommands.act(action, unit));
+    }
+
+    /**
+     * The same on one that was just looked at: its files are read again first when they were written since, and its program
+     * looks at its settings before it is stopped for them.
+     *
+     * @param sure false to go without what its program thinks of its settings
+     * @throws IllegalStateException when the unit is the one carrying this connection and the verb would cut it
+     */
+    public CommandEntry run(Action action, ServiceUnit unit, UnitFacts facts, boolean sure) {
+        String refusal = Lifeline.refusal(action, unit.name());
+        if (refusal != null) {
+            throw new IllegalStateException(refusal);
+        }
+        boolean starts = action == Action.START || action == Action.RESTART || action == Action.RELOAD;
+        // The program only has its say as root: what it may not read as the account is no fault of its settings.
+        String check = starts && sure && asRoot() ? ServiceSettings.check(unit.name()) : null;
+        boolean stale = starts && facts.stale();
+        boolean failed = action == Action.START && unit.failed();
+        return runAsRoot(ServiceCommands.act(action, unit.name(), stale, failed, check), ServiceCommands.said(action, unit.name(),
+                stale, failed));
+    }
+
+    /** What its program found wrong in its settings, for which it was left as it is; null when it was not. */
+    public static String wrong(CommandEntry entry) {
+        if (entry.exitCode() != ServiceCommands.WRONG) {
+            return null;
+        }
+        String wrong = ServiceSettings.wrong(entry.error(), 1);
+        return wrong.isEmpty() ? entry.error().strip().lines().findFirst().orElse("") : wrong;
+    }
+
+    private boolean asRoot() {
+        return privilege != null && privilege.available() && !privilege.needsPassword();
     }
 
     /**
@@ -150,11 +187,17 @@ public final class ServiceControl {
     }
 
     /**
-     * The journal of one unit, read as root. Only when the user asked for it: as the connected user, a
+     * The journal of the units, read as root. Only when the user asked for it: as the connected user, a
      * journal closed to them says so, and that is what the screen shows until they choose otherwise.
      */
-    public CommandEntry journal(String unit, int lines) {
-        return runAsRoot(ServiceCommands.journal(unit, lines));
+    public ServiceJournal journal() {
+        return new ServiceJournal((script, said, told) -> {
+            Privilege.Command wrapped = privilege.asRoot(script);
+            CommandEntry raw = connection.exec(wrapped.command(), wrapped.input(), READ);
+            commands.add(new CommandEntry(raw.executedAt(), said, true, raw.exitCode(), told.apply(raw.output()), raw.error(),
+                    raw.duration()), Origin.SERVICES);
+            return raw;
+        });
     }
 
     /** systemd does not notice a file changing on its own. */
@@ -178,13 +221,18 @@ public final class ServiceControl {
      * never the sudo wrapper and never the password.
      */
     private CommandEntry runAsRoot(String command) {
-        if (privilege == null || !privilege.available() || privilege.needsPassword()) {
+        return runAsRoot(command, command);
+    }
+
+    /** @param said what the history keeps of it */
+    private CommandEntry runAsRoot(String command, String said) {
+        if (!asRoot()) {
             // Without the password there is nothing to wrap it in: it runs as the connected user and fails
             // the way systemctl fails for one, which the screen reports as it is.
-            return record(connection.exec(command, null, TIMEOUT), command, false);
+            return record(connection.exec(command, null, TIMEOUT), said, false);
         }
         Privilege.Command wrapped = privilege.asRoot(command);
-        return record(connection.exec(wrapped.command(), wrapped.input(), TIMEOUT), command, true);
+        return record(connection.exec(wrapped.command(), wrapped.input(), TIMEOUT), said, true);
     }
 
     private CommandEntry record(CommandEntry raw, String command, boolean asRoot) {

@@ -15,7 +15,6 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.shape.Line;
-import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
 /**
@@ -68,6 +67,7 @@ final class FloatingLayer {
         if (picker != null) {
             return;
         }
+        view.cardUp(true);
         card = new ActionCard(view, request);
         canvas.setMenuTarget(request);
         place(card, request.x(), request.y());
@@ -77,9 +77,12 @@ final class FloatingLayer {
         if (card == null) {
             return;
         }
-        overlay.getChildren().clear();
+        ActionCard closed = card;
         card = null;
+        view.keepKeyboard(closed);
+        overlay.getChildren().clear();
         canvas.setMenuTarget(null);
+        view.cardUp(false);
     }
 
     /**
@@ -88,10 +91,7 @@ final class FloatingLayer {
     private void place(Region node, double anchorX, double anchorY) {
         Line connector = new Line();
         connector.getStyleClass().add("card-connector");
-        // A small square where it was asked for, as the tree marks a folder.
-        Rectangle anchor = new Rectangle(5, 5);
-        anchor.getStyleClass().add("card-anchor");
-        overlay.getChildren().setAll(connector, anchor, node);
+        overlay.getChildren().setAll(connector, node);
 
         Runnable position = () -> {
             double width = node.prefWidth(-1);
@@ -117,12 +117,12 @@ final class FloatingLayer {
             double y = BranchStyle.clamp(anchorY - 40, top, Math.max(top, spaceHeight - height - 12));
             node.resizeRelocate(x, y, width, height);
             boolean right = x > anchorX;
+            // Asked for something out of sight: there is nothing on screen to join the card to.
+            connector.setVisible(anchorX > 0 && anchorX < spaceWidth && anchorY > 0 && anchorY < spaceHeight);
             connector.setStartX(anchorX);
             connector.setStartY(anchorY);
             connector.setEndX(right ? x : x + width);
             connector.setEndY(BranchStyle.clamp(anchorY, y + 16, y + Math.max(16, height - 16)));
-            anchor.setX(Math.floor(anchorX) - 2);
-            anchor.setY(Math.floor(anchorY) - 2);
         };
         node.applyCss();
         position.run();
@@ -147,10 +147,11 @@ final class FloatingLayer {
     /**
      * Opens the destination tree for a copy or a move, over the tree.
      */
-    void openPicker(RemoteEntry entry, RemoteEntry folder, boolean move, String homePath, boolean showHidden) {
+    void openPicker(java.util.List<RemoteEntry> entries, RemoteEntry folder, boolean move, String homePath,
+                    boolean showHidden) {
         closeCard();
         closePicker();
-        picker = new DestinationPicker(view, entry, folder, move, homePath, showHidden);
+        picker = new DestinationPicker(view, entries, folder, move, homePath, showHidden);
         picker.maxWidthProperty().bind(map.widthProperty().multiply(0.92));
         picker.maxHeightProperty().bind(map.heightProperty().multiply(0.9));
         Region scrim = new Region();
@@ -215,7 +216,12 @@ final class FloatingLayer {
     }
 
     static void fade(Node node, boolean in) {
+        if (node.getProperties().get("fading") instanceof FadeTransition before) {
+            // On its way out while it is asked for again: its end would hide what is shown now.
+            before.stop();
+        }
         FadeTransition transition = new FadeTransition(Duration.millis(in ? 160 : 400), node);
+        node.getProperties().put("fading", transition);
         if (in) {
             node.setOpacity(0);
             node.setVisible(true);

@@ -76,7 +76,7 @@ public record ListeningPort(
         if (inet.isLoopbackAddress()) {
             return Exposure.LOCAL;
         }
-        if (inet.isSiteLocalAddress() || inet.isLinkLocalAddress() || isUniqueLocalIpv6(inet)) {
+        if (inet.isSiteLocalAddress() || inet.isLinkLocalAddress() || isUniqueLocalIpv6(inet) || isShared(inet)) {
             return Exposure.INTERNAL;
         }
         return Exposure.PUBLIC;
@@ -125,6 +125,12 @@ public record ListeningPort(
             result = result.substring(0, result.length() - 1);
         }
         return result;
+    }
+
+    /** 100.64.0.0/10: what Tailscale gives its members, and providers behind one address for many. No one owns it. */
+    private static boolean isShared(InetAddress inet) {
+        byte[] bytes = inet.getAddress();
+        return bytes.length == 4 && bytes[0] == 100 && (bytes[1] & 0xc0) == 64;
     }
 
     /**

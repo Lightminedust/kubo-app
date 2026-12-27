@@ -6,7 +6,6 @@ import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.image.ImageView;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
@@ -30,7 +29,22 @@ public final class KuboWindow extends BorderPane {
     private static final double EDGE = 6;
 
     private final Stage stage;
+    private final javafx.scene.layout.StackPane layers = new javafx.scene.layout.StackPane();
+    private Node screen;
+    private Node over;
+    /** The bars of the screens the window holds; while there is one, it stands for the window's own. */
+    private final java.util.List<HeadBar> heads = new java.util.ArrayList<>();
+    private final HBox own;
+    /** The buttons of the window, and what they stand beside: over the screen's bar, under no card. */
+    private final HBox buttons = new HBox();
+    private final ServerChips chips;
+    private final Button minimize = control("—", "MINIMIZE");
     private final Button maximize = control("□", "MAXIMIZE");
+    private final Button close = control("×", "CLOSE");
+    private final Region spacer = new Region();
+    private LineMark line;
+    /** A window opened only to be read has nothing but a cross. */
+    private boolean minimizeMissing;
     private int resizing;
     private double pressedX;
     private double pressedY;
@@ -47,7 +61,20 @@ public final class KuboWindow extends BorderPane {
     private KuboWindow(Stage stage, Node content, boolean full) {
         this.stage = stage;
         getStyleClass().add("kubo-window");
-        setTop(titleBar(full));
+        chips = full ? new ServerChips(stage) : null;
+        own = titleBar(full);
+        setTop(own);
+        buttons.getStyleClass().add("window-buttons");
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+        buttons.setManaged(false);
+        // Above the screens and their cards, whichever comes after.
+        buttons.setViewOrder(-1);
+        buttons.setPickOnBounds(false);
+        if (chips != null) {
+            chips.setViewOrder(-1);
+            chips.managedProperty().addListener((observable, before, now) -> requestLayout());
+            chips.widthProperty().addListener((observable, before, now) -> requestLayout());
+        }
         installResizeEdges();
         setContent(content);
         stage.getProperties().put(KuboWindow.class, this);
@@ -106,7 +133,99 @@ public final class KuboWindow extends BorderPane {
     }
 
     public void setContent(Node content) {
-        setCenter(Objects.requireNonNull(content, "content"));
+        screen = Objects.requireNonNull(content, "content");
+        layers.getChildren().setAll(screen);
+        if (over != null) {
+            layers.getChildren().add(over);
+        }
+        if (getCenter() != layers) {
+            setCenter(layers);
+        }
+    }
+
+    Stage stage() {
+        return stage;
+    }
+
+    /** A screen's bar comes in the window, or leaves it. */
+    void headed(HeadBar head, boolean in) {
+        heads.remove(head);
+        if (in) {
+            heads.add(head);
+            installMove(head);
+        }
+        boolean lent = !heads.isEmpty();
+        if (lent == (getTop() == null)) {
+            return;
+        }
+        if (lent) {
+            setTop(null);
+            buttons.getChildren().setAll(line, minimize, maximize, close);
+            getChildren().add(buttons);
+            if (chips != null) {
+                own.getChildren().remove(chips);
+                chips.setAlignment(Pos.CENTER_LEFT);
+                getChildren().add(chips);
+            }
+        } else {
+            getChildren().remove(buttons);
+            own.getChildren().addAll(line, minimize, maximize, close);
+            if (chips != null) {
+                getChildren().remove(chips);
+                own.getChildren().add(own.getChildren().indexOf(spacer), chips);
+            }
+            setTop(own);
+        }
+        if (minimizeMissing) {
+            buttons.getChildren().removeAll(minimize, maximize);
+            own.getChildren().removeAll(minimize, maximize);
+        }
+    }
+
+    /** A screen's bar was laid out: the other servers stand where it kept room for them. */
+    void seated(HeadBar head) {
+        if (chips != null && getTop() == null && head.inSight()) {
+            double at = Math.round(sceneToLocal(head.seat()).getX());
+            if (chips.getLayoutX() != at) {
+                chips.setLayoutX(at);
+            }
+        }
+    }
+
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        if (getTop() != null) {
+            return;
+        }
+        javafx.geometry.Insets edge = getInsets();
+        double wide = buttons.prefWidth(-1);
+        buttons.resizeRelocate(getWidth() - edge.getRight() - wide, edge.getTop(), wide, HeadBar.TALL - 1);
+        double others = 0;
+        if (chips != null) {
+            others = chips.isVisible() ? Math.ceil(chips.prefWidth(-1)) : 0;
+            chips.resize(others, HeadBar.TALL - 1);
+            chips.setLayoutY(edge.getTop());
+        }
+        for (HeadBar head : heads) {
+            head.room(wide, others);
+        }
+    }
+
+    /** Lays something over whatever screen the window shows, or takes it off when null. It stays when the screen changes under it. */
+    public void cover(Node node) {
+        if (over != null) {
+            layers.getChildren().remove(over);
+        }
+        over = node;
+        if (over != null) {
+            layers.getChildren().add(over);
+        }
+    }
+
+    /** The frame of this stage, or null when it has none. */
+    public static KuboWindow of(Stage stage) {
+        return stage.getProperties().get(KuboWindow.class) instanceof KuboWindow frame ? frame : null;
     }
 
     /** Expands an installed frame, including calls made before the window is first shown. */
@@ -144,37 +263,25 @@ public final class KuboWindow extends BorderPane {
     }
 
     private HBox titleBar(boolean full) {
-        ImageView icon = new ImageView(AppIcons.mark());
-        icon.setFitWidth(16);
-        icon.setFitHeight(16);
-        icon.setPreserveRatio(true);
-
-        Label mark = new Label("Kubo_");
-        mark.getStyleClass().add("window-mark");
-        RootWatch.follow(mark, value -> {
-            mark.setText(value ? "Kubo_root" : "Kubo_");
-            mark.getStyleClass().remove("window-mark-root");
-            if (value) {
-                mark.getStyleClass().add("window-mark-root");
-            }
-        });
+        HeadBar.Way way = new HeadBar.Way(null);
+        way.of(stage);
+        RootWatch.follow(way, way::root);
         Label title = new Label();
         title.textProperty().bind(Bindings.createStringBinding(() -> windowTitle(stage.getTitle()), stage.titleProperty()));
         title.getStyleClass().add("window-title");
 
-        Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button minimize = control("—", "MINIMIZE");
-        Button close = control("×", "CLOSE");
         close.getStyleClass().add("window-close");
         minimize.setOnAction(event -> stage.setIconified(true));
         maximize.setOnAction(event -> toggleMaximized());
         close.setOnAction(event -> stage.fireEvent(new javafx.stage.WindowEvent(stage,
                 javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST)));
 
+        line = new LineMark(stage);
+        minimizeMissing = !full;
         HBox bar = full
-                ? new HBox(10, icon, mark, title, new ServerChips(stage), spacer, minimize, maximize, close)
-                : new HBox(10, icon, mark, title, spacer, close);
+                ? new HBox(10, way, title, chips, spacer, line, minimize, maximize, close)
+                : new HBox(10, way, title, spacer, line, close);
         bar.getStyleClass().add("window-title-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
         installMove(bar);
@@ -191,9 +298,15 @@ public final class KuboWindow extends BorderPane {
 
     private static String windowTitle(String title) {
         if (title == null || title.isBlank() || title.equals("Kubo")) {
-            return "SSH SESSION";
+            return "";
         }
-        return title.startsWith("Kubo — ") ? title.substring("Kubo — ".length()) : title;
+        String said = title.startsWith("Kubo — ") ? title.substring("Kubo — ".length()) : title;
+        // The server and its account are drawn at the start of the bar.
+        int at = said.lastIndexOf(" — ");
+        if (at > 0 && said.substring(at + 3).matches("[^\\s@]+@\\S+")) {
+            said = said.substring(0, at);
+        }
+        return said.endsWith(" — Kubo") ? said.substring(0, said.length() - " — Kubo".length()) : said;
     }
 
     private void toggleMaximized() {

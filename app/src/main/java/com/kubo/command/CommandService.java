@@ -49,7 +49,9 @@ public class CommandService {
         /** Keys and secrets: where each key, token and certificate lives, read without ever reading the secret. */
         KEYS,
         /** Links between servers: the ones made from here, the accounts made here for others, and their rights. */
-        LINKS
+        LINKS,
+        /** Hardware: sensors, disks and arrays, and the tests asked of the disks. */
+        HARDWARE
     }
 
     /**

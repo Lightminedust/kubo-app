@@ -1,6 +1,7 @@
 package com.kubo.bridge;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.command.OnlyReading;
 import com.kubo.command.RemoteRunner;
 
 import java.io.IOException;
@@ -13,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
+
+import static com.kubo.i18n.Words.t;
 
 /**
  * One server's side of Kubo's WireGuard bridges, over its SSH session: what it has, and each step that makes or takes
@@ -58,6 +61,10 @@ public final class BridgeService {
 
     /** What the server has, and its bridges, read as root. */
     public BridgeRead read() {
+        return OnlyReading.of(() -> readNow());
+    }
+
+    private BridgeRead readNow() {
         CommandEntry entry = run("kubo_wg_read", READ, "read");
         return BridgeRead.parse(entry.output());
     }
@@ -67,12 +74,16 @@ public final class BridgeService {
      * said to be closed rather than absent.
      */
     public BridgeRead look() {
+        return OnlyReading.of(() -> lookNow());
+    }
+
+    private BridgeRead lookNow() {
         if (root()) {
             return read();
         }
-        CommandEntry entry = runner.reading(MARK + " read", SCRIPT + "\nkubo_wg_read\n", false, READ);
-        if (!entry.ran() || entry.output().lines().noneMatch(line -> line.equals("END"))) {
-            throw new IllegalStateException(problem(entry, "the server did not answer"));
+        CommandEntry entry = runner.reading(MARK + " read", SCRIPT + "\nkubo_wg_read\n", false, READ).answered();
+        if (entry.output().lines().noneMatch(line -> line.equals("END"))) {
+            throw new IllegalStateException(problem(entry, t("the server did not finish")));
         }
         return BridgeRead.parse(entry.output());
     }
@@ -90,7 +101,7 @@ public final class BridgeService {
             String[] f = line.split("\t");
             return f.length > 2 ? f[2].strip() : "";
         }).filter(key -> !key.isEmpty()).findFirst()
-                .orElseThrow(() -> new IllegalStateException("no public key came back"));
+                .orElseThrow(() -> new IllegalStateException(t("no public key came back")));
     }
 
     /** Writes this side's conf and firewall from the plan. */
@@ -98,7 +109,7 @@ public final class BridgeService {
         CommandEntry entry = runner.reading(MARK + " write", SCRIPT + "\n" + plan.writeScript(sideA, peerKey, made),
                 true, STEP);
         if (entry.output().lines().noneMatch(line -> line.equals("WRITTEN\t" + plan.iface()))) {
-            throw new IllegalStateException(problem(entry, "the conf could not be written"));
+            throw new IllegalStateException(problem(entry, t("the conf could not be written")));
         }
     }
 
@@ -113,7 +124,7 @@ public final class BridgeService {
                 + (offers.isEmpty() ? "''" : BridgePlan.ports(offers)) + " " + host(peerTunnel);
         CommandEntry entry = run(command, STEP, "up");
         if (entry.output().lines().noneMatch(line -> line.equals("UP\t" + iface))) {
-            throw new IllegalStateException(problem(entry, "the interface did not come up"));
+            throw new IllegalStateException(problem(entry, t("the interface did not come up")));
         }
     }
 
@@ -156,12 +167,9 @@ public final class BridgeService {
     }
 
     private CommandEntry run(String call, Duration timeout, String step) {
-        CommandEntry entry = runner.reading(MARK + " " + step, SCRIPT + "\n" + call + "\n", true, timeout);
-        if (!entry.ran()) {
-            throw new IllegalStateException(problem(entry, "the server did not answer"));
-        }
+        CommandEntry entry = runner.reading(MARK + " " + step, SCRIPT + "\n" + call + "\n", true, timeout).answered();
         if (entry.output().lines().noneMatch(line -> line.equals("END"))) {
-            throw new IllegalStateException(problem(entry, "the server did not finish"));
+            throw new IllegalStateException(problem(entry, t("the server did not finish")));
         }
         return entry;
     }

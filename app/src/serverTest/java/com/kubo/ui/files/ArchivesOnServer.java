@@ -29,6 +29,7 @@ import com.kubo.files.Download;
 import com.kubo.files.FileBrowser;
 import com.kubo.files.FileCommands;
 import com.kubo.files.FileFacts;
+import com.kubo.files.FolderSize;
 import com.kubo.files.JobLines;
 import com.kubo.files.NameSearch;
 import com.kubo.files.ServerTools;
@@ -360,8 +361,15 @@ public final class ArchivesOnServer {
         check("its kind said by file", facts.map(FileFacts::kind).orElse("").toLowerCase().contains("text"));
         check("the way to it walked", facts.map(found -> found.walk().size()).orElse(0) >= 4);
         check("its lines counted", facts.map(FileFacts::text).map(FileFacts.Text::lines).orElse(0L) == 500);
-        FileFacts.FolderSize size = FileFacts.parseFolder(HOME + "/pack", files.folderSize(HOME + "/pack").output());
-        check("a folder sized", size.files() >= 5 && size.bytes() >= logSize);
+        FolderSize size = FolderSize.parse(HOME + "/pack", files.folderSize(HOME + "/pack").output());
+        check("a folder sized", size.files() >= 5 && size.bytes() >= logSize && size.onDisk() > 0
+                && size.largest().get(0).getKey().equals("logs"));
+        FolderSize passing = FolderSize.parse(HOME + "/pack", files.weigh(HOME + "/pack").output());
+        check("the same said in passing", passing.bytes() == size.bytes() && passing.files() < 0);
+        FolderSize disk = FolderSize.parse("/", files.weigh("/").output());
+        check("a whole disk says what it holds without being read", disk.whole() && disk.bytes() > 0
+                && disk.of() > disk.bytes());
+        check("/proc is on no disk", FolderSize.parse("/proc", files.weigh("/proc").output()).nowhere());
         FileFacts.Origin origin = FileFacts.parseOrigin("/usr/bin/tar", files.origin("/usr/bin/tar").output());
         check("tar comes from the package tar", origin.packageName().equals("tar"));
         NameSearch.Result found = files.find(HOME, "MAIN");
@@ -449,7 +457,7 @@ public final class ArchivesOnServer {
         });
         waitFor("find shown", () -> view.card().lookup(".kfield") instanceof TextField, 5_000);
         act(() -> ((TextField) view.card().lookup(".kfield")).setText("css"));
-        waitFor("found in the archive", () -> texts(view.card()).contains("main.css"), 15_000);
+        waitFor("found in the archive", () -> texts(view.card()).contains("main | .css"), 15_000);
         shot(files, "a8-find");
         act(main::close);
     }

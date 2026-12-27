@@ -19,11 +19,15 @@ final class ServersMap {
      * Something on the map: a link going out, an account coming in, a server, a bridge between two, a port a server
      * listens on, or connections open now from one server to a port of another.
      */
-    sealed interface Item permits Out, In, Machine, Bridged, Port, Traffic {
+    sealed interface Item permits Out, In, Machine, Group, Bridged, Port, Works, Calls, Traffic {
     }
 
     /** A TCP port a server of the map listens on, by the server's id. */
     record Port(String id, int port) implements Item {
+    }
+
+    /** The programs of one kind on a server of the map, by its id; all of them when no kind is named. */
+    record Works(String id, Family family) implements Item {
     }
 
     /** The connections open now from one server of the map to a port of another, by their ids. */
@@ -32,6 +36,14 @@ final class ServersMap {
 
     /** A server of the session, or this PC, by its id on the network. */
     record Machine(String id) implements Item {
+    }
+
+    /** Servers that stand together, by their ids. */
+    record Group(java.util.List<String> ids) implements Item {
+    }
+
+    /** What these servers call on many others at once, such as what measures them all. */
+    record Calls(java.util.List<String> from) implements Item {
     }
 
     /** A WireGuard bridge, by its interface and the ids of its two servers. */
@@ -45,7 +57,7 @@ final class ServersMap {
     }
 
     /** How a server going out stands in this session. */
-    enum State { OPEN, OPENING, KNOWN, FAILED, REACHES, DOES_NOT_REACH }
+    enum State { OPEN, WATCHED, OPENING, KNOWN, FAILED, REACHES, DOES_NOT_REACH }
 
     private ServersMap() {
     }
@@ -63,7 +75,7 @@ final class ServersMap {
 
     static Color colour(State state) {
         return KuboCard.terminal(switch (state) {
-            case OPEN, REACHES -> KuboCard.GREEN;
+            case OPEN, WATCHED, REACHES -> KuboCard.GREEN;
             case OPENING -> KuboCard.AMBER;
             case FAILED, DOES_NOT_REACH -> KuboCard.RED;
             case KNOWN -> KuboCard.GREY;
@@ -77,6 +89,7 @@ final class ServersMap {
         }
         return t(switch (state) {
             case OPEN -> "open";
+            case WATCHED -> "looked at";
             case OPENING -> "opening";
             case KNOWN -> "not open";
             case FAILED -> "unreachable";

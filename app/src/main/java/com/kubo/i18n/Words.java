@@ -83,6 +83,11 @@ public final class Words {
         return dictionary().getOrDefault(context + "::" + english, t(english));
     }
 
+    /** The same, with its values filled in once the words are chosen. */
+    public static String context(String context, String english, Object... values) {
+        return fill(context(context, english), values);
+    }
+
     /** True while Kubo speaks French: for what is written differently rather than with other words, like 8,0 Go. */
     public static boolean french() {
         return language() == Language.FRENCH;

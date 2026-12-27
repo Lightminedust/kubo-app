@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ServiceRemovalTest {
 
     private static ServiceUnit unit(String name, String active, String sub, BootState boot) {
-        return new ServiceUnit(name, "", "loaded", active, sub, boot, "simple", null);
+        return new ServiceUnit(name, "", "loaded", active, sub, boot, "simple", null, ServiceUnit.Spared.NOTHING);
     }
 
     private static final String MINE = "/etc/systemd/system/kubo-test.service";

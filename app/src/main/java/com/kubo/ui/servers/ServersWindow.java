@@ -15,9 +15,9 @@ public final class ServersWindow {
     }
 
     /**
-     * @param linking true to open the card that makes a link at once
+     * @param linking the address to link a server at, empty to open the card without one, null for no card
      */
-    public static void open(Server server, CommandService commands, RootSession root, boolean linking) {
+    public static void open(Server server, CommandService commands, RootSession root, String linking) {
         if (server == null || server.connection() == null) {
             return;
         }
@@ -36,8 +36,8 @@ public final class ServersWindow {
             made.start();
             return made;
         }, ServersScope::shutdown);
-        if (linking) {
-            scope.link();
+        if (linking != null) {
+            scope.link(linking);
         }
     }
 }

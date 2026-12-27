@@ -41,7 +41,7 @@ final class NewServiceCard extends KuboCard {
 
     private static final String OTHER = "\u0000other";
 
-    private final RestartFlow flow = new RestartFlow();
+    private final RestartFlow flow = new RestartFlow(true);
     private final Field command = Field.text(t("program"), "/opt/backup/run.sh", "");
     private final Field arguments = Field.text(t("arguments"), "--full", "");
     private final Field directory = Field.text(t("folder"), "/opt/backup", "");

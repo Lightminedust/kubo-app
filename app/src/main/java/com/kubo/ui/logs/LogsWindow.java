@@ -2,7 +2,11 @@ package com.kubo.ui.logs;
 
 import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
+import com.kubo.session.Server;
+import com.kubo.session.Servers;
+import com.kubo.ui.Attentive;
 import com.kubo.ui.KuboWindow;
+import com.kubo.vault.Vault;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -10,44 +14,54 @@ import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 import java.nio.file.Path;
+import java.util.function.Supplier;
+
+import static com.kubo.i18n.Words.t;
 
 /**
- * The history of every session in its own window.
+ * The history of every session of a server in its own window.
  */
 public final class LogsWindow {
 
     private final Stage stage = new Stage();
+    private final LogsView view;
 
     /**
-     * @param vault    the server's vault, which alone opens its logs; null when it is not open
+     * @param vault    the server's vault, which alone opens its logs; gives null while it is not open
      * @param unsealed why there is no vault, when there is none
      * @param current  the running session's log, or null
      * @param commands the running session's commands, or null
      */
-    public LogsWindow(com.kubo.vault.Vault vault, String unsealed, Path current, CommandService commands) {
-        LogsView view = new LogsView(vault, unsealed, current, commands);
+    public LogsWindow(Supplier<Vault> vault, Supplier<String> unsealed, Supplier<Path> current, CommandService commands) {
+        view = new LogsView(vault, unsealed, current, commands);
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, view), Math.min(1260, screen.getWidth() - 60), Math.min(820, screen.getHeight() - 60),
+        Scene scene = new Scene(KuboWindow.install(stage, view), Math.min(1280, screen.getWidth() - 60), Math.min(820, screen.getHeight() - 60),
                 Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
-        stage.setTitle("Kubo — Logs");
-        stage.setMinWidth(Math.min(820, screen.getWidth() - 32));
+        stage.setTitle("Kubo \u2014 " + t("logs"));
+        stage.setMinWidth(Math.min(1080, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(480, screen.getHeight() - 48));
-        com.kubo.ui.KuboWindow.maximize(stage);
+        KuboWindow.maximize(stage);
         stage.setOnHidden(event -> view.shutdown());
+        view.start();
     }
 
-    /** Ties the window to the server whose history it shows. */
-    public LogsWindow bindTo(com.kubo.session.Server server) {
-        com.kubo.session.Servers.bind(stage, server, "logs");
+    /**
+     * Ties the window to the server whose history it shows.
+     *
+     * @param who its account and its address
+     */
+    public LogsWindow bindTo(Server server, String who) {
+        Servers.bind(stage, server, "logs");
+        view.setServer(server, who);
         return this;
     }
 
     public void show() {
         // While the operator is in this window, the screens behind it stop polling: one connection, one command
         // at a time.
-        com.kubo.ui.Attentive.bind(stage, "LOGS");
+        Attentive.bind(stage, "LOGS");
         stage.show();
         stage.toFront();
     }

@@ -1,26 +1,29 @@
 package com.kubo.ui;
 
-import com.kubo.KuboApp;
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.platform.Host;
-import com.kubo.update.*;
+import com.kubo.update.BuildInfo;
+import com.kubo.update.Release;
+import com.kubo.update.ReleaseClient;
+import com.kubo.update.UpdateInstaller;
+import com.kubo.update.UpdateSettings;
 import javafx.application.Platform;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.Scene;
-import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.ProgressBar;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /** One asynchronous check per launch. Download and installation both require a user action. */
 public final class UpdateController implements AutoCloseable {
@@ -32,11 +35,10 @@ public final class UpdateController implements AutoCloseable {
     private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "kubo-updates"); thread.setDaemon(true); return thread;
     });
-    private Stage dialog;
-    private Label title, detail, error;
-    private Button action, notes, later;
-    private ProgressBar progress;
-    private CheckBox automatic;
+    private StackPane layer;
+    private Sheet sheet;
+    private UpdateWay way;
+    private Consumer<String> onFound = version -> { };
     private Future<?> operation;
     private volatile long generation;
     private volatile boolean closed;
@@ -68,7 +70,10 @@ public final class UpdateController implements AutoCloseable {
                     String outcome = Files.readString(result).replace("\uFEFF", "").strip();
                     Files.delete(result);
                     if (outcome.startsWith("failed:")) {
-                        Platform.runLater(() -> { if (!closed) message("Update did not finish", outcome.substring(7).strip()); });
+                        Platform.runLater(() -> { if (!closed) {
+                            step(UpdateWay.Step.UNREACHED);
+                            sheet.say(KuboCard.Tone.PROBLEM, t("the update did not finish") + ": " + outcome.substring(7).strip());
+                        } });
                         return;
                     }
                 }
@@ -79,15 +84,20 @@ public final class UpdateController implements AutoCloseable {
 
     public void checkManually() { check(true); }
 
+    /** Told of a version that can be had and does not run here yet. */
+    public void setOnFound(Consumer<String> onFound) { this.onFound = onFound; }
+
+    /** The one that was found, or null. */
+    public String found() { return release == null ? null : release.version().toString(); }
+
     private void check(boolean manual) {
         if (closed) return;
         if (busy || prepared != null) { show(); return; }
         long ticket = ++generation;
         busy = true;
         if (manual) {
-            message("Checking for updates", "Kubo " + build.version() + " · " + build.description());
-            progress.setProgress(-1);
-            visible(progress, true);
+            step(UpdateWay.Step.LOOKING);
+            sheet.say(KuboCard.Tone.WORKING, t("looking for a version"));
         }
         operation = worker.submit(() -> {
             try {
@@ -97,49 +107,65 @@ public final class UpdateController implements AutoCloseable {
                     if (latest.isPresent() && latest.get().version().compareTo(build.version()) > 0) {
                         release = latest.get();
                         asset = release.assetFor(build).orElse(null);
+                        onFound.accept(release.version().toString());
                         offer();
-                    } else if (manual) message(latest.isPresent() ? "Kubo is up to date" : "No stable release available",
-                            "Installed version: " + build.version());
+                    } else if (manual) {
+                        step(latest.isPresent() ? UpdateWay.Step.CURRENT : UpdateWay.Step.NONE);
+                        sheet.say(latest.isPresent() ? KuboCard.Tone.DONE : KuboCard.Tone.NOTE,
+                                latest.isPresent() ? t("up to date") : t("no version published"));
+                    }
                 });
             } catch (IOException | RuntimeException failure) {
-                ui(ticket, () -> { busy = false; if (manual) message("Could not check for updates", failure.getMessage()); });
+                ui(ticket, () -> {
+                    busy = false;
+                    if (manual) {
+                        step(UpdateWay.Step.UNREACHED);
+                        sheet.say(KuboCard.Tone.PROBLEM, said(failure));
+                        sheet.primary(t("try again"), this::checkManually);
+                    }
+                });
             }
         });
     }
 
+    /** Why it did not work; a computer without a connection only names the address it did not find. */
+    private static String said(Exception failure) {
+        return failure instanceof java.net.UnknownHostException ? t("no connection to {0}", failure.getMessage())
+                : failure instanceof java.net.SocketTimeoutException ? t("no answer") : failure.getMessage() == null ? t("no answer")
+                : failure.getMessage();
+    }
+
+    /** Whether Kubo can put it in place by itself. */
+    private boolean able() {
+        return asset != null && build.launcher() != null;
+    }
+
     private void offer() {
-        message("Kubo " + release.version() + " is available", "Installed: " + build.version() + "\n" + build.description());
-        visible(notes, true);
-        notes.setOnAction(event -> openRelease());
-        visible(action, true);
-        if (asset == null || build.launcher() == null) {
-            detail.setText(detail.getText() + "\nNo matching installable package is available for this build.");
-            action.setText("OPEN RELEASE");
-            action.setOnAction(event -> openRelease());
+        step(UpdateWay.Step.FOUND);
+        way.found(release.version().toString(), asset == null ? 0 : asset.size(), able());
+        if (able()) {
+            sheet.section(t("file"), Sheet.words(asset.name()));
         } else {
-            detail.setText(detail.getText() + "\n" + String.format(java.util.Locale.ROOT, "Download: %.1f MB", asset.size() / 1048576.0)
-                    + "");
-            action.setText("DOWNLOAD UPDATE");
-            action.setOnAction(event -> download());
+            sheet.section(t("file"), Sheet.quiet(asset == null ? t("none for this build") : t("this build does not update itself")));
         }
+        sheet.secondary(t("release notes"), this::openRelease);
+        sheet.primary(able() ? t("download") : t("open its page"), able() ? this::download : this::openRelease);
     }
 
     private void download() {
         long ticket = ++generation;
         busy = true;
-        action.setDisable(true);
-        later.setText("CANCEL");
-        error.setText("");
-        progress.setProgress(0);
-        visible(progress, true);
-        title.setText("Downloading Kubo " + release.version());
+        step(UpdateWay.Step.COMING);
+        way.coming(0);
+        sheet.section(t("file"), Sheet.words(asset.name()));
+        sheet.secondary(t("cancel"), this::dismiss);
         operation = worker.submit(() -> {
             UpdateInstaller.Prepared pending = null;
             try {
                 Files.createDirectories(cache);
                 Path job = Files.createTempDirectory(cache, "update-");
-                Path file = client.download(asset, job, value -> ui(ticket, () -> progress.setProgress(value)));
-                ui(ticket, () -> title.setText("Preparing the update"));
+                Path file = client.download(asset, job, value -> ui(ticket, () -> way.coming(value)));
+                ui(ticket, () -> way.show(UpdateWay.Step.CHECKING));
                 pending = UpdateInstaller.prepare(build, asset, file);
                 UpdateInstaller.Prepared ready = pending;
                 if (closed || ticket != generation) { ready.discard(); return; }
@@ -147,34 +173,32 @@ public final class UpdateController implements AutoCloseable {
                     if (closed || ticket != generation) { discard(ready); return; }
                     busy = false;
                     prepared = ready;
-                    title.setText("Kubo " + release.version() + " is ready");
-                    detail.setText(build.description() + "\nSHA-256 verified.\nKubo will close, install the update and reopen."
-                            + "\nAny current SSH connection will be closed.");
-                    visible(progress, false);
-                    action.setDisable(false);
-                    action.setText(build.kind().portable() ? "RESTART AND UPDATE" : "CLOSE AND INSTALL");
-                    action.setOnAction(event -> install());
-                    later.setText("LATER");
-                    dialog.sizeToScene();
+                    ready();
                 });
             } catch (IOException | RuntimeException failure) {
                 if (pending != null) discard(pending);
-                ui(ticket, () -> { busy = false; offer(); error.setText(failure.getMessage()); });
+                ui(ticket, () -> { busy = false; offer(); sheet.say(KuboCard.Tone.PROBLEM, said(failure)); });
             }
         });
     }
 
+    private void ready() {
+        step(UpdateWay.Step.READY);
+        sheet.section(t("then"), Sheet.words(t("Kubo closes, installs {0} and opens again", release.version())));
+        sheet.section("", Sheet.tone(Sheet.words(t("the SSH connections that are open are closed")), "warn"));
+        sheet.secondary(t("later"), this::dismiss);
+        sheet.primary(build.kind().portable() ? t("restart and update") : t("close and install"), this::install);
+    }
+
     private void install() {
         if (prepared == null || handingOff) return;
-        if (Window.getWindows().stream().anyMatch(window -> window instanceof Stage && window.isShowing()
-                && window != owner && window != dialog)) {
-            error.setText("Close the other Kubo windows.");
+        if (Window.getWindows().stream().anyMatch(window -> window instanceof Stage && window.isShowing() && window != owner)) {
+            sheet.say(KuboCard.Tone.PROBLEM, t("close the other Kubo windows first"));
             return;
         }
         handingOff = true;
-        action.setDisable(true);
-        later.setDisable(true);
-        automatic.setDisable(true);
+        way.show(UpdateWay.Step.INSTALLING);
+        sheet.say(KuboCard.Tone.WORKING, t("installing"));
         long ticket = ++generation;
         UpdateInstaller.Prepared ready = prepared;
         operation = worker.submit(() -> {
@@ -184,82 +208,90 @@ public final class UpdateController implements AutoCloseable {
             } catch (IOException failure) {
                 ui(ticket, () -> {
                     handingOff = false;
-                    action.setDisable(false);
-                    later.setDisable(false);
-                    automatic.setDisable(false);
-                    error.setText(failure.getMessage());
+                    way.show(UpdateWay.Step.READY);
+                    sheet.say(KuboCard.Tone.PROBLEM, said(failure));
                 });
             }
         });
     }
 
-    private void message(String heading, String body) {
+    /** The window as it stands at that step: what runs here, and under it what the step adds. */
+    private void step(UpdateWay.Step step) {
         show();
-        title.setText(heading);
-        detail.setText(body == null ? "" : body);
-        error.setText("");
-        action.setDisable(false);
-        visible(action, false);
-        visible(notes, false);
-        visible(progress, false);
-        later.setText("LATER");
+        way.show(step);
+        sheet.clearBody();
+        sheet.clearActions();
+        sheet.say(KuboCard.Tone.NOTE, "");
+        sheet.section(com.kubo.i18n.Words.context("version", "installed"), Sheet.words(build.version() + "  \u00b7  " + build.description()));
+        sheet.section(t("at startup"), new Sheet.Check(t("look for a version"), "", settings.automatic(), on -> {
+            try {
+                settings.automatic(on);
+            } catch (IOException failure) {
+                sheet.say(KuboCard.Tone.PROBLEM, t("not saved: {0}", failure.getMessage()));
+            }
+        }));
     }
 
     private void show() {
-        if (dialog == null) {
-            title = label("", "card-title");
-            detail = label("", "card-note");
-            error = label("", "card-problem");
-            for (Label text : new Label[]{title, detail, error}) { text.setWrapText(true); text.setMinHeight(VBox.USE_PREF_SIZE); }
-            progress = new ProgressBar(); progress.setMaxWidth(Double.MAX_VALUE);
-            action = new Button(); action.getStyleClass().add("primary-button");
-            notes = new Button("RELEASE NOTES ↗"); notes.getStyleClass().add("ghost-button");
-            later = new Button("LATER"); later.getStyleClass().add("ghost-button");
-            later.setOnAction(event -> dismiss());
-            automatic = new CheckBox("Check for updates at startup");
-            automatic.setSelected(settings.automatic());
-            automatic.getStyleClass().add("update-preference");
-            automatic.setOnAction(event -> {
-                try { settings.automatic(automatic.isSelected()); }
-                catch (IOException failure) { error.setText("Not saved."); }
+        if (sheet == null) {
+            way = new UpdateWay(build.version().toString());
+            sheet = new Sheet(t("updates"), this::dismiss);
+            sheet.pin(way);
+        }
+        if (layer == null) {
+            sheet.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            layer = new StackPane(sheet);
+            layer.getStyleClass().add("picker-scrim");
+            // Nothing goes through to the screen under it.
+            layer.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
+            layer.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+                if (event.getCode() == KeyCode.ESCAPE) {
+                    dismiss();
+                } else if (event.getCode() == KeyCode.ENTER && sheet.primaryButton() != null) {
+                    sheet.primaryButton().fire();
+                }
+                event.consume();
             });
-            HBox actions = new HBox(18, action, later); actions.setAlignment(Pos.CENTER_LEFT);
-            VBox body = new VBox(16, label("KUBO / UPDATE", "series"), title, detail, progress, error, notes, actions, automatic);
-            body.setPadding(new Insets(26));
-            body.setPrefWidth(510);
-            body.getStyleClass().add("update-panel");
-            dialog = new Stage(); dialog.initOwner(owner); dialog.setTitle("Kubo — Updates");
-            KuboWindow frame = KuboWindow.installBare(dialog, body);
-            Scene scene = new Scene(frame); scene.getStylesheets().add(KuboApp.STYLESHEET);
-            dialog.setScene(scene); dialog.setResizable(false);
-            dialog.setOnCloseRequest(event -> { event.consume(); if (!handingOff) dismiss(); });
+            KuboWindow.of(owner).cover(layer);
+            sheet.requestFocus();
         }
-        if (!dialog.isShowing()) {
-            dialog.show();
-            dialog.setX(owner.getX() + (owner.getWidth() - dialog.getWidth()) / 2);
-            dialog.setY(owner.getY() + (owner.getHeight() - dialog.getHeight()) / 2);
-        }
-        dialog.toFront();
-        // Text and progress change after show(); size to the completed state on the next pulse.
-        Platform.runLater(() -> { if (!closed && dialog.isShowing()) dialog.sizeToScene(); });
     }
 
     private void openRelease() {
         try { Host.openLink(release.page().toString()); }
-        catch (IOException failure) { error.setText("Could not open the page."); }
+        catch (IOException failure) { sheet.say(KuboCard.Tone.PROBLEM, t("not opened: {0}", failure.getMessage())); }
     }
 
     private void dismiss() {
+        if (handingOff) return;
         generation++;
         if (operation != null) operation.cancel(true);
         busy = false;
         if (prepared != null) { discard(prepared); prepared = null; }
-        dialog.hide();
+        KuboWindow.of(owner).cover(null);
+        layer = null;
+        // Built again next time, in the language spoken then.
+        sheet = null;
     }
 
-    private static Label label(String text, String style) { Label label = new Label(text); label.getStyleClass().add(style); return label; }
-    private static void visible(javafx.scene.Node node, boolean value) { node.setVisible(value); node.setManaged(value); }
     private void ui(long ticket, Runnable action) { Platform.runLater(() -> { if (!closed && generation == ticket) action.run(); }); }
+
+    /** Only for the previews and the tests: the window as it is drawn at that step, without anything being fetched. */
+    void stepForPreview(UpdateWay.Step step, Release its, double done) {
+        release = its;
+        asset = its == null ? null : its.assetFor(build).orElse(null);
+        switch (step) {
+            case FOUND -> offer();
+            case READY -> { way(); ready(); }
+            default -> { way(); step(step); if (step == UpdateWay.Step.COMING) way.coming(done); }
+        }
+    }
+
+    private void way() {
+        show();
+        if (release != null) way.found(release.version().toString(), asset == null ? 0 : asset.size(), able());
+    }
+
     private void discard(UpdateInstaller.Prepared value) {
         // This directory was created by prepare(), outside the live application and user data.
         Thread cleanup = new Thread(() -> { try { value.discard(); } catch (IOException ignored) { } }, "kubo-update-cleanup");

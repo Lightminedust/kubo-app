@@ -1,8 +1,11 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.i18n.Words;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 import javafx.application.Platform;
@@ -166,7 +169,7 @@ public final class ServerConsole extends VBox {
         });
 
         input.getStyleClass().add("prompt-input");
-        input.setPromptText("command");
+        input.setPromptText(t("command"));
         input.setOnAction(event -> run());
         // A filter, not a handler: it has to run before the one below, which silences the keys while a
         // command is running, and it has to be on both fields.
@@ -473,7 +476,7 @@ public final class ServerConsole extends VBox {
                                         .stripTrailing().toCharArray());
                             }
                         },
-                        TIMEOUT);
+                        TIMEOUT, !elevated);
             } catch (RuntimeException e) {
                 entry = null;
             }
@@ -576,14 +579,14 @@ public final class ServerConsole extends VBox {
         reveal.setVisible(busy);
         reveal.setManaged(busy);
         if (!busy) {
-            input.setPromptText("command");
+            input.setPromptText(t("command"));
             hidden.setPromptText("");
         } else if (open) {
-            input.setPromptText("answer it");
-            hidden.setPromptText("hidden");
+            input.setPromptText(t("answer it"));
+            hidden.setPromptText(Words.context("console", "hidden"));
         } else {
-            input.setPromptText("running");
-            hidden.setPromptText("running");
+            input.setPromptText(t("running"));
+            hidden.setPromptText(t("running"));
         }
         if (open && !was) {
             focusField();

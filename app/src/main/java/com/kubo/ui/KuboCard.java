@@ -40,11 +40,18 @@ public class KuboCard extends VBox {
     /** How the line at the bottom reads. */
     public enum Tone { WORKING, DONE, PROBLEM, NOTE }
 
+    /** How tall the drawing and the questions are together at most; more scrolls. A screen of 768 lines holds that much. */
+    private static final double MOST = 560;
+    /** The same without a head, that has its title on its edge. */
+    private static final double PLAIN = 592;
+    /** Between the quiet words at the foot of a plain one. */
+    private static final double QUIET_GAP = 24;
+
     private final VBox body = new VBox(18);
     /** A drawing held above the scrolling body, so it stays in sight while the questions under it scroll. */
     private final VBox pinned = new VBox();
     private final ScrollPane scroll;
-    private final HBox footer = new HBox(14);
+    private final HBox footer = new Footer();
     private final HBox statusBox = new HBox(8);
     private final Pulse pulse = new Pulse();
     private final Label status = new Label();
@@ -60,6 +67,9 @@ public class KuboCard extends VBox {
     /** The drawing pinned, or scrolled with the body while the card is too short to keep it in sight. */
     private Node drawing;
     private boolean drawingScrolls;
+    private boolean bodyShown = true;
+    /** Without its block and its line, the title on its edge: see {@link Sheet}. */
+    private boolean plain;
 
     public KuboCard(Glyph.Kind icon, Color accent, String title, String subtitle, Runnable onClose) {
         this.accent = accent;
@@ -73,7 +83,7 @@ public class KuboCard extends VBox {
         titleLabel.setText(title);
         titleLabel.getStyleClass().add("kcard-title");
         titleLabel.setMnemonicParsing(false);
-        subtitleLabel.setText(subtitle == null ? "" : subtitle);
+        setSubtitle(subtitle);
         subtitleLabel.getStyleClass().add("kcard-sub");
         subtitleLabel.setWrapText(true);
         mark.getStyleClass().add("kcard-mark");
@@ -115,7 +125,7 @@ public class KuboCard extends VBox {
                 double wanted = inner > 0 ? body.prefHeight(inner) : body.prefHeight(-1);
                 // A pinned drawing takes its height from the scrolling part, so the card stays the same size.
                 double held = pinned.isManaged() ? pinned.prefHeight(-1) : 0;
-                return Math.min(Math.ceil(wanted) + 2, Math.max(240, 560 - held));
+                return Math.min(Math.ceil(wanted) + 2, Math.max(240, (plain ? PLAIN : MOST) - held));
             }
         };
         scroll.setFitToWidth(true);
@@ -144,12 +154,194 @@ public class KuboCard extends VBox {
         getChildren().addAll(head, rule, pinned, scroll, footer);
         footer.getChildren().addListener((javafx.collections.ListChangeListener<Node>) change -> showFooter());
         showFooter();
-        setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ESCAPE && onClose != null) {
-                onClose.run();
-                event.consume();
+        body.getChildren().addListener((javafx.collections.ListChangeListener<Node>) change -> arrange());
+        arrange();
+        if (onClose != null) {
+            // Heard by the scene: what opened the card often keeps the focus, and Escape is meant for the card.
+            javafx.event.EventHandler<javafx.scene.input.KeyEvent> escape = event -> {
+                if (event.getCode() == KeyCode.ESCAPE && !event.isConsumed() && isSeen() && last(getScene().getRoot(), null) == this) {
+                    onClose.run();
+                    event.consume();
+                }
+            };
+            sceneProperty().addListener((observable, before, now) -> {
+                if (before != null) {
+                    before.removeEventHandler(javafx.scene.input.KeyEvent.KEY_PRESSED, escape);
+                }
+                if (now != null) {
+                    now.addEventHandler(javafx.scene.input.KeyEvent.KEY_PRESSED, escape);
+                }
+            });
+        }
+    }
+
+    /** Its title on the upper edge, the way a tile of a screen has it, and a drawing right under it from side to side. */
+    protected final void plain() {
+        plain = true;
+        getStyleClass().add("ksheet");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        subtitleLabel.setWrapText(false);
+        head.getChildren().add(0, titleLabel);
+        head.getChildren().set(1, gap);
+        head.getChildren().add(2, subtitleLabel);
+        head.setSpacing(0);
+        head.setAlignment(Pos.CENTER_LEFT);
+        head.setPadding(new Insets(0, 21, 0, 19));
+        head.setMinHeight(20);
+        head.setPrefHeight(20);
+        head.setMaxHeight(20);
+        body.setPadding(new Insets(20, 28, 24, 27));
+        body.setSpacing(16);
+        pinned.setPadding(Insets.EMPTY);
+        pinned.getStyleClass().add("ksheet-drawing");
+        footer.setPadding(new Insets(16, 28, 17, 27));
+        arrange();
+    }
+
+    /** The card that lies over all the others in there: Escape is meant for that one alone. */
+    private static KuboCard last(Node within, KuboCard before) {
+        KuboCard found = within instanceof KuboCard card && card.isSeen() ? card : before;
+        if (within instanceof javafx.scene.Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                found = last(child, found);
             }
-        });
+        }
+        return found;
+    }
+
+    private boolean isSeen() {
+        for (Node up = this; up != null; up = up.getParent()) {
+            if (!up.isVisible()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * What the card says, on the left of its buttons; on a line of its own above them when there it would be cut into a
+     * column of single words.
+     */
+    private final class Footer extends HBox {
+
+        private static final double GAP = 14;
+
+        Footer() {
+            super(GAP);
+        }
+
+        private boolean stacked(double width) {
+            if (plain) {
+                return (pulse.isManaged() || status.isManaged() && !status.getText().isEmpty()) && statusBox.prefWidth(-1) > beside(width);
+            }
+            if (getChildren().size() < 2 || width <= 0) {
+                return false;
+            }
+            double room = width - getInsets().getLeft() - getInsets().getRight();
+            for (Node button : getChildren()) {
+                room -= button == statusBox || !button.isManaged() ? 0 : button.prefWidth(-1) + GAP;
+            }
+            if (pulse.isManaged()) {
+                return pulse.prefWidth(-1) > room;
+            }
+            // Two lines beside the buttons read well, more do not.
+            return status.isManaged() && !status.getText().isEmpty()
+                    && (room < 60 || status.prefHeight(room) > status.prefHeight(-1) + 18);
+        }
+
+        /** What is left on the line of the buttons, for something short to be said there. */
+        private double beside(double width) {
+            double room = width - getInsets().getLeft() - getInsets().getRight();
+            for (Node button : getChildren()) {
+                room -= button == statusBox || !button.isManaged() ? 0 : button.prefWidth(-1) + QUIET_GAP;
+            }
+            return room;
+        }
+
+        private double saidHeight(double width) {
+            return statusBox.prefHeight(width - getInsets().getLeft() - getInsets().getRight());
+        }
+
+        private double buttonsHeight() {
+            return getChildren().stream().filter(node -> node != statusBox && node.isManaged())
+                    .mapToDouble(node -> node.prefHeight(-1)).max().orElse(0);
+        }
+
+        @Override
+        protected double computePrefHeight(double width) {
+            if (plain && getChildren().size() < 2) {
+                return getInsets().getTop() + saidHeight(width) + getInsets().getBottom();
+            }
+            return stacked(width) ? getInsets().getTop() + saidHeight(width) + (plain ? 14 : 12) + buttonsHeight() + getInsets().getBottom()
+                    : super.computePrefHeight(width);
+        }
+
+        @Override
+        protected double computeMinHeight(double width) {
+            return stacked(width) ? computePrefHeight(width) : super.computeMinHeight(width);
+        }
+
+        @Override
+        protected void layoutChildren() {
+            double width = getWidth();
+            if (plain) {
+                layoutPlain(width);
+                return;
+            }
+            if (!stacked(width)) {
+                super.layoutChildren();
+                return;
+            }
+            double left = getInsets().getLeft();
+            double said = saidHeight(width);
+            statusBox.resizeRelocate(left, getInsets().getTop(), width - left - getInsets().getRight(), said);
+            double x = width - getInsets().getRight();
+            double y = getInsets().getTop() + said + 12;
+            double high = buttonsHeight();
+            for (int i = getChildren().size() - 1; i > 0; i--) {
+                Node button = getChildren().get(i);
+                if (button.isManaged()) {
+                    double wide = button.prefWidth(-1);
+                    double own = button.prefHeight(wide);
+                    x -= wide;
+                    button.resizeRelocate(x, y + (high - own) / 2, wide, own);
+                    x -= GAP;
+                }
+            }
+        }
+    }
+
+    /**
+     * The quiet words from the left, the button that does it at the right, and what is said between them, or on a line of its own above
+     * them when it is longer than that.
+     */
+    private void layoutPlain(double width) {
+        Insets around = footer.getInsets();
+        double y = around.getTop();
+        double said = ((Footer) footer).saidHeight(width);
+        double high = ((Footer) footer).buttonsHeight();
+        boolean above = ((Footer) footer).stacked(width) || high == 0;
+        statusBox.resizeRelocate(around.getLeft(), y, width - around.getLeft() - around.getRight(), said);
+        if (above) {
+            y += said + 14;
+        }
+        double x = around.getLeft();
+        for (Node button : footer.getChildren()) {
+            if (button == statusBox || !button.isManaged()) {
+                continue;
+            }
+            double wide = button.prefWidth(-1);
+            double own = button.prefHeight(wide);
+            boolean last = button == primary;
+            button.resizeRelocate(last ? width - around.getRight() - wide : x, y + (high - own) / 2, wide, own);
+            x += last ? 0 : wide + QUIET_GAP;
+        }
+        if (!above) {
+            double wide = Math.max(0, ((Footer) footer).beside(width));
+            double tall = statusBox.prefHeight(wide);
+            statusBox.resizeRelocate(x, y + (high - tall) / 2, wide, tall);
+        }
     }
 
     /** Takes one button off the footer, such as a back button with nowhere left to go back to. */
@@ -218,6 +410,10 @@ public class KuboCard extends VBox {
             case COMMIT -> "commit";
             case MAIL -> "mail";
             case POWER -> "boot";
+            case DATABASE -> "data";
+            case WINDOW -> "app";
+            case CRATES -> "docker";
+            case LINKED -> "servers";
         });
     }
 
@@ -268,7 +464,9 @@ public class KuboCard extends VBox {
     }
 
     public void setSubtitle(String subtitle) {
-        subtitleLabel.setText(subtitle);
+        subtitleLabel.setText(subtitle == null ? "" : subtitle);
+        subtitleLabel.setVisible(!subtitleLabel.getText().isBlank());
+        subtitleLabel.setManaged(subtitleLabel.isVisible());
     }
 
     // Content
@@ -344,6 +542,7 @@ public class KuboCard extends VBox {
     }
 
     private void placeDrawing() {
+        arrange();
         if (drawing == null) {
             pinned.getChildren().clear();
             pinned.setVisible(false);
@@ -367,8 +566,17 @@ public class KuboCard extends VBox {
 
     /** Takes the scrolling part away, for a card that is all in what it pins, or gives it back. */
     public void showBody(boolean shown) {
-        scroll.setVisible(shown);
-        scroll.setManaged(shown);
+        bodyShown = shown;
+        arrange();
+    }
+
+    /** A card with nothing between its title and its buttons, a plain question, has no empty band there either. */
+    private void arrange() {
+        boolean nothing = (plain || drawing == null) && body.getChildren().isEmpty();
+        scroll.setVisible(bodyShown && !nothing);
+        scroll.setManaged(bodyShown && !nothing);
+        rule.setVisible(!nothing && !plain);
+        rule.setManaged(!nothing && !plain);
     }
 
     /** Replaces everything in the body: for a card that turns into its next step. */
@@ -427,7 +635,7 @@ public class KuboCard extends VBox {
         // Working, the pulse says it: one line, not the pulse's own words beside the card's. An answer reads the
         // way the journal reads one: [  OK  ] or [FAILED], then what happened.
         pulse.setText(working ? text : "");
-        String said = text == null || text.isBlank() ? "" : switch (tone) {
+        String said = text == null || text.isBlank() ? "" : plain ? text : switch (tone) {
             case DONE -> "[  OK  ]  " + text;
             case PROBLEM -> t("[FAILED]  ") + text;
             default -> text;
@@ -573,6 +781,7 @@ public class KuboCard extends VBox {
     /** A field with its name above it and a word under it for what is wrong or right with what is typed. */
     public static final class Field extends VBox {
         private final TextInputControl input;
+        private final Label title = new Label();
         private final Label message = new Label();
 
         public Field(String name, TextInputControl input) {
@@ -584,12 +793,32 @@ public class KuboCard extends VBox {
             message.setMinHeight(Region.USE_PREF_SIZE);
             message.setManaged(false);
             message.setVisible(false);
+            title.getStyleClass().add("kfield-label");
             if (name != null && !name.isEmpty()) {
-                Label label = new Label(name);
-                label.getStyleClass().add("kfield-label");
-                getChildren().add(label);
+                title.setText(name);
+                getChildren().add(title);
             }
             getChildren().addAll(input, message);
+        }
+
+        /** What it asks for, when a choice beside it changes that. */
+        public void rename(String name) {
+            title.setText(name);
+        }
+
+        /** With a button beside it, level with what is typed whatever is said under it. */
+        public HBox beside(Button button) {
+            Label above = new Label(" ");
+            above.getStyleClass().add("kfield-label");
+            if (!getChildren().contains(title)) {
+                HBox level = new HBox(8, this, button);
+                HBox.setHgrow(this, Priority.ALWAYS);
+                HBox.setMargin(button, new Insets(5, 0, 0, 0));
+                return level;
+            }
+            HBox row = new HBox(8, this, new VBox(getSpacing(), above, button));
+            HBox.setHgrow(this, Priority.ALWAYS);
+            return row;
         }
 
         public static Field text(String name, String prompt, String value) {

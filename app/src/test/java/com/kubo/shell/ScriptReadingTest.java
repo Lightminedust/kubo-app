@@ -7,6 +7,7 @@ import com.kubo.shell.ScriptReading.Touch;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,6 +63,14 @@ class ScriptReadingTest {
         assertEquals(Role.READS, touch(reading, "/srv/app/compose.yml").orElseThrow().role());
         assertTrue(reading.absolutePaths().contains("/var/www/site"));
         assertFalse(reading.absolutePaths().contains("/srv/backups/site-$NOW.tar.gz"));
+    }
+
+    @Test
+    void whatTarPacksIsNamedFromTheFolderItWentInto() {
+        ScriptReading reading = ScriptReading.read("#!/bin/bash\n"
+                + "tar -czf /srv/backups/pictures.tar.gz -C /var/www/shop/public images\n", "pack.sh");
+        assertEquals(Role.READS, touch(reading, "/var/www/shop/public/images").orElseThrow().role());
+        assertTrue(touch(reading, "images").isEmpty());
     }
 
     @Test
@@ -167,6 +176,29 @@ class ScriptReadingTest {
         assertEquals(Role.READS, touch(reading, "/var/log/app.log").orElseThrow().role());
         assertTrue(reading.programNames().contains("grep"));
         assertTrue(reading.remotes().stream().anyMatch(remote -> remote.host().equals("10.0.0.5")));
+    }
+
+    @Test
+    void theChoicesOfACaseAreComparedAndNotRun() {
+        ScriptReading reading = ScriptReading.read("""
+                #!/bin/sh
+                case "$1" in
+                  start|restart) systemctl start shop ;;
+                  https://example.com) curl -fsS "$1" ;;
+                  /opt/old/*.sh)
+                    /opt/jobs/known.sh
+                    ;;
+                  (-h|--help) echo help ;;
+                  a) case $2 in b) uptime;; c|d) df;; esac ;;
+                esac
+                case $2 in one|two) free;; esac
+                /opt/jobs/after.sh
+                """, "x.sh");
+        assertEquals(List.of("systemctl", "curl", "known.sh", "echo", "uptime", "df", "free", "after.sh"),
+                reading.acts().stream().map(Act::command).toList());
+        assertEquals(Set.of("systemctl", "curl", "uptime", "df", "free"), Set.copyOf(reading.programNames()));
+        assertEquals(Set.of("/opt/jobs/known.sh", "/opt/jobs/after.sh"), Set.copyOf(reading.touches().stream()
+                .filter(touch -> touch.role() == Role.RUNS).map(Touch::path).toList()));
     }
 
     @Test

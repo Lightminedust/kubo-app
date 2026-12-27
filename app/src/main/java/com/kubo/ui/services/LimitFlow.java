@@ -2,6 +2,7 @@ package com.kubo.ui.services;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.Figures;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
@@ -22,7 +23,7 @@ final class LimitFlow extends Flow {
     private boolean cpuChanged;
 
     LimitFlow() {
-        super(124);
+        super(148);
     }
 
     /**
@@ -43,8 +44,8 @@ final class LimitFlow extends Flow {
     protected void paint(GraphicsContext gc, double w, double h, double t) {
         double left = 122;
         double right = w - 96;
-        double y1 = h * 0.3;
-        double y2 = h * 0.74;
+        double y1 = h * 0.26;
+        double y2 = h * 0.76;
 
         // Memory.
         boolean over = limit > 0 && used > limit;
@@ -57,12 +58,12 @@ final class LimitFlow extends Flow {
             gc.fillRect(left, y1 - 5, x - left, 10);
             gc.setFill(over ? KuboCard.RED : KuboCard.CYAN);
             gc.fillRect(x - 1, y1 - 7, 2, 14);
-            centred(gc, ServicesBoard.bytes(used), x, y1 - 17, TEXT, left, right);
+            centred(gc, Figures.bytes(used), x, y1 - 17, TEXT, left, right);
         }
         if (limit > 0) {
             double x = left + (right - left) * Math.min(1, limit / most);
             wall(gc, x, y1 - 13, y1 + 13, over ? KuboCard.RED : KuboCard.AMBER, null, memoryChanged);
-            centred(gc, ServicesBoard.bytes(limit), x, y1 + 22, over ? KuboCard.RED : KuboCard.AMBER, left, right);
+            centred(gc, Figures.bytes(limit), x, y1 + 22, over ? KuboCard.RED : KuboCard.AMBER, left, right);
         }
         text(gc, limit < 0 ? t("no limit") : over ? t("already over") : "", right + 14, y1, over ? KuboCard.RED
                 : MUTED);

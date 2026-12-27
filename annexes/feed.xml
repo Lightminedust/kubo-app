@@ -5,23 +5,46 @@
   <subtitle>Every version of Kubo, the newest first.</subtitle>
   <link href="https://kubo.gemmi-e.com/"/>
   <link rel="self" href="https://kubo.gemmi-e.com/feed.xml"/>
-  <updated>2026-12-01T12:00:00Z</updated>
+  <updated>2026-12-27T12:00:00Z</updated>
   <author><name>Gemmie</name><uri>https://gemmi-e.com/contact</uri></author>
   <icon>https://kubo.gemmi-e.com/assets/icons/android-chrome-192x192.png</icon>
+  <entry>
+    <id>tag:kubo.gemmi-e.com,2026:en:2.0.0</id>
+    <title>Kubo 2.0.0: every screen redrawn, databases, keys, git, a line that opens again</title>
+    <link href="https://kubo.gemmi-e.com/news.html#v2-0-0"/>
+    <updated>2026-12-27T12:00:00Z</updated>
+    <content type="html">&lt;h3&gt;Every screen, redrawn&lt;/h3&gt;
+&lt;p&gt;A map where there was a list: who talks to whom, through which port, and what is wrong first. What is shown can be changed where it is shown, and there is always a way back.&lt;/p&gt;
+&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;&lt;b&gt;server&lt;/b&gt;: health and the machine on one page, programs in cabinets by use, what changed since the last visit&lt;/li&gt;&lt;li&gt;&lt;b&gt;network&lt;/b&gt;: click a port to get its own map, with who calls it, what it calls and how much they exchange&lt;/li&gt;&lt;li&gt;&lt;b&gt;access&lt;/b&gt;: from the internet to root, one person at a time; invite someone with a key limited to the files, a command or a port, until a date&lt;/li&gt;&lt;li&gt;&lt;b&gt;services, apps, tasks, packages, files&lt;/b&gt;: redone, with the reason of each fault and what fixes it&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;Docker&lt;/h3&gt;
+&lt;p&gt;The project opens as a workshop: ports, variables, &lt;code&gt;.env&lt;/code&gt;, networks, volumes, limits and logs are changed on the drawing. Add a database, a cache or a storage from a list. Before applying, Kubo shows the lines that change and the containers that restart. &lt;code&gt;compose.yml&lt;/code&gt;, &lt;code&gt;Dockerfile&lt;/code&gt;, &lt;code&gt;daemon.json&lt;/code&gt; and Kubernetes files open on a drawing too.&lt;/p&gt;
+&lt;h3&gt;Databases&lt;/h3&gt;
+&lt;p&gt;PostgreSQL, MySQL, MariaDB, MongoDB and Redis, on the server, in a container or hosted elsewhere: who asks them, the tables and what links them, the rows, the queries, import and export. A new database is made from one page, with its files written in front of you.&lt;/p&gt;
+&lt;h3&gt;Keys and tokens&lt;/h3&gt;
+&lt;p&gt;Every secret of the server on one line: who holds it, who can read it, what protects it, what it opens. Each fault has its cure beside it.&lt;/p&gt;
+&lt;h3&gt;Git&lt;/h3&gt;
+&lt;p&gt;Sign the server in to GitHub, commit, push, join two sides that moved. In a clone, the files and the editor say what changed. Workflows, &lt;code&gt;.gitignore&lt;/code&gt; and Dependabot files open on a drawing.&lt;/p&gt;
+&lt;h3&gt;The connection&lt;/h3&gt;
+&lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;a line that breaks opens again by itself, and the windows stay where they are&lt;/li&gt;&lt;li&gt;a command that changes something is never sent twice&lt;/li&gt;&lt;li&gt;the connection page is a map of your servers, with the ones reached through another&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;The log&lt;/h3&gt;
+&lt;p&gt;Told as actions in plain words, day by day, with a search through every session.&lt;/p&gt;
+&lt;h3&gt;At home&lt;/h3&gt;
+&lt;p&gt;Disks, RAID and their heat, a home router, Tailscale, Cloudflare tunnels, Proxmox: shown when the server has them.&lt;/p&gt;</content>
+  </entry>
   <entry>
     <id>tag:kubo.gemmi-e.com,2026:en:1.8.0</id>
     <title>Kubo 1.8.0: servers together, scripts read before they run, archives opened</title>
     <link href="https://kubo.gemmi-e.com/news.html#v1-8-0"/>
-    <updated>2026-12-01T12:00:00Z</updated>
-    <content type="html">&lt;h3&gt;one network&lt;/h3&gt;
+    <updated>2026-12-10T12:00:00Z</updated>
+    <content type="html">&lt;h3&gt;One network&lt;/h3&gt;
 &lt;p&gt;Every server of the session in one picture: this computer, the servers it reaches, the servers reached through a link, and the WireGuard bridges between them.&lt;/p&gt;
 &lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;&lt;b&gt;links&lt;/b&gt;: an account on a second server with read, write or root rights, and a key made for it on the first. The second server opens through the first.&lt;/li&gt;&lt;li&gt;&lt;b&gt;bridges&lt;/b&gt;: a WireGuard tunnel between two servers, made over SSH. Each key stays on its server, and only the ports you offer open.&lt;/li&gt;&lt;li&gt;&lt;b&gt;who enters where&lt;/b&gt;: every key and every door, across this computer and every open server. Close a door, or lock down a key others can read.&lt;/li&gt;&lt;/ul&gt;
-&lt;h3&gt;scripts&lt;/h3&gt;
+&lt;h3&gt;Scripts&lt;/h3&gt;
 &lt;p&gt;A &lt;code&gt;.sh&lt;/code&gt; opens in an editor that reads it: its steps, the programs it calls, the paths it touches, what could go wrong.&lt;/p&gt;
 &lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;tokens and passwords written in clear are hidden on screen and flagged&lt;/li&gt;&lt;li&gt;a cron line written from a form, run from the script&amp;#x27;s own folder&lt;/li&gt;&lt;li&gt;a run followed line by line: each step lights up when it is reached&lt;/li&gt;&lt;/ul&gt;
-&lt;h3&gt;archives and properties&lt;/h3&gt;
+&lt;h3&gt;Archives and properties&lt;/h3&gt;
 &lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;an archive opens like a folder; take one file out without unpacking the rest&lt;/li&gt;&lt;li&gt;pack a folder as &lt;code&gt;.tar.gz&lt;/code&gt;, &lt;code&gt;.zip&lt;/code&gt;, &lt;code&gt;.tar.xz&lt;/code&gt; or &lt;code&gt;.tar.zst&lt;/code&gt;&lt;/li&gt;&lt;li&gt;properties: size, owner, rights, dates, and the path from &lt;code&gt;/&lt;/code&gt; drawn frame by frame&lt;/li&gt;&lt;li&gt;find by name from any folder, with Ctrl+F&lt;/li&gt;&lt;/ul&gt;
-&lt;h3&gt;in this window&lt;/h3&gt;
+&lt;h3&gt;In this window&lt;/h3&gt;
 &lt;ul class=&quot;dash&quot;&gt;&lt;li&gt;the &lt;b&gt;library&lt;/b&gt;: how Kubo works, how your data is sealed, every screen&lt;/li&gt;&lt;li&gt;&lt;b&gt;what&amp;#x27;s new&lt;/b&gt;, shown once after each update&lt;/li&gt;&lt;li&gt;&lt;b&gt;help and support&lt;/b&gt;, and Gemmie, the studio that makes Kubo&lt;/li&gt;&lt;/ul&gt;</content>
   </entry>
   <entry>

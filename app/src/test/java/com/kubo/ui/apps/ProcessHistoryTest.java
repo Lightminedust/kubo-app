@@ -38,6 +38,18 @@ class ProcessHistoryTest {
     }
 
     @Test
+    void allOfThemTogetherAreOneLine() {
+        ProcessHistory history = new ProcessHistory();
+        AppsReport read = report(process(0, "online", 12), process(1, "online", 3), process(2, "stopped", 9));
+        history.add(read, START);
+        // One of them was not there yet at the reading before.
+        history.add(report(process(0, "online", 20)), START.minusSeconds(5));
+        List<ProcessHistory.Sample> all = history.of(read.apps().get(0));
+        assertEquals(List.of(20.0, 15.0), all.stream().map(ProcessHistory.Sample::cpu).toList());
+        assertEquals(List.of(1000L, 3000L), all.stream().map(ProcessHistory.Sample::memory).toList());
+    }
+
+    @Test
     void aStoppedProcessUsesNothing() {
         ProcessHistory history = new ProcessHistory();
         AppsReport read = report(process(0, "stopped", 12));

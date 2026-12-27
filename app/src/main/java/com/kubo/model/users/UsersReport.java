@@ -1,6 +1,7 @@
 package com.kubo.model.users;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,7 +29,7 @@ public record UsersReport(Instant now, ZoneOffset offset, String login, String s
                           String sudoGroup, List<String> notes, boolean asRoot, String signInsFrom,
                           List<Group> groups, List<String> shells, Map<String, Standing> standings,
                           List<Account> services, Map<String, Activity> activity, boolean activityRead,
-                          Tools tools) {
+                          Tools tools, Comings comings) {
 
     /** Where two programs Kubo writes into commands are, as {@code command -v} found them; empty when not found. */
     public record Tools(String systemctl, String nologin) {
@@ -61,6 +62,32 @@ public record UsersReport(Instant now, ZoneOffset offset, String login, String s
         services = services == null ? List.of() : List.copyOf(services);
         activity = activity == null ? Map.of() : Map.copyOf(activity);
         tools = tools == null ? Tools.UNKNOWN : tools;
+        comings = comings == null ? Comings.NONE : comings;
+    }
+
+    public UsersReport(Instant now, ZoneOffset offset, String login, String sessionKey, List<Account> accounts,
+                       SshdSettings sshd, List<Login> logins, List<Login> failures, boolean failuresRead,
+                       String sudoGroup, List<String> notes, boolean asRoot, String signInsFrom,
+                       List<Group> groups, List<String> shells, Map<String, Standing> standings,
+                       List<Account> services, Map<String, Activity> activity, boolean activityRead, Tools tools) {
+        this(now, offset, login, sessionKey, accounts, sshd, logins, failures, failuresRead, sudoGroup, notes, asRoot,
+                signInsFrom, groups, shells, standings, services, activity, activityRead, tools, Comings.NONE);
+    }
+
+    /** The day it is for the end of an account: Linux counts those in UTC, wherever the server is. */
+    public LocalDate expiryDay() {
+        return LocalDate.ofInstant(now, ZoneOffset.UTC);
+    }
+
+    /** The last whole day, on the clock of the server, that an account gets in when it ends on that one. */
+    public LocalDate lastDay(LocalDate end) {
+        return LocalDate.ofInstant(end.atStartOfDay(ZoneOffset.UTC).toInstant(), offset).minusDays(1);
+    }
+
+    /** The same accounts, with who is there. */
+    public UsersReport with(Comings there) {
+        return new UsersReport(now, offset, login, sessionKey, accounts, sshd, logins, failures, failuresRead, sudoGroup, notes,
+                asRoot, signInsFrom, groups, shells, standings, services, activity, activityRead, tools, there);
     }
 
     public UsersReport(Instant now, ZoneOffset offset, String login, String sessionKey, List<Account> accounts,
@@ -118,11 +145,6 @@ public record UsersReport(Instant now, ZoneOffset offset, String login, String s
     /** True for an account the system or one of its programs runs as. */
     public boolean service(Account account) {
         return services.stream().anyMatch(other -> other.name().equals(account.name()));
-    }
-
-    /** The groups an account is in, by name, its primary group aside. */
-    public List<String> groupsOf(Account account) {
-        return groups.stream().filter(group -> group.members().contains(account.name())).map(Group::name).toList();
     }
 
     /** True when this group is the account's primary group: it is in it without being listed. */
@@ -191,10 +213,5 @@ public record UsersReport(Instant now, ZoneOffset offset, String login, String s
         return services.stream().filter(account -> account.canSignIn()
                 && (account.password() == Account.Password.SET || account.password() == Account.Password.EMPTY
                 || account.keysReadable() && !account.keys().isEmpty())).toList();
-    }
-
-    /** Failed attempts since this instant. */
-    public long failuresSince(Instant since) {
-        return failures.stream().filter(login -> !login.at().isBefore(since)).count();
     }
 }

@@ -1,12 +1,20 @@
 package com.kubo.model.users;
 
+import static com.kubo.i18n.Words.t;
+
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -24,6 +32,8 @@ public record AuthorizedKey(int line, String options, String type, String blob, 
             "sk-ecdsa-sha2-nistp256@openssh.com", "ssh-dss");
 
     private static final Pattern COMMENT = Pattern.compile("^[A-Za-z0-9@._+:= -]{0,120}$");
+    /** What cloud images write in front of root's keys: whoever comes with one is told this, and shown out. */
+    private static final Pattern SENT = Pattern.compile("^echo 'Please login as the user \"?([^\"\\s]+)\"? rather than ");
 
     public AuthorizedKey {
         options = options == null ? "" : options;
@@ -39,6 +49,67 @@ public record AuthorizedKey(int line, String options, String type, String blob, 
         }
         String shortType = type.replace("ssh-", "").replace("-sha2-nistp", "").replace("@openssh.com", "");
         return shortType + " " + fingerprint.substring(Math.max(0, fingerprint.length() - 6));
+    }
+
+    /** The options written before the key, by lower-case name; a flag such as no-pty has an empty value. */
+    public Map<String, String> held() {
+        Map<String, String> found = new LinkedHashMap<>();
+        for (String option : written()) {
+            int equals = option.indexOf('=');
+            if (equals < 0) {
+                found.put(option.toLowerCase(Locale.ROOT), "");
+            } else {
+                found.merge(option.substring(0, equals).strip().toLowerCase(Locale.ROOT), value(option), (a, b) -> a + "," + b);
+            }
+        }
+        return found;
+    }
+
+    /** What an option is set to, out of its quotes; empty for a flag. */
+    static String value(String option) {
+        int equals = option.indexOf('=');
+        String value = equals < 0 ? "" : option.substring(equals + 1).strip();
+        return value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")
+                ? value.substring(1, value.length() - 1).replace("\\\"", "\"") : value;
+    }
+
+    /** Each option as it is written, one after the other. */
+    List<String> written() {
+        List<String> found = new ArrayList<>();
+        StringBuilder one = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i <= options.length(); i++) {
+            char c = i < options.length() ? options.charAt(i) : ',';
+            if (c == '"' && (i == 0 || options.charAt(i - 1) != '\\')) {
+                quoted = !quoted;
+                one.append(c);
+            } else if (c == ',' && !quoted) {
+                if (!one.toString().isBlank()) {
+                    found.add(one.toString().strip());
+                }
+                one.setLength(0);
+            } else {
+                one.append(c);
+            }
+        }
+        return found;
+    }
+
+    /** The line it is, held to this and to nothing else. */
+    public String line(KeyLimits limits) {
+        String options = limits.options();
+        return (options.isEmpty() ? "" : options + " ") + type + " " + blob + (comment.isEmpty() ? "" : " " + comment);
+    }
+
+    /** The one command it runs, as command= says, or empty when it opens a session. */
+    public String command() {
+        return held().getOrDefault("command", "");
+    }
+
+    /** The account it says to use instead, as cloud images do to root's keys: it opens nothing. Empty for any other. */
+    public String sentTo() {
+        Matcher sent = SENT.matcher(command());
+        return sent.find() ? sent.group(1) : "";
     }
 
     /** True when this key only works with a hardware token. */
@@ -128,27 +199,27 @@ public record AuthorizedKey(int line, String options, String type, String blob, 
     public static String problem(String text) {
         String line = text == null ? "" : text.strip();
         if (line.isEmpty()) {
-            return "a public key";
+            return t("a public key");
         }
         if (line.contains("PRIVATE KEY")) {
-            return "a private key: add the .pub one";
+            return t("a private key: add the .pub one");
         }
         if (line.contains("\n") || line.contains("\r")) {
-            return "one key, on one line";
+            return t("one key, on one line");
         }
         String[] parts = line.split("\\s+", 3);
         if (!TYPES.contains(parts[0])) {
-            return "start with its type: ssh-ed25519, ssh-rsa";
+            return t("start with its type: ssh-ed25519, ssh-rsa");
         }
         if (parts.length < 2 || fingerprint(parts[1]) == null) {
-            return "the key itself is not readable";
+            return t("the key itself is not readable");
         }
         String inside = innerType(parts[1]);
         if (inside == null || !inside.equals(parts[0])) {
-            return "the key does not match its type";
+            return t("the key does not match its type");
         }
         if (parts.length > 2 && !COMMENT.matcher(parts[2]).matches()) {
-            return "comment: letters, digits, @ . _ - only";
+            return t("comment: letters, digits, @ . _ - only");
         }
         return null;
     }

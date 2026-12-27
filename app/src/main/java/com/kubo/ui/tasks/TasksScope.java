@@ -1,30 +1,46 @@
 package com.kubo.ui.tasks;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
+import com.kubo.i18n.Words;
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.PathKind;
-import com.kubo.model.tasks.Anatomy;
+import com.kubo.model.services.JournalEntry;
 import com.kubo.model.tasks.CronJob;
 import com.kubo.model.tasks.CronSource;
+import com.kubo.model.tasks.Findings;
+import com.kubo.model.tasks.Kept;
+import com.kubo.model.tasks.Run;
+import com.kubo.model.tasks.Single;
 import com.kubo.model.tasks.Task;
 import com.kubo.model.tasks.TasksReport;
-import com.kubo.model.tasks.TimerTask;
+import com.kubo.model.tasks.TasksReport.Daemon;
+import com.kubo.model.tasks.Trouble;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
-import com.kubo.tasks.TaskCommands;
+import com.kubo.tasks.Crontab;
+import com.kubo.tasks.Draft;
 import com.kubo.tasks.TaskService;
+import com.kubo.tasks.TaskWords;
+import com.kubo.tasks.Trace;
+import com.kubo.ui.ActionPreview;
 import com.kubo.ui.ConfirmCard;
+import com.kubo.ui.CureBar;
+import com.kubo.ui.Glyph;
+import com.kubo.ui.LogCard;
+import com.kubo.ui.LogList;
+import com.kubo.ui.Parts;
 import com.kubo.ui.PathPeek;
 import com.kubo.ui.PathPicker;
 import com.kubo.ui.Pulse;
 import com.kubo.ui.Tile;
 import com.kubo.ui.docker.SudoPrompt;
 import javafx.animation.KeyFrame;
+import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
-import javafx.event.ActionEvent;
-import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -32,43 +48,42 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.OverrunStyle;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
 import javafx.util.Duration;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
- * What the server runs on a schedule: every crontab, the system cron files and the systemd timers, on one
- * stretch of time, with the picked one on the right and what it last did under it.
+ * What the server does by itself at given hours: all of it in the order of time on the left, and on the right the task
+ * that is picked, with its clock and what it does, over its runs and what each of them wrote.
  *
- * <p>The point is the task that stopped running without anybody noticing: the backup whose line is still in the
- * crontab and has not run for three weeks. The log says when each line ran; a run the schedule called for and
- * the log does not show is drawn as a red ring, in the column of the nights it did run.
+ * <p>It reads again when something was due, while something runs, and every half a minute; what is on screen is only
+ * replaced once the whole answer is there. Whatever it says is wrong has beside it what sets it right.
  */
 public final class TasksScope extends StackPane {
 
@@ -77,7 +92,17 @@ public final class TasksScope extends StackPane {
 
     private static final System.Logger LOG = System.getLogger(TasksScope.class.getName());
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
-    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH);
+    private static final int LINES = 200;
+    /** From this many tasks on, one is found by typing. */
+    private static final int MANY = 12;
+    /** What the frame of a tile takes of its width. */
+    private static final double FRAME = 42;
+    private static final long SECOND = 1_000_000_000L;
+    private static final long AGE = 30 * SECOND;
+    /** While something runs, its end is looked for this often. */
+    private static final long SOON = 6 * SECOND;
+    /** What cron starts takes a moment to be in its log. */
+    private static final java.time.Duration LOGGED = java.time.Duration.ofSeconds(3);
 
     private final TaskService service;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -85,71 +110,80 @@ public final class TasksScope extends StackPane {
         thread.setDaemon(true);
         return thread;
     });
-    private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(30), event -> {
-        if (com.kubo.command.Attention.holds(ATTENTION)) {
-            refresh();
-        }
-    }));
-    /** Root brings other users' crontabs and cron's log into view: turning it on or off reads again. */
-    private final ChangeListener<Boolean> rootWatch = (observable, before, now) -> {
-        this.anatomies.clear();
-        refresh();
-    };
+    private final Timeline beat = new Timeline(new KeyFrame(Duration.millis(1_500), event -> beat()));
+    /** Root sees every crontab and what cron logs. */
+    private final ChangeListener<Boolean> rootWatch = (observable, before, now) -> refreshNow();
 
-    private final TasksBoard board = new TasksBoard();
+    private final Agenda agenda = new Agenda();
+    private final TaskPicture picture = new TaskPicture();
+    private final RunsStrip strip = new RunsStrip();
+    private final TextField find = new TextField();
     private final Label who = new Label();
     private final HBox rootSlot = new HBox();
     private final Label tally = new Label();
-    private final Pulse readingPulse = new Pulse();
-    private final Button dayButton = action("24 h", event -> span(TasksBoard.Span.DAY));
-    private final Button weekButton = action("7 days", event -> span(TasksBoard.Span.WEEK));
-    private final Button newButton = action("new task", event -> showNewTask(null));
-    private final Button timelineButton = action("timeline", event -> showTimeline(!this.timelineShown));
-    private final TasksTimeline timeline = new TasksTimeline();
-    private boolean timelineShown;
-    private ScrollPane boardScroll;
-    private VBox right;
-    private Tile boardTile;
-    private final Label statusMode = new Label("tasks");
+    private final Label statusMode = new Label(t("tasks"));
     private final Label statusMessage = new Label("");
-    private final Label clockLabel = new Label("");
     private final Label readLabel = new Label("");
+    private final Button newButton = action(t("new task"), event -> newTask());
 
-    private final VBox facts = new VBox(10);
-    private final AnatomyChain chain = new AnatomyChain();
-    /** What each task was found to be made of, by key, until something changes. */
-    private final java.util.Map<String, Anatomy> anatomies = new java.util.HashMap<>();
-    private String anatomyLoading;
-    private Consumer<String> onEdit;
-    /** Only for the previews: what a file shows in the preview tab. */
-    private String previewText;
-    private final FlowPane actions = new FlowPane(16, 8);
-    private final Region actionsRule = new Region();
-    private final Pulse working = new Pulse();
-    private final Label status = new Label();
-    private Tile taskTile;
+    private final HBox line = new HBox(16);
+    private final Tiles tiles = new Tiles();
+    private final Tile listTile;
+    private final Tile taskTile;
+    private final Tile runsTile;
+    private final HBox note = new HBox(16);
+    private final LogList log = new LogList(count -> say(true, count == 1 ? t("1 line copied")
+            : t("{0} lines copied", count)));
+    private final Label silence = muted("");
+    private final Pulse pulse = new Pulse();
+    private final VBox runs = new VBox(8);
+    private final PathPeek peek;
+    private LogCard large;
 
-    private final VBox lines = new VBox(1);
-    private ScrollPane linesScroll;
-    private final Pulse linesPulse = new Pulse();
-    private final Label linesSource = new Label();
-    private final Button historyTab = action("runs", event -> showOutput(false));
-    private final Button outputTab = action("output", event -> showOutput(true));
-    private final Button previewTab = action("preview", event -> showPreview());
-    private boolean showingPreview;
-    private PathPeek peek;
-    private boolean showingOutput;
-    /** What the last run by hand printed, and which task it was, so it stays until another one replaces it. */
-    private String lastOutput;
-    private String lastOutputKey;
+    /** A run listened to from here, on a server that keeps nothing, and what it wrote. */
+    private record Heard(Run run, List<JournalEntry> lines) {
+    }
 
+    /** The last one of each task, by the name it would have in the journal, and those that still go on. */
+    private final Map<String, Heard> heard = new HashMap<>();
+    private final Map<String, Trial> trials = new HashMap<>();
     private TasksReport report = TasksReport.EMPTY;
     private List<Task> tasks = List.of();
+    private String chosen = "";
+    /** Somebody picked the task on screen; until then it is the first there is to look at. */
+    private boolean theirs;
+    /** The run whose output is read, and whether the newest takes its place as it comes. */
+    private Run picked;
+    private boolean newest = true;
+    /** When the clock of the server was read, on the clock of this computer. */
+    private long readAt = System.nanoTime();
+    /** What was written, and what it is from: a run, or the end of a file. */
+    private List<JournalEntry> lines = List.of();
+    private String linesOf = "";
+    private boolean linesRead;
+    /** Why the last reading of those lines failed; null when it did not. */
+    private String linesLost;
+    private final CureBar linesBar = new CureBar();
+    private boolean linesReading;
+    private final com.kubo.command.Pace linesPace = com.kubo.ui.Attentive.pace(this);
+    private int wanted = LINES;
+
+    private String doing;
+    private String told;
+    private boolean toldWell;
+    /** Why the last reading gave nothing, null when it did. */
+    private String lost;
     private RootSession rootSession;
     private boolean reading;
-    private String preferred;
+    private final com.kubo.command.Pace pace = com.kubo.ui.Attentive.pace(this);
+    /** Something changed while it was being read: what comes back may not have it yet. */
+    private boolean readingOld;
     private boolean everRead;
     private boolean closed;
+    /** Only for the previews: drawn as for an account that may change things. */
+    private boolean forcedForPreview;
+    private Consumer<String> onEdit;
+    private String preferred;
     private Runnable onFirstRead = () -> { };
     private StackPane overlay;
     private StackPane topOverlay;
@@ -158,6 +192,7 @@ public final class TasksScope extends StackPane {
     public TasksScope(TaskService service) {
         this.service = service;
         getStyleClass().add("scope-view");
+        // The menu goes away on any press, scroll or Escape in the screen, and when the window loses focus.
         addEventFilter(MouseEvent.MOUSE_PRESSED, event -> hideMenu());
         addEventFilter(ScrollEvent.SCROLL, event -> hideMenu());
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -166,50 +201,78 @@ public final class TasksScope extends StackPane {
                 event.consume();
             }
         });
-
-        board.setOnSelect(task -> {
-            hide(status);
-            drawChosen();
-            showOutput(lastOutputKey != null && lastOutputKey.equals(task.key()));
+        sceneProperty().addListener((o, was, scene) -> {
+            if (scene != null) {
+                scene.windowProperty().addListener((w, old, window) -> {
+                    if (window != null) {
+                        window.focusedProperty().addListener((f, had, has) -> {
+                            if (!has) {
+                                hideMenu();
+                            }
+                        });
+                    }
+                });
+            }
         });
-        board.setOnOpen(task -> showOutput(false));
-        timeline.setOnSelect(task -> {
-            board.choose(task.key());
-            hide(status);
-            drawChosen();
-            showOutput(lastOutputKey != null && lastOutputKey.equals(task.key()));
-        });
-        board.setOnMenu(this::showMenu);
 
-        BorderPane layout = new BorderPane(buildBody());
+        agenda.setOnSelect(task -> {
+            theirs = true;
+            choose(task.key());
+        });
+        agenda.setOnMenu(this::showMenu);
+        agenda.setOnCron(this::startCron);
+        agenda.setOnNew(this::newTask);
+        peek = new PathPeek(source(), path -> {
+            if (onEdit != null) {
+                onEdit.accept(path);
+            }
+        });
+
+        listTile = new Tile(t("tasks"), buildList()).accent("tile-cyan");
+        taskTile = new Tile(t("task"), buildTask()).accent("tile-violet");
+        runsTile = new Tile(t("its runs"), buildRuns()).accent("tile-green");
+        tiles.getStyleClass().add("tiles");
+        BorderPane layout = new BorderPane(tiles);
         layout.setTop(buildHeader());
         layout.setBottom(buildStatus());
         getChildren().add(layout);
-        poll.setCycleCount(Timeline.INDEFINITE);
-        paintSpan();
-        paintTabs();
-        drawChosen();
+        beat.setCycleCount(Timeline.INDEFINITE);
+        draw();
     }
 
     public void setRootSession(RootSession session) {
         rootSession = session;
-        rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session, verification(), this::showOverlay,
-                this::hideOverlay));
+        rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session, verification(),
+                this::showOverlay, this::hideOverlay));
         session.elevatedProperty().removeListener(rootWatch);
         session.elevatedProperty().addListener(rootWatch);
     }
 
+    /** Told once, when the first reading is on screen. */
     public void setOnFirstRead(Runnable onFirstRead) {
         this.onFirstRead = onFirstRead == null ? () -> { } : onFirstRead;
     }
 
-    public void start() {
-        refresh();
-        poll.play();
+    /** What opens a file of the server in the editor. */
+    public void setEditor(Consumer<String> edit) {
+        onEdit = edit;
+        drawTask();
     }
 
-    public void resume() {
+    public void start() {
         refresh();
+        beat.play();
+    }
+
+    /** The window is in front again, or a file was saved: read now rather than in a while. */
+    public void resume() {
+        refreshNow();
+    }
+
+    /** Picks this task, by its key or by its title, as soon as it is known. */
+    public void prefer(String key) {
+        preferred = key;
+        takePreferred();
     }
 
     public void shutdown() {
@@ -217,949 +280,1176 @@ public final class TasksScope extends StackPane {
         if (rootSession != null) {
             rootSession.elevatedProperty().removeListener(rootWatch);
         }
-        poll.stop();
-        board.stop();
+        beat.stop();
         hideMenu();
+        trials.values().forEach(Trial::leave);
         worker.shutdownNow();
     }
 
     // Building
 
     private VBox buildHeader() {
-        Label wordmark = com.kubo.ui.RootButton.wordmark();
-        Label window = new Label("tasks");
+        Label window = new Label(t("tasks"));
         window.getStyleClass().add("term-window");
         who.getStyleClass().add("term-window-quiet");
-        who.setText("cron and timers");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
-        HBox bar = new HBox(14, wordmark, window, who, spacer, rootSlot);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getStyleClass().add("term-bar");
+        HBox bar = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("tasks"), window, who, rootSlot);
 
-        Button reread = action("re-read", event -> {
-            anatomies.clear();
-            refresh();
-        });
+        Button reread = action(t("re-read"), event -> refreshNow());
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        Label show = new Label("show");
-        show.getStyleClass().add("home-muted");
-        readingPulse.setRunning(false);
-        hide(readingPulse);
-        HBox row = new HBox(18, reread, newButton, timelineButton, show, dayButton, weekButton, gap, readingPulse,
-                tally);
+        HBox row = new HBox(18, reread, newButton, gap, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
         return new VBox(bar, row);
     }
 
-    private HBox buildBody() {
-        boardScroll = scroll(board);
-        boardScroll.setFitToHeight(true);
-        boardTile = new Tile("schedule", boardScroll).accent("tile-cyan");
-        boardTile.setMinWidth(600);
-        HBox.setHgrow(boardTile, Priority.ALWAYS);
-
-        status.setWrapText(true);
-        status.setMinHeight(Region.USE_PREF_SIZE);
-        hide(status);
-        hide(working);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        actionsRule.getStyleClass().add("fetch-rule");
-        actionsRule.setMinHeight(1);
-        actionsRule.setMaxHeight(1);
-        VBox column = new VBox(14, facts, actionsRule, actions, working, status);
-        column.setMinWidth(0);
-        ScrollPane columnScroll = new ScrollPane(column) {
-            @Override
-            protected double computePrefHeight(double width) {
-                double inner = getViewportBounds().getWidth();
-                if (inner <= 0) {
-                    return super.computePrefHeight(width);
-                }
-                return Math.ceil(column.prefHeight(inner)) + snappedTopInset() + snappedBottomInset() + 2;
-            }
-        };
-        columnScroll.setFitToWidth(true);
-        columnScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        columnScroll.getStyleClass().add("track-scroll");
-        taskTile = new Tile("task", columnScroll).accent("tile-violet");
-        taskTile.setMinHeight(240);
-
-        linesSource.getStyleClass().add("home-muted");
-        linesSource.setMinWidth(0);
-        linesSource.setTextOverrun(OverrunStyle.LEADING_ELLIPSIS);
-        HBox tabs = new HBox(16, historyTab, outputTab, previewTab);
-        tabs.setAlignment(Pos.CENTER_LEFT);
-        // A glance at a piece of the task, here, instead of a window of its own.
-        peek = new PathPeek(new PathPeek.Source() {
-            @Override
-            public void list(String path, Consumer<DirectoryListing> done) {
-                if (service == null || worker.isShutdown()) {
-                    done.accept(DirectoryListing.failed(path, "the folder is read from the server"));
-                    return;
-                }
-                worker.execute(() -> {
-                    DirectoryListing listing;
-                    try {
-                        listing = service.list(path);
-                    } catch (RuntimeException e) {
-                        listing = DirectoryListing.failed(path, reason(e));
-                    }
-                    DirectoryListing read = listing;
-                    Platform.runLater(() -> done.accept(read));
-                });
-            }
-
-            @Override
-            public void read(String path, Consumer<String> done) {
-                if (service == null || worker.isShutdown()) {
-                    done.accept(previewText == null ? "!the file is read from the server" : previewText);
-                    return;
-                }
-                worker.execute(() -> {
-                    String text;
-                    try {
-                        text = service.peek(path);
-                    } catch (RuntimeException e) {
-                        text = "!" + reason(e);
-                    }
-                    String read = text;
-                    Platform.runLater(() -> done.accept(read));
-                });
-            }
-        }, path -> {
-            if (onEdit != null) {
-                onEdit.accept(path);
+    private VBox buildList() {
+        find.getStyleClass().add("find-field");
+        find.setPromptText(t("find a task"));
+        find.textProperty().addListener((observable, before, now) -> agenda.find(now));
+        find.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ESCAPE) {
+                find.clear();
+                event.consume();
             }
         });
-        peek.setPrefHeight(320);
-        VBox.setVgrow(peek, Priority.ALWAYS);
-        hide(peek);
-        linesScroll = scroll(lines);
-        linesScroll.setPrefViewportHeight(110);
-        VBox.setVgrow(linesScroll, Priority.ALWAYS);
-        linesPulse.setRunning(false);
-        hide(linesPulse);
-        VBox linesBox = new VBox(8, tabs, linesSource, linesPulse, linesScroll, peek);
-        Tile linesTile = new Tile("output", linesBox).accent("tile-green");
-        linesTile.setMinHeight(170);
-        VBox.setVgrow(linesTile, Priority.ALWAYS);
+        Parts.show(find, false);
+        VBox.setVgrow(agenda, Priority.ALWAYS);
+        VBox box = new VBox(12, find, agenda);
+        box.setMinHeight(0);
+        return box;
+    }
 
-        right = new VBox(18, taskTile, linesTile);
-        right.setMinWidth(340);
-        right.setPrefWidth(420);
-        right.setMaxWidth(460);
+    private VBox buildTask() {
+        line.setAlignment(Pos.CENTER_LEFT);
+        line.setMinHeight(26);
+        VBox.setVgrow(picture, Priority.ALWAYS);
+        VBox.setMargin(picture, new Insets(10, 0, 0, 0));
+        VBox column = new VBox(4, line, picture);
+        column.setMinSize(0, 0);
+        return column;
+    }
 
-        HBox body = new HBox(18, boardTile, right);
-        body.getStyleClass().add("tiles");
-        return body;
+    private StackPane buildRuns() {
+        note.setAlignment(Pos.CENTER_LEFT);
+        pulse.setRunning(false);
+        StackPane written = new StackPane(log, silence, pulse);
+        StackPane.setAlignment(silence, Pos.TOP_LEFT);
+        StackPane.setAlignment(pulse, Pos.TOP_LEFT);
+        pulse.setMaxHeight(Region.USE_PREF_SIZE);
+        written.setMinHeight(0);
+        VBox.setVgrow(written, Priority.ALWAYS);
+        runs.getChildren().setAll(strip, note, linesBar, written);
+        runs.setMinHeight(0);
+
+        peek.leaving(t("back to its runs"), () -> look(null, false));
+        Parts.show(peek, false);
+        StackPane both = new StackPane(runs, peek);
+        both.setMinHeight(0);
+        return both;
     }
 
     private HBox buildStatus() {
         statusMode.getStyleClass().addAll("status-mode", "status-mode-ok");
         statusMessage.getStyleClass().add("status-message");
-        statusMessage.setMinWidth(0);
-        clockLabel.getStyleClass().add("status-fact");
         readLabel.getStyleClass().add("status-fact");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox line = new HBox(14, statusMode, statusMessage, spacer, clockLabel, readLabel);
-        line.setAlignment(Pos.CENTER_LEFT);
-        line.getStyleClass().add("status-line");
-        return line;
+        return new com.kubo.ui.FootBar(statusMode, statusMessage, readLabel);
     }
 
-    private void span(TasksBoard.Span span) {
-        board.setSpan(span);
-        paintSpan();
-        if (timelineShown) {
-            showTimeline(true);
+    /** The list on the left with the whole height; the task over its runs beside it. Alone while no task is picked. */
+    private final class Tiles extends Region {
+
+        private static final double GAP = 18;
+
+        @Override
+        protected void layoutChildren() {
+            if (getChildren().isEmpty()) {
+                getChildren().setAll(listTile, taskTile, runsTile);
+            }
+            Insets around = getInsets();
+            double x = around.getLeft();
+            double y = around.getTop();
+            double w = getWidth() - x - around.getRight();
+            double h = getHeight() - y - around.getBottom();
+            if (chosen() == null) {
+                double only = Math.min(w, 460);
+                listTile.resizeRelocate(Math.round(x + (w - only) / 2), y, only, Math.min(h, Math.max(120,
+                        agenda.content(only - FRAME) + 48)));
+                return;
+            }
+            double side = Math.round(Math.max(330, Math.min(420, w * 0.29)));
+            double wide = w - side - GAP;
+            picture.setPrefHeight(picture.needed());
+            // Its runs are never without a few lines of what they wrote; all of it is one click away.
+            double top = Math.round(Math.min(h - GAP - Math.max(200, (h - GAP) * 0.34), taskTile.prefHeight(wide)));
+            listTile.resizeRelocate(x, y, side, h);
+            taskTile.resizeRelocate(x + side + GAP, y, wide, top);
+            runsTile.resizeRelocate(x + side + GAP, y + top + GAP, wide, h - top - GAP);
         }
     }
 
-    private void paintSpan() {
-        dayButton.getStyleClass().remove("tab-on");
-        weekButton.getStyleClass().remove("tab-on");
-        (board.span() == TasksBoard.Span.DAY ? dayButton : weekButton).getStyleClass().add("tab-on");
+    // Reading
+
+    /** The clock of the server, now. */
+    private Instant now() {
+        return service == null ? report.now() : report.now().plusNanos(System.nanoTime() - readAt);
     }
 
-    // Reading
+    private void beat() {
+        if (!com.kubo.command.Attention.holds(ATTENTION) || !everRead) {
+            return;
+        }
+        agenda.tick();
+        picture.tick();
+        strip.tick();
+        if (picked != null && picked.result() == Run.Result.RUNNING && !picked.log().isEmpty() && linesPace.rested()) {
+            readLines();
+        }
+        long age = System.nanoTime() - readAt;
+        boolean runs = tasks.stream().anyMatch(task -> task.state() == Task.State.RUNNING);
+        Instant past = now().minus(LOGGED);
+        boolean due = tasks.stream().anyMatch(task -> task.next() != null && !task.off() && task.next().isBefore(past));
+        if (pace.rested() && (age > AGE || due || runs && age > SOON)) {
+            refresh();
+        }
+    }
+
+    /** A reading that starts from now on, even when one is under way. */
+    private void refreshNow() {
+        readingOld = reading;
+        refresh();
+    }
 
     private void refresh() {
         if (reading || service == null || closed || worker.isShutdown()) {
             return;
         }
         reading = true;
-        readingPulse.setText(rootOn() ? "reading as root" : "reading");
-        readingPulse.setRunning(true);
-        show(readingPulse);
+        pace.begins();
+        boolean first = !everRead;
         worker.execute(() -> {
             TasksReport read;
             try {
                 read = service.read();
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "Reading the tasks failed", e);
-                read = new TasksReport(Instant.now(), java.time.ZoneOffset.UTC, "", List.of(), List.of(), List.of(),
-                        List.of(), null, false, List.of(), List.of(reason(e)));
+                Platform.runLater(() -> failed(reason(e)));
+                return;
             }
-            TasksReport answer = read;
+            if (first) {
+                // The tasks are known before how they went is.
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        apply(read);
+                    }
+                });
+            }
+            TasksReport seen = read;
+            try {
+                seen = service.look(read);
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Looking at how the tasks went failed", e);
+            }
+            TasksReport answer = seen;
             Platform.runLater(() -> {
                 reading = false;
-                readingPulse.setRunning(false);
-                hide(readingPulse);
-                if (!closed) {
-                    apply(answer);
+                pace.ends();
+                if (closed) {
+                    return;
+                }
+                apply(answer);
+                if (readingOld) {
+                    refreshNow();
                 }
             });
         });
+    }
+
+    /** What is on screen stays there, said to be old. */
+    private void failed(String why) {
+        reading = false;
+        pace.ends();
+        readingOld = false;
+        if (closed) {
+            return;
+        }
+        lost = why;
+        boolean first = !everRead;
+        everRead = true;
+        readAt = System.nanoTime();
+        draw();
+        if (first) {
+            onFirstRead.run();
+        }
     }
 
     /** Shows a reading. Also the way the previews fill the screen without a server. */
     void apply(TasksReport read) {
         boolean first = !everRead;
+        boolean told = !report.found().read() && read.found().read();
+        readAt = System.nanoTime();
+        lost = null;
         everRead = true;
-        report = read;
-        tasks = Task.of(read);
-        board.show(read, tasks);
-        if (timelineShown) {
-            Task picked = board.chosen();
-            timeline.show(read, tasks, board.span(), picked == null ? null : picked.key());
+        take(read);
+        takePreferred();
+        if (chosen() == null || told && !theirs) {
+            // What is wrong with them is only known now: the first there is to look at may be another.
+            Task best = Agenda.first(report, tasks);
+            chosen = best == null ? "" : best.key();
+            newest = true;
         }
-        if (tasks.isEmpty()) {
-            board.setEmpty(read.notes().isEmpty() ? "nothing scheduled" : read.notes().get(0), "");
-        }
-        who.setText("cron and timers" + (read.login().isEmpty() ? "" : " of " + read.login()));
-        drawHeader();
-        drawStatus();
-        drawChosen();
+        pickRun();
+        draw();
+        readIfOther();
         if (first) {
             onFirstRead.run();
-            showOutput(false);
         }
-        takePreferred();
     }
 
-    /** The card for a new task, as the button opens it. */
-    public void newTask() {
-        showNewTask(null);
-    }
-
-    /** Picks this task as soon as it is known, by key or by title, as if it had been clicked. */
-    public void prefer(String key) {
-        preferred = key;
-        takePreferred();
+    /** What was read, and the runs that were listened to from here, which the server knows nothing of. */
+    private void take(TasksReport read) {
+        report = heard.isEmpty() ? read : read.with(read.found().heard(heard.entrySet().stream().collect(Collectors.toMap(
+                Map.Entry::getKey, one -> one.getValue().run()))));
+        tasks = Task.of(report);
     }
 
     private void takePreferred() {
-        if (preferred == null || !everRead) {
+        if (preferred == null) {
             return;
         }
         for (Task task : tasks) {
             if (task.key().equals(preferred) || task.title().equals(preferred)) {
-                board.choose(task.key());
-                drawChosen();
-                showOutput(false);
-                break;
+                preferred = null;
+                theirs = true;
+                choose(task.key());
+                return;
             }
         }
-        preferred = null;
+    }
+
+    // Drawing
+
+    private void draw() {
+        agenda.setOnRoot(more() ? () -> withRoot(this::refreshNow) : null);
+        agenda.show(report, tasks, this::now);
+        agenda.choose(chosen);
+        Parts.show(find, tasks.stream().filter(task -> !task.system()).count() >= MANY || !find.getText().isEmpty());
+        drawHeader();
+        drawStatus();
+        drawTask();
+        tiles.requestLayout();
+    }
+
+    /** Whether reading as root would show more. */
+    private boolean more() {
+        return report.found().closed() && (service == null ? forcedForPreview : service.rootPossible() && !service.rootOn());
     }
 
     private void drawHeader() {
-        List<String> parts = new ArrayList<>();
-        parts.add(tasks.size() + (tasks.size() == 1 ? " task" : " tasks"));
-        long failed = tasks.stream().filter(task -> task.state() == Task.State.FAILED).count();
-        long missed = tasks.stream().filter(task -> task.state() == Task.State.MISSED).count();
-        if (failed > 0) {
-            parts.add(failed + " failed");
-        }
-        if (missed > 0) {
-            parts.add(missed + " not seen running");
-        }
-        tally.setText(String.join("  ·  ", parts));
+        String login = report.login();
+        boolean root = service != null && service.rootOn();
+        who.setText(login.isEmpty() ? "" : t("as {0}", root ? "root" : login));
+        newButton.setDisable(doing != null || !everRead);
+        long own = tasks.stream().filter(task -> !task.system()).count();
+        int wrong = Agenda.wrong(tasks).size();
+        tally.setText(!everRead || own == 0 ? "" : (own == 1 ? t("1 task") : t("{0} tasks", own)) + (wrong == 0 ? "" : "  ·  "
+                + t("{0} to look at", wrong)));
     }
 
     private void drawStatus() {
-        long failed = tasks.stream().filter(task -> task.state() == Task.State.FAILED).count();
-        long missed = tasks.stream().filter(task -> task.state() == Task.State.MISSED).count();
-        String mode;
-        String message;
-        if (failed > 0) {
-            mode = "failed";
-            message = failed + " failed";
-        } else if (missed > 0) {
-            mode = "missed";
-            message = missed + " missed";
-        } else if (!report.notes().isEmpty()) {
-            mode = "note";
-            message = report.notes().get(0);
-        } else {
-            mode = "tasks";
-            message = tasks.isEmpty() ? "nothing scheduled" : "";
+        List<Task> wrong = Agenda.wrong(tasks);
+        Daemon daemon = report.host().daemon();
+        boolean off = (daemon == Daemon.STOPPED || daemon == Daemon.ABSENT) && !report.cron().isEmpty();
+        String mode = t("tasks");
+        String style = "status-mode-ok";
+        String message = tasks.stream().allMatch(Task::system) ? t("no task yet") : report.found().read() ? report.found().closed()
+                ? t("how they went: needs root") : t("all went well") : t("reading how they went");
+        if (!everRead) {
+            message = t("reading");
+        } else if (lost != null) {
+            mode = t("not read");
+            style = "status-mode-error";
+            message = lost;
+        } else if (off) {
+            mode = daemon == Daemon.ABSENT ? t("cron is not installed") : t("cron is stopped");
+            style = "status-mode-error";
+            message = t("none of its lines runs");
+        } else if (!wrong.isEmpty()) {
+            mode = t("to look at");
+            style = wrong.get(0).trouble().weight() == Trouble.Weight.LATE ? "status-mode-busy" : "status-mode-error";
+            message = few(wrong.stream().map(Task::title).toList());
         }
         statusMode.setText(mode);
-        statusMode.getStyleClass().setAll("label", "status-mode", mode.equals("tasks") ? "status-mode-ok"
-                : mode.equals("failed") ? "status-mode-error" : "status-mode-busy");
+        statusMode.getStyleClass().setAll("label", "status-mode", style);
         statusMessage.setText(message);
-        clockLabel.setText(report.now().equals(Instant.EPOCH) ? "" : "server "
-                + LocalDateTime.ofInstant(report.now(), report.offset()).format(DateTimeFormatter.ofPattern("HH:mm")));
-        readLabel.setText(everRead ? "read " + LocalTime.now().format(CLOCK) : "");
-    }
-
-    // The chosen task
-
-    private boolean rootOn() {
-        return service != null && service.rootOn();
-    }
-
-    /** True when acting on this task needs root: a timer, or anybody else's cron line. */
-    private boolean needsRoot(Task task) {
-        if (task.kind() == Task.Kind.TIMER) {
-            return true;
-        }
-        CronJob job = task.cron();
-        return job.source().kind() == CronSource.Kind.FILE || !job.user().equals(report.login());
-    }
-
-    private boolean canAct(Task task) {
-        return service != null && (!needsRoot(task) || service.rootPossible());
-    }
-
-    private void drawChosen() {
-        facts.getChildren().clear();
-        actions.getChildren().clear();
-        Task task = board.chosen();
-        boolean none = task == null;
-        actionsRule.setVisible(!none);
-        actionsRule.setManaged(!none);
-        actions.setVisible(!none);
-        actions.setManaged(!none);
-        if (none) {
-            taskTile.setTag("");
-            chain.clear();
-            if (!everRead) {
-                facts.getChildren().add(muted("reading"));
-            }
-            return;
-        }
-        taskTile.setTag(task.kind() == Task.Kind.TIMER ? "systemd timer" : "cron");
-
-        Region dot = new Region();
-        dot.setMinSize(9, 9);
-        dot.setMaxSize(9, 9);
-        dot.setStyle("-fx-background-color: " + hex(TasksBoard.colour(task.state())) + "; -fx-background-radius: 5;");
-        Label name = new Label(task.title());
-        name.getStyleClass().add("fetch-host");
-        name.setMinWidth(0);
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        Label state = new Label("● " + TasksBoard.word(task.state()));
-        state.setMinWidth(Region.USE_PREF_SIZE);
-        state.getStyleClass().add(switch (task.state()) {
-            case FAILED -> "port-alert";
-            case MISSED -> "fetch-note";
-            case OK, RUNNING -> "journal-ok";
-            default -> "port-what";
-        });
-        HBox head = new HBox(10, dot, name, gap, state);
-        head.setAlignment(Pos.CENTER_LEFT);
-        Label as = new Label("runs as " + (task.user().isEmpty() ? "root" : task.user()));
-        as.getStyleClass().add("home-muted");
-        as.setPadding(new Insets(0, 0, 0, 19));
-        facts.getChildren().add(new VBox(2, head, as));
-
-        boolean act = canAct(task);
-        facts.getChildren().add(moments(task));
-        if (task.kind() == Task.Kind.CRON && report.logClosed() && service != null && service.rootPossible()
-                && !rootOn()) {
-            Button read = action("read as root", event -> withRoot(this::refresh));
-            read.getStyleClass().add("apps-warn");
-            facts.getChildren().add(read);
-        }
-        // The line itself, as cron or systemd has it.
-        String written = task.kind() == Task.Kind.CRON ? task.schedule() + "  " + task.command() : task.command();
-        if (!written.isBlank()) {
-            Label line = new Label(written);
-            line.getStyleClass().add("task-line");
-            line.setWrapText(true);
-            line.setMinHeight(Region.USE_PREF_SIZE);
-            line.setMaxWidth(Double.MAX_VALUE);
-            facts.getChildren().add(line);
-        }
-        Label made = new Label("made of");
-        made.getStyleClass().add("anatomy-heading");
-        facts.getChildren().addAll(made, chain);
-        drawChain(task);
-        String period = periodOf(task);
-        if (period != null) {
-            List<String> scripts = report.scripts(period);
-            facts.getChildren().add(fact("scripts", scripts.isEmpty() ? "none in /etc/cron." + period
-                    : String.join("  ·  ", scripts), "port-quiet"));
-        }
-        drawActions(task, act);
-    }
-
-    /** When it runs, when next, how it went last: three small cards side by side. */
-    private HBox moments(Task task) {
-        // When.
-        boolean unreadable = task.cron() != null && task.cron().parsedSchedule() == null;
-        // A calendar on the minute reads shorter without its seconds: *-*-* 04:00.
-        String schedule = task.schedule().matches(".* \\d\\d?:\\d\\d:00") ? task.schedule()
-                .substring(0, task.schedule().length() - 3) : task.schedule();
-        VBox when = moment("when", schedule.isEmpty() ? task.when() : schedule,
-                unreadable ? "task-moment-value-bad" : null, unreadable ? "invalid"
-                        : task.when());
-        // Next.
-        VBox next;
-        if (task.state() == Task.State.OFF) {
-            next = moment("next", "off", "task-moment-value-quiet", task.kind() == Task.Kind.TIMER
-                    ? "stopped" : "kept");
-        } else if (task.cron() != null && task.cron().parsedSchedule() != null
-                && task.cron().parsedSchedule().atReboot()) {
-            next = moment("next", "at boot", null, "");
-        } else if (task.next() == null) {
-            next = moment("next", "—", "task-moment-value-quiet", "");
-        } else {
-            boolean soon = java.time.Duration.between(report.now(), task.next()).toMinutes() < 60;
-            next = moment("next", TasksBoard.left(java.time.Duration.between(report.now(), task.next())),
-                    soon ? "task-moment-value-ok" : null, stamp(task.next()));
-        }
-        // Last.
-        VBox last;
-        if (task.kind() == Task.Kind.TIMER) {
-            TimerTask timer = task.timer();
-            if (timer.last() == null) {
-                last = moment("last", "never", "task-moment-value-quiet", "");
-            } else if (timer.failed()) {
-                last = moment("last", "failed", "task-moment-value-bad", stamp(timer.last()) + "  ·  "
-                        + timer.result() + (timer.exitStatus() != 0 ? " " + timer.exitStatus() : ""));
-            } else {
-                last = moment("last", "ran", "task-moment-value-ok", stamp(timer.last()));
-            }
-        } else if (report.logClosed()) {
-            last = moment("last", "?", "task-moment-value-quiet", "needs root");
-        } else if (report.logFrom() == null) {
-            last = moment("last", "?", "task-moment-value-quiet", "no log");
-        } else if (!task.missed().isEmpty()) {
-            last = moment("last", task.missed().size() + " missed", "task-moment-value-warn",
-                    task.last() == null ? "since " + stamp(report.logFrom())
-                            : stamp(task.last()));
-        } else if (task.last() != null) {
-            last = moment("last", "ran", "task-moment-value-ok", stamp(task.last()));
-        } else {
-            last = moment("last", "—", "task-moment-value-quiet", "");
-        }
-        HBox row = new HBox(8, when, next, last);
-        for (Node card : row.getChildren()) {
-            HBox.setHgrow(card, Priority.ALWAYS);
-        }
-        return row;
-    }
-
-    private static VBox moment(String key, String value, String tone, String detail) {
-        Label name = new Label(key);
-        name.getStyleClass().add("task-moment-key");
-        Label shown = new Label(value);
-        shown.getStyleClass().add("task-moment-value");
-        if (tone != null) {
-            shown.getStyleClass().add(tone);
-        }
-        shown.setWrapText(true);
-        shown.setMinHeight(Region.USE_PREF_SIZE);
-        shown.setMinWidth(0);
-        Label under = new Label(detail);
-        under.getStyleClass().add("task-moment-detail");
-        under.setWrapText(true);
-        under.setMinHeight(Region.USE_PREF_SIZE);
-        under.setMinWidth(0);
-        VBox card = new VBox(3, name, shown, under);
-        card.getStyleClass().add("task-moment");
-        card.setMinWidth(0);
-        card.setPrefWidth(10);
-        card.setMaxWidth(Double.MAX_VALUE);
-        return card;
-    }
-
-    // What it is made of
-
-    /** Fills the chain from what is known, and reads it when nothing is yet. */
-    private void drawChain(Task task) {
-        Anatomy known = anatomies.get(task.key());
-        if (known != null) {
-            chain.show(task, known, chainActions(task));
-            return;
-        }
-        if (service == null) {
-            chain.show(task, Anatomy.plan(task), chainActions(task));
-            return;
-        }
-        chain.reading();
-        if (task.key().equals(anatomyLoading) || worker.isShutdown()) {
-            return;
-        }
-        anatomyLoading = task.key();
-        worker.execute(() -> {
-            Anatomy read;
-            try {
-                read = service.anatomy(task);
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "Reading what a task is made of failed", e);
-                read = Anatomy.plan(task);
-            }
-            Anatomy answer = read;
-            Platform.runLater(() -> {
-                anatomyLoading = null;
-                anatomies.put(task.key(), answer);
-                Task now = board.chosen();
-                if (!closed && now != null && now.key().equals(task.key())) {
-                    chain.show(now, answer, chainActions(now));
-                }
-            });
-        });
-    }
-
-    private AnatomyChain.Actions chainActions(Task task) {
-        boolean act = canAct(task);
-        boolean cronLine = task.kind() == Task.Kind.CRON && act && !task.cron().off();
-        return new AnatomyChain.Actions(onEdit, this::preview, cronLine ? () -> showNewTask(task) : null,
-                cronLine ? part -> repath(task, part) : null,
-                service != null && service.rootPossible() && !rootOn() ? () -> withRoot(() -> {
-                    forgetAnatomies();
-                    refresh();
-                }) : null);
-    }
-
-    /**
-     * Sets how a file opens in Kubo's editor. Without it, as in a preview, the edit buttons are not there.
-     */
-    public void setEditor(Consumer<String> edit) {
-        onEdit = edit;
-        drawChosen();
-    }
-
-    /** Forgets what each task was found to be made of, after a change that may have moved it. */
-    public void forgetAnatomies() {
-        anatomies.clear();
-        drawChosen();
-    }
-
-    /** The script of a line is not where the line says: pick where it is now, and see the line before saving. */
-    private void repath(Task task, Anatomy.Part missing) {
-        String path = missing.path();
-        String start = path.contains("/") && path.lastIndexOf('/') > 0 ? path.substring(0, path.lastIndexOf('/')) : "/";
-        pick(PathKind.PROGRAM, start, picked -> {
-            String command = task.command().contains(path) ? task.command().replace(path, picked) : task.command();
-            showNewTask(task, command);
-        });
-    }
-
-    private void drawActions(Task task, boolean act) {
-        if (!act) {
-            if (service != null) {
-                actions.getChildren().add(muted("needs root"));
-            }
-            return;
-        }
-        boolean off = task.state() == Task.State.OFF;
-        if (!off) {
-            Button run = action("run now", event -> confirmRun(task));
-            run.getStyleClass().add("apps-lit");
-            run.setDisable(task.cron() != null && task.cron().usesPercent());
-            actions.getChildren().add(run);
-        }
-        actions.getChildren().add(action(off ? "turn on" : "turn off", event -> turn(task, off)));
-        if (task.kind() == Task.Kind.CRON) {
-            if (!off) {
-                actions.getChildren().add(action("change", event -> showNewTask(task)));
-            }
-            Button delete = action("delete", event -> confirmDelete(task));
-            delete.getStyleClass().add("port-danger");
-            actions.getChildren().add(delete);
-        } else {
-            actions.getChildren().add(action("journal", event -> showOutput(false)));
-        }
-        if (task.cron() != null && task.cron().usesPercent()) {
-            actions.getChildren().add(muted("uses %: differs when run by hand"));
+        if (lost == null) {
+            readLabel.setText(everRead ? t("read at {0}", LocalTime.now().format(CLOCK)) : "");
         }
     }
 
-    /** The period a run-parts line of /etc/crontab runs, or null for anything else. */
-    private static String periodOf(Task task) {
-        if (task.cron() == null || !task.command().contains("run-parts")) {
-            return null;
+    static String few(List<String> names) {
+        String few = String.join(", ", names.subList(0, Math.min(3, names.size())));
+        return names.size() > 3 ? few + ", " + t("{0} more", names.size() - 3) : few;
+    }
+
+    // The task that is picked
+
+    private Task chosen() {
+        return tasks.stream().filter(task -> task.key().equals(chosen)).findFirst().orElse(null);
+    }
+
+    private void choose(String key) {
+        boolean other = !key.equals(chosen);
+        chosen = key;
+        if (other) {
+            clearAnswer();
+            newest = true;
+            wanted = LINES;
+            look(null, false);
+            pickRun();
         }
-        for (String period : new String[]{"hourly", "daily", "weekly", "monthly"}) {
-            if (task.command().contains("/etc/cron." + period)) {
-                return period;
-            }
-        }
-        return null;
+        draw();
+        readIfOther();
     }
 
-    // Output
-
-    private void showOutput(boolean output) {
-        showingOutput = output;
-        showingPreview = false;
-        paintTabs();
-        hide(peek);
-        show(linesSource);
-        show(linesScroll);
-        linesScroll.setPrefViewportHeight(110);
-        taskTile.maxHeightProperty().unbind();
-        taskTile.setMaxHeight(Region.USE_COMPUTED_SIZE);
-        fillOutput();
-    }
-
-    /** The preview tab, on what was last looked at. */
-    private void showPreview() {
-        showingPreview = true;
-        paintTabs();
-        hide(linesSource);
-        hide(linesPulse);
-        hide(linesScroll);
-        show(peek);
-        // A look needs room: the task gives up half of the column while it is shown.
-        taskTile.maxHeightProperty().bind(right.heightProperty().multiply(0.45));
-    }
-
-    /** Looks at one piece of the task in the preview tab. */
-    private void preview(String path, boolean folder) {
-        showPreview();
-        peek.show(path, folder);
-    }
-
-    private void paintTabs() {
-        historyTab.getStyleClass().remove("tab-on");
-        outputTab.getStyleClass().remove("tab-on");
-        previewTab.getStyleClass().remove("tab-on");
-        (showingPreview ? previewTab : showingOutput ? outputTab : historyTab).getStyleClass().add("tab-on");
-    }
-
-    // The timeline
-
-    /** The lanes, or every run on one line in the order they happen. */
-    private void showTimeline(boolean shown) {
-        timelineShown = shown;
-        timelineButton.getStyleClass().remove("tab-on");
-        if (shown) {
-            timelineButton.getStyleClass().add("tab-on");
-            Task picked = board.chosen();
-            timeline.show(report, tasks, board.span(), picked == null ? null : picked.key());
-            boardScroll.setContent(timeline);
-            boardTile.setTag("");
-            Platform.runLater(() -> {
-                double room = timeline.getHeight() - boardScroll.getViewportBounds().getHeight();
-                if (room > 0) {
-                    boardScroll.setVvalue(Math.max(0, Math.min(1, (timeline.nowY() - 160) / room)));
-                }
-            });
-        } else {
-            boardScroll.setContent(board);
-            boardTile.setTag("");
-        }
-    }
-
-    private void fillOutput() {
-        lines.getChildren().clear();
-        Task task = board.chosen();
+    /** The same run in what was just read; the newest one when that is the one looked at, or when it is gone. */
+    private void pickRun() {
+        Task task = chosen();
         if (task == null) {
-            linesSource.setText("");
-            lines.getChildren().add(muted("no task picked"));
+            picked = null;
             return;
         }
-        if (showingOutput) {
-            linesSource.setText("last run");
-            if (lastOutput == null || !task.key().equals(lastOutputKey)) {
-                lines.getChildren().add(muted("—"));
+        if (!newest && picked != null) {
+            Run same = task.runs().stream().filter(run -> run.at().equals(picked.at())).findFirst().orElse(null);
+            if (same != null) {
+                picked = same;
                 return;
             }
-            fillText(lastOutput);
-            return;
         }
-        if (task.kind() == Task.Kind.TIMER) {
-            readJournal(task.timer());
-            return;
-        }
-        linesSource.setText(report.logFrom() == null ? "cron's log" : "cron's log since " + stamp(report.logFrom()));
-        List<Instant> all = new ArrayList<>(task.ran());
-        all.addAll(task.missed());
-        all.sort(null);
-        if (all.isEmpty()) {
-            lines.getChildren().add(muted(report.logClosed() ? "needs root"
-                    : report.logFrom() == null ? "no log" : "no run"));
-            return;
-        }
-        for (Instant at : all) {
-            boolean missed = task.missed().contains(at);
-            lines.getChildren().add(line(stamp(at) + "   " + (missed ? "missed" : "ran"),
-                    missed ? "journal-error" : "journal-command"));
-        }
-        Platform.runLater(() -> linesScroll.setVvalue(1));
+        newest = true;
+        picked = latest(task);
     }
 
-    private void readJournal(TimerTask timer) {
-        if (service == null || worker.isShutdown() || timer.unit().isEmpty()) {
-            linesSource.setText(timer.unit());
-            lines.getChildren().add(muted("no service"));
+    private static Run latest(Task task) {
+        Run last = task.last();
+        return last != null || task.runs().isEmpty() ? last : task.runs().get(task.runs().size() - 1);
+    }
+
+    private void drawTask() {
+        if (com.kubo.ui.Steady.waits(this::drawTask, line, note)) {
             return;
         }
-        linesSource.setText("journalctl -u " + timer.unit());
-        linesPulse.setText("reading its journal");
-        linesPulse.setRunning(true);
-        show(linesPulse);
-        String key = timer.key();
-        worker.execute(() -> {
-            String text;
-            try {
-                text = service.journal(timer.unit(), 200).output();
-            } catch (RuntimeException e) {
-                text = "!" + reason(e);
+        Task task = chosen();
+        taskTile.setVisible(task != null);
+        runsTile.setVisible(task != null);
+        if (task == null) {
+            return;
+        }
+        List<String> kind = new ArrayList<>();
+        kind.add(task.kind() == Task.Kind.TIMER ? "systemd" : task.cron().source().kind() == CronSource.Kind.USER
+                ? t("crontab of {0}", task.cron().source().name()) : task.cron().source().name());
+        taskTile.setTitle(task.title());
+        taskTile.setTag(String.join("  ·  ", kind));
+        drawLine(task);
+        picture.show(report, task, this::now, hands(task));
+        drawRuns(task);
+        tiles.requestLayout();
+    }
+
+    /** What it runs and what can be done to it; what is being done, or how it went, in their place. */
+    private void drawLine(Task task) {
+        line.getChildren().clear();
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        if (told != null && doing == null) {
+            Label answer = new Label(told);
+            answer.getStyleClass().setAll("label", toldWell ? "card-success" : "card-problem");
+            answer.setWrapText(true);
+            answer.setMinHeight(Region.USE_PREF_SIZE);
+            line.getChildren().add(answer);
+        } else {
+            Label command = muted(Single.bare(task.command()));
+            command.setWrapText(false);
+            command.setMinWidth(40);
+            command.setMnemonicParsing(false);
+            line.getChildren().add(command);
+        }
+        line.getChildren().add(gap);
+        if (doing != null) {
+            line.getChildren().add(Pulse.waiting(doing));
+        } else {
+            line.getChildren().addAll(verbs(task));
+        }
+    }
+
+    private List<Node> verbs(Task task) {
+        boolean usable = service != null || forcedForPreview;
+        boolean cron = task.kind() == Task.Kind.CRON;
+        List<Node> verbs = new ArrayList<>();
+        if (task.state() == Task.State.RUNNING) {
+            verbs.add(previewed(action(t("stop"), event -> stop(task)), task, ActionPreview.Verb.STOP));
+        } else {
+            Button now = previewed(action(t("run now"), event -> runNow(task)), task, ActionPreview.Verb.RUN_ONCE);
+            now.getStyleClass().add("apps-lit");
+            verbs.add(now);
+        }
+        verbs.add(task.off() ? previewed(action(t("resume"), event -> pause(task, false)), task, ActionPreview.Verb.RESUME)
+                : previewed(action(t("pause"), event -> pause(task, true)), task, ActionPreview.Verb.PAUSE));
+        verbs.add(action(cron ? t("change") : t("other hours"), event -> showCard(task)));
+        if (cron) {
+            Button delete = action(t("delete"), event -> confirmDelete(task));
+            delete.getStyleClass().add("port-danger");
+            verbs.add(delete);
+        }
+        verbs.forEach(verb -> verb.setDisable(!usable));
+        return verbs;
+    }
+
+    private Button previewed(Button button, Task task, ActionPreview.Verb verb) {
+        ActionPreview.on(button, () -> scene(task, verb, now(), report));
+        return button;
+    }
+
+    /** What a button does to a task: its next hour is part of it. */
+    static ActionPreview.Scene scene(Task task, ActionPreview.Verb verb, Instant now, TasksReport report) {
+        Instant next = task.due(now, report);
+        ActionPreview.Scene scene = ActionPreview.Scene.of(verb, task.title(), Glyph.Kind.CLOCK)
+                .at(next == null ? "" : TaskWords.moment(next, now, report.zone()));
+        if (verb == ActionPreview.Verb.STOP) {
+            scene.at("").says(t("cut where it is, until its next hour"));
+        }
+        if (verb == ActionPreview.Verb.REMOVE) {
+            List<String> stays = task.doing().script().isEmpty() ? List.of()
+                    : List.of(task.doing().script().substring(task.doing().script().lastIndexOf('/') + 1));
+            scene.at("").scheduled().running(!task.off()).deleting(List.of(t("its line"))).keeping(stays);
+        }
+        return scene;
+    }
+
+    private TaskPicture.Hands hands(Task task) {
+        if (service == null && !forcedForPreview) {
+            return null;
+        }
+        return new TaskPicture.Hands() {
+            @Override
+            public void look(String path, boolean folder) {
+                TasksScope.this.look(path, folder);
             }
-            String read = text;
+
+            @Override
+            public List<TaskPicture.Cure> cures(Trouble trouble) {
+                return doing != null ? List.of() : TasksScope.this.cures(task, trouble);
+            }
+        };
+    }
+
+    // Its runs
+
+    private void drawRuns(Task task) {
+        runsTile.setTag(peek.isVisible() ? "" : RunsStrip.many(task));
+        double tall = RunsStrip.tall(task);
+        strip.setMinHeight(tall);
+        strip.setPrefHeight(tall);
+        strip.setMaxHeight(tall);
+        strip.show(report, task, this::now, picked, new RunsStrip.Hands() {
+            @Override
+            public void pick(Run run) {
+                Task now = chosen();
+                picked = run;
+                newest = now != null && RunsStrip.same(run, latest(now));
+                drawTask();
+                readIfOther();
+            }
+
+            @Override
+            public Runnable enlarge() {
+                return lines.isEmpty() ? null : TasksScope.this::enlarge;
+            }
+
+            @Override
+            public Runnable root() {
+                return more() ? () -> withRoot(TasksScope.this::refreshNow) : null;
+            }
+        });
+        drawNote(task);
+        drawSilence(task);
+    }
+
+    /** Where the lines come from when that is not the run itself, and what would keep them. */
+    private void drawNote(Task task) {
+        note.getChildren().clear();
+        boolean ran = picked != null && picked.ran();
+        if (ran && picked.log().isEmpty() && !task.doing().log().isEmpty()) {
+            Label from = muted(t("the end of {0}", task.doing().log()));
+            from.setWrapText(false);
+            from.setMinWidth(40);
+            note.getChildren().add(from);
+        } else if (ran && picked.log().isEmpty() && report.found().read() && heard(task, picked) == null) {
+            note.getChildren().add(muted(t("nothing of what it writes is kept")));
+        }
+        // For what was started and wrote nobody knows what, and where the log of cron may not be read.
+        if (report.found().read() && (ran && picked.log().isEmpty() || report.found().closed()) && keepable(task) && doing == null) {
+            Button keep = action(t("keep its results"), event -> keep(task));
+            keep.getStyleClass().add("apps-lit");
+            note.getChildren().add(keep);
+        }
+        Parts.show(note, !note.getChildren().isEmpty());
+    }
+
+    private void drawSilence(Task task) {
+        String said = "";
+        if (linesRead && lines.isEmpty() && (TaskService.readable(task, picked) || heard(task, picked) != null)) {
+            said = picked.result() == Run.Result.RUNNING ? t("nothing written yet") : t("nothing written");
+        }
+        silence.setText(said);
+        Parts.show(silence, !said.isEmpty());
+    }
+
+    /** What is on screen is not of the run that is picked, or that run goes on: it is read. */
+    private void readIfOther() {
+        Task task = chosen();
+        String of = task == null || picked == null ? "" : task.key() + "|" + picked.at() + "|" + picked.log() + "|" + picked.result();
+        if (of.equals(linesOf)) {
+            return;
+        }
+        boolean same = !linesOf.isEmpty() && of.substring(0, Math.max(0, of.lastIndexOf('|'))).equals(linesOf.substring(0,
+                linesOf.lastIndexOf('|')));
+        linesOf = of;
+        if (!same) {
+            // Another run: what was there goes before this one answers.
+            lines = List.of();
+            linesRead = false;
+            linesLost = null;
+            linesBar.clear();
+            log.show("", List.of());
+        }
+        if (task != null) {
+            drawRuns(task);
+        }
+        readLines();
+    }
+
+    /** What this run wrote when it was listened to from here, null when it was not. */
+    private Heard heard(Task task, Run run) {
+        Heard one = heard.get(task.journal());
+        return one != null && RunsStrip.same(one.run(), run) ? one : null;
+    }
+
+    private void readLines() {
+        Task task = chosen();
+        Run run = picked;
+        Heard here = task == null ? null : heard(task, run);
+        if (here != null && (!here.lines().isEmpty() || !TaskService.readable(task, run))) {
+            pulse.setRunning(false);
+            written(here.lines());
+            return;
+        }
+        if (task == null || !TaskService.readable(task, run) || service == null || linesReading || closed || worker.isShutdown()) {
+            pulse.setRunning(false);
+            return;
+        }
+        if (!linesRead) {
+            pulse.setText(t("reading"));
+            pulse.setRunning(true);
+        }
+        linesReading = true;
+        linesPace.begins();
+        String of = linesOf;
+        int count = wanted;
+        worker.execute(() -> {
+            Trace read = null;
+            String trouble = null;
+            try {
+                read = service.written(task, run, count);
+            } catch (RuntimeException e) {
+                trouble = reason(e);
+            }
+            List<JournalEntry> answer = read == null ? List.of() : read.lines();
+            String why = trouble;
+            boolean over = read != null && read.ended();
             Platform.runLater(() -> {
-                linesPulse.setRunning(false);
-                hide(linesPulse);
-                Task now = board.chosen();
-                if (now != null && now.key().equals(key) && !showingOutput) {
-                    fillText(read);
+                linesReading = false;
+                linesPace.ends();
+                pulse.setRunning(false);
+                if (closed) {
+                    return;
+                }
+                if (!of.equals(linesOf)) {
+                    readLines();
+                    return;
+                }
+                if (why == null) {
+                    written(answer);
+                } else {
+                    unread(why);
+                }
+                if (over && run.result() == Run.Result.RUNNING) {
+                    // It has just ended: the bars and the list say how.
+                    refreshNow();
+                }
+                if (count != wanted) {
+                    readLines();
                 }
             });
         });
     }
 
-    /** Only for the previews. */
-    void journalForPreview(String text) {
-        Task task = board.chosen();
-        linesSource.setText(task == null || task.timer() == null ? "" : "journalctl -u " + task.timer().unit());
-        fillText(text);
+    /** What this run wrote had no answer: what was read before stays, said to be from before. */
+    private void unread(String why) {
+        linesLost = why;
+        linesBar.unread(why, this::readLines);
+        showLarge();
     }
 
-    private void fillText(String text) {
-        lines.getChildren().clear();
-        if (text.startsWith("!")) {
-            lines.getChildren().add(line(text.substring(1), "journal-error"));
+    /** The newest line at the bottom, where a terminal puts it. */
+    private void written(List<JournalEntry> read) {
+        lines = read;
+        linesRead = true;
+        linesLost = null;
+        linesBar.clear();
+        log.show(TaskWords.writer(read), read);
+        Task task = chosen();
+        if (task != null) {
+            drawRuns(task);
+        }
+        showLarge();
+    }
+
+    private void enlarge() {
+        Task task = chosen();
+        if (task == null) {
             return;
         }
-        if (text.isBlank() || text.strip().equals("-- No entries --")) {
-            lines.getChildren().add(muted("nothing written"));
-            return;
-        }
-        boolean closedLog = text.contains("not seeing messages from other users");
-        for (String row : text.split("\\R")) {
-            String trimmed = row.strip();
-            if (trimmed.isEmpty() || trimmed.startsWith("Hint:") || row.startsWith("      ")
-                    || trimmed.equals("-- No entries --")) {
-                continue;
+        String when = picked == null ? "" : TaskWords.moment(picked.at(), now(), report.zone());
+        LogCard card = new LogCard(this, when, task.title(), this::hideOverlay, new LogCard.Hands() {
+            @Override
+            public void follow(boolean on) {
+                showLarge();
             }
-            String lower = trimmed.toLowerCase(Locale.ROOT);
-            lines.getChildren().add(line(row, lower.contains("error") || lower.contains("fail")
-                    ? "journal-error" : lower.contains("warn") ? "journal-warning" : "journal-command"));
+
+            @Override
+            public void readAsRoot() {
+                withRoot(TasksScope.this::readLines);
+            }
+
+            @Override
+            public void lines(int count) {
+                wanted = count;
+                readLines();
+            }
+        });
+        showOverlay(card);
+        large = card;
+        showLarge();
+    }
+
+    private void showLarge() {
+        if (large != null) {
+            large.over(picked == null || picked.result() != Run.Result.RUNNING);
+            large.show(TaskWords.writer(lines), lines, false, false, picked != null && picked.result() == Run.Result.RUNNING, wanted);
+            if (linesLost != null) {
+                large.unread(linesLost);
+            }
         }
-        if (closedLog) {
-            lines.getChildren().add(0, line("needs root",
-                    "fetch-note"));
+    }
+
+    // A look at a file
+
+    /** Its script or a file it writes, in the place of its runs; null to come back to them. */
+    private void look(String path, boolean folder) {
+        Parts.show(peek, path != null);
+        Parts.show(runs, path == null);
+        runsTile.setTitle(path == null ? t("its runs") : t("preview"));
+        Task task = chosen();
+        runsTile.setTag(path != null || task == null ? "" : RunsStrip.many(task));
+        if (path != null) {
+            peek.show(path, folder);
         }
-        Platform.runLater(() -> linesScroll.setVvalue(1));
+    }
+
+    private PathPeek.Source source() {
+        return new PathPeek.Source() {
+            @Override
+            public void list(String path, Consumer<DirectoryListing> done) {
+                TasksScope.this.list(path, done);
+            }
+
+            @Override
+            public void read(String path, Consumer<String> done) {
+                ask(() -> service.peek(path), e -> "!" + reason(e), done);
+            }
+        };
+    }
+
+    private void list(String path, Consumer<DirectoryListing> done) {
+        ask(() -> service.list(path), e -> DirectoryListing.failed(path, reason(e)), done);
+    }
+
+    /** Asks the server off the UI thread, and answers on it. */
+    private <T> void ask(Supplier<T> question, java.util.function.Function<RuntimeException, T> trouble, Consumer<T> done) {
+        if (service == null || closed || worker.isShutdown()) {
+            return;
+        }
+        worker.execute(() -> {
+            T answer;
+            try {
+                answer = question.get();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Asking the server failed", e);
+                answer = trouble.apply(e);
+            }
+            T read = answer;
+            Platform.runLater(() -> {
+                if (!closed) {
+                    done.accept(read);
+                }
+            });
+        });
+    }
+
+    // Setting right
+
+    /** What sets this right, the first the most likely; none when it takes more than Kubo can do. */
+    private List<TaskPicture.Cure> cures(Task task, Trouble trouble) {
+        List<TaskPicture.Cure> cures = new ArrayList<>();
+        switch (trouble.kind()) {
+            case CRON_STOPPED -> cures.add(cure(trouble.where().equals(Daemon.ABSENT.name()) ? t("install it") : t("start it"),
+                    this::startCron));
+            case FILE_NAME -> cures.add(cure(t("rename it"), () -> cure(task, trouble, t("rename it"))));
+            case FILE_RIGHTS -> cures.add(cure(t("make it root's"), () -> cure(task, trouble, t("make it root's"))));
+            case FILE_END -> cures.add(cure(t("end its last line"), () -> cure(task, trouble, t("end its last line"))));
+            case NOT_EXECUTABLE -> cures.add(cure(t("let it be run"), () -> cure(task, trouble, t("let it be run"))));
+            case WINDOWS -> cures.add(cure(t("end its lines for linux"), () -> cure(task, trouble, t("end its lines for linux"))));
+            case SCRIPTS -> cures.add(cure(t("let them run"), () -> cure(task, trouble, t("let them run"))));
+            case NOT_AT_BOOT -> cures.add(cure(t("start it at boot"), () -> cure(task, trouble, t("start it at boot"))));
+            case FILE_LINE -> {
+                Task bad = tasks.stream().filter(one -> one.cron() != null && one.cron().source().name().equals(trouble.what())
+                        && one.cron().line() == trouble.count() - 1).findFirst().orElse(null);
+                if (bad != null) {
+                    cures.add(cure(t("change that line"), () -> {
+                        choose(bad.key());
+                        showCard(bad);
+                    }));
+                }
+            }
+            case SCHEDULE, NO_USER, GONE -> cures.add(cure(t("change"), () -> showCard(task)));
+            case NOT_FOUND, CALLS -> {
+                if (!trouble.where().isEmpty()) {
+                    cures.add(cure(t("show it the folder"), () -> showFolder(task, trouble)));
+                } else {
+                    cures.add(cure(t("change"), () -> showCard(task)));
+                }
+            }
+            case NO_SERVICE -> cures.add(cure(t("pause it"), () -> pause(task, true)));
+            case FAILED, CUT, EMPTY -> {
+                if (task.state() != Task.State.RUNNING) {
+                    cures.add(cure(t("run again"), () -> runNow(task)));
+                }
+            }
+            case PILED -> {
+                cures.add(cure(t("stop them"), () -> stop(task)));
+                if (task.cron() != null && Single.read(task.command()) == null) {
+                    cures.add(cure(t("never two at once"), () -> single(task)));
+                }
+            }
+            case MISSED, ASLEEP -> {
+                if (task.state() != Task.State.RUNNING) {
+                    cures.add(cure(t("run now"), () -> runNow(task)));
+                }
+            }
+        }
+        return cures;
+    }
+
+    private static TaskPicture.Cure cure(String words, Runnable act) {
+        return new TaskPicture.Cure(words, act);
+    }
+
+    private void cure(Task task, Trouble trouble, String words) {
+        guarded(task, () -> act(words + "  ·  " + task.title(), () -> sent(service.cure(trouble)), t("{0}: done", task.title()),
+                null));
+    }
+
+    private void startCron() {
+        boolean absent = report.host().daemon() == Daemon.ABSENT;
+        Trouble trouble = new Trouble(Trouble.Kind.CRON_STOPPED, "", report.host().daemon().name(), -1);
+        withRoot(() -> act(absent ? t("installing {0}", "cron") : t("starting {0}", "cron"), () -> sent(service.cure(trouble)),
+                absent ? t("cron is installed") : t("cron runs"), null));
+    }
+
+    /** Lets cron look in one folder more, for this line and those under it. */
+    private void showFolder(Task task, Trouble trouble) {
+        CronSource source = task.cron().source();
+        String text = Crontab.withFolder(source.text(), task.cron().line(), trouble.where());
+        String path = text.lines().filter(one -> one.startsWith("PATH=") && one.contains(trouble.where())).findFirst().orElse("");
+        ConfirmCard card = new ConfirmCard(Glyph.Kind.FOLDER, t("let cron see {0}?", trouble.what()), "", null, t("add the folder"),
+                false, done -> guarded(task, () -> act(t("writing"), () -> sent(service.write(source, text, report.login())),
+                        t("{0}: done", task.title()), ConfirmCard.closing(done, this::hideOverlay))), this::hideOverlay);
+        card.add(written(t("written in {0}", where(source)), path));
+        showOverlay(card);
+    }
+
+    // Changing
+
+    public void newTask() {
+        if (!everRead || service == null) {
+            return;
+        }
+        if (report.host().daemon() == Daemon.ABSENT) {
+            confirm(Glyph.Kind.DOWNLOAD, t("cron is not installed"), t("install it"), this::startCron);
+            return;
+        }
+        showCard(null);
+    }
+
+    /** @param task the one to change, null for a new one */
+    private void showCard(Task task) {
+        showOverlay(card(task));
+    }
+
+    private TaskCard card(Task task) {
+        return new TaskCard(report, tasks, task, users(), this::now, service == null ? null : new TaskCard.Hands() {
+            @Override
+            public void browse(String start, Consumer<String> chosen) {
+                PathPicker picker = new PathPicker(t("script"), PathKind.SCRIPT, TasksScope.this::list, start, found -> {
+                    hideTopOverlay();
+                    chosen.accept(found);
+                }, TasksScope.this::hideTopOverlay);
+                showOverlayOnTop(picker);
+            }
+
+            @Override
+            public void check(Draft draft, Consumer<Task> found) {
+                ask(() -> service.check(report, draft, task == null ? null : task.cron()), e -> null, found);
+            }
+
+            @Override
+            public Trial attempt(Draft draft, Consumer<Trial.State> said) {
+                return new Trial(service, report, TaskService.drafted(report, draft, task == null ? null : task.cron()), said)
+                        .start();
+            }
+
+            @Override
+            public void save(Draft draft, Consumer<String> done) {
+                if (task != null && task.kind() == Task.Kind.TIMER) {
+                    withRoot(() -> act(t("writing"), () -> sent(service.timerHours(task.timer(), draft.schedule().toCalendar())),
+                            t("{0}: done", task.title()), ConfirmCard.closing(done, TasksScope.this::hideOverlay)), done);
+                } else {
+                    write(task, draft, ConfirmCard.closing(done, TasksScope.this::hideOverlay));
+                }
+            }
+
+            @Override
+            public void ownHours(Consumer<String> done) {
+                withRoot(() -> act(t("writing"), () -> sent(service.timerHours(task.timer(), null)), t("{0}: done", task.title()),
+                        ConfirmCard.closing(done, TasksScope.this::hideOverlay)), done);
+            }
+        }, this::hideOverlay);
+    }
+
+    /** The accounts a new task may run as: this one, and any other when root can be had. */
+    private List<String> users() {
+        Set<String> users = new LinkedHashSet<>();
+        String login = report.login().isEmpty() ? "root" : report.login();
+        users.add(login);
+        if (service == null ? forcedForPreview : service.rootPossible()) {
+            users.add("root");
+            report.sources().stream().filter(source -> source.kind() == CronSource.Kind.USER).map(CronSource::name)
+                    .forEach(users::add);
+            report.host().homes().entrySet().stream().filter(entry -> entry.getValue().startsWith("/home/"))
+                    .map(java.util.Map.Entry::getKey).sorted().forEach(users::add);
+        }
+        return List.copyOf(users);
+    }
+
+    /** Writes a line in its crontab, in the place of the one that is changed or at the end. */
+    private void write(Task task, Draft draft, Consumer<String> done) {
+        CronJob before = task == null ? null : task.cron();
+        CronSource known = before != null ? before.source() : report.source(CronSource.Kind.USER, draft.user());
+        CronSource source = known == null ? new CronSource(CronSource.Kind.USER, draft.user(), "") : known;
+        String written = draft.line(draft.name(report, before), source.kind());
+        String text = before == null ? Crontab.added(source.text(), draft.title(), written)
+                : Crontab.replaced(source.text(), before.line(), draft.title(), before.off() ? CronJob.OFF + written : written);
+        String key = new CronJob(source, 0, draft.user(), draft.schedule().expression(), draft.written(draft.name(report, before)),
+                draft.title(), false).key();
+        Runnable send = () -> act(t("writing"), () -> {
+            sent(service.write(source, text, report.login()));
+            Platform.runLater(() -> preferred = key);
+        }, t("{0}: done", draft.title().isEmpty() ? t("task") : draft.title()), done);
+        if (source.kind() == CronSource.Kind.FILE || !source.name().equals(report.login())) {
+            withRoot(send, done);
+        } else {
+            send.run();
+        }
+    }
+
+    private void pause(Task task, boolean off) {
+        String what = off ? t("pause") : t("resume");
+        guarded(task, () -> act(what + "  ·  " + task.title(), () -> sent(task.kind() == Task.Kind.TIMER
+                ? service.switchTimer(task.timer(), !off) : service.write(task.cron().source(), Crontab.with(task.cron().source()
+                        .text(), task.cron().line(), off ? Crontab.Change.OFF : Crontab.Change.ON), report.login())),
+                t("{0}: done", task.title()), null));
+    }
+
+    private void confirmDelete(Task task) {
+        ConfirmCard card = new ConfirmCard(Glyph.Kind.TRASH, t("delete {0}?", task.title()), "", null, t("delete"), true,
+                done -> guarded(task, () -> act(t("delete") + "  ·  " + task.title(), () -> sent(service.write(task.cron().source(),
+                        Crontab.with(task.cron().source().text(), task.cron().line(), Crontab.Change.DELETE), report.login())),
+                        t("{0}: done", task.title()), ConfirmCard.closing(done, this::hideOverlay)), done), this::hideOverlay);
+        card.picture(ActionPreview.picture(scene(task, ActionPreview.Verb.REMOVE, now(), report)));
+        showOverlay(card);
+    }
+
+    private boolean keepable(Task task) {
+        return task.kind() == Task.Kind.CRON && !task.cron().isKept() && !task.off() && !task.system() && report.host().keeps()
+                && task.schedule() != null && report.folder(task.cron().shell()) == null
+                && Draft.of(task.cron()).keeping(true).problem(Draft.of(task.cron()).name(report, task.cron())) == null;
+    }
+
+    /** From now on what it writes, and how it ends, go to the journal. */
+    private void keep(Task task) {
+        Draft draft = Draft.of(task.cron()).keeping(true);
+        boolean mails = report.host().mails() && !task.cron().env().getOrDefault("MAILTO", "-").isEmpty();
+        rewrite(task, draft, Glyph.Kind.LOG, t("keep the results of {0}?", task.title()), t("keep"), mails
+                ? t("kept in the journal, no longer sent by mail") : "");
+    }
+
+    private void single(Task task) {
+        rewrite(task, Draft.of(task.cron()).alone(true), Glyph.Kind.LOCK, t("never two {0} at once?", task.title()), t("apply"), "");
+    }
+
+    /** Asks before a line is written another way, with the line as it will be. */
+    private void rewrite(Task task, Draft draft, Glyph.Kind sign, String question, String go, String consequence) {
+        ConfirmCard card = new ConfirmCard(sign, question, consequence, null, go, false, done -> write(task, draft,
+                ConfirmCard.closing(done, this::hideOverlay)), this::hideOverlay);
+        card.setPrefWidth(640);
+        CronSource source = task.cron().source();
+        card.add(written(t("now"), source.lines().get(task.cron().line())));
+        card.add(written(Words.context("action", "after"), draft.line(draft.name(report, task.cron()), source.kind())));
+        showOverlay(card);
+    }
+
+    private String where(CronSource source) {
+        return source.kind() == CronSource.Kind.USER ? t("the crontab of {0}", source.name()) : source.name();
+    }
+
+    /** A line as it is, or will be, in its file. */
+    private static VBox written(String name, String text) {
+        Label title = new Label(name);
+        title.getStyleClass().add("kfield-label");
+        Label line = new Label(text);
+        line.getStyleClass().add("journal-command");
+        line.setWrapText(true);
+        line.setMinHeight(Region.USE_PREF_SIZE);
+        line.setMnemonicParsing(false);
+        VBox box = new VBox(5, title, line);
+        box.setPadding(new Insets(0, 0, 8, 0));
+        return box;
+    }
+
+    // Running
+
+    private void runNow(Task task) {
+        if (doing != null || service == null) {
+            return;
+        }
+        guarded(task, () -> {
+            newest = true;
+            look(null, false);
+            if (task.kind() == Task.Kind.CRON && !report.host().keeps()) {
+                listen(task);
+                return;
+            }
+            act(t("run now") + "  ·  " + task.title(), () -> service.start(task, report), null, null);
+        });
+    }
+
+    /** On a server whose journal takes nothing, it is listened to from here: at once one of its runs, up to its end. */
+    private void listen(Task task) {
+        String name = task.journal();
+        if (trials.containsKey(name)) {
+            return;
+        }
+        Run run = new Run(now(), null, Run.Result.RUNNING, -1, "", "", "");
+        clearAnswer();
+        hear(name, run, List.of());
+        trials.put(name, new Trial(service, report, task, state -> {
+            boolean over = state.ended() || !state.trouble().isEmpty();
+            if (over) {
+                trials.remove(name);
+            }
+            if (state.trouble().isEmpty()) {
+                hear(name, state.ended() ? ended(run, state) : run, state.lines());
+            } else {
+                heard.remove(name);
+                say(false, state.trouble());
+            }
+            if (over) {
+                refreshNow();
+            }
+        }).start());
+    }
+
+    /** What is heard of a run: its bar changes with how it goes, and what it writes is shown while it is the one picked. */
+    private void hear(String name, Run run, List<JournalEntry> lines) {
+        Heard before = heard.put(name, new Heard(run, lines));
+        Task task = chosen();
+        if (before == null || !before.run().equals(run)) {
+            take(report);
+            pickRun();
+            draw();
+            readIfOther();
+        } else if (task != null && task.journal().equals(name) && RunsStrip.same(picked, run)) {
+            written(lines);
+        }
+    }
+
+    private static Run ended(Run run, Trial.State state) {
+        List<JournalEntry> lines = state.lines();
+        Run.Result result = state.code() == 0 ? Run.Result.OK : state.code() == Kept.STOPPED ? Run.Result.STOPPED : Run.Result.FAILED;
+        return new Run(run.at(), run.at().plus(state.took()), result, state.code(), "", result == Run.Result.FAILED
+                && !lines.isEmpty() ? lines.get(lines.size() - 1).message() : "", "");
+    }
+
+    private void stop(Task task) {
+        guarded(task, () -> stop(task, false));
+    }
+
+    private void stop(Task task, boolean force) {
+        boolean[] stays = {false};
+        act(t("stop") + "  ·  " + task.title(), () -> {
+            // Started a moment ago, what runs of it is not known yet.
+            CommandEntry entry = service.stop(task.kind() == Task.Kind.CRON && task.alive().isEmpty() ? service.again(task, report)
+                    : task, force);
+            stays[0] = entry != null && entry.exitCode() == 3;
+            if (entry != null && !stays[0]) {
+                sent(entry);
+            }
+        }, null, trouble -> {
+            if (stays[0] && !force) {
+                confirm(Glyph.Kind.POWER, t("{0} does not stop", task.title()), t("force it"), () -> stop(task, true));
+            }
+        });
     }
 
     // Acting
 
-    private void confirmRun(Task task) {
-        String as = task.user().isEmpty() ? "root" : task.user();
-        showOverlay(new ConfirmCard("run " + task.title() + " now?", "as " + as, null, "run it", false, done -> {
-                    done.accept(null);
-                    hideOverlay();
-                    runNow(task);
-                }, this::hideOverlay));
-    }
-
-    private void runNow(Task task) {
-        act("running " + task.title(), () -> task.kind() == Task.Kind.TIMER ? service.runTimer(task.timer())
-                : service.runCron(task.cron(), report.login()), needsRoot(task), entry -> {
-            String printed = (entry.output() + (entry.error().isBlank() ? "" : "\n" + entry.error())).strip();
-            lastOutput = printed.isEmpty() ? (entry.success() ? "(no output)"
-                    : "(no output)  ·  exit " + entry.exitCode()) : printed;
-            lastOutputKey = task.key();
-            showOutput(true);
-            return entry.success() ? task.title() + " ran" : task.title() + " ended with " + entry.exitCode();
-        });
-    }
-
-    private void turn(Task task, boolean on) {
-        if (task.kind() == Task.Kind.TIMER) {
-            act((on ? "turning on " : "turning off ") + task.title(), () -> service.switchTimer(task.timer(), on),
-                    true, entry -> task.title() + (on ? " on" : " off"));
-            return;
+    private static void sent(CommandEntry entry) {
+        if (entry != null && !entry.success()) {
+            throw new IllegalStateException(problem(entry));
         }
-        CronJob job = task.cron();
-        String text = TaskCommands.withLine(job.source().text(), job.line(),
-                on ? TaskCommands.Change.ON : TaskCommands.Change.OFF);
-        act((on ? "turning on " : "turning off ") + task.title(), () -> service.write(job.source(), text,
-                report.login()), needsRoot(task), entry -> task.title() + (on ? " on" : " off"));
     }
 
-    private void confirmDelete(Task task) {
-        CronJob job = task.cron();
-        String expected = task.title().replaceAll("\\s+", "-");
-        showOverlay(new ConfirmCard("delete " + task.title() + "?", job.source().describe(), expected,
-                "delete it", true, done -> {
-                    String text = TaskCommands.withLine(job.source().text(), job.line(), TaskCommands.Change.DELETE);
-                    act("deleting " + task.title(), () -> service.write(job.source(), text, report.login()),
-                            needsRoot(task), entry -> task.title() + " deleted");
-                    done.accept(null);
-                    hideOverlay();
-                }, this::hideOverlay));
-    }
-
-    /** The card for a new line, or for changing the one picked. */
-    private void showNewTask(Task editing) {
-        showNewTask(editing, null);
+    private void begin(String what) {
+        doing = what;
+        clearAnswer();
+        draw();
     }
 
     /**
-     * @param command the command to show in place of the task's own, or null
+     * Does one thing on the server, says it is on its way, then how it went, and reads everything again.
+     *
+     * @param done  what is said once it went well, null for nothing
+     * @param after called with null once done or with what went wrong, for a card waiting on it; may be null
      */
-    private void showNewTask(Task editing, String command) {
-        List<String> users = new ArrayList<>();
-        users.add(report.login().isEmpty() ? "you" : report.login());
-        if (service != null && service.rootPossible() && !report.login().equals("root")) {
-            users.add("root");
-        }
-        NewTaskCard.Draft draft = editing == null ? null : new NewTaskCard.Draft(editing.title(), editing.schedule(),
-                command == null ? editing.command() : command, editing.user());
-        NewTaskCard[] card = new NewTaskCard[1];
-        card[0] = new NewTaskCard(draft, users, report.now(), report.offset(),
-                service == null ? null : this::pick, this::hideOverlay, made -> save(editing, made, card[0]));
-        showOverlay(card[0]);
-    }
-
-    private void save(Task editing, NewTaskCard.Draft made, NewTaskCard card) {
-        String line = TaskCommands.line(made.schedule(), made.command());
-        CronSource source;
-        String text;
-        if (editing != null) {
-            CronJob job = editing.cron();
-            source = job.source();
-            String written = source.kind() == CronSource.Kind.FILE
-                    ? made.schedule() + " " + job.user() + " " + made.command() : line;
-            text = TaskCommands.withReplaced(source.text(), job.line(), made.title(), written);
-        } else {
-            source = report.source(CronSource.Kind.USER, made.user());
-            if (source == null) {
-                source = new CronSource(CronSource.Kind.USER, made.user(), "");
-            }
-            text = TaskCommands.withAdded(source.text(), made.title(), line);
-        }
-        CronSource target = source;
-        boolean root = !made.user().equals(report.login()) || editing != null && needsRoot(editing);
-        if (root && service != null && service.needsPassword() && rootSession != null) {
-            withRoot(() -> save(editing, made, card));
-            return;
-        }
-        String name = made.title().isEmpty() ? Task.nameOf(made.command()) : made.title();
-        working(editing == null ? "writing " + name : "changing " + name);
-        worker.execute(() -> {
-            String trouble;
-            try {
-                CommandEntry entry = service.write(target, text, report.login());
-                trouble = entry.success() ? null : problem(entry);
-            } catch (RuntimeException e) {
-                trouble = reason(e);
-            }
-            String outcome = trouble;
-            Platform.runLater(() -> {
-                resting();
-                if (outcome != null) {
-                    card.failed(outcome);
-                    return;
-                }
-                hideOverlay();
-                say(true, name + (editing == null ? " added" : " changed"));
-                refresh();
-            });
-        });
-    }
-
-    /** Opens the server's folders over the card, to walk to a program rather than type it. */
-    private void pick(PathKind kind, String start, Consumer<String> chosen) {
-        PathPicker picker = new PathPicker("what it runs", kind, (path, done) -> {
-            if (worker.isShutdown()) {
-                return;
-            }
-            worker.execute(() -> {
-                DirectoryListing listing;
-                try {
-                    listing = service.list(path);
-                } catch (RuntimeException e) {
-                    listing = DirectoryListing.failed(path, reason(e));
-                }
-                DirectoryListing read = listing;
-                Platform.runLater(() -> done.accept(read));
-            });
-        }, start, picked -> {
-            hideTopOverlay();
-            chosen.accept(picked);
-        }, this::hideTopOverlay);
-        showOverlayOnTop(picker);
-    }
-
-    /**
-     * Sends one change, asking for the sudo password first when it needs root and root is not on yet. The
-     * answer is said in a line, and the screen reads again.
-     */
-    private void act(String what, Supplier<CommandEntry> send, boolean root,
-                     java.util.function.Function<CommandEntry, String> done) {
+    private void act(String what, Runnable send, String done, Consumer<String> after) {
         if (service == null || closed) {
             return;
         }
-        Runnable go = () -> {
-            working(what);
-            worker.execute(() -> {
-                CommandEntry entry = null;
-                String trouble;
-                try {
-                    entry = send.get();
-                    trouble = null;
-                } catch (RuntimeException e) {
-                    trouble = reason(e);
+        if (doing != null) {
+            if (after != null) {
+                after.accept(t("still busy: {0}", doing));
+            }
+            return;
+        }
+        begin(what);
+        worker.execute(() -> {
+            String trouble = null;
+            try {
+                send.run();
+            } catch (RuntimeException e) {
+                trouble = reason(e);
+            }
+            String result = trouble;
+            Platform.runLater(() -> {
+                doing = null;
+                if (closed) {
+                    return;
                 }
-                CommandEntry result = entry;
-                String outcome = trouble;
-                Platform.runLater(() -> {
-                    resting();
-                    if (outcome != null) {
-                        say(false, outcome);
-                    } else {
-                        // A run by hand that ended badly says so in its own words; any other change that failed
-                        // says what the server answered.
-                        String said = done.apply(result);
-                        boolean run = what.startsWith("running");
-                        say(result.success(), result.success() || run ? said : problem(result));
-                    }
-                    anatomies.clear();
-                    refresh();
-                });
+                if (result != null || done != null) {
+                    say(result == null, result == null ? done : result);
+                } else {
+                    draw();
+                }
+                if (after != null) {
+                    after.accept(result);
+                }
+                refreshNow();
             });
-        };
-        if (root) {
-            withRoot(go);
+        });
+    }
+
+    /** Says how it went, where its command was: what went well is only said for a moment. */
+    private void say(boolean good, String text) {
+        told = text;
+        toldWell = good;
+        drawTask();
+        if (good) {
+            PauseTransition read = new PauseTransition(Duration.seconds(4));
+            read.setOnFinished(event -> {
+                if (text.equals(told)) {
+                    clearAnswer();
+                    drawTask();
+                }
+            });
+            read.play();
+        }
+    }
+
+    private void clearAnswer() {
+        told = null;
+    }
+
+    /** Whether changing or starting it takes root: a timer, a file of the system, the crontab of somebody else. */
+    private boolean needsRoot(Task task) {
+        return task.kind() == Task.Kind.TIMER || task.cron().source().kind() == CronSource.Kind.FILE
+                || !task.cron().user().equals(report.login());
+    }
+
+    private void guarded(Task task, Runnable action) {
+        guarded(task, action, null);
+    }
+
+    private void guarded(Task task, Runnable action, Consumer<String> refused) {
+        if (needsRoot(task)) {
+            withRoot(action, refused);
         } else {
-            go.run();
+            action.run();
         }
     }
 
     private void withRoot(Runnable action) {
+        withRoot(action, null);
+    }
+
+    /**
+     * Runs something that needs root, asking for the sudo password first when it is not known yet.
+     *
+     * @param refused told why it is not done, for a card waiting on it; may be null
+     */
+    private void withRoot(Runnable action, Consumer<String> refused) {
         if (service == null) {
             return;
         }
         if (!service.rootPossible()) {
-            say(false, "needs root");
+            if (refused != null) {
+                refused.accept(t("needs root"));
+            } else {
+                say(false, t("needs root"));
+            }
             return;
         }
         if (service.needsPassword() && rootSession != null) {
@@ -1167,13 +1457,18 @@ public final class TasksScope extends StackPane {
                 rootSession.refresh();
                 hideTopOverlay();
                 action.run();
-            }, this::hideTopOverlay));
+            }, () -> {
+                hideTopOverlay();
+                if (refused != null) {
+                    refused.accept(t("needs root"));
+                }
+            }));
             return;
         }
         action.run();
     }
 
-    private BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verification() {
+    private BiConsumer<Privilege.Command, Consumer<CommandEntry>> verification() {
         return (command, done) -> {
             if (service == null || worker.isShutdown()) {
                 done.accept(null);
@@ -1186,7 +1481,14 @@ public final class TasksScope extends StackPane {
         };
     }
 
-    // The menu
+    // Menu and cards
+
+    private void confirm(Glyph.Kind sign, String question, String go, Runnable action) {
+        showOverlay(new ConfirmCard(sign, question, "", null, go, false, done -> {
+            hideOverlay();
+            action.run();
+        }, this::hideOverlay));
+    }
 
     private void hideMenu() {
         if (menu != null) {
@@ -1197,25 +1499,34 @@ public final class TasksScope extends StackPane {
 
     private void showMenu(Task task, double[] at) {
         hideMenu();
+        if (doing != null || service == null) {
+            return;
+        }
         List<MenuItem> items = new ArrayList<>();
-        boolean act = canAct(task);
-        boolean off = task.state() == Task.State.OFF;
-        if (act && !off) {
-            MenuItem run = item("run now…", () -> confirmRun(task));
-            run.setDisable(task.cron() != null && task.cron().usesPercent());
-            items.add(run);
+        items.add(task.state() == Task.State.RUNNING ? item(t("stop"), () -> stop(task)) : item(t("run now"), () -> runNow(task)));
+        items.add(task.off() ? item(t("resume"), () -> pause(task, false)) : item(t("pause"), () -> pause(task, true)));
+        items.add(item(task.kind() == Task.Kind.CRON ? t("change") : t("other hours"), () -> showCard(task)));
+        String script = task.doing().script();
+        if (!script.isEmpty()) {
+            items.add(new SeparatorMenuItem());
+            items.add(item(t("look at {0}", script.substring(script.lastIndexOf('/') + 1)), () -> look(script, false)));
+            if (onEdit != null) {
+                items.add(item(t("edit {0}", script.substring(script.lastIndexOf('/') + 1)), () -> onEdit.accept(script)));
+            }
         }
-        if (act) {
-            items.add(item(off ? "turn on" : "turn off", () -> turn(task, off)));
-        }
-        items.add(new SeparatorMenuItem());
-        items.add(item(task.kind() == Task.Kind.TIMER ? "its journal" : "its runs", () -> showOutput(false)));
-        if (task.kind() == Task.Kind.CRON && act) {
-            if (!off) {
-                items.add(item("change…", () -> showNewTask(task)));
+        if (task.kind() == Task.Kind.CRON) {
+            items.add(new SeparatorMenuItem());
+            if (keepable(task)) {
+                items.add(item(t("keep its results"), () -> keep(task)));
+            } else if (task.cron().isKept()) {
+                items.add(item(t("no longer keep its results"), () -> rewrite(task, Draft.of(task.cron()).keeping(false),
+                        Glyph.Kind.LOG, t("no longer keep the results of {0}?", task.title()), t("apply"), "")));
+            }
+            if (task.schedule() != null && Single.read(task.command()) == null && report.folder(task.cron().shell()) == null) {
+                items.add(item(t("never two at once"), () -> single(task)));
             }
             items.add(new SeparatorMenuItem());
-            MenuItem delete = item("delete…", () -> confirmDelete(task));
+            MenuItem delete = item(t("delete {0}", task.title()), () -> confirmDelete(task));
             delete.getStyleClass().add("redis-menu-danger");
             items.add(delete);
         }
@@ -1233,6 +1544,7 @@ public final class TasksScope extends StackPane {
 
     private static MenuItem item(String text, Runnable action) {
         MenuItem item = new MenuItem(text);
+        item.setMnemonicParsing(false);
         item.setOnAction(event -> {
             if (item.getParentPopup() != null) {
                 item.getParentPopup().hide();
@@ -1242,41 +1554,15 @@ public final class TasksScope extends StackPane {
         return item;
     }
 
-    // Small pieces
-
-    private void working(String what) {
-        working.setText(what);
-        working.setRunning(true);
-        show(working);
-        hide(status);
-    }
-
-    private void resting() {
-        working.setRunning(false);
-        hide(working);
-    }
-
-    private void say(boolean good, String text) {
-        status.getStyleClass().setAll("label", good ? "card-success" : "card-problem");
-        status.setText(text);
-        show(status);
-    }
-
-    private String stamp(Instant at) {
-        return LocalDateTime.ofInstant(at, report.offset()).format(WHEN).toLowerCase(Locale.ROOT);
-    }
-
     private void showOverlay(Region card) {
         hideOverlay();
         hideMenu();
-        Region scrim = new Region();
-        scrim.getStyleClass().add("picker-scrim");
-        overlay = new StackPane(scrim, card);
-        overlay.setMinSize(0, 0);
+        overlay = over(card);
         getChildren().add(overlay);
     }
 
     private void hideOverlay() {
+        large = null;
         hideTopOverlay();
         if (overlay != null) {
             getChildren().remove(overlay);
@@ -1284,12 +1570,10 @@ public final class TasksScope extends StackPane {
         }
     }
 
+    /** A second card over the first, closed on its own without closing the one under it. */
     private void showOverlayOnTop(Region card) {
         hideTopOverlay();
-        Region scrim = new Region();
-        scrim.getStyleClass().add("picker-scrim");
-        topOverlay = new StackPane(scrim, card);
-        topOverlay.setMinSize(0, 0);
+        topOverlay = over(card);
         getChildren().add(topOverlay);
     }
 
@@ -1300,41 +1584,23 @@ public final class TasksScope extends StackPane {
         }
     }
 
-    private static Label key(String text) {
-        Label name = new Label(text);
-        name.getStyleClass().add("fetch-key");
-        name.setMinWidth(62);
-        return name;
+    private static StackPane over(Region card) {
+        Region scrim = new Region();
+        scrim.getStyleClass().add("picker-scrim");
+        StackPane over = new StackPane(scrim, card);
+        over.setMinSize(0, 0);
+        return over;
     }
 
-    private static HBox fact(String key, String value, String style) {
-        return fact(key, value, style, null);
-    }
+    // Small pieces
 
-    private static HBox fact(String key, String value, String style, Node trailing) {
-        Label text = new Label(value);
-        text.getStyleClass().add(style);
-        text.setWrapText(true);
-        text.setMinWidth(0);
-        text.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(text, Priority.ALWAYS);
-        HBox row = new HBox(10, key(key), text);
-        row.setAlignment(Pos.TOP_LEFT);
-        if (trailing != null) {
-            trailing.getStyleClass().add("apps-inline");
-            row.getChildren().add(trailing);
-        }
-        return row;
-    }
-
-    static Button action(String text, EventHandler<ActionEvent> handler) {
+    static Button action(String text, javafx.event.EventHandler<javafx.event.ActionEvent> action) {
         Button button = new Button(text);
         button.getStyleClass().add("ghost-button");
         button.setFocusTraversable(false);
+        button.setMnemonicParsing(false);
         button.setMinWidth(Region.USE_PREF_SIZE);
-        if (handler != null) {
-            button.setOnAction(handler);
-        }
+        button.setOnAction(action);
         return button;
     }
 
@@ -1346,105 +1612,90 @@ public final class TasksScope extends StackPane {
         return label;
     }
 
-    private static Label line(String text, String style) {
-        Label row = new Label(text);
-        row.getStyleClass().add(style);
-        row.setMinWidth(0);
-        row.setWrapText(true);
-        row.setMinHeight(Region.USE_PREF_SIZE);
-        return row;
+    static String problem(CommandEntry entry) {
+        String said = (entry.error().isBlank() ? entry.output() : entry.error()).strip();
+        int end = said.indexOf('\n');
+        String first = end < 0 ? said : said.substring(0, end);
+        return first.isBlank() ? t("failed") : first;
     }
 
-    private static ScrollPane scroll(Node content) {
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        scroll.getStyleClass().add("track-scroll");
-        return scroll;
+    static String reason(RuntimeException e) {
+        return e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
     }
 
-    private static void show(Node node) {
-        node.setVisible(true);
-        node.setManaged(true);
-    }
+    // Only for the previews
 
-    private static void hide(Node node) {
-        node.setVisible(false);
-        node.setManaged(false);
-    }
-
-    private static String hex(Color colour) {
-        return String.format("#%02x%02x%02x", (int) Math.round(colour.getRed() * 255),
-                (int) Math.round(colour.getGreen() * 255), (int) Math.round(colour.getBlue() * 255));
-    }
-
-    private static String problem(CommandEntry entry) {
-        String text = entry.error().isBlank() ? entry.output() : entry.error();
-        return text == null || text.isBlank() ? "failed"
-                : text.strip().lines().findFirst().orElse("it failed");
-    }
-
-    private static String reason(RuntimeException problem) {
-        return problem.getMessage() == null || problem.getMessage().isBlank()
-                ? problem.getClass().getSimpleName() : problem.getMessage();
-    }
-
-    // Previews
-
-    /** Only for the previews: a task picked as if clicked. */
-    void pickForPreview(String key) {
-        board.choose(key);
-        drawChosen();
-        showOutput(false);
-    }
-
-    TasksBoard board() {
-        return board;
-    }
-
-    /** Only for the previews: what a task was found to be made of, as if read. */
-    void anatomyForPreview(String key, Anatomy anatomy) {
-        anatomies.put(key, anatomy);
+    /** Drawn as for somebody who may change things. */
+    void handsForPreview() {
+        forcedForPreview = true;
         onEdit = path -> { };
-        drawChosen();
     }
 
-    void previewForPreview(String path, String text) {
-        previewText = text;
-        preview(path, false);
+    void chooseForPreview(String title) {
+        prefer(title);
     }
 
-    void timelineForPreview() {
-        showTimeline(true);
+    /** One of its runs picked, counted from the newest, and what it wrote. */
+    void writtenForPreview(int back, String text) {
+        Task task = chosen();
+        if (task != null && back > 0) {
+            picked = task.runs().get(task.runs().size() - 1 - back);
+            newest = false;
+            readIfOther();
+        }
+        written(JournalEntry.lines(text));
     }
 
-    TasksTimeline timeline() {
-        return timeline;
+    void unreadForPreview(String why) {
+        unread(why);
     }
 
-    void newTaskForPreview(String name, String path) {
-        List<String> users = List.of(report.login(), "root");
-        NewTaskCard card = new NewTaskCard(null, users, report.now(), report.offset(), null, this::hideOverlay,
-                made -> { });
-        card.fillForPreview(name, path);
+    void doingForPreview(String what, String answer, boolean good) {
+        doing = what;
+        told = answer;
+        toldWell = good;
+        draw();
+    }
+
+    TaskCard cardForPreview(String title) {
+        Task task = title == null ? null : tasks.stream().filter(one -> one.title().equals(title)).findFirst().orElseThrow();
+        TaskCard card = card(task);
         showOverlay(card);
+        return card;
     }
 
-    void scheduleForPreview(String expression) {
-        NewTaskCard card = new NewTaskCard(null, List.of(report.login(), "root"), report.now(), report.offset(), null,
-                this::hideOverlay, made -> { });
-        card.fillForPreview("weekday backups", "/opt/backup/run.sh");
-        card.scheduleForPreview(expression);
-        showOverlay(card);
+    void keepForPreview() {
+        keep(chosen());
     }
 
-    void spanForPreview(TasksBoard.Span span) {
-        span(span);
+    void deleteForPreview() {
+        confirmDelete(chosen());
     }
 
-    void outputForPreview(String key, String text) {
-        lastOutput = text;
-        lastOutputKey = key;
-        showOutput(true);
+    void folderForPreview() {
+        Task task = chosen();
+        showFolder(task, task.trouble());
+    }
+
+    void lookForPreview(String path) {
+        look(path, false);
+    }
+
+    void findForPreview(String words) {
+        find.setText(words);
+    }
+
+    void enlargeForPreview() {
+        enlarge();
+    }
+
+    /** Whether what the server is asked for is on its way, for a test that waits for it. */
+    boolean busyForTest() {
+        return doing != null || reading;
+    }
+
+    List<Findings.Alive> aliveForTest() {
+        Task task = chosen();
+        return task == null ? List.of() : task.alive();
     }
 }

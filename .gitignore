@@ -4,6 +4,9 @@
 # Ignore Gradle build output directory
 build
 
+__pycache__/
+/*.mp4
+
 # Ignore Kotlin plugin data
 .kotlin
 

@@ -63,6 +63,10 @@ public record Risk(Level level, int port, String title, String detail) {
                     service + " listens on every interface on port " + port,
                     "Firewall needs root."));
         }
+        if (endpoint.reach() == Endpoint.Reach.LAN && service != null) {
+            return java.util.Optional.of(new Risk(Level.NOTE, port,
+                    service + " is open to the local network on port " + port, ""));
+        }
         if (!endpoint.isOpenToTheWorld()) {
             return java.util.Optional.empty();
         }

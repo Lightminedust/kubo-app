@@ -2,6 +2,7 @@ package com.kubo.model.users;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,6 +37,8 @@ public record Reach(List<Way> ways, Gate gate, List<Up> ups, Verdict verdict) {
         DOOR,
         /** The account refuses it: no shell, or its end has come. */
         ACCOUNT,
+        /** The key was given an end, which has come. */
+        OVER,
         /** Telling needs root. */
         UNKNOWN
     }
@@ -123,6 +126,8 @@ public record Reach(List<Way> ways, Gate gate, List<Up> ups, Verdict verdict) {
         SOME_COMMANDS(Level.CAUTION),
         /** In, and no way to root. */
         NO_ROOT(Level.FINE),
+        /** In, and only for what its keys are held to: files, one command, a port. */
+        HELD(Level.FINE),
         /** Tunnels only: no session, so no sudo either. */
         TUNNELS_ONLY(Level.CAUTION),
         /** Nothing gets in. */
@@ -184,7 +189,9 @@ public record Reach(List<Way> ways, Gate gate, List<Up> ups, Verdict verdict) {
         }
         for (AuthorizedKey key : account.keys()) {
             Stop stop;
-            if (sshd.readable() && !sshd.keys() || account.root() && sshd.readable() && !sshd.rootAllowed()) {
+            if (KeyLimits.of(key).over(LocalDateTime.ofInstant(report.now(), report.offset()))) {
+                stop = Stop.OVER;
+            } else if (!key.sentTo().isEmpty() || sshd.readable() && (!sshd.keys() || account.root() && !sshd.rootKey(key))) {
                 stop = Stop.DOOR;
             } else if (account.root() && !sshd.readable()) {
                 // Whether root may come in at all is sshd's to say, and sshd -T needs root.
@@ -292,12 +299,14 @@ public record Reach(List<Way> ways, Gate gate, List<Up> ups, Verdict verdict) {
     }
 
     private static Verdict verdict(Account account, Gate gate, List<Way> ways, List<Up> ups) {
-        boolean byKey = ways.stream().anyMatch(way -> way.kind() == WayKind.KEY && way.stop() == Stop.NONE);
+        boolean byKey = ways.stream().anyMatch(way -> way.kind() == WayKind.KEY && way.stop() == Stop.NONE
+                && KeyLimits.of(way.key()).opens() == KeyLimits.Opens.ALL);
+        boolean held = ways.stream().anyMatch(way -> way.kind() == WayKind.KEY && way.stop() == Stop.NONE);
         boolean byPassword = ways.stream().anyMatch(way -> way.kind() == WayKind.PASSWORD
                 && way.stop() == Stop.NONE);
         boolean unknown = ways.stream().anyMatch(way -> way.stop() == Stop.UNKNOWN);
         if (!byKey && !byPassword) {
-            return unknown ? Verdict.UNKNOWN : Verdict.NO_ENTRY;
+            return unknown ? Verdict.UNKNOWN : held ? Verdict.HELD : Verdict.NO_ENTRY;
         }
         if (account.root()) {
             return byPassword ? Verdict.ROOT_BY_PASSWORD : Verdict.ROOT_BY_KEY;

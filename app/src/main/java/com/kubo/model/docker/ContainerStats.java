@@ -3,7 +3,7 @@ package com.kubo.model.docker;
 /**
  * Live figures for a running container.
  *
- * @param cpuPercent    share of a single CPU, so it can exceed 100 % on several cores
+ * @param cpuPercent    share of a single CPU, so it can exceed 100 % on several cores; not a number while it was looked at only once
  * @param memUsedBytes  memory in use
  * @param memLimitBytes the memory limit, 0 when unknown
  * @param memPercent    memory used as a share of the limit

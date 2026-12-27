@@ -168,6 +168,9 @@ public final class PathPicker extends VBox {
                 boolean rootOn = RootWatch.on(this);
                 list.setMessage((denied ? t("permission denied") : error)
                         + (denied && !rootOn ? "  \u00b7  " + t("turn root on") : ""), true);
+                if (!listing.answered()) {
+                    Missed.in(this, () -> open(current));
+                }
                 return;
             }
             List<RemoteEntry> entries = new ArrayList<>(listing.entries());
@@ -210,7 +213,7 @@ public final class PathPicker extends VBox {
         showPicked();
     }
 
-    /** A folder is a ring; what can be chosen is green; everything else is a grey dot, named for what it is. */
+    /** What can be chosen is green; everything else is grey, named for what it is. */
     private SpineList.Row row(RemoteEntry entry) {
         if (entry.isDirectory()) {
             return new SpineList.Row(entry.name(), "", true, null);

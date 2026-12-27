@@ -4,9 +4,12 @@ import com.kubo.connection.ssh.SshConnection;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 
 /**
  * Sends commands for one screen: as the signed in account or as root, every one of them in the journal.
@@ -23,16 +26,24 @@ public final class RemoteRunner {
     }
 
     private final Wire wire;
+    /** Null when the wire is a test's. */
+    private final SshConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final CommandService.Origin origin;
 
     public RemoteRunner(SshConnection connection, CommandService commands, RootSession root,
                         CommandService.Origin origin) {
-        this(connection::exec, commands, root, origin);
+        this(connection::exec, connection, commands, root, origin);
     }
 
     public RemoteRunner(Wire wire, CommandService commands, RootSession root, CommandService.Origin origin) {
+        this(wire, null, commands, root, origin);
+    }
+
+    private RemoteRunner(Wire wire, SshConnection connection, CommandService commands, RootSession root,
+                         CommandService.Origin origin) {
+        this.connection = connection;
         this.wire = Objects.requireNonNull(wire, "wire");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.root = root;
@@ -81,10 +92,45 @@ public final class RemoteRunner {
      */
     public Privilege.Command rootCommand(String command, boolean readingInput) {
         if (!elevated()) {
-            throw new IllegalStateException("this needs root: turn root on first");
+            throw new IllegalStateException(com.kubo.i18n.Words.t("this needs root: turn root on"));
         }
         String sent = AdminPath.with(command);
         return readingInput ? root.privilege().asRootReadingInput(sent) : root.privilege().asRoot(sent);
+    }
+
+    /**
+     * The same as {@link #reading}, for an answer that is nobody's log, such as the rows of a table: the journal
+     * keeps the command and how it ended, not what came back.
+     */
+    public CommandEntry unrecorded(String command, String script, boolean asRoot, Duration timeout) {
+        CommandEntry entry = exchange(command, script, asRoot, timeout);
+        commands.add(new CommandEntry(entry.executedAt(), command, asRoot, entry.exitCode(), "", entry.error(),
+                entry.duration()), origin);
+        return entry;
+    }
+
+    /**
+     * Runs a command whose output goes straight into a stream on this computer, such as a backup.
+     *
+     * @throws IllegalStateException when the runner has no connection of its own, as in tests
+     */
+    public CommandEntry into(String command, boolean asRoot, OutputStream sink, LongConsumer received,
+                             BooleanSupplier cancelled, Duration timeout) {
+        if (connection == null) {
+            throw new IllegalStateException("no connection to stream from");
+        }
+        String sent = AdminPath.with(command);
+        byte[] input = null;
+        if (asRoot) {
+            Privilege.Command wrapped = rootCommand(command, false);
+            sent = wrapped.command();
+            input = wrapped.input();
+        }
+        CommandEntry raw = connection.execInto(sent, input, sink, received, cancelled, timeout);
+        CommandEntry entry = new CommandEntry(raw.executedAt(), command, asRoot, raw.exitCode(), "", raw.error(),
+                raw.duration());
+        commands.add(entry, origin);
+        return entry;
     }
 
     /** Writes an entry into the journal as this runner's screen, for a command sent some other way. */
@@ -98,6 +144,12 @@ public final class RemoteRunner {
     }
 
     private CommandEntry send(String command, String script, boolean asRoot, Duration timeout) {
+        CommandEntry entry = exchange(command, script, asRoot, timeout);
+        commands.add(entry, origin);
+        return entry;
+    }
+
+    private CommandEntry exchange(String command, String script, boolean asRoot, Duration timeout) {
         if (Thread.currentThread().isInterrupted()) {
             throw new IllegalStateException("cancelled");
         }
@@ -106,7 +158,7 @@ public final class RemoteRunner {
         byte[] input = data;
         if (asRoot) {
             if (!elevated()) {
-                throw new IllegalStateException("this needs root: turn root on first");
+                throw new IllegalStateException(com.kubo.i18n.Words.t("this needs root: turn root on"));
             }
             Privilege privilege = root.privilege();
             Privilege.Command wrapped = data == null ? privilege.asRoot(sent) : privilege.asRootReadingInput(sent);
@@ -114,10 +166,8 @@ public final class RemoteRunner {
             input = join(wrapped.input(), data);
         }
         CommandEntry raw = wire.run(sent, input, timeout);
-        CommandEntry entry = new CommandEntry(raw.executedAt(), command, asRoot, raw.exitCode(), raw.output(),
-                raw.error(), raw.duration());
-        commands.add(entry, origin);
-        return entry;
+        return new CommandEntry(raw.executedAt(), command, asRoot, raw.exitCode(), raw.output(), raw.error(),
+                raw.duration());
     }
 
     private static byte[] join(byte[] first, byte[] second) {

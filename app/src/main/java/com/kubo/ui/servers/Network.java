@@ -4,6 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.bridge.Bridge;
 import com.kubo.bridge.BridgeRead;
+import com.kubo.connection.ssh.SshTarget;
 import com.kubo.links.Link;
 import com.kubo.links.Links;
 import com.kubo.links.Peer;
@@ -11,10 +12,7 @@ import com.kubo.session.Server;
 import com.kubo.ui.KuboCard;
 import javafx.scene.paint.Color;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,7 +29,7 @@ import java.util.function.Predicate;
  *
  * <p>Each machine carries its terminals: the ports it listens on and the interfaces lines leave from, so a line
  * arrives where it really arrives, an SSH link on port 22, a bridge on its wg-kubo interface, a database client on
- * 5432. How many lines away from the centre each machine is says where the map puts it.
+ * 5432.
  */
 final class Network {
 
@@ -51,14 +49,10 @@ final class Network {
     }
 
     /**
-     * @param under  who Kubo is there and where
-     * @param system the distribution and how long it has been up, when read
-     * @param local  the ports only the machine itself reaches, when read
-     * @param hop    lines between it and the centre
+     * @param under who Kubo is there and where
      */
-    record Node(String id, Kind kind, String name, String under, String system, String local, Color state,
-                String stateWord, List<Tag> tags, List<Terminal> terminals, int more, ServersMap.Item item,
-                int hop) {
+    record Node(String id, Kind kind, String name, String under, Color state, String stateWord,
+                List<Tag> tags, List<Terminal> terminals, ServersMap.Item item) {
 
         Terminal terminal(String id) {
             return terminals.stream().filter(one -> one.id().equals(id)).findFirst().orElse(null);
@@ -118,7 +112,6 @@ final class Network {
     }
 
     static final Color TRAFFIC = KuboCard.CYAN;
-    private static final int MOST_TERMINALS = 9;
 
     final List<Node> nodes = new ArrayList<>();
     final List<Edge> edges = new ArrayList<>();
@@ -144,13 +137,10 @@ final class Network {
         Kind kind;
         String name;
         String under = "";
-        String system = "";
-        String local = "";
         Color state = KuboCard.GREY;
         String word = "";
         final List<Tag> tags = new ArrayList<>();
         final Map<String, Terminal> terminals = new LinkedHashMap<>();
-        int more;
         ServersMap.Item item;
 
         Spot(String id, Kind kind, String name) {
@@ -163,21 +153,23 @@ final class Network {
 
     /**
      * @param centre   the server this screen belongs to, drawn in the middle
-     * @param all      the session's servers, in their order
+     * @param all      every server, in their order
+     * @param idOf     what each is called on the map, the same from one drawing to the next
      * @param reads    what each open server said of itself
      * @param state    how each server stands, for the colour of its name
      * @param elevated whether root is in force on a server
      */
-    static Network of(Server centre, List<Server> all, Map<Server, BridgeRead> reads,
+    static Network of(Server centre, List<Server> all, Function<Server, String> idOf, Map<Server, BridgeRead> reads,
                       Function<Server, ServersMap.State> state, Predicate<Server> elevated) {
         Network network = new Network();
         Map<Server, String> ids = new LinkedHashMap<>();
-        for (int i = 0; i < all.size(); i++) {
-            ids.put(all.get(i), "s" + i);
-            network.servers.put("s" + i, all.get(i));
-            BridgeRead read = reads.get(all.get(i));
+        for (Server one : all) {
+            String id = idOf.apply(one);
+            ids.put(one, id);
+            network.servers.put(id, one);
+            BridgeRead read = reads.get(one);
             if (read != null) {
-                network.reads.put("s" + i, read);
+                network.reads.put(id, read);
             }
         }
         if (ids.containsKey(centre)) {
@@ -201,7 +193,6 @@ final class Network {
                 spot.tags.add(new Tag("root", KuboCard.terminal(KuboCard.RED)));
             }
             if (read != null) {
-                spot.system = system(read);
                 fill(spot, read);
                 if (read.bridgesKnown()) {
                     spot.tags.add(new Tag("ufw " + ufwWord(read.ufw()), read.ufwActive()
@@ -227,9 +218,9 @@ final class Network {
             Spot spot = spots.get(id);
             ServersMap.State now = state.apply(one);
             if (one.via() == null) {
-                int port = one.connection() == null ? 22 : one.connection().target().port();
+                int port = portOf(one);
                 String end = port(spot, reads.get(one), port);
-                boolean open = now == ServersMap.State.OPEN;
+                boolean open = now == ServersMap.State.OPEN || now == ServersMap.State.WATCHED;
                 network.edges.add(new Edge(Way.SSH, PC, null, id, end, open ? KuboCard.terminal(KuboCard.GREEN)
                         : KuboCard.GREY, "ssh", open, false, false, 1, new ServersMap.Machine(id)));
             } else if (one.link() != null && ids.containsKey(one.via())) {
@@ -274,7 +265,7 @@ final class Network {
                         spots.put(fromId, ghost);
                     }
                 }
-                int port = one.connection() == null ? 22 : one.connection().target().port();
+                int port = portOf(one);
                 String end = port(spots.get(to), reads.get(one), port);
                 network.edges.add(new Edge(Way.PEER, fromId, null, to, end, peer.closed() ? KuboCard.GREY
                         : ServersMap.colour(peer.access()), peer.account(), peer.in(), !peer.in(), false, 1,
@@ -327,45 +318,14 @@ final class Network {
         // What goes from one server of the session to another right now, as the receiving side read it.
         network.traffic(all, ids, spots, reads);
 
-        for (Spot spot : spots.values()) {
-            if (spot.terminals.size() > MOST_TERMINALS) {
-                List<String> used = new ArrayList<>();
-                for (Edge edge : network.edges) {
-                    if (edge.from().equals(spot.id) && edge.fromEnd() != null) {
-                        used.add(edge.fromEnd());
-                    }
-                    if (edge.to().equals(spot.id) && edge.toEnd() != null) {
-                        used.add(edge.toEnd());
-                    }
-                }
-                List<Terminal> kept = new ArrayList<>();
-                for (Terminal one : spot.terminals.values()) {
-                    if (used.contains(one.id())) {
-                        kept.add(one);
-                    }
-                }
-                for (Terminal one : spot.terminals.values()) {
-                    if (kept.size() >= MOST_TERMINALS) {
-                        break;
-                    }
-                    if (!kept.contains(one)) {
-                        kept.add(one);
-                    }
-                }
-                spot.more = spot.terminals.size() - kept.size();
-                spot.terminals.clear();
-                kept.forEach(one -> spot.terminals.put(one.id(), one));
-            }
-        }
         if (!network.pcSeen.isEmpty()) {
             pc.under = t("seen as {0}", network.pcSeen);
         }
 
-        Map<String, Integer> hops = hops(network.centre, spots.keySet(), network.edges);
         for (Spot spot : spots.values()) {
-            network.nodes.add(new Node(spot.id, spot.kind, spot.name, spot.under, spot.system, spot.local,
-                    spot.state, spot.word, List.copyOf(spot.tags), List.copyOf(spot.terminals.values()), spot.more,
-                    spot.item, hops.getOrDefault(spot.id, 1)));
+            network.nodes.add(new Node(spot.id, spot.kind, spot.name, spot.under, spot.state,
+                    spot.word, List.copyOf(spot.tags), List.copyOf(spot.terminals.values()),
+                    spot.item));
         }
         return network;
     }
@@ -386,7 +346,7 @@ final class Network {
             String to = ids.get(one);
             Set<Integer> listening = new HashSet<>();
             read.tcp().forEach(port -> listening.add(port.port()));
-            int ssh = one.connection() == null ? 22 : one.connection().target().port();
+            int ssh = portOf(one);
             Map<String, List<BridgeRead.Connection>> grouped = new TreeMap<>();
             for (BridgeRead.Connection connection : read.established()) {
                 if (!listening.contains(connection.localPort()) || read.owns(connection.peerAddress())) {
@@ -461,7 +421,7 @@ final class Network {
             }
         }
         for (Server one : all) {
-            if (one.connection() != null && one.connection().target().host().equals(address)) {
+            if (address.equals(hostOf(one))) {
                 return one;
             }
             if (one.link() != null && one.link().host().equals(address)) {
@@ -471,33 +431,22 @@ final class Network {
         return null;
     }
 
-    /** Every port a server listens on beyond itself becomes a terminal; the ones only it reaches are listed. */
+    /** Every port a server listens on beyond itself becomes a terminal. */
     private static void fill(Spot spot, BridgeRead read) {
         Map<Integer, BridgeRead.Listening> open = new TreeMap<>();
-        Map<Integer, BridgeRead.Listening> local = new TreeMap<>();
         for (BridgeRead.Listening one : read.tcp()) {
-            if (one.local()) {
-                local.putIfAbsent(one.port(), one);
-            } else {
+            if (!one.local()) {
                 BridgeRead.Listening known = open.get(one.port());
                 if (known == null || known.program().isEmpty() && !one.program().isEmpty()) {
                     open.put(one.port(), one);
                 }
             }
         }
-        local.keySet().removeAll(open.keySet());
         for (BridgeRead.Listening one : open.values()) {
             port(spot, read, one.port());
         }
         for (Bridge bridge : read.bridges()) {
             wire(spot, bridge.iface(), bridge.tunnel());
-        }
-        if (!local.isEmpty()) {
-            StringBuilder words = new StringBuilder("local");
-            for (int port : local.keySet()) {
-                words.append("  :").append(port);
-            }
-            spot.local = words.toString();
         }
     }
 
@@ -546,40 +495,6 @@ final class Network {
                     : KuboCard.GREY, new ServersMap.Machine(spot.id)));
         }
         return id;
-    }
-
-    /** How many lines lie between the centre and each machine, whichever way they go. */
-    private static Map<String, Integer> hops(String centre, Set<String> ids, List<Edge> edges) {
-        Map<String, Set<String>> next = new HashMap<>();
-        for (Edge edge : edges) {
-            next.computeIfAbsent(edge.from(), key -> new HashSet<>()).add(edge.to());
-            next.computeIfAbsent(edge.to(), key -> new HashSet<>()).add(edge.from());
-        }
-        Map<String, Integer> hops = new HashMap<>();
-        Deque<String> waiting = new ArrayDeque<>();
-        hops.put(centre, 0);
-        waiting.add(centre);
-        while (!waiting.isEmpty()) {
-            String one = waiting.removeFirst();
-            for (String other : next.getOrDefault(one, Set.of())) {
-                if (!hops.containsKey(other)) {
-                    hops.put(other, hops.get(one) + 1);
-                    waiting.addLast(other);
-                }
-            }
-        }
-        int far = hops.values().stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
-        for (String id : ids) {
-            hops.putIfAbsent(id, far);
-        }
-        return hops;
-    }
-
-    /** The distribution and how long the server has been up, as read. */
-    static String system(BridgeRead read) {
-        String os = read.os().replace(" LTS", "");
-        String up = read.uptime() < 0 ? "" : t("up {0}", uptime(read.uptime()));
-        return os.isEmpty() ? up : up.isEmpty() ? os : os + "  ·  " + up;
     }
 
     static String uptime(long seconds) {
@@ -661,10 +576,53 @@ final class Network {
     /** Who Kubo is on a server and where: the session's own account, or the link's. */
     static String under(Server server) {
         if (server.connection() != null) {
-            return server.connection().target().username() + "@" + server.connection().target().host();
+            return at(server.connection().target());
         }
-        Link link = server.link();
-        return link == null ? "" : link.account() + "@" + link.address();
+        if (server.link() != null) {
+            return server.link().account() + "@" + server.link().address();
+        }
+        return server.saved() == null ? "" : at(server.saved().target());
+    }
+
+    /** The account and the address; the port too when it is not the usual one, which tells two apart. */
+    private static String at(SshTarget target) {
+        return target.username() + "@" + target.host() + (target.port() == 22 ? "" : ":" + target.port());
+    }
+
+    /** The address this computer reaches a server at, open or saved; empty for one only a link reaches. */
+    private static String hostOf(Server server) {
+        return server.connection() != null ? server.connection().target().host()
+                : server.saved() != null ? server.saved().host() : "";
+    }
+
+    /** Who Kubo is, or would be, on a server. */
+    static String accountOf(Server server) {
+        return server.connection() != null ? server.connection().target().username()
+                : server.link() != null ? server.link().account()
+                : server.saved() != null ? server.saved().username() : "";
+    }
+
+    /** Where it is reached, by this computer or by the server that leads to it. */
+    static String addressOf(Server server) {
+        return server.connection() == null && server.link() != null ? server.link().host() : hostOf(server);
+    }
+
+    /** The server this computer jumps through to reach it, or empty. */
+    static String jumpOf(Server server) {
+        if (server.via() != null) {
+            return "";
+        }
+        if (server.connection() != null) {
+            return server.connection().via().map(through -> through.target().host()).orElse("");
+        }
+        SshTarget through = server.saved() == null ? null : server.saved().through();
+        return through == null ? "" : through.host();
+    }
+
+    static int portOf(Server server) {
+        return server.connection() != null ? server.connection().target().port()
+                : server.link() != null ? server.link().port()
+                : server.saved() != null ? server.saved().port() : 22;
     }
 
     /**
@@ -687,8 +645,7 @@ final class Network {
             return named;
         }
         for (Server one : all) {
-            if (one != on && one.connection() != null
-                    && one.connection().target().host().equals(bridge.endpointHost())) {
+            if (one != on && !bridge.endpointHost().isEmpty() && bridge.endpointHost().equals(hostOf(one))) {
                 return one;
             }
         }
@@ -705,7 +662,7 @@ final class Network {
             if (one.name().equalsIgnoreCase(name)
                     || one.links() != null && one.links().hostname().equalsIgnoreCase(name)
                     || read != null && read.hostname().equalsIgnoreCase(name)
-                    || one.connection() != null && one.connection().target().host().equalsIgnoreCase(name)) {
+                    || hostOf(one).equalsIgnoreCase(name)) {
                 return one;
             }
         }

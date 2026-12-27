@@ -5,14 +5,12 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.i18n.Words;
 import com.kubo.model.services.JournalEntry;
 import com.kubo.model.shell.LogLine;
-import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.ScrollBar;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -32,7 +30,7 @@ import java.util.function.IntConsumer;
  */
 public final class LogList extends ListView<LogList.Row> {
 
-    /** A line of the list: a day, or an entry. */
+    /** A line of the list: a day or a start of the server, or an entry. */
     public record Row(String day, JournalEntry entry) {
     }
 
@@ -42,6 +40,7 @@ public final class LogList extends ListView<LogList.Row> {
     private String wanted = "";
     private boolean onlyTrouble;
     private boolean timed;
+    private final WrappedRows wrapped = WrappedRows.fromTheEnd(this);
 
     public LogList(IntConsumer onCopied) {
         setItems(rows);
@@ -57,7 +56,7 @@ public final class LogList extends ListView<LogList.Row> {
      * @param unit the service: its own name is not repeated on its lines
      */
     public void show(String unit, List<JournalEntry> read) {
-        boolean end = !unit.equals(service) || (getSelectionModel().isEmpty() && atTheEnd());
+        boolean end = !unit.equals(service) || wrapped.followed();
         service = unit;
         if (!end && read.equals(entries)) {
             return;
@@ -65,20 +64,20 @@ public final class LogList extends ListView<LogList.Row> {
         entries = List.copyOf(read);
         fill();
         if (end) {
-            toEnd();
+            wrapped.toEnd();
         }
     }
 
     public void setFilter(String text) {
         wanted = text == null ? "" : text.strip().toLowerCase(Locale.ROOT);
         fill();
-        toEnd();
+        wrapped.toEnd();
     }
 
     public void setOnlyTrouble(boolean only) {
         onlyTrouble = only;
         fill();
-        toEnd();
+        wrapped.toEnd();
     }
 
     /** How many of the lines say something is wrong. */
@@ -96,6 +95,12 @@ public final class LogList extends ListView<LogList.Row> {
         timed = entries.stream().anyMatch(entry -> !entry.time().isEmpty());
         String day = "";
         for (JournalEntry entry : entries) {
+            if (entry.times() == 0) {
+                if (!onlyTrouble && wanted.isEmpty()) {
+                    next.add(new Row(t("the server started again"), null));
+                }
+                continue;
+            }
             if (onlyTrouble && entry.level() != LogLine.Level.ERROR && entry.level() != LogLine.Level.WARN) {
                 continue;
             }
@@ -110,40 +115,6 @@ public final class LogList extends ListView<LogList.Row> {
             next.add(new Row(null, entry));
         }
         rows.setAll(next);
-    }
-
-    /** The last line at the bottom, once the lines have wrapped and how tall they are is known. */
-    private void toEnd() {
-        Platform.runLater(() -> {
-            settle();
-            Platform.runLater(this::settle);
-        });
-    }
-
-    private void settle() {
-        if (rows.isEmpty() || getScene() == null) {
-            return;
-        }
-        applyCss();
-        layout();
-        ScrollBar bar = bar();
-        // A log that fits is read from its top: scrolling it would leave a hole under its last line.
-        scrollTo(bar != null && bar.isVisible() ? rows.size() - 1 : 0);
-    }
-
-    private ScrollBar bar() {
-        for (javafx.scene.Node node : lookupAll(".scroll-bar")) {
-            if (node instanceof ScrollBar bar && bar.getOrientation() == javafx.geometry.Orientation.VERTICAL) {
-                return bar;
-            }
-        }
-        return null;
-    }
-
-    private boolean atTheEnd() {
-        ScrollBar bar = bar();
-        return bar == null || bar.getMax() <= bar.getMin()
-                || bar.getValue() >= bar.getMax() - (bar.getMax() - bar.getMin()) * 0.02;
     }
 
     private static String textOf(List<Row> lines) {
@@ -206,15 +177,10 @@ public final class LogList extends ListView<LogList.Row> {
             ListSelect.dragAcross(this);
         }
 
-        /** A wrapped line is as tall as it wraps at the list's own width, which the list does not ask with. */
         @Override
         protected double computePrefHeight(double width) {
-            if (getGraphic() == null) {
-                return super.computePrefHeight(width);
-            }
-            double room = Math.max(80, LogList.this.getWidth() - 30);
-            return Math.ceil(getGraphic().prefHeight(room)) + snappedTopInset() + snappedBottomInset()
-                    + (getGraphic() == dayLine ? 6 : 1);
+            return getGraphic() == null ? super.computePrefHeight(width)
+                    : WrappedRows.height(this, LogList.this.getWidth() - 30) + (getGraphic() == dayLine ? 6 : 1);
         }
 
         @Override

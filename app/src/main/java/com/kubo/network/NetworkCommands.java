@@ -33,6 +33,9 @@ public final class NetworkCommands {
     /** Sockets waiting for connections, with the process holding each. */
     public static final String SOCKETS = "ss -tulpnH";
 
+    /** Where systemd counts a socket, which newer versions of {@code ss -e} say to any account. */
+    private static final Pattern GROUP = Pattern.compile("\\bcgroup:(/\\S*)");
+
     /** PM2's own JSON report; prints nothing usable when PM2 is not installed. */
     public static final String PM2 = "command -v pm2 >/dev/null 2>&1 && pm2 jlist 2>/dev/null || echo '[]'";
 
@@ -82,12 +85,18 @@ public final class NetworkCommands {
 
     private static String webServersCommand() {
         String names = String.join(" ", WebServer.Kind.everyBinary());
+        // The processes of the containers are in the machine's list too. Kubo works on the machine's own nginx, so one
+        // that only runs in a container is left out: its control group names the container, and this shell's does not.
+        String boxed = "O=; for W in docker containerd libpod kubepods lxc; do grep -q $W /proc/self/cgroup 2>/dev/null"
+                + " || O=\"$O|$W\"; done; own() { for I in $(ps -eo pid=,comm= 2>/dev/null"
+                + " | awk '$2 ~ /(^|[/])nginx$/ {print $1}'); do grep -qE \"${O#|}\" /proc/$I/cgroup 2>/dev/null"
+                + " || return 0; done; return 1; }; ";
         // command -v finds it on the PATH; ps names what is actually up. sed strips a path from a process name,
         // and the list is matched whole so that "nginx" never matches something merely containing it.
-        return "for P in " + names + "; do command -v \"$P\" >/dev/null 2>&1 && echo \"HAVE $P\"; done; "
+        return boxed + "for P in " + names + "; do command -v \"$P\" >/dev/null 2>&1 && echo \"HAVE $P\"; done; "
                 + "ps -eo comm= 2>/dev/null | sed 's#.*/##' | sort -u "
                 + "| grep -xE '" + String.join("|", WebServer.Kind.everyBinary()) + "' "
-                + "| sed 's/^/RUN /'";
+                + "| while read -r P; do [ \"$P\" = nginx ] && ! own && continue; echo \"RUN $P\"; done";
     }
 
     /** Checks the Nginx configuration and reloads it only if it is valid. */
@@ -500,7 +509,26 @@ public final class NetworkCommands {
             }
         }
         return Optional.of(new ListeningSocket(
-                new ListeningPort(protocol, local.substring(0, colon), port, name), pid));
+                new ListeningPort(protocol, local.substring(0, colon), port, name), pid, unitOf(line)));
+    }
+
+    /** The service or the socket of systemd a line of {@code ss -e} is about, empty when it says none. */
+    static String unitOf(String line) {
+        Matcher group = GROUP.matcher(line);
+        return group.find() ? unitIn(group.group(1)) : "";
+    }
+
+    /** The service or the socket a group of processes belongs to: the first of its path, the rest are its own. */
+    public static String unitIn(String group) {
+        for (String part : group.split("/")) {
+            if (part.endsWith(".service") || part.endsWith(".socket")) {
+                return part;
+            }
+            if (part.endsWith(".scope")) {
+                return "";
+            }
+        }
+        return "";
     }
 
     // PM2
@@ -528,7 +556,9 @@ public final class NetworkCommands {
                         monit.path("cpu").asDouble(0),
                         monit.path("memory").asLong(0),
                         env.path("pm_uptime").asLong(0),
-                        env.path("restart_time").asInt(0)));
+                        env.path("restart_time").asInt(0),
+                        env.path("exec_mode").asText("").startsWith("cluster"),
+                        env.path("env").path("PORT").asInt(env.path("PORT").asInt(0))));
             }
         } catch (com.fasterxml.jackson.core.JacksonException e) {
             return List.of();

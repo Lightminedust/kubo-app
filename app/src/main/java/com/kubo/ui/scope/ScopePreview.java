@@ -46,10 +46,15 @@ public final class ScopePreview {
         java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
         Platform.startup(() -> {
             try {
+                if (System.getProperty("kubo.only", "").equals("line")) {
+                    renderLine(output);
+                    return;
+                }
                 render(output, "scope-calm", 9, 0.4, 38, 0.3, 40_000, 12_000, false);
                 render(output, "scope-busy", 88, 7.5, 91, 3.6, 2_400_000, 900_000, false);
                 render(output, "scope-lost", 30, 1, 55, 0.8, 200_000, 50_000, true);
                 renderLost(output);
+                renderLine(output);
                 ServerView calm = sample(9, 0.4, 38, 0.3, 40_000, 12_000);
                 render(output, "scope-terminal", calm, false, true, 1280, 800);
                 render(output, "scope-small", calm, false, false, 1100, 640);
@@ -130,6 +135,62 @@ public final class ScopePreview {
             view.shutdown();
             System.out.println("Wrote " + file.toAbsolutePath());
         }
+    }
+
+    /** The line to the server when something is wrong with it: in the bar of a window, and over the main one. */
+    private static void renderLine(Path output) throws IOException {
+        java.time.Instant now = java.time.Instant.now();
+        var up = com.kubo.connection.ssh.LineState.Stage.UP;
+        var quiet = com.kubo.connection.ssh.LineState.Stage.QUIET;
+        var cut = com.kubo.connection.ssh.LineState.Stage.CUT;
+        var lost = com.kubo.connection.ssh.LineState.Stage.LOST;
+        var reset = com.kubo.connection.ssh.LinkLoss.Cause.CUT;
+        record Case(String name, com.kubo.connection.ssh.LineState line) {
+        }
+        List<Case> cases = List.of(
+                new Case("line-quiet", new com.kubo.connection.ssh.LineState(quiet, null, "", now.minusSeconds(12), 0, null, null)),
+                new Case("line-trying", new com.kubo.connection.ssh.LineState(cut, reset, "Connection reset", now.minusSeconds(14), 3,
+                        null, null)),
+                new Case("line-waiting", new com.kubo.connection.ssh.LineState(cut, reset, com.kubo.i18n.Words.t("connection refused"),
+                now.minusSeconds(96), 9,
+                        now.plusSeconds(7), null)),
+                new Case("line-lost", new com.kubo.connection.ssh.LineState(lost, reset, com.kubo.i18n.Words.t("sign-in refused"),
+                        now.minusSeconds(950), 100, null, null)),
+                new Case("nav", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
+                new Case("nav-databases", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
+                new Case("nav-logs", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
+                new Case("line-back", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, java.time.Duration.ofMillis(44))));
+        ServerView calm = sample(9, 0.4, 38, 0.3, 40_000, 12_000);
+        for (Case one : cases) {
+            com.kubo.session.Server server = com.kubo.session.Servers.forPreview("shop-web-01");
+            ScopeView view = new ScopeView();
+            javafx.stage.Stage stage = new javafx.stage.Stage();
+            stage.setTitle("Kubo — shop-web-01");
+            com.kubo.session.Servers.markMain(stage);
+            com.kubo.session.Servers.bind(stage, server, null);
+            Scene scene = new Scene(com.kubo.ui.KuboWindow.install(stage, view), 1365, 735, Color.web("#0a0a0f"));
+            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            view.showPreview(calm.server(), calm.history(), calm.log(), "alex@203.0.113.10:22", false, false);
+            if (one.name().equals("line-back")) {
+                com.kubo.session.Servers.lineForPreview(server, cases.get(1).line());
+            }
+            com.kubo.session.Servers.lineForPreview(server, one.line());
+            if (one.name().equals("line-trying") || one.name().equals("line-waiting") || one.name().equals("line-lost")) {
+                view.lostForPreview("alex@203.0.113.10:22", new com.kubo.connection.ssh.LinkLoss(reset, one.line().said(),
+                        one.line().since(), one.line().since().plusSeconds(2), java.util.Optional.empty()), one.line());
+            }
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            if (one.name().startsWith("nav-")) {
+                view.destinations().pointForPreview(one.name().substring(4));
+            }
+            WritableImage image = scene.snapshot(null);
+            Path file = output.resolve(one.name() + ".png");
+            ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
+            view.shutdown();
+            System.out.println("Wrote " + file.toAbsolutePath());
+        }
+        com.kubo.session.Servers.clear();
     }
 
     private static void render(Path output, String name, ServerView sample, boolean lost, boolean terminal,

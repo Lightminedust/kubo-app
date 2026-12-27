@@ -2,35 +2,42 @@ package com.kubo.ui.docker;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.command.Attention;
 import com.kubo.command.CommandEntry;
-import com.kubo.docker.ContainerFiles;
-import com.kubo.docker.DockerCommands;
 import com.kubo.docker.DockerService;
-import com.kubo.i18n.Words;
-import com.kubo.model.docker.ContainerDetails;
-import com.kubo.model.docker.ContainerInside;
-import com.kubo.model.docker.ContainerState;
-import com.kubo.model.docker.DockerContainer;
+import com.kubo.model.docker.DockerStatus;
+import com.kubo.model.docker.Box;
 import com.kubo.model.docker.DockerDisk;
 import com.kubo.model.docker.DockerImage;
 import com.kubo.model.docker.DockerNetwork;
-import com.kubo.model.docker.DockerStatus;
-import com.kubo.model.docker.EnvVar;
-import com.kubo.model.docker.Health;
-import com.kubo.model.files.DirectoryListing;
+import com.kubo.model.docker.Stack;
+import com.kubo.model.docker.Trouble;
+import com.kubo.model.docker.Yard;
+import com.kubo.model.network.Way;
 import com.kubo.model.services.JournalEntry;
 import com.kubo.privilege.Privilege;
-import com.kubo.ui.ActionPreview;
-import com.kubo.ui.ConfirmCard;
-import com.kubo.ui.Glyph;
 import com.kubo.ui.LogCard;
-import com.kubo.ui.LogList;
 import com.kubo.ui.Parts;
-import com.kubo.ui.PathPeek;
 import com.kubo.ui.Pulse;
+import com.kubo.ui.ServerConsole;
+import com.kubo.ui.Sheet;
 import com.kubo.ui.Tile;
-import com.kubo.ui.scope.Format;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javafx.animation.KeyFrame;
+import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -38,260 +45,296 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.OverrunStyle;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.FlowPane;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import javafx.util.Duration;
 
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-
 /**
- * The Docker screen: the containers grouped into stacks on the left, the one picked cut open on the right, and under
- * it its logs, a shell into it, its files and its variables. The images and the networks take the left tile's place,
- * each with a drawing of its own. Actions that need root go through {@link Privilege}, always after asking.
+ * The containers of a server on one map: where people come in, who calls whom, where the data is. Beside it is what goes on now, or the
+ * container or the stack that was chosen; its log, its shell, its files and its variables open under the map.
  */
 public final class DockerScope extends StackPane {
 
-    /** The name this screen answers to in {@link com.kubo.command.Attention}. */
+    /** The name this screen answers to in {@link Attention}. */
     public static final String ATTENTION = "DOCKER";
 
-    private enum View { CONTAINERS, IMAGES, NETWORKS }
+    private enum View { MAP, IMAGES, NETWORKS }
 
-    /** What the tile under the container is showing. */
-    private enum Console { LOGS, SHELL, FILES, VARIABLES }
+    private static final System.Logger LOG = System.getLogger(DockerScope.class.getName());
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
+    /** With more containers than this, one is looked for by its name. */
+    private static final int MANY = 14;
+    /** With this much left under the map, the log of all of them stays there. */
+    private static final double ROOMY = 200;
+    /** How long what went well stays said. */
+    private static final Duration SAID = Duration.seconds(12);
+    /** The networks are read again after that long. */
+    private static final long NETWORKS_EVERY = 60_000_000_000L;
 
-    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
-            .withZone(ZoneId.systemDefault());
-    private static final int LOG_LINES = 200;
-    /** Docker measures its whole disk before it answers: not on every poll. */
-    private static final long DISK_EVERY = 60_000_000_000L;
-    /** What the peek shows of a file, at most. */
-    private static final int LARGEST = 65_536;
-
+    /** Null in the previews. */
     private final DockerService docker;
     private final DockerStatus status;
     private final Privilege privilege;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "kubo-docker");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final YardReader reader;
+    private final YardJobs jobs;
+    private final StackWork stacks;
+    private final LogSource source;
+    private final Desk desk;
+    private final Workshops workshops;
+    /** Where the workshop stands, in the place of the map. */
+    private final StackPane workshop = new StackPane();
 
-    private final DockerCluster cluster = new DockerCluster();
-    private final ImagesMap imagesMap = new ImagesMap();
-    private final NetworksMap networksMap = new NetworksMap();
-    private final StackPane center = new StackPane();
-    // The poll runs only while this window is the one in front. Every screen shares one connection and it
-    // runs one command at a time, so a read from a window behind another one delays the click in front of it.
-    // One quiet read at a time: docker stats alone takes a second or two, and on a slow server a read every three
-    // seconds would queue faster than they come back.
-    private final AtomicBoolean quietOut = new AtomicBoolean();
-    private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(3), event -> tick()));
-
-    private final Button containersTab = bar(t("containers"));
-    private final Button imagesTab = bar(t("images"));
-    private final Button networksTab = bar(t("networks"));
-    private final Pulse working = new Pulse();
-    private final Label tally = new Label();
-    private Tile leftTile;
-    private Tile containerTile;
+    private final DockerMap map = new DockerMap();
+    private final StoreMap store = new StoreMap();
+    private final NetMap nets = new NetMap();
+    private final YardNow now = new YardNow();
+    private final BoxRoute route = new BoxRoute();
+    private final BoxFoot boxFoot = new BoxFoot();
+    private final StackRoute stackRoute = new StackRoute();
+    private final StackFoot stackFoot = new StackFoot();
+    private final YardLog log;
+    private final Tiles tiles = new Tiles();
+    private final Tile mapTile = new Tile(t("map"), new StackPane(map, store, nets)).accent("tile-amber");
+    private final Tile logTile;
+    private final Tile sideTile;
+    /** The commands that were sent and a shell of the server, under the map once they are asked for; null in the previews. */
+    private ServerConsole console;
     private Tile consoleTile;
 
-    // The line at the bottom
-    private final Label statusMode = new Label("docker");
+    private final HBox names = new HBox();
+    private final Label engine = new Label();
+    private final HBox rootSlot = new HBox();
+    private final Button imagesButton = action(t("images"), () -> flip(View.IMAGES));
+    private final Button networksButton = action(t("networks"), () -> flip(View.NETWORKS));
+    private final Button logButton = action(com.kubo.i18n.Words.context("container", "log"), this::flipLog);
+    private final Button commandsButton = action(t("commands"), () -> flipConsole(false));
+    private final Button shellButton = action(t("shell"), () -> flipConsole(true));
+    private final TextField find = new TextField();
+    private final Label tally = new Label();
+    private final VBox first = new VBox(16);
+    private final Label statusMode = new Label(t("docker"));
     private final Label statusMessage = new Label();
     private final Label readLabel = new Label();
-
-    // The container picked
-    private final VBox facts = new VBox(6);
-    private final ContainerHull hull = new ContainerHull();
-    private final FlowPane actions = new FlowPane(16, 8);
-    private final Label actionStatus = new Label();
-    private final Label emptyPick = muted(t("no container"));
-    /** What the actions were last drawn for: a button being rested on is not replaced by the same one. */
-    private String actionsFor = "";
-    private List<DockerContainer> listed = List.of();
-    private List<DockerNetwork> networks = List.of();
-    private DockerDisk disk = DockerDisk.EMPTY;
-    private long diskRead;
-    private ContainerDetails details;
-
-    // The tile under it
-    private final Button logsTab = bar(t("logs"));
-    private final Button shellTab = bar(t("shell"));
-    private final Button filesTab = bar(t("files"));
-    private final Button variablesTab = bar(t("variables"));
-    private final Button followButton = bar(t("follow"));
-    private final Button largeButton = bar(t("enlarge"));
-    private final LogList logList = new LogList(count -> notice(count == 1 ? t("1 line copied")
-            : t("{0} lines copied", count), false));
-    private final Label logEmpty = muted("");
-    private final Pulse logPulse = new Pulse();
-    private final VBox shellOut = new VBox(2);
-    private final ScrollPane shellScroll = scroll(shellOut);
-    private final TextField execInput = new TextField();
-    private final VBox variables = new VBox(5);
-    private final ScrollPane variablesScroll = scroll(variables);
-    private final VBox asleep = new VBox(10);
-    private HBox execRow;
-    private PathPeek peek;
-    private LogCard large;
-    private List<JournalEntry> logEntries = List.of();
-    private boolean logRead;
-    private boolean logReading;
-    private boolean following;
-    private int wantedLines = LOG_LINES;
-
-    /** Holds the root button once the window hands over the session shared by every screen. */
-    private final HBox rootSlot = new HBox();
-    private View view = View.CONTAINERS;
-    private Console console = Console.LOGS;
-    private DockerContainer selected;
-    private final Set<String> revealed = new HashSet<>();
+    private final Pulse working = new Pulse();
     private int busyCount;
-    private boolean everRead;
-    private boolean closed;
-    /** Only for the previews: drawn as for an account that may act, with what a folder would hold. */
-    private boolean forPreview;
-    private DirectoryListing previewListing;
-    private StackPane overlay;
-    private StackPane topOverlay;
-    /** Told once, when the first list of containers is on screen. */
-    private Runnable onFirstRead = () -> { };
-    /** A look at the folder Compose started a container from; null when the window has none. */
-    private java.util.function.Consumer<String> onCode;
-    /** The database screen for a container that is one: its engine word, then its name. */
-    private java.util.function.BiConsumer<String, String> onDatabase;
+    /** How the last thing went, null once that is no longer said. */
+    private String said;
+    private boolean saidGood;
+    private final PauseTransition saidEnough = new PauseTransition(SAID);
 
-    /**
-     * Builds the screen without a live service, for previews: pass the containers straight to the cluster.
-     */
-    DockerScope(DockerStatus status, List<DockerContainer> containers) {
-        this(null, status, null);
-        forPreview = true;
-        wireMaps();
-        showContainers(containers);
-    }
+    private View view = View.MAP;
+    /** The container that is chosen, by its id and by its name: made again, it has another id. */
+    private String open = "";
+    private String openName = "";
+    /** The stack that is chosen, empty for none. */
+    private String openStack = "";
+    /** The log was asked for under the map. */
+    private boolean logOpen;
+    /** Those something is being done to, by their names. */
+    private final Set<String> making = new HashSet<>();
+    private List<DockerNetwork> networks = List.of();
+    private boolean networksRead;
+    private long networksAt = YardReader.longAgo();
+    private String wantedFolder = "";
+    private final List<StackPane> layers = new ArrayList<>();
+    private LogCard large;
+    private Consumer<String> onCode;
+    private BiConsumer<String, String> onDatabase;
+    private BiConsumer<String, Runnable> editor;
+    private Runnable onFirstRead = () -> { };
+    private Runnable onRefused = () -> { };
+    private boolean shown = true;
+    private boolean closed;
+    private boolean started;
+    private int ticks;
+    private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(3), event -> tick()));
 
     public DockerScope(DockerService docker, DockerStatus status, Privilege privilege) {
         this.docker = docker;
         this.status = status;
         this.privilege = privilege;
         getStyleClass().add("scope-view");
+        reader = new YardReader(docker, new YardReader.Screen() {
+            @Override
+            public void changed() {
+                DockerScope.this.changed();
+            }
 
-        cluster.setVersion(status.version());
-        cluster.setOnSelect(this::showContainer);
-        cluster.setOnOpen(container -> {
-            showContainer(container);
-            setConsoleMode(Console.LOGS);
-            enlarge();
+            @Override
+            public void failed(String why) {
+                draw();
+            }
+
+            @Override
+            public void refused(String why) {
+                draw();
+                onRefused.run();
+            }
+
+            @Override
+            public void missed(String why) {
+                say(false, Parts.lower(why));
+                com.kubo.ui.Missed.in(DockerScope.this, () -> refresh(true));
+            }
+
+            @Override
+            public void busy(int by, String what) {
+                DockerScope.this.busy(by, what);
+            }
+        }, com.kubo.ui.Attentive.pace(this));
+        jobs = new YardJobs(docker);
+        source = new LogSource(docker, reader.opened(), reader.aside(), this::logChanged);
+        log = new YardLog(docker, reader.page(), source, new LogHands());
+        stacks = new StackWork(docker, reader, new StackScreen());
+        desk = new Desk(docker, reader, stacks, jobs);
+        workshops = new Workshops(desk, new Workshops.Place() {
+            @Override
+            public void show(Node page) {
+                workshop.getChildren().setAll(page);
+                draw();
+                page.requestFocus();
+            }
+
+            @Override
+            public void away() {
+                workshop.getChildren().clear();
+                draw();
+                focus();
+            }
         });
-        cluster.setOnRestartStack(this::confirmRestartStack);
-        wireMaps();
+        logTile = new Tile(t("log"), log).accent("tile-green");
+        VBox chosen = new VBox(new StackPane(now, route, stackRoute), boxFoot, stackFoot);
+        VBox.setVgrow(chosen.getChildren().get(0), Priority.ALWAYS);
+        ((Region) chosen.getChildren().get(0)).setMinHeight(0);
+        sideTile = new Tile(t("right now"), chosen).accent("tile-green");
 
-        center.getChildren().addAll(cluster, imagesMap, networksMap);
-        imagesMap.setVisible(false);
-        networksMap.setVisible(false);
+        map.setHands(desk);
+        now.setHands(desk);
+        route.setHands(desk);
+        stackRoute.setHands(desk);
+        store.setHands(new Store());
+        nets.setHands(new Nets());
+        map.setOnBlank(this::letGo);
+        store.setOnBlank(this::letGo);
+        nets.setOnBlank(this::letGo);
 
-        VBox top = new VBox(buildBar(), buildActions());
-        VBox layout = new VBox(top, buildBody(), buildStatus());
-        VBox.setVgrow(layout.getChildren().get(1), Priority.ALWAYS);
+        addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() != KeyCode.ESCAPE || !layers.isEmpty()) {
+                return;
+            }
+            if (workshops.open() && event.getTarget() instanceof javafx.scene.control.TextInputControl) {
+                // What is typed in is left first, and the workshop only then.
+                workshop.getChildren().forEach(Node::requestFocus);
+                event.consume();
+            } else if ((workshops.open() || !typed(event)) && back()) {
+                event.consume();
+            }
+        });
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+            if (event.getButton() == MouseButton.BACK && layers.isEmpty() && back()) {
+                event.consume();
+            }
+        });
+        saidEnough.setOnFinished(event -> unsay());
+
+        workshop.setMinSize(0, 0);
+        // As far from the edges as the map it takes the place of.
+        workshop.getStyleClass().addAll("tiles", "people-tiles");
+        StackPane body = new StackPane(buildBody(), workshop, first);
+        body.setMinHeight(0);
+        BorderPane layout = new BorderPane(body);
+        layout.setTop(buildHeader());
+        layout.setBottom(buildStatus());
         getChildren().add(layout);
-
-        showContainer(null);
-        setConsoleMode(Console.LOGS);
         poll.setCycleCount(Timeline.INDEFINITE);
+        draw();
     }
 
-    private void wireMaps() {
-        boolean acts = docker != null || forPreview;
-        imagesMap.setHands(new ImagesMap.Hands() {
-            @Override
-            public void pick(DockerContainer container) {
-                showContainer(container);
-            }
+    // The session
 
-            @Override
-            public void remove(DockerImage image) {
-                confirmRemoveImage(image);
-            }
-
-            @Override
-            public void removeUnused(List<DockerImage> images, long freed) {
-                confirmRemoveUnused(images);
-            }
-
-            @Override
-            public void removeVolume(DockerDisk.Volume volume) {
-                confirmRemoveVolume(volume);
-            }
-
-            @Override
-            public void emptyCache(long freed) {
-                confirmEmptyCache(freed);
-            }
-        }, acts);
-        networksMap.setHands(new NetworksMap.Hands() {
-            @Override
-            public void pick(DockerContainer container) {
-                showContainer(container);
-            }
-
-            @Override
-            public void connect(DockerNetwork network) {
-                showJoin(network);
-            }
-
-            @Override
-            public void disconnect(DockerNetwork network, String container) {
-                confirmDisconnect(network, container);
-            }
-
-            @Override
-            public void remove(DockerNetwork network) {
-                confirmRemoveNetwork(network);
-            }
-
-            @Override
-            public void create() {
-                showNewNetwork();
-            }
-        }, acts);
-    }
-
-    /**
-     * Gives this screen the session's root state, which puts the root button in its header.
-     */
+    /** Gives this screen the root state of the session, which puts the root button in its header. */
     public void setRootSession(com.kubo.privilege.RootSession session) {
-        rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session,
-                (command, done) -> worker.execute(() -> {
-                    CommandEntry entry = docker.verify(command);
-                    Platform.runLater(() -> done.accept(entry));
-                }),
-                this::showOverlay, this::hideOverlay));
+        rootSlot.getChildren().setAll(new com.kubo.ui.RootButton(session, this::verify, desk::show, desk::hide));
+    }
+
+    private void verify(Privilege.Command command, Consumer<CommandEntry> done) {
+        reader.opened().execute(() -> {
+            CommandEntry entry = docker.verify(command);
+            Platform.runLater(() -> done.accept(entry));
+        });
+    }
+
+    /** @param name what the server is known by, for what is written down of it; @param account who is at work on it */
+    public void setServer(String name, String account) {
+        reader.server(name, account);
+    }
+
+    /** What tells the commands that were sent, and opens a shell; put away until it is asked for. */
+    public void setConsole(ServerConsole console) {
+        this.console = console;
+        console.setFramed();
+        consoleTile = new Tile(t("commands"), console).accent("tile-green")
+                .corner(Tile.way(t("close"), () -> flipConsole(console.showingShell())));
+        consoleTile.setVisible(false);
+        Sheet.show(commandsButton, true);
+        Sheet.show(shellButton, true);
+        tiles.put(consoleTile);
+    }
+
+    /** The other kinds of containers of this server, in the place of the name of this one. */
+    public void setDoors(Node row) {
+        names.getChildren().setAll(row);
     }
 
     /**
-     * Starts polling and reads the containers once now.
+     * @param onCode     looks at a folder as code
+     * @param onDatabase opens a database: its engine, and the container it is in
      */
+    public void setRecognised(Consumer<String> onCode, BiConsumer<String, String> onDatabase) {
+        this.onCode = onCode;
+        this.onDatabase = onDatabase;
+    }
+
+    /** What edits a file of the server, and tells once it is saved. */
+    public void setEditor(BiConsumer<String, Runnable> editor) {
+        this.editor = editor;
+    }
+
+    public void setOnFirstRead(Runnable onFirstRead) {
+        this.onFirstRead = onFirstRead;
+    }
+
+    /** Told each time Docker itself says that it gives nothing any more. */
+    void setOnRefused(Runnable onRefused) {
+        this.onRefused = onRefused;
+    }
+
+    public void showCard(Region card) {
+        desk.show(card);
+    }
+
+    public void hideCard() {
+        desk.hide();
+    }
+
+    public void shown(boolean on) {
+        boolean back = on && !shown;
+        shown = on;
+        if (back) {
+            refresh(false);
+        }
+    }
+
     public void start() {
         // Root on or off: what was read through the account is read again through root.
         com.kubo.ui.RootWatch.attach(this, () -> refresh(true));
@@ -299,31 +342,6 @@ public final class DockerScope extends StackPane {
         poll.play();
     }
 
-    /** How a container's code and its database are looked at, from the window that has those screens. */
-    public void setRecognised(java.util.function.Consumer<String> onCode,
-                              java.util.function.BiConsumer<String, String> onDatabase) {
-        this.onCode = onCode;
-        this.onDatabase = onDatabase;
-    }
-
-    /** A card from outside the screen, such as a look at a container's code, over it. */
-    public void showCard(Region card) {
-        showOverlay(card);
-    }
-
-    public void hideCard() {
-        hideOverlay();
-    }
-
-    /** Told once, when the first list of containers is on screen. */
-    public void setOnFirstRead(Runnable onFirstRead) {
-        this.onFirstRead = onFirstRead == null ? () -> { } : onFirstRead;
-    }
-
-    /**
-     * Called when this window comes back to the front. Its poll was held back while it was behind, so it reads
-     * once now rather than leaving the operator looking at a stale screen until the next tick.
-     */
     public void resume() {
         refresh(false);
     }
@@ -331,610 +349,297 @@ public final class DockerScope extends StackPane {
     public void shutdown() {
         closed = true;
         poll.stop();
-        cluster.stop();
-        if (privilege != null) {
-            privilege.wipe();
+        stacks.close();
+        jobs.close();
+        reader.close();
+        if (console != null) {
+            console.shutdown();
         }
-        worker.shutdownNow();
     }
 
     // Reading
 
-    /**
-     * @param manual true for a refresh somebody asked for, which shows it is reading; false for the quiet poll
-     */
+    private void tick() {
+        if (!shown || closed || !Attention.holds(ATTENTION)) {
+            return;
+        }
+        boolean read = reader.tick();
+        ticks++;
+        if (read && (logTile.isVisible() || ticks % 4 == 0)) {
+            source.tick();
+        }
+        if (view == View.NETWORKS && System.nanoTime() - networksAt > NETWORKS_EVERY) {
+            readNetworks();
+        }
+        if (view == View.IMAGES) {
+            reader.measureAgain(false);
+        }
+    }
+
     private void refresh(boolean manual) {
         if (docker == null || closed) {
             return;
         }
-        View asked = view;
-        if (manual) {
-            busy(+1, t("reading"));
-            if (asked == View.CONTAINERS) {
-                cluster.flash();
-                cluster.setLoading(true);
+        reader.read(manual, wantedFolder, () -> {
+            if (closed) {
+                return;
             }
-        }
-        boolean measure = asked == View.IMAGES && (manual || System.nanoTime() - diskRead > DISK_EVERY);
-        boolean never = !disk.full() && disk.images().isEmpty();
-        if (measure) {
-            diskRead = System.nanoTime();
-            imagesMap.setMeasuring(true);
-        }
-        worker.execute(() -> {
-            if (measure && never) {
-                // The names now, what they share once Docker has measured it.
-                DockerDisk quick = new DockerDisk(docker.images(), List.of(), -1, 0, false);
-                Platform.runLater(() -> showDisk(quick));
-            }
-            List<DockerContainer> containers = docker.containers();
-            List<DockerNetwork> found = asked == View.NETWORKS ? docker.networkDetails() : null;
-            Platform.runLater(() -> {
-                if (manual) {
-                    busy(-1, null);
-                }
-                cluster.setLoading(false);
-                if (found != null) {
-                    networks = found;
-                }
-                showContainers(containers);
+            if (reader.listed() || reader.lost() != null) {
                 onFirstRead.run();
                 onFirstRead = () -> { };
-            });
-            if (measure) {
-                DockerDisk measured = docker.disk();
-                Platform.runLater(() -> {
-                    imagesMap.setMeasuring(false);
-                    showDisk(measured);
-                });
+            }
+            goToWanted();
+            if (!started && reader.listed()) {
+                // How busy each one is takes two looks: the second one soon.
+                started = true;
+                PauseTransition soon = new PauseTransition(Duration.seconds(1));
+                soon.setOnFinished(event -> reader.read(false, "", () -> { }));
+                soon.play();
             }
         });
-    }
-
-    private void tick() {
-        if (com.kubo.command.Attention.holds(ATTENTION) && quietOut.compareAndSet(false, true)) {
-            refresh(false);
-            if (following && console == Console.LOGS) {
-                readLog(true);
+        if (manual) {
+            if (!openStack.isEmpty()) {
+                stacks.read(openStack);
             }
-            // The worker runs one task after the other: this one runs once the read is over, however it ended.
-            worker.execute(() -> quietOut.set(false));
+            if (view == View.NETWORKS) {
+                readNetworks();
+            }
+            if (view == View.IMAGES) {
+                reader.measure();
+            }
+            source.read(true);
         }
     }
 
-    private void showDisk(DockerDisk read) {
-        disk = read;
-        imagesMap.show(disk, listed);
-    }
-
-    private void showContainers(List<DockerContainer> containers) {
-        listed = List.copyOf(containers);
-        cluster.setContainers(containers);
-        imagesMap.setContainers(containers);
-        networksMap.show(networks, containers, selected == null ? "" : selected.id());
-        drawTally(containers);
-        if (selected != null) {
-            containers.stream().filter(one -> one.id().equals(selected.id())).findFirst()
-                    .ifPresentOrElse(this::updateSelected, () -> showContainer(null));
-        }
-        if (selected == null && !containers.isEmpty()) {
-            // The one to look at first: what is broken, or else the first.
-            showContainer(containers.stream().filter(DockerWords::broken).findFirst().orElse(containers.get(0)));
-        }
-        everRead = true;
-        Parts.show(emptyPick, containers.isEmpty());
-    }
-
-    /** How many run and what is wrong, in the bar, on the tile and in the line at the bottom. */
-    private void drawTally(List<DockerContainer> containers) {
-        long up = containers.stream().filter(one -> one.state().isRunning()).count();
-        List<DockerContainer> broken = containers.stream().filter(DockerWords::broken).toList();
-        tally.setText(t("{0} of {1} up", up, containers.size()));
-        statusMode.getStyleClass().setAll("label", "status-mode", broken.isEmpty() ? "status-mode-ok"
-                : "status-mode-error");
-        statusMode.setText(broken.isEmpty() ? t("all well") : t("trouble"));
-        if (statusMessage.getUserData() == null) {
-            statusMessage.setText(broken.isEmpty() ? "" : broken.stream().limit(3).map(one -> one.name() + "  "
-                    + DockerWords.word(one)).reduce((a, b) -> a + "   ·   " + b).orElse("")
-                    + (broken.size() > 3 ? "   +" + (broken.size() - 3) : ""));
-        }
-        readLabel.setText(t("read {0}", CLOCK.format(Instant.now())));
-    }
-
-    private void updateSelected(DockerContainer container) {
-        boolean changed = selected == null || container.state() != selected.state()
-                || container.health() != selected.health() || !container.status().equals(selected.status());
-        boolean woke = selected != null && container.state().isRunning() != selected.state().isRunning();
-        selected = container;
-        drawPicked();
-        if (changed) {
-            loadDetails(container);
-        }
-        if (woke) {
-            setConsoleMode(console);
-        }
-    }
-
-    private void showContainer(DockerContainer container) {
-        boolean other = container == null || selected == null || !container.id().equals(selected.id());
-        selected = container;
-        say("", false);
-        if (container == null) {
-            details = null;
-            logRead = false;
-            logEntries = List.of();
-            logList.show("", List.of());
-            shellOut.getChildren().clear();
-            variables.getChildren().clear();
-            drawPicked();
-            setConsoleMode(console);
-            return;
-        }
-        cluster.select(container.id());
-        if (other) {
-            details = null;
-            revealed.clear();
-            following = false;
-            wantedLines = LOG_LINES;
-            logEntries = List.of();
-            logRead = false;
-            logList.show(container.name(), List.of());
-            shellOut.getChildren().clear();
-            variables.getChildren().clear();
-        }
-        networksMap.show(networks, listed, container.id());
-        drawPicked();
-        loadDetails(container);
-        if (other) {
-            setConsoleMode(console);
-        }
-    }
-
-    private void loadDetails(DockerContainer container) {
+    private void readNetworks() {
         if (docker == null) {
             return;
         }
-        if (details == null) {
-            cluster.setBusy(Set.of(container.id()));
-        }
-        worker.execute(() -> {
-            ContainerDetails read = docker.inspect(container.id());
-            Platform.runLater(() -> {
-                cluster.setBusy(Set.of());
-                if (selected != null && selected.id().equals(container.id()) && read != null) {
-                    showDetails(read);
-                }
-            });
+        networksAt = System.nanoTime();
+        reader.opened().execute(() -> {
+            try {
+                List<DockerNetwork> all = docker.networkDetails();
+                Platform.runLater(() -> {
+                    networks = all;
+                    networksRead = true;
+                    draw();
+                });
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Reading the networks failed", e);
+                Platform.runLater(() -> say(false, Parts.lower(YardReader.reason(e))));
+            }
         });
     }
 
-    private void showDetails(ContainerDetails read) {
-        details = read;
-        drawPicked();
-        drawVariables();
+    /** Something else is known of the containers. */
+    private void changed() {
+        Yard yard = reader.yard();
+        if (!open.isEmpty() && yard.box(open) == null) {
+            Box again = yard.named(openName);
+            if (again != null) {
+                open = again.id();
+            } else if (!making.contains(openName)) {
+                open = "";
+                map.choose(null);
+            }
+        }
+        if (!openStack.isEmpty()) {
+            if (yard.of(openStack).isEmpty() && reader.asleep(openStack) == null && !stacks.working(openStack) && reader.folders().isEmpty()) {
+                openStack = "";
+                map.chooseStack(null);
+            } else {
+                stacks.follow(openStack);
+            }
+        }
+        workshops.read();
+        draw();
+        desk.changed();
     }
 
-    // The container picked
+    private Box chosen() {
+        return open.isEmpty() ? null : reader.yard().box(open);
+    }
 
-    private void drawPicked() {
-        facts.getChildren().clear();
-        DockerContainer container = selected;
-        boolean none = container == null;
-        Parts.show(hull, !none);
-        Parts.show(actions, !none);
-        Parts.show(emptyPick, none && everRead);
-        for (Button button : new Button[]{followButton, largeButton}) {
-            button.setDisable(none);
-        }
+    // Drawing
+
+    private void draw() {
+        Yard yard = reader.yard();
+        Box box = chosen();
+        boolean none = !reader.listed() || yard.boxes().isEmpty() && yard.asleep().isEmpty() && view == View.MAP;
+        boolean works = workshops.open();
+        workshop.setVisible(works);
+        tiles.setVisible(!none && !works);
+        first.setVisible(none && !works);
         if (none) {
-            containerTile.setTag("");
-            actionsFor = "";
-            actions.getChildren().clear();
-            hull.show(null, null, null);
-            return;
+            drawFirst();
         }
-        containerTile.setTag(container.inStack() ? container.project() : "");
-        HBox head = Parts.head(DockerWords.colour(container), container.name(), DockerWords.word(container));
-        head.setPadding(Insets.EMPTY);
-        facts.getChildren().add(head);
-
-        ContainerInside inside = details == null ? ContainerInside.UNKNOWN : details.inside();
-        List<String> under = new ArrayList<>();
-        under.add(container.image());
-        String since = DockerWords.since(inside.startedAt());
-        if (container.state() == ContainerState.RUNNING && !since.isEmpty()) {
-            under.add(t("up for {0}", since));
-        }
-        Label line = muted(String.join("  ·  ", under));
-        line.setWrapText(false);
-        line.setMinWidth(0);
-        line.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
-        facts.getChildren().add(line);
-        FlowPane known = recognised(container, inside);
-        if (!known.getChildren().isEmpty()) {
-            facts.getChildren().add(known);
-        }
-        String trouble = trouble(container, inside);
-        if (!trouble.isEmpty()) {
-            Label red = new Label(trouble);
-            red.getStyleClass().add("kstatus-problem");
-            red.setWrapText(true);
-            red.setMinHeight(Region.USE_PREF_SIZE);
-            facts.getChildren().add(red);
-        }
-        hull.show(container, details, docker == null && !forPreview ? null : new ContainerHull.Hands() {
-            @Override
-            public void comeBack(boolean on) {
-                act(on ? t("turn on") : t("turn off"), container, () -> docker.restartPolicy(container.id(), on));
-            }
-
-            @Override
-            public void open(String path) {
-                setConsoleMode(Console.FILES);
-                peek.show(path, true);
-            }
+        map.show(yard, reader.troubles(), reader.news().images(), reader.words(), false);
+        store.show(yard, reader.news(), reader.measured(), reader.measuring());
+        nets.show(yard, networks, networksRead);
+        map.setVisible(view == View.MAP);
+        store.setVisible(view == View.IMAGES);
+        nets.setVisible(view == View.NETWORKS);
+        mapTile.setTitle(switch (view) {
+            case MAP -> t("map");
+            case IMAGES -> t("images and volumes");
+            case NETWORKS -> t("networks");
         });
-        drawActions(container);
+        Sheet.show(fromPage, view != View.MAP);
+        Sheet.show(fromChosen, !open.isEmpty() || !openStack.isEmpty());
+        Sheet.show(fromLog, logOpen && !roomy());
+        drawSide(yard, box);
+        drawLog(yard, box);
+        drawHeader(yard);
+        drawStatus(yard);
+        tiles.requestLayout();
     }
 
-    /**
-     * What the container is besides a container: the folder Compose started it from, which may hold its code, and
-     * the database it serves. Each with the way to look at it.
-     */
-    private FlowPane recognised(DockerContainer container, ContainerInside inside) {
-        FlowPane row = new FlowPane(10, 4);
-        row.setAlignment(Pos.CENTER_LEFT);
-        boolean acts = docker != null || forPreview;
-        if (!inside.folder().isEmpty() && (onCode != null || forPreview)) {
-            Label folder = muted(inside.folder());
-            folder.setWrapText(false);
-            Button code = bar(t("its code"));
-            code.getStyleClass().add("apps-inline");
-            code.setOnAction(event -> {
-                if (onCode != null) {
-                    onCode.accept(inside.folder());
-                }
-            });
-            code.setDisable(!acts);
-            row.getChildren().addAll(folder, code);
-        }
-        String engine = DockerWords.database(container.image());
-        if (!engine.isEmpty() && (onDatabase != null || forPreview)) {
-            Label what = muted(t("a {0} database", engine));
-            what.setWrapText(false);
-            Button open = bar(t("open the database"));
-            open.getStyleClass().add("apps-inline");
-            open.setOnAction(event -> {
-                if (onDatabase != null) {
-                    onDatabase.accept(engine, container.name());
-                }
-            });
-            row.getChildren().addAll(what, open);
-        }
-        return row;
-    }
-
-    /** What Docker or the container's own health check says is wrong, in its own words. */
-    private static String trouble(DockerContainer container, ContainerInside inside) {
-        if (!inside.error().isEmpty()) {
-            return inside.error().lines().findFirst().orElse("");
-        }
-        if (container.state().isRunning() && container.health() == Health.UNHEALTHY) {
-            String last = "";
-            for (String row : inside.healthOutput().split("\\R")) {
-                last = row.isBlank() ? last : row.strip();
+    /** Before anything is read, that it is being read or why it is not; then that there is nothing yet. */
+    private void drawFirst() {
+        if (reader.lost() != null) {
+            Label why = Sheet.words(t("{0}: {1}", t("not read"), Parts.lower(reader.lost())));
+            why.setMaxWidth(640);
+            first.getChildren().setAll(why, Sheet.link(t("re-read"), () -> refresh(true)));
+        } else if (!reader.listed()) {
+            if (first.getChildren().size() != 1 || !(first.getChildren().get(0) instanceof Pulse)) {
+                first.getChildren().setAll(Pulse.waiting(t("reading")));
             }
-            return last.length() > 160 ? last.substring(0, 159) + "…" : last;
+        } else {
+            YardStrip nobody = new YardStrip();
+            nobody.show(List.of(YardStrip.Stop.box(com.kubo.ui.FineSigns.DEAD, t("no container"), "", 0).gone()), List.of());
+            nobody.setPrefWidth(360);
+            nobody.setMaxWidth(360);
+            first.getChildren().setAll(nobody, Sheet.link(t("run a container"), desk::run));
         }
-        return "";
     }
 
-    private void drawActions(DockerContainer container) {
-        String now = container.id() + container.state() + container.project();
-        if (now.equals(actionsFor)) {
-            return;
+    private void drawSide(Yard yard, Box box) {
+        boolean stack = box == null && !openStack.isEmpty();
+        now.setVisible(box == null && !stack);
+        route.setVisible(box != null);
+        stackRoute.setVisible(stack);
+        Sheet.show(boxFoot, box != null);
+        Sheet.show(stackFoot, stack);
+        sideTile.setTitle(box != null ? t("container") : stack ? t("stack") : t("right now"));
+        sideTile.getStyleClass().removeAll("tile-green", "tile-cyan");
+        sideTile.accent(box == null && !stack ? "tile-green" : "tile-cyan");
+        if (box != null) {
+            boolean own = source.whose() != null && source.whose().key().equals(box.id());
+            route.show(new BoxRoute.Seen(yard, box, reader.troubles(box), reader.busy(box), reader.news().of(box), own ? source.digest() : null,
+                    own ? source.lines() : null, reader.moments(box), logOpen || roomy()));
+            boxFoot.show(box, desk, making.contains(box.name()));
+        } else if (stack) {
+            Stack its = stacks.stack(openStack) != null ? stacks.stack(openStack) : reader.asleep(openStack);
+            boolean works = stacks.working(openStack);
+            stackRoute.show(new StackRoute.Seen(openStack, its, yard, stacks.doing(openStack), reader.news(), reader.moments(openStack),
+                    stacks.reading(openStack)));
+            stackFoot.show(its, yard.of(openStack), desk, stacks.earlier(openStack), works, workshops.waiting(openStack));
+        } else {
+            now.show(yard, reader.troubles(), reader.news(), reader.moments(), reader.measured());
         }
-        actionsFor = now;
-        actions.getChildren().clear();
-        String id = container.id();
-        ContainerState state = container.state();
-        if (state == ContainerState.PAUSED) {
-            Button resume = bar(Words.context("container", "resume"));
-            resume.setOnAction(event -> act(Words.context("container", "resume"), container, () -> docker.unpause(id)));
-            actions.getChildren().add(resume);
+    }
+
+    private void drawLog(Yard yard, Box box) {
+        boolean under = logOpen || roomy();
+        if (box != null) {
+            source.look(LogSource.Whose.of(box));
+        } else if (!openStack.isEmpty() && under) {
+            source.look(LogSource.Whose.of(openStack, openStack, yard.of(openStack)));
+        } else if (under && openStack.isEmpty()) {
+            source.look(LogSource.Whose.of("", t("all of them"), yard.boxes()));
+        } else {
+            source.look(null);
         }
-        if (state.canStart()) {
-            actions.getChildren().add(previewed(t("start"), ActionPreview.Verb.START, () -> act(t("start"), container,
-                    () -> docker.start(id))));
-        }
-        if (state.isRunning()) {
-            actions.getChildren().add(previewed(t("restart"), ActionPreview.Verb.RESTART, () -> act(t("restart"),
-                    container, () -> docker.restart(id))));
-        }
-        if (state.canStop()) {
-            actions.getChildren().add(previewed(t("stop"), ActionPreview.Verb.STOP, () -> act(t("stop"), container,
-                    () -> docker.stop(id))));
-        }
-        if (container.inStack()) {
-            Button stack = bar(t("restart the stack"));
-            ActionPreview.on(stack, () -> stackScene(container.project()));
-            stack.setOnAction(event -> restartStack(container.project()));
-            actions.getChildren().add(stack);
-        }
-        Button delete = previewed(t("delete"), ActionPreview.Verb.REMOVE, this::confirmDelete);
-        delete.getStyleClass().add("port-danger");
-        actions.getChildren().add(delete);
+        log.about(yard, box, box == null ? openStack : "", box == null && !openStack.isEmpty() ? stacks.stack(openStack) : null);
+        titleLog();
+        logTile.setTag(box != null ? BoxWords.among(yard, box) : !openStack.isEmpty() ? openStack : t("all of them"));
     }
 
-    private Button previewed(String words, ActionPreview.Verb verb, Runnable action) {
-        Button button = bar(words);
-        ActionPreview.on(button, () -> scene(verb));
-        button.setOnAction(event -> action.run());
-        return button;
-    }
-
-    // Acting
-
-    private void act(String verb, DockerContainer container, Supplier<CommandEntry> call) {
-        if (docker == null) {
-            return;
-        }
-        runWithRoot(() -> {
-            actions.setDisable(true);
-            cluster.setBusy(Set.of(container.id()));
-            busy(+1, verb + "  " + container.name());
-            say(verb + "…", false);
-            worker.execute(() -> {
-                CommandEntry result = call.get();
-                Platform.runLater(() -> {
-                    busy(-1, null);
-                    actions.setDisable(false);
-                    cluster.setBusy(Set.of());
-                    if (result.success()) {
-                        say("", false);
-                        notice(container.name() + "  ·  " + t("{0}: done", verb), false);
-                    } else {
-                        say(problem(result), true);
-                        notice(container.name() + "  ·  " + problem(result), true);
-                    }
-                    if (selected != null && selected.id().equals(container.id())) {
-                        loadDetails(selected);
-                        if (console == Console.LOGS) {
-                            readLog(false);
-                        }
-                    }
-                    refresh(true);
-                });
-            });
-        }, () -> { });
-    }
-
-    /** Something a card asked for: the card hears of a refusal, the screen of the rest. */
-    private void send(String what, Supplier<CommandEntry> call, Consumer<String> done, String told) {
-        if (docker == null) {
-            return;
-        }
-        runWithRoot(() -> {
-            busy(+1, what);
-            worker.execute(() -> {
-                CommandEntry result = call.get();
-                Platform.runLater(() -> {
-                    busy(-1, null);
-                    if (!result.success()) {
-                        done.accept(problem(result));
-                        notice(problem(result), true);
-                    } else {
-                        done.accept(null);
-                        hideOverlay();
-                        long freed = DockerCommands.parseReclaimed(result.output());
-                        notice(freed > 0 ? told + "  ·  " + t("{0} freed", Format.bytes(freed)) : told, false);
-                    }
-                    diskRead = 0;
-                    refresh(true);
-                });
-            });
-        }, () -> done.accept(t("needs root")));
-    }
-
-    private void confirm(Glyph.Kind sign, String question, String typed, String go, boolean danger, Node picture,
-                         Consumer<Consumer<String>> onGo) {
-        ConfirmCard card = new ConfirmCard(sign, question, "", typed, go, danger, onGo, this::hideOverlay);
-        if (picture != null) {
-            card.picture(picture);
-        }
-        showOverlay(card);
-    }
-
-    private void confirmDelete() {
-        DockerContainer container = selected;
-        if (container == null) {
-            return;
-        }
-        confirm(Glyph.Kind.TRASH, t("delete {0}?", container.name()), container.name(), t("delete"), true,
-                ActionPreview.picture(scene(ActionPreview.Verb.REMOVE)), done -> send(t("delete"),
-                        () -> docker.remove(container.id()), done, t("{0} deleted", container.name())));
-    }
-
-    private void confirmRestartStack(String project) {
-        confirm(Glyph.Kind.RESTART, t("restart the stack {0}?", project), null, t("restart"), false,
-                ActionPreview.picture(stackScene(project)), done -> {
-                    hideOverlay();
-                    restartStack(project);
-                });
-    }
-
-    private void restartStack(String project) {
-        if (docker == null) {
-            return;
-        }
-        // The stack's containers are read fresh from the daemon so a just-added one is included.
-        runWithRoot(() -> {
-            busy(+1, t("restart the stack") + "  " + project);
-            worker.execute(() -> {
-                List<String> ids = docker.containers().stream().filter(one -> project.equals(one.project()))
-                        .map(DockerContainer::id).toList();
-                CommandEntry result = ids.isEmpty() ? null : docker.restartStack(ids);
-                Platform.runLater(() -> {
-                    busy(-1, null);
-                    boolean good = result != null && result.success();
-                    notice(good ? project + "  ·  " + t("{0}: done", t("restart")) : result == null
-                            ? t("no container") : problem(result), !good);
-                    refresh(true);
-                });
-            });
-        }, () -> { });
-    }
-
-    private long onDisk() {
-        return disk.imagesSize() + disk.volumesSize() + Math.max(0, disk.cache());
-    }
-
-    private DiskCut cut(List<DiskCut.Slice> taken) {
-        DiskCut picture = new DiskCut();
-        picture.show(onDisk(), taken);
-        return picture;
-    }
-
-    private static String nameOf(DockerImage image) {
-        return image.dangling() ? image.shortId() : image.reference();
-    }
-
-    private void confirmRemoveImage(DockerImage image) {
-        confirm(Glyph.Kind.TRASH, t("delete the image {0}?", nameOf(image)), null, t("delete"), true,
-                cut(List.of(new DiskCut.Slice(nameOf(image), image.own()))), done -> send(t("delete"),
-                        () -> docker.removeImage(image.dangling() ? image.id() : image.reference()), done,
-                        t("{0} deleted", nameOf(image))));
-    }
-
-    private void confirmRemoveUnused(List<DockerImage> images) {
-        if (images.isEmpty()) {
-            return;
-        }
-        confirm(Glyph.Kind.TRASH, images.size() == 1 ? t("delete 1 image nobody uses?")
-                : t("delete {0} images nobody uses?", images.size()), null, t("delete"), true,
-                cut(images.stream().map(image -> new DiskCut.Slice(nameOf(image), image.own())).toList()),
-                done -> send(t("delete"), () -> docker.removeImages(references(images)), done, images.size() == 1
-                        ? t("1 image deleted") : t("{0} images deleted", images.size())));
-    }
-
-    private static List<String> references(List<DockerImage> images) {
-        return images.stream().map(image -> image.dangling() ? image.id() : image.reference()).toList();
-    }
-
-    private void confirmRemoveVolume(DockerDisk.Volume volume) {
-        confirm(Glyph.Kind.TRASH, t("delete the volume {0}?", shortName(volume.name())), shortName(volume.name()),
-                t("delete"), true, cut(List.of(new DiskCut.Slice(shortName(volume.name()), Math.max(0, volume.size())))),
-                done -> send(t("delete"), () -> docker.removeVolume(volume.name()), done,
-                        t("{0} deleted", shortName(volume.name()))));
-    }
-
-    private static String shortName(String volume) {
-        return volume.matches("[0-9a-f]{64}") ? volume.substring(0, 12) : volume;
-    }
-
-    private void confirmEmptyCache(long freed) {
-        confirm(Glyph.Kind.WRENCH, t("empty the build cache?"), null, Words.context("log", "empty"), true,
-                cut(List.of(new DiskCut.Slice(t("build cache"), freed))), done -> send(t("build cache"),
-                        docker::pruneCache, done, t("{0}: done", t("build cache"))));
-    }
-
-    /** Room on the disk: measured first, then each kind of thing nothing uses, to be taken or left. */
-    private void showFree() {
-        FreeCard card = new FreeCard((taken, done) -> runWithRoot(() -> {
-            busy(+1, t("free space"));
-            worker.execute(() -> {
-                List<CommandEntry> sent = new ArrayList<>();
-                if (!taken.stopped().isEmpty()) {
-                    sent.add(docker.removeStopped(taken.stopped().stream().map(DockerContainer::id).toList()));
-                }
-                if (!taken.images().isEmpty()) {
-                    sent.add(docker.removeImages(references(taken.images())));
-                }
-                if (taken.cache()) {
-                    sent.add(docker.pruneCache());
-                }
-                DockerDisk after = docker.disk();
-                Platform.runLater(() -> {
-                    busy(-1, null);
-                    CommandEntry refused = sent.stream().filter(one -> !one.success()).findFirst().orElse(null);
-                    long freed = Math.max(0, onDisk() - size(after));
-                    showDisk(after);
-                    if (refused == null) {
-                        done.accept(null);
-                        hideOverlay();
-                        notice(t("{0} freed", Format.bytes(freed)), false);
-                    } else {
-                        done.accept(problem(refused));
-                        notice(problem(refused), true);
-                    }
-                    refresh(true);
-                });
-            });
-        }, () -> done.accept(t("needs root"))), this::hideOverlay);
-        showOverlay(card);
-        if (docker == null) {
-            return;
-        }
-        worker.execute(() -> {
-            List<DockerContainer> containers = docker.containers();
-            DockerDisk read = docker.disk();
-            Platform.runLater(() -> {
-                showDisk(read);
-                card.show(read, containers);
-            });
+    private void titleLog() {
+        logTile.setTitle(switch (log.page()) {
+            case LOG -> t("log");
+            case SHELL -> t("shell");
+            case FILES -> t("files");
+            case VARIABLES -> t("variables");
+            case COMPOSE -> "compose";
         });
     }
 
-    private static long size(DockerDisk read) {
-        return read.imagesSize() + read.volumesSize() + Math.max(0, read.cache());
+    private void logChanged() {
+        if (closed) {
+            return;
+        }
+        log.drawLog();
+        Box box = chosen();
+        if (box != null) {
+            drawSide(reader.yard(), box);
+        }
+        if (large != null) {
+            showLarge();
+        }
     }
 
-    private void showJoin(DockerNetwork network) {
-        showOverlay(new JoinCard(network, listed, (container, done) -> send(t("add to {0}", network.name()),
-                () -> docker.connect(network.name(), container.name()), done, container.name() + "  →  "
-                        + network.name()), this::hideOverlay));
+    private void drawHeader(Yard yard) {
+        int many = yard.boxes().size();
+        long bad = yard.boxes().stream().filter(Box::broken).count();
+        tally.setText(!reader.listed() ? "" : DockerWords.containers(many)
+                + (bad == 0 ? "" : "  ·  " + (bad == 1 ? com.kubo.i18n.Words.context("containers", "1 in trouble")
+                : com.kubo.i18n.Words.context("containers", "{0} in trouble", bad))));
+        Sheet.show(find, many > MANY);
+        Parts.lit(imagesButton, view == View.IMAGES);
+        Parts.lit(networksButton, view == View.NETWORKS);
+        Parts.lit(logButton, logOpen);
+        Sheet.show(logButton, !roomy());
     }
 
-    private void showNewNetwork() {
-        showOverlay(new NetworkCard((name, internal, done) -> send(t("new network"),
-                () -> docker.createNetwork(name, internal), done, t("{0} created", name)),
-                networks.stream().map(DockerNetwork::name).toList(), this::hideOverlay));
+    /** What was just done, that nothing is read, or the worst of what is wrong: the first of them that there is. */
+    private void drawStatus(Yard yard) {
+        String mode = "docker";
+        String message = "";
+        List<Trouble> grave = reader.troubles();
+        if (said != null) {
+            mode = saidGood ? "done" : "refused";
+            message = said;
+        } else if (reader.lost() != null) {
+            mode = "not read";
+            message = Parts.lower(reader.lost());
+        } else if (!grave.isEmpty()) {
+            Trouble worst = grave.get(0);
+            mode = "to fix";
+            String who = worst.box() == null ? "" : BoxWords.whole(worst.box().stack(), worst.box().called()) + " ";
+            message = who + BoxWords.said(worst, yard) + (grave.size() == 1 ? "" : "  ·  "
+                    + (grave.size() == 2 ? t("1 other") : t("{0} others", grave.size() - 1)));
+        } else if (reader.listed() && !yard.boxes().isEmpty()) {
+            message = t("nothing to fix");
+        }
+        statusMode.setText(t(mode));
+        statusMode.getStyleClass().setAll("label", "status-mode", switch (mode) {
+            case "docker", "done" -> "status-mode-ok";
+            default -> "status-mode-error";
+        });
+        statusMessage.setText(message);
+        if (reader.lost() == null) {
+            readLabel.setText(reader.listed() ? t("read {0}", LocalTime.now().format(CLOCK)) : "");
+        }
     }
 
-    private void confirmDisconnect(DockerNetwork network, String container) {
-        IslandFlow picture = new IslandFlow();
-        picture.show(IslandFlow.Change.LEAVE, network.name(), network.containers(), container, network.internal());
-        confirm(Glyph.Kind.LINK, t("unplug {0} from {1}?", container, network.name()), null, t("unplug"), true, picture,
-                done -> send(t("unplug"), () -> docker.disconnect(network.name(), container), done,
-                        t("{0} unplugged", container)));
+    private void say(boolean good, String text) {
+        said = text == null || text.isBlank() ? null : text;
+        saidGood = good;
+        saidEnough.stop();
+        if (good) {
+            saidEnough.playFromStart();
+        }
+        drawStatus(reader.yard());
     }
 
-    private void confirmRemoveNetwork(DockerNetwork network) {
-        IslandFlow picture = new IslandFlow();
-        picture.show(IslandFlow.Change.REMOVE, network.name(), network.containers(), "", network.internal());
-        confirm(Glyph.Kind.TRASH, t("delete the network {0}?", network.name()), null, t("delete"), true, picture,
-                done -> send(t("delete"), () -> docker.removeNetwork(network.name()), done,
-                        t("{0} deleted", network.name())));
+    private void unsay() {
+        saidEnough.stop();
+        said = null;
+        drawStatus(reader.yard());
     }
 
-    private void showRun() {
-        RunDialog dialog = new RunDialog((request, done) -> runWithRoot(() -> worker.execute(() -> {
-            CommandEntry result = docker.run(request.image(), request.name(), request.ports());
-            Platform.runLater(() -> {
-                if (result.success()) {
-                    done.accept(null);
-                    hideOverlay();
-                    notice(t("{0} started", request.image()), false);
-                    refresh(true);
-                } else {
-                    done.accept(problem(result));
-                }
-            });
-        }), () -> done.accept(t("needs root"))), this::hideOverlay);
-        showOverlay(dialog);
-    }
-
-    /** The pulse in the bar: on while anything is out, with what was asked last. */
+    /** The pulse at the bottom: on while anything is out, with what was asked last. */
     private void busy(int by, String what) {
         busyCount = Math.max(0, busyCount + by);
         if (what != null) {
@@ -944,197 +649,206 @@ public final class DockerScope extends StackPane {
         Parts.show(working, busyCount > 0);
     }
 
-    // The tile under the container
+    // Choosing
 
-    private void setConsoleMode(Console mode) {
-        console = mode;
-        Parts.lit(logsTab, mode == Console.LOGS);
-        Parts.lit(shellTab, mode == Console.SHELL);
-        Parts.lit(filesTab, mode == Console.FILES);
-        Parts.lit(variablesTab, mode == Console.VARIABLES);
-        consoleTile.setTitle(switch (mode) {
-            case LOGS -> t("logs");
-            case SHELL -> t("shell");
-            case FILES -> t("files");
-            case VARIABLES -> t("variables");
-        });
-        // Docker dates what a container writes in universal time, whatever the server's own.
-        consoleTile.setTag(mode == Console.LOGS ? "UTC" : mode == Console.FILES ? t("read only") : "");
-        boolean awake = selected != null && selected.state() == ContainerState.RUNNING;
-        boolean closedBox = selected != null && !awake && (mode == Console.SHELL || mode == Console.FILES);
-        Parts.show(logList, mode == Console.LOGS);
-        Parts.show(followButton, mode == Console.LOGS);
-        Parts.show(largeButton, mode == Console.LOGS);
-        Parts.show(shellScroll, mode == Console.SHELL && !closedBox);
-        Parts.show(execRow, mode == Console.SHELL && !closedBox && selected != null);
-        Parts.show(peek, mode == Console.FILES && !closedBox && selected != null);
-        Parts.show(variablesScroll, mode == Console.VARIABLES);
-        Parts.show(asleep, closedBox);
-        Parts.show(logEmpty, false);
-        if (closedBox) {
-            drawAsleep(selected);
+    private void choose(Box box) {
+        boolean again = box != null && box.id().equals(open);
+        open = box == null || again ? "" : box.id();
+        openName = box == null || again ? "" : box.name();
+        openStack = "";
+        unsay();
+        Box its = again ? null : box;
+        map.choose(its);
+        store.choose(its);
+        nets.choose(its);
+        draw();
+        focus();
+    }
+
+    private void chooseStack(String name) {
+        openStack = name.equals(openStack) ? "" : name;
+        open = "";
+        openName = "";
+        unsay();
+        map.chooseStack(openStack.isEmpty() ? null : openStack);
+        store.choose(null);
+        nets.choose(null);
+        if (!openStack.isEmpty()) {
+            stacks.read(openStack);
+        }
+        draw();
+        focus();
+    }
+
+    /** Nothing is chosen any more: the whole map, and beside it what goes on. */
+    private void letGo() {
+        if (!open.isEmpty() || !openStack.isEmpty()) {
+            choose(null);
+            map.chooseStack(null);
+        }
+    }
+
+    /** One step back: in a workshop, from what is under the map, from what is chosen, from the page in the place of the map. */
+    private boolean back() {
+        if (workshops.open()) {
+            workshops.back();
+        } else if (logOpen) {
+            flipLog();
+        } else if (consoleTile != null && consoleTile.isVisible()) {
+            flipConsole(console.showingShell());
+        } else if (!open.isEmpty() || !openStack.isEmpty()) {
+            letGo();
+        } else if (view != View.MAP) {
+            flip(View.MAP);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private void focus() {
+        (view == View.MAP ? map : view == View.IMAGES ? store : nets).requestFocus();
+    }
+
+    private void flip(View its) {
+        leave();
+        view = view == its ? View.MAP : its;
+        if (view == View.NETWORKS && (!networksRead || System.nanoTime() - networksAt > NETWORKS_EVERY / 6)) {
+            readNetworks();
+        }
+        if (view == View.IMAGES) {
+            reader.measureAgain(true);
+        }
+        draw();
+        focus();
+    }
+
+    /** The map again, in the place of the workshop. */
+    private void leave() {
+        if (workshops.open()) {
+            workshops.out();
+        }
+    }
+
+    private void flipLog() {
+        leave();
+        logOpen = !logOpen;
+        if (logOpen && consoleTile != null && consoleTile.isVisible()) {
+            flipConsole(console.showingShell());
+        }
+        if (logOpen && view != View.MAP) {
+            view = View.MAP;
+        }
+        draw();
+    }
+
+    /** Opens what is under the map at one of its pages. */
+    private void openLog(YardLog.Page page) {
+        leave();
+        if (!logOpen && !roomy()) {
+            flipLog();
+        } else if (view != View.MAP) {
+            view = View.MAP;
+        }
+        draw();
+        log.page(page);
+        draw();
+    }
+
+    /** Shows the commands that were sent, or the shell; the same button again puts that away. */
+    private void flipConsole(boolean shell) {
+        leave();
+        boolean away = consoleTile.isVisible() && console.showingShell() == shell;
+        if (!away) {
+            logOpen = false;
+            if (shell) {
+                console.showShell();
+            } else {
+                console.showLogs();
+            }
+            consoleTile.setTitle(shell ? t("shell") : t("commands"));
+        }
+        consoleTile.setVisible(!away);
+        Parts.lit(commandsButton, !away && !shell);
+        Parts.lit(shellButton, !away && shell);
+        draw();
+    }
+
+    /** Whether a key was meant for something that is typed in. */
+    private boolean typed(KeyEvent event) {
+        for (Node up = event.getTarget() instanceof Node node ? node : null; up != null; up = up.getParent()) {
+            if (up == consoleTile || up == find) {
+                return true;
+            }
+        }
+        return event.getTarget() instanceof Node node && log.typing(node);
+    }
+
+    /** What stands before the name of a container that is wanted rather than the stack of a folder. */
+    public static final String BOX = "box:";
+
+    /** Shows the stack of a folder, or one container: now when they are listed, or once the folders were looked at. */
+    public void wantStack(String folder) {
+        wantedFolder = folder == null ? "" : folder;
+        if (reader.listed() && !wantedFolder.isEmpty()) {
+            refresh(true);
+        }
+    }
+
+    private void goToWanted() {
+        if (wantedFolder.isEmpty() || !reader.listed()) {
             return;
         }
-        if (selected == null) {
-            return;
-        }
-        switch (mode) {
-            case LOGS -> readLog(false);
-            case SHELL -> { }
-            case FILES -> {
-                if (docker != null || previewListing != null) {
-                    peek.show("/", true);
-                }
-            }
-            case VARIABLES -> drawVariables();
-        }
-    }
-
-    /** A shell and files need it to run: what it is doing instead, and what starts it. */
-    private void drawAsleep(DockerContainer container) {
-        asleep.getChildren().setAll(muted(DockerWords.state(container.state())));
-        if (container.state().canStart()) {
-            asleep.getChildren().add(previewed(t("start"), ActionPreview.Verb.START, () -> act(t("start"), container,
-                    () -> docker.start(container.id()))));
-        }
-    }
-
-    private PathPeek.Source peekSource() {
-        return new PathPeek.Source() {
-            @Override
-            public void list(String path, Consumer<DirectoryListing> done) {
-                DockerContainer container = selected;
-                if (docker == null || container == null) {
-                    if (previewListing != null) {
-                        done.accept(previewListing);
-                    }
-                    return;
-                }
-                worker.execute(() -> {
-                    ContainerFiles.Listing read = docker.browse(container.id(), path);
-                    Platform.runLater(() -> {
-                        if (read.failed() && !path.equals("/") && !read.problem().contains("no shell")) {
-                            // What is mounted may be a file rather than a folder.
-                            peek.show(path, false);
-                        } else {
-                            done.accept(read.failed() ? DirectoryListing.failed(path, said(read.problem()))
-                                    : new DirectoryListing(path, read.entries(), read.truncated(), ""));
-                        }
-                    });
-                });
-            }
-
-            @Override
-            public void read(String path, Consumer<String> done) {
-                DockerContainer container = selected;
-                if (docker == null || container == null) {
-                    return;
-                }
-                worker.execute(() -> {
-                    ContainerFiles.FileRead read = docker.readInContainer(container.id(), path);
-                    Platform.runLater(() -> done.accept(read.failed() ? "!" + said(read.problem())
-                            : read.text().indexOf('\0') >= 0 ? "@@binary" : read.text().length() > LARGEST
-                                    ? read.text().substring(0, LARGEST) : read.text()));
-                });
-            }
-        };
-    }
-
-    /** What went wrong inside a container, as a state. */
-    private static String said(String problem) {
-        return problem.contains("no shell") ? t("no shell in this image") : problem.contains("cannot be opened")
-                || problem.contains("cannot be read") ? t("closed") : Parts.lower(problem);
-    }
-
-    private void readLog(boolean quiet) {
-        DockerContainer container = selected;
-        if (container == null || docker == null || logReading || closed) {
-            return;
-        }
-        if (!quiet) {
-            logPulse.setText(t("reading"));
-            logPulse.setRunning(true);
-            Parts.show(logPulse, true);
-        }
-        logReading = true;
-        int count = wantedLines;
-        worker.execute(() -> {
-            CommandEntry entry = docker.logs(container.id(), count);
-            Platform.runLater(() -> {
-                logReading = false;
-                logPulse.setRunning(false);
-                Parts.show(logPulse, false);
-                if (selected == null || !selected.id().equals(container.id())) {
-                    if (selected != null && console == Console.LOGS) {
-                        readLog(false);
-                    }
-                    return;
-                }
-                if (entry.success()) {
-                    fillLog(container, entry.output().isBlank() ? entry.error() : entry.output());
-                } else {
-                    logRead = true;
-                    logEntries = List.of();
-                    logList.show(container.name(), logEntries);
-                    logEmpty.setText(problem(entry));
-                    Parts.show(logEmpty, console == Console.LOGS);
-                }
-                if (count != wantedLines) {
-                    // Asked for more lines while these were on their way.
-                    readLog(false);
-                }
+        String folder = wantedFolder;
+        if (folder.startsWith(BOX)) {
+            wantedFolder = "";
+            reader.yard().boxes().stream().filter(one -> one.name().equals(folder.substring(BOX.length())) && !one.id().equals(open)).findFirst()
+                    .ifPresent(one -> {
+                leave();
+                view = View.MAP;
+                choose(one);
             });
-        });
-    }
-
-    /** The newest line at the bottom, where a terminal puts it. */
-    private void fillLog(DockerContainer container, String text) {
-        logRead = true;
-        logEntries = JournalEntry.lines(text);
-        logList.show(container.name(), logEntries);
-        logEmpty.setText(t("nothing written"));
-        Parts.show(logEmpty, logEntries.isEmpty() && console == Console.LOGS);
-        showLarge();
-    }
-
-    private void toggleFollow() {
-        following = !following;
-        Parts.lit(followButton, following);
-        followButton.setText(following ? t("following") : t("follow"));
-        if (following) {
-            readLog(true);
-        }
-    }
-
-    /** The log over the whole screen. */
-    private void enlarge() {
-        DockerContainer container = selected;
-        if (container == null) {
             return;
         }
-        LogCard card = new LogCard(this, t("logs"), container.name(), this::hideOverlay, new LogCard.Hands() {
+        String name = reader.folders().getOrDefault(folder, reader.yard().asleep().stream().filter(one -> one.folder().equals(folder))
+                .map(Stack::name)
+                .findFirst().orElse(""));
+        wantedFolder = "";
+        if (!name.isEmpty() && !name.equals(openStack)) {
+            leave();
+            view = View.MAP;
+            chooseStack(name);
+        }
+    }
+
+    // The log over the whole screen, and in a file
+
+    private void enlarge() {
+        LogSource.Whose whose = source.whose();
+        if (whose == null) {
+            return;
+        }
+        LogCard card = new LogCard(this, t("log"), whose.name(), desk::hide, new LogCard.Hands() {
             @Override
             public void follow(boolean on) {
-                if (following != on) {
-                    toggleFollow();
-                    showLarge();
+                if (source.live() != on) {
+                    source.live(on);
                 }
             }
 
             @Override
             public void readAsRoot() {
-                readLog(false);
+                source.read(false);
             }
 
             @Override
             public void lines(int count) {
-                wantedLines = count;
-                readLog(false);
+                source.more(count);
             }
         });
-        showOverlay(card);
+        desk.show(card);
         large = card;
-        if (logRead) {
+        if (source.lines() != null || source.lost() != null) {
             showLarge();
         } else {
             card.reading();
@@ -1142,324 +856,205 @@ public final class DockerScope extends StackPane {
     }
 
     private void showLarge() {
-        if (large != null && selected != null) {
-            large.show(selected.name(), logEntries, false, false, following, wantedLines);
-        }
-    }
-
-    private void drawVariables() {
-        variables.getChildren().clear();
-        if (details == null) {
+        if (source.lost() != null) {
+            large.unread(source.lost());
             return;
         }
-        if (details.env().isEmpty()) {
-            variables.getChildren().add(muted(t("no variable")));
-        }
-        for (EnvVar one : details.env()) {
-            variables.getChildren().add(variable(one));
-        }
-    }
-
-    private HBox variable(EnvVar var) {
-        Label key = new Label(var.key());
-        key.getStyleClass().add("env-key");
-        key.setMinWidth(Region.USE_PREF_SIZE);
-        Label value = new Label(shown(var));
-        value.getStyleClass().add("env-value");
-        value.setWrapText(true);
-        value.setMinHeight(Region.USE_PREF_SIZE);
-        value.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(value, Priority.ALWAYS);
-        HBox row = new HBox(8, key, value);
-        row.setAlignment(Pos.TOP_LEFT);
-        if (var.sensitive()) {
-            Button eye = bar(revealed.contains(var.key()) ? t("hide") : t("show"));
-            eye.getStyleClass().add("apps-inline");
-            eye.setOnAction(event -> {
-                if (!revealed.add(var.key())) {
-                    revealed.remove(var.key());
-                }
-                value.setText(shown(var));
-                eye.setText(revealed.contains(var.key()) ? t("hide") : t("show"));
-            });
-            row.getChildren().add(eye);
-        }
-        return row;
-    }
-
-    private String shown(EnvVar var) {
-        return var.sensitive() && !revealed.contains(var.key()) ? var.masked() : var.value();
-    }
-
-    private void runExec() {
-        String command = execInput.getText().strip();
-        if (command.isEmpty() || selected == null || docker == null) {
+        List<JournalEntry> lines = source.lines();
+        if (lines == null || source.whose() == null) {
+            large.reading();
             return;
         }
-        DockerContainer container = selected;
-        execInput.clear();
-        shellLine(CLOCK.format(Instant.now()) + "  " + container.name() + " $ " + command, "prompt-command");
-        execInput.setDisable(true);
-        busy(+1, container.name() + " $ " + command);
-        worker.execute(() -> {
-            CommandEntry entry = docker.exec(container.id(), command);
-            Platform.runLater(() -> {
-                busy(-1, null);
-                execInput.setDisable(false);
-                if (!entry.output().isEmpty()) {
-                    shellLine(entry.output().stripTrailing(), "prompt-output");
+        large.show(source.whose().alone() ? source.whose().name() : "", lines, !source.refused().isEmpty() && lines.isEmpty(),
+                docker != null && docker.needsRoot(), source.live(), source.wanted());
+    }
+
+    private void saveLog() {
+        LogSource.Whose whose = source.whose();
+        if (whose == null || docker == null) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(t("save"));
+        chooser.setInitialFileName((whose.key().isEmpty() ? "docker" : whose.key()) + ".log");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(t("log"), "*.log", "*.txt"));
+        File file = chooser.showSaveDialog(getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        desk.withRoot(() -> {
+            busy(+1, t("saving the log"));
+            Thread thread = new Thread(() -> {
+                String why = null;
+                try (OutputStream out = new FileOutputStream(file)) {
+                    CommandEntry entry = docker.saveLog(whose.names(), out, bytes -> { }, () -> closed);
+                    why = entry.success() ? null : DockerWords.problem(entry);
+                } catch (IOException | RuntimeException e) {
+                    why = e.getMessage();
                 }
-                if (!entry.error().isBlank()) {
-                    shellLine(entry.error().stripTrailing(), "prompt-error");
-                }
-                shellLine(t("code {0}", entry.exitCode()) + "  ·  " + entry.duration().toMillis() + " ms",
-                        "prompt-meta");
-                execInput.requestFocus();
-            });
-        });
-    }
-
-    private void shellLine(String line, String styleClass) {
-        Label block = new Label(line);
-        block.getStyleClass().add(styleClass);
-        block.setWrapText(true);
-        block.setMinHeight(Region.USE_PREF_SIZE);
-        shellOut.getChildren().add(block);
-        while (shellOut.getChildren().size() > 400) {
-            shellOut.getChildren().remove(0);
-        }
-        Platform.runLater(() -> {
-            shellScroll.layout();
-            shellScroll.setVvalue(1);
-        });
-    }
-
-    // Root
-
-    private void runWithRoot(Runnable action, Runnable refused) {
-        if (docker != null && docker.needsRoot() && privilege.needsPassword()) {
-            showOverlayOnTop(new SudoPrompt(privilege,
-                    (command, done) -> worker.execute(() -> {
-                        CommandEntry entry = docker.verify(command);
-                        Platform.runLater(() -> done.accept(entry));
-                    }),
-                    () -> {
-                        hideTopOverlay();
-                        action.run();
-                    },
-                    () -> {
-                        hideTopOverlay();
-                        refused.run();
-                    }));
-        } else if (docker != null) {
-            action.run();
-        }
-    }
-
-    private void showOverlay(Region card) {
-        hideOverlay();
-        overlay = over(card);
-    }
-
-    private void showOverlayOnTop(Region card) {
-        hideTopOverlay();
-        topOverlay = over(card);
-    }
-
-    private StackPane over(Region card) {
-        Region scrim = new Region();
-        scrim.getStyleClass().add("picker-scrim");
-        StackPane layer = new StackPane(scrim, card);
-        layer.setMinSize(0, 0);
-        StackPane.setMargin(card, new Insets(24));
-        getChildren().add(layer);
-        return layer;
-    }
-
-    private void hideOverlay() {
-        large = null;
-        hideTopOverlay();
-        if (overlay != null) {
-            overlay.getChildren().forEach(node -> {
-                if (node instanceof RunDialog dialog) {
-                    dialog.stopAnimation();
-                }
-            });
-            getChildren().remove(overlay);
-            overlay = null;
-        }
-    }
-
-    private void hideTopOverlay() {
-        if (topOverlay != null) {
-            getChildren().remove(topOverlay);
-            topOverlay = null;
-        }
-    }
-
-    /** The line at the bottom: what happened last, kept until the next thing does. */
-    private void notice(String text, boolean error) {
-        statusMessage.setText(text);
-        statusMessage.setUserData(Boolean.TRUE);
-        statusMode.getStyleClass().setAll("label", "status-mode", error ? "status-mode-error" : "status-mode-ok");
-        statusMode.setText(error ? t("refused") : t("done"));
-    }
-
-    private void switchView(View next) {
-        view = next;
-        showView();
-        refresh(true);
-    }
-
-    private void showView() {
-        cluster.setVisible(view == View.CONTAINERS);
-        imagesMap.setVisible(view == View.IMAGES);
-        networksMap.setVisible(view == View.NETWORKS);
-        Parts.lit(containersTab, view == View.CONTAINERS);
-        Parts.lit(imagesTab, view == View.IMAGES);
-        Parts.lit(networksTab, view == View.NETWORKS);
-        leftTile.setTitle(switch (view) {
-            case CONTAINERS -> t("containers");
-            case IMAGES -> t("images");
-            case NETWORKS -> t("networks");
-        });
+                String trouble = why;
+                Platform.runLater(() -> {
+                    busy(-1, null);
+                    say(trouble == null, trouble == null ? t("{0} saved, {1}", file.getName(), BoxWords.size(file.length())) : trouble);
+                });
+            }, "kubo-docker-save");
+            thread.setDaemon(true);
+            thread.start();
+        }, () -> say(false, t("needs root")));
     }
 
     // Building
 
-    private HBox buildBar() {
-        Label wordmark = com.kubo.ui.RootButton.wordmark();
+    private VBox buildHeader() {
         Label window = new Label("docker");
         window.getStyleClass().add("term-window");
-        Label who = new Label(status.usable() ? t("engine {0}", status.version())
-                + (docker != null && docker.needsRoot() ? "  ·  " + t("through root") : "") : t("no engine"));
-        who.getStyleClass().add("term-window-quiet");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
+        names.getChildren().setAll(window);
+        names.setAlignment(Pos.CENTER_LEFT);
+        engine.setText(status.usable() ? status.version() + (docker != null && docker.needsRoot() ? "  ·  " + t("through root") : "") : "");
+        engine.getStyleClass().add("term-window-quiet");
         rootSlot.setAlignment(Pos.CENTER_LEFT);
-        HBox bar = new HBox(14, wordmark, window, who, spacer, rootSlot);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getStyleClass().add("term-bar");
-        return bar;
-    }
+        HBox bar = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("docker"), names, engine, rootSlot);
 
-    private HBox buildActions() {
-        Parts.lit(containersTab, true);
-        containersTab.setOnAction(event -> switchView(View.CONTAINERS));
-        imagesTab.setOnAction(event -> switchView(View.IMAGES));
-        networksTab.setOnAction(event -> switchView(View.NETWORKS));
-        Button run = bar(t("run a container"));
-        run.getStyleClass().add("apps-lit");
-        run.setOnAction(event -> showRun());
-        Button free = bar(t("free space"));
-        free.setOnAction(event -> showFree());
-        Button reread = bar(t("re-read"));
-        reread.setOnAction(event -> refresh(true));
-        Region rule = new Region();
-        rule.getStyleClass().add("rail-separator");
-        rule.setMinSize(1, 16);
-        rule.setMaxSize(1, 16);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        working.setRunning(false);
-        Parts.show(working, false);
+        find.getStyleClass().add("find-field");
+        find.setPromptText(t("find a container"));
+        find.setPrefWidth(160);
+        find.textProperty().addListener((observable, before, typed) -> found(0));
+        find.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ESCAPE) {
+                find.clear();
+                focus();
+                event.consume();
+            } else if (event.getCode() == KeyCode.ENTER) {
+                found(1);
+                event.consume();
+            }
+        });
         tally.getStyleClass().add("home-muted");
         tally.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(18, containersTab, imagesTab, networksTab, rule, reread, run, free, spacer,
-                working, tally);
+        Sheet.show(find, false);
+        Sheet.show(commandsButton, false);
+        Sheet.show(shellButton, false);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox row = new HBox(18, action(t("re-read"), () -> refresh(true)), action(t("run a container"), () -> desk.run()), imagesButton,
+                networksButton,
+                action(t("new versions"), () -> desk.versions()), action(t("free space"), () -> desk.free()), logButton, commandsButton,
+                shellButton, gap,
+                find, tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
-        return row;
+        return new VBox(bar, row);
     }
 
-    private HBox buildBody() {
-        leftTile = new Tile(t("containers"), center).accent("tile-cyan");
-        center.setMinSize(0, 0);
-        leftTile.setMinWidth(480);
-        leftTile.setMinHeight(0);
-        HBox.setHgrow(leftTile, Priority.ALWAYS);
-
-        actionStatus.setWrapText(true);
-        actionStatus.setMinHeight(Region.USE_PREF_SIZE);
-        Parts.show(actionStatus, false);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        actions.setPadding(new Insets(4, 0, 0, 0));
-        VBox column = new VBox(8, facts, actions, actionStatus, hull, emptyPick);
-        column.setMinWidth(0);
-        Parts.show(emptyPick, false);
-        // Short windows scroll the container rather than push its log off the screen.
-        ScrollPane columnScroll = new ScrollPane(column) {
-            @Override
-            protected double computePrefHeight(double width) {
-                double inner = getViewportBounds().getWidth();
-                return Math.ceil(column.prefHeight(inner > 0 ? inner : -1)) + 4;
-            }
-        };
-        columnScroll.setFitToWidth(true);
-        columnScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        columnScroll.getStyleClass().add("track-scroll");
-        columnScroll.setMinHeight(0);
-        containerTile = new Tile(t("container"), columnScroll).accent("tile-violet");
-        column.heightProperty().addListener((observable, before, now) -> columnScroll.requestLayout());
-
-        logsTab.setOnAction(event -> setConsoleMode(Console.LOGS));
-        shellTab.setOnAction(event -> setConsoleMode(Console.SHELL));
-        filesTab.setOnAction(event -> setConsoleMode(Console.FILES));
-        variablesTab.setOnAction(event -> setConsoleMode(Console.VARIABLES));
-        followButton.setOnAction(event -> toggleFollow());
-        largeButton.setOnAction(event -> enlarge());
-        Region tabGap = new Region();
-        HBox.setHgrow(tabGap, Priority.ALWAYS);
-        HBox tabs = new HBox(14, logsTab, shellTab, filesTab, variablesTab, tabGap, followButton, largeButton);
-        tabs.setAlignment(Pos.CENTER_LEFT);
-        peek = new PathPeek(peekSource(), null);
-        logPulse.setRunning(false);
-        Parts.show(logPulse, false);
-        StackPane shown = new StackPane(logList, logEmpty, shellScroll, peek, variablesScroll, asleep);
-        for (Node node : List.of(logEmpty, asleep)) {
-            StackPane.setAlignment(node, Pos.TOP_LEFT);
+    /** Shows the first one whose name or image has these letters, or the one after the one that is shown. */
+    private void found(int step) {
+        List<Box> all = map.found(find.getText());
+        if (all.isEmpty()) {
+            return;
         }
-        shown.setMinHeight(0);
-        shellScroll.setMinHeight(0);
-        variablesScroll.setMinHeight(0);
-        VBox.setVgrow(shown, Priority.ALWAYS);
-        Label sign = new Label("$");
-        sign.getStyleClass().add("prompt-sign");
-        execInput.getStyleClass().add("kfind");
-        execInput.setPromptText(t("command"));
-        execInput.setOnAction(event -> runExec());
-        HBox.setHgrow(execInput, Priority.ALWAYS);
-        execRow = new HBox(10, sign, execInput);
-        execRow.setAlignment(Pos.CENTER_LEFT);
-        VBox consoleBox = new VBox(8, tabs, logPulse, shown, execRow);
-        consoleBox.setMinHeight(0);
-        consoleTile = new Tile(t("logs"), consoleBox).accent("tile-green");
-        consoleTile.setMinHeight(0);
-        consoleTile.setPrefHeight(120);
-        VBox.setVgrow(consoleTile, Priority.ALWAYS);
+        int at = -1;
+        for (int i = 0; i < all.size(); i++) {
+            at = all.get(i).id().equals(open) ? i : at;
+        }
+        Box next = all.get(at < 0 ? 0 : (at + step) % all.size());
+        if (!next.id().equals(open)) {
+            choose(next);
+            find.requestFocus();
+            find.end();
+        }
+    }
 
-        // The container takes what it needs, its log everything else, and never less than half a dozen lines.
-        VBox right = new VBox(18, containerTile, consoleTile) {
-            @Override
-            protected void layoutChildren() {
-                double room = getHeight() - getSpacing();
-                double wanted = Math.min(Math.max(120, room - Math.max(150, room * 0.32)),
-                        containerTile.prefHeight(getWidth()));
-                containerTile.setMinHeight(wanted);
-                containerTile.setMaxHeight(wanted);
-                super.layoutChildren();
+    private static Button action(String words, Runnable act) {
+        Button button = new Button(words);
+        button.getStyleClass().add("ghost-button");
+        button.setMinWidth(Region.USE_PREF_SIZE);
+        button.setFocusTraversable(false);
+        button.setOnAction(event -> act.run());
+        return button;
+    }
+
+    private Region buildBody() {
+        first.setAlignment(Pos.CENTER);
+        first.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        tiles.getStyleClass().addAll("tiles", "people-tiles");
+        for (Tile one : List.of(mapTile, logTile, sideTile)) {
+            one.getStyleClass().add("tile-drawn");
+        }
+        mapTile.before(fromPage).corner(whole);
+        sideTile.before(fromChosen);
+        logTile.corner(fromLog);
+        logTile.setVisible(false);
+        tiles.put(mapTile, logTile, sideTile);
+        return tiles;
+    }
+
+    /** The ways back: from a page in the place of the map, from what is chosen, from the log; and the whole map when the log takes its place. */
+    private final Button fromPage = Tile.back(() -> flip(View.MAP));
+    private final Button fromChosen = Tile.back(this::letGo);
+    private final Button fromLog = Tile.way(t("close"), this::flipLog);
+    private final Button whole = Tile.way(t("the whole map"), this::flipLog);
+
+    /** Whether the map leaves enough room under it for the log to stay there. */
+    private boolean roomy() {
+        return view == View.MAP && (consoleTile == null || !consoleTile.isVisible()) && tiles.roomy;
+    }
+
+    /** The map with the most of the width, what goes on beside it, and under the map the log or the commands once they are asked for. */
+    private final class Tiles extends Region {
+
+        private static final double GAP = 18;
+        /** What the frame of a drawn tile takes around its drawing. */
+        private static final double FRAME_WIDE = 42;
+        private static final double FRAME_TALL = 32;
+        private boolean roomy;
+
+        private void put(Tile... more) {
+            getChildren().addAll(more);
+        }
+
+        @Override
+        protected void layoutChildren() {
+            Insets around = getInsets();
+            double x = around.getLeft();
+            double y = around.getTop();
+            double w = getWidth() - x - around.getRight();
+            double h = getHeight() - y - around.getBottom();
+            if (w <= 0 || h <= 0) {
+                return;
             }
-        };
-        right.setMinHeight(0);
-        right.setMinWidth(430);
-        right.setPrefWidth(540);
-        right.setMaxWidth(620);
-
-        HBox body = new HBox(18, leftTile, right);
-        body.widthProperty().addListener((observable, before, now) ->
-                right.setPrefWidth(Math.max(430, Math.min(600, now.doubleValue() * 0.41))));
-        body.getStyleClass().add("tiles");
-        return body;
+            double beside = Math.round(Math.max(340, Math.min(430, w * 0.306)));
+            double wide = w - beside - GAP;
+            double inner = wide - FRAME_WIDE;
+            boolean typing = consoleTile != null && consoleTile.isVisible();
+            double needs = view != View.MAP ? h : map.whole(inner) + FRAME_TALL;
+            boolean room = h - needs - GAP >= ROOMY;
+            if (room != roomy) {
+                roomy = room;
+                Platform.runLater(DockerScope.this::draw);
+            }
+            boolean logged = view == View.MAP && !typing && (room || logOpen);
+            boolean only = logged && !room;
+            map.only(only);
+            whole.setVisible(only);
+            whole.setManaged(only);
+            double tall = h;
+            if (typing) {
+                tall = h - GAP - Math.round(Math.max(210, (h - GAP) * 0.4));
+            } else if (room && logged) {
+                tall = Math.ceil(needs);
+            } else if (logged) {
+                tall = Math.round(Math.min(h * 0.46, Math.max(120, map.tall(inner, h * 0.46 - FRAME_TALL) + FRAME_TALL)));
+            }
+            mapTile.resizeRelocate(x, y, wide, tall);
+            sideTile.resizeRelocate(x + wide + GAP, y, beside, h);
+            logTile.setVisible(logged);
+            if (logged) {
+                logTile.resizeRelocate(x, y + tall + GAP, wide, h - tall - GAP);
+            }
+            if (typing) {
+                consoleTile.resizeRelocate(x, y + tall + GAP, wide, h - tall - GAP);
+            }
+        }
     }
 
     private HBox buildStatus() {
@@ -1467,154 +1062,495 @@ public final class DockerScope extends StackPane {
         statusMessage.getStyleClass().add("status-message");
         statusMessage.setMinWidth(0);
         readLabel.getStyleClass().add("status-fact");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox line = new HBox(14, statusMode, statusMessage, spacer, readLabel);
-        line.setAlignment(Pos.CENTER_LEFT);
-        line.getStyleClass().add("status-line");
-        return line;
+        readLabel.setMinWidth(Region.USE_PREF_SIZE);
+        working.setRunning(false);
+        Parts.show(working, false);
+        return new com.kubo.ui.FootBar(statusMode, statusMessage, working, readLabel);
     }
 
-    private static ScrollPane scroll(Node content) {
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        scroll.getStyleClass().add("track-scroll");
-        return scroll;
-    }
+    // What the pieces ask for
 
-    private static Button bar(String text) {
-        Button button = new Button(text);
-        button.getStyleClass().add("ghost-button");
-        button.setFocusTraversable(false);
-        button.setMinWidth(Region.USE_PREF_SIZE);
-        button.setMnemonicParsing(false);
-        return button;
-    }
+    private final class Desk extends YardDesk {
 
-    private static Label muted(String text) {
-        Label label = new Label(text);
-        label.getStyleClass().add("home-muted");
-        label.setWrapText(true);
-        label.setMinHeight(Region.USE_PREF_SIZE);
-        return label;
-    }
-
-    private void say(String line, boolean bad) {
-        actionStatus.getStyleClass().setAll("label", bad ? "kstatus-problem" : "kstatus-note");
-        actionStatus.setText(line);
-        Parts.show(actionStatus, !line.isEmpty());
-    }
-
-    private static String problem(CommandEntry entry) {
-        String error = entry.error().strip();
-        if (!error.isEmpty()) {
-            return Parts.lower(error.lines().findFirst().orElse(""));
+        Desk(DockerService docker, YardReader reader, StackWork stacks, YardJobs jobs) {
+            super(docker, reader, stacks, jobs);
         }
-        return entry.ran() ? t("code {0}", entry.exitCode()) : t("could not run");
-    }
 
-    /** What an action on the picked container would do, for the preview over its button. */
-    private ActionPreview.Scene scene(ActionPreview.Verb verb) {
-        DockerContainer container = selected;
-        if (container == null) {
-            return null;
+        @Override
+        void withRoot(Runnable go, Runnable refused) {
+            if (docker == null) {
+                return;
+            }
+            if (!docker.needsRoot() || !privilege.needsPassword()) {
+                go.run();
+                return;
+            }
+            show(new SudoPrompt(privilege, DockerScope.this::verify, () -> {
+                hide();
+                go.run();
+            }, () -> {
+                hide();
+                refused.run();
+            }));
         }
-        // docker rm -f takes the container and its own changes; the image and the volumes stay.
-        List<String> kept = new ArrayList<>(List.of(t("image")));
-        int volumes = details == null ? 0 : details.mounts().size();
-        if (volumes > 0) {
-            kept.add(volumes == 1 ? t("1 volume") : t("{0} volumes", volumes));
+
+        @Override
+        boolean mayRoot() {
+            return privilege != null && privilege.available();
         }
-        return ActionPreview.Scene.of(verb, container.name(), Glyph.Kind.BOX)
-                .serving(!container.publishedPorts().isEmpty())
-                .running(container.state().isRunning())
-                .keeping(verb == ActionPreview.Verb.REMOVE ? kept : List.of());
+
+        @Override
+        void asRoot(Runnable go) {
+            if (!privilege.needsPassword()) {
+                go.run();
+                return;
+            }
+            show(new SudoPrompt(privilege, DockerScope.this::verify, () -> {
+                hide();
+                go.run();
+            }, this::hide));
+        }
+
+        @Override
+        void show(Node card) {
+            Region scrim = new Region();
+            scrim.getStyleClass().add("picker-scrim");
+            StackPane layer = new StackPane(scrim, card);
+            layer.setMinSize(0, 0);
+            StackPane.setMargin(card, new Insets(24));
+            layers.add(layer);
+            DockerScope.this.getChildren().add(layer);
+        }
+
+        @Override
+        void hide() {
+            if (!layers.isEmpty()) {
+                drop(layers.get(layers.size() - 1));
+            }
+        }
+
+        @Override
+        void hide(Node card) {
+            layers.stream().filter(one -> one.getChildren().contains(card)).findFirst().ifPresent(this::drop);
+        }
+
+        private void drop(StackPane layer) {
+            layers.remove(layer);
+            DockerScope.this.getChildren().remove(layer);
+            if (large != null && layer.getChildren().contains(large)) {
+                large = null;
+            }
+            if (layers.isEmpty()) {
+                focus();
+            }
+        }
+
+        @Override
+        void say(boolean good, String words) {
+            DockerScope.this.say(good, words);
+        }
+
+        @Override
+        void busy(int by, String what) {
+            DockerScope.this.busy(by, what);
+        }
+
+        @Override
+        void refresh() {
+            DockerScope.this.refresh(true);
+        }
+
+        @Override
+        void edit(String path, Runnable after) {
+            if (editor != null && !path.isEmpty()) {
+                editor.accept(path, after);
+            }
+        }
+
+        @Override
+        void browse(String url) {
+            try {
+                com.kubo.platform.Host.openLink(url);
+            } catch (IOException | IllegalArgumentException e) {
+                say(false, url + "  ·  " + e.getMessage());
+            }
+        }
+
+        @Override
+        void making(Box box, boolean on) {
+            if (on) {
+                making.add(box.name());
+            } else {
+                making.remove(box.name());
+                source.forget(box.id());
+            }
+            draw();
+        }
+
+        @Override
+        Node owner() {
+            return DockerScope.this;
+        }
+
+        @Override
+        public void settings(Box box) {
+            Runnable instead = () -> super.settings(box);
+            if (box.stack().isEmpty()) {
+                workshops.alone(box, instead);
+            } else {
+                workshops.stack(box.stack(), box.container().service(), instead);
+            }
+        }
+
+        @Override
+        public void settings(Stack stack) {
+            workshops.stack(stack.name(), null, () -> { });
+        }
+
+        @Override
+        public void open(Box box) {
+            choose(box);
+        }
+
+        @Override
+        public void stack(String stack) {
+            if (!stack.isEmpty()) {
+                chooseStack(stack);
+            }
+        }
+
+        private void at(Box box, YardLog.Page page) {
+            if (!box.id().equals(open)) {
+                choose(box);
+            }
+            openLog(page);
+        }
+
+        @Override
+        public void log(Box box) {
+            at(box, YardLog.Page.LOG);
+        }
+
+        @Override
+        public void shell(Box box) {
+            at(box, YardLog.Page.SHELL);
+        }
+
+        @Override
+        public void files(Box box, String path) {
+            at(box, YardLog.Page.FILES);
+            log.files(path);
+            draw();
+        }
+
+        @Override
+        public void variables(Box box) {
+            at(box, YardLog.Page.VARIABLES);
+        }
+
+        @Override
+        public void file(String stack) {
+            Stack its = stacks.stack(stack) != null ? stacks.stack(stack) : reader.asleep(stack);
+            String path = its != null ? its.file() : reader.yard().of(stack).stream().map(one -> one.facts().place().file())
+                    .filter(one -> !one.isEmpty())
+                    .findFirst().orElse("");
+            edit(path, () -> stacks.read(stack));
+        }
+
+        @Override
+        public void files(Stack stack) {
+            if (!stack.name().equals(openStack)) {
+                chooseStack(stack.name());
+            }
+            openLog(YardLog.Page.FILES);
+            log.onServer(stack.folder());
+        }
+
+        @Override
+        public void log(Stack stack) {
+            if (!stack.name().equals(openStack)) {
+                chooseStack(stack.name());
+            }
+            openLog(YardLog.Page.LOG);
+        }
+
+        @Override
+        public void visit(Way way) {
+            browse(way.url());
+        }
+
+        @Override
+        public Runnable code(Box box) {
+            String folder = box.facts().place().folder();
+            return onCode == null || folder.isEmpty() ? null : () -> onCode.accept(folder);
+        }
+
+        @Override
+        public Runnable database(Box box) {
+            String kind = DockerWords.database(box.facts().image());
+            return onDatabase == null || kind.isEmpty() ? null : () -> onDatabase.accept(kind, box.name());
+        }
+
+        @Override
+        public void network(String name) {
+            if (view != View.NETWORKS) {
+                flip(View.NETWORKS);
+            }
+            nets.pick(name);
+        }
+
+        @Override
+        public Runnable read() {
+            return docker == null || reader.yard().around().root() || !desk.mayRoot() ? null
+                    : () -> desk.asRoot(() -> DockerScope.this.refresh(true));
+        }
     }
 
-    /** The stack's containers restarted one after the other, as docker restart does with several. */
-    private ActionPreview.Scene stackScene(String project) {
-        List<DockerContainer> members = listed.stream().filter(one -> project.equals(one.project())).toList();
-        return ActionPreview.Scene.of(ActionPreview.Verb.RESTART_EACH, project, Glyph.Kind.BOX)
-                .units(Math.max(1, members.size()))
-                .serving(members.stream().anyMatch(one -> !one.publishedPorts().isEmpty()));
+    private final class LogHands implements YardLog.Hands {
+        @Override
+        public void busy(int by, String what) {
+            DockerScope.this.busy(by, what);
+        }
+
+        @Override
+        public void turned() {
+            if (log != null) {
+                titleLog();
+            }
+        }
+
+        @Override
+        public void notice(String text, boolean wrong) {
+            say(!wrong, text);
+        }
+
+        @Override
+        public void open(Box box) {
+            choose(box);
+        }
+
+        @Override
+        public void emptyLog(Box box) {
+            desk.emptyLog(box);
+        }
+
+        @Override
+        public void start(Box box) {
+            desk.act(box, YardHands.Verb.START);
+        }
+
+        @Override
+        public void edit(String path) {
+            desk.edit(path);
+        }
+
+        @Override
+        public void enlarge() {
+            DockerScope.this.enlarge();
+        }
+
+        @Override
+        public void save() {
+            saveLog();
+        }
     }
 
-    // Previews reach in through these.
+    private final class StackScreen implements StackWork.Screen {
+        @Override
+        public void withRoot(Runnable go, Runnable refused) {
+            desk.withRoot(go, refused);
+        }
 
-    DockerCluster cluster() {
-        return cluster;
+        @Override
+        public void changed(String stack) {
+            if (!closed && stack.equals(openStack)) {
+                draw();
+            }
+        }
+
+        @Override
+        public void composing(String stack, String first) {
+            if (!stack.equals(openStack)) {
+                chooseStack(stack);
+            }
+            log.composing(stack, first);
+            openLog(YardLog.Page.COMPOSE);
+        }
+
+        @Override
+        public void line(String line, boolean wrong) {
+            log.composeLine(line, wrong);
+        }
+
+        @Override
+        public void busy(int by, String what) {
+            DockerScope.this.busy(by, what);
+        }
+
+        @Override
+        public void say(boolean good, String words) {
+            DockerScope.this.say(good, words);
+        }
+
+        @Override
+        public void over(String stack) {
+            reader.unmeasured();
+            draw();
+            refresh(true);
+        }
     }
 
-    ContainerHull hull() {
-        return hull;
+    /** The images and the volumes. */
+    private final class Store implements StoreMap.Hands {
+        @Override
+        public void open(Box box) {
+            choose(box);
+        }
+
+        @Override
+        public void update(Box box) {
+            desk.update(box);
+        }
+
+        private void ask(String question, String typed, DiskCut.Slice slice, String what, Supplier<CommandEntry> call, String told) {
+            DiskCut cut = new DiskCut();
+            cut.show(reader.yard().disk(), List.of(slice));
+            desk.ask(go -> {
+                YardAsk ask = new YardAsk(question, what, true, go, desk::hide).drawn(cut.settled());
+                return typed == null ? ask : ask.typed(typed);
+            }, what, call, told, null);
+        }
+
+        private static String name(DockerImage image) {
+            return image.dangling() ? image.shortId() : BoxWords.program(image.repository()) + " " + DockerWords.tags(image);
+        }
+
+        @Override
+        public void remove(DockerImage image) {
+            ask(t("delete the image {0}?", name(image)), null, new DiskCut.Slice(name(image), image.own(), DiskCut.Of.IMAGES), t("delete"),
+                    () -> docker.removeImages(image.names()), t("{0} deleted", name(image)));
+        }
+
+        @Override
+        public void removeUnused(List<DockerImage> images) {
+            long size = images.stream().mapToLong(DockerImage::own).sum();
+            ask(images.size() == 1 ? t("delete 1 image nobody uses?") : t("delete {0} images nobody uses?", images.size()), null,
+                    new DiskCut.Slice(t("images"), size, DiskCut.Of.IMAGES), t("delete"), () -> docker.removeImages(FreeSheet.references(images)),
+                    images.size() == 1 ? t("1 image deleted") : t("{0} images deleted", images.size()));
+        }
+
+        @Override
+        public void removeVolume(DockerDisk.Volume volume) {
+            String name = volume.name().matches("[0-9a-f]{64}") ? volume.name().substring(0, 12) : volume.name();
+            ask(t("delete the volume {0}?", name), name, new DiskCut.Slice(name, Math.max(0, volume.size()), DiskCut.Of.VOLUMES), t("delete"),
+                    () -> docker.removeVolume(volume.name()), t("{0} deleted", name));
+        }
+
+        @Override
+        public void emptyCache(long freed) {
+            ask(t("empty the build cache?"), null, new DiskCut.Slice(t("build cache"), freed, DiskCut.Of.CACHE),
+                    com.kubo.i18n.Words.context("log", "empty"),
+                    () -> docker.pruneCache(), t("{0}: done", t("build cache")));
+        }
+
+        @Override
+        public void free() {
+            desk.free();
+        }
     }
 
-    ImagesMap imagesMap() {
-        return imagesMap;
+    private final class Nets implements NetMap.Hands {
+        @Override
+        public void open(Box box) {
+            choose(box);
+        }
+
+        @Override
+        public void join(DockerNetwork network) {
+            desk.show(new JoinSheet(desk, network));
+        }
+
+        @Override
+        public void unplug(Box box, String network) {
+            networksAt = YardReader.longAgo();
+            desk.unplug(box, network);
+        }
+
+        @Override
+        public void remove(DockerNetwork network) {
+            networksAt = YardReader.longAgo();
+            desk.ask(go -> new YardAsk(t("delete the network {0}?", network.name()), t("delete"), true, go, desk::hide)
+                    .picture(List.of(YardStrip.Stop.of(YardStrip.Sign.HUB, com.kubo.ui.FineSigns.DEAD, network.name(), network.subnet()).gone()),
+                    List.of()),
+                    t("delete"), () -> docker.removeNetwork(network.name()), t("{0} deleted", network.name()), null);
+        }
+
+        @Override
+        public void create() {
+            networksAt = YardReader.longAgo();
+            desk.show(new NetSheet(desk, networks.stream().map(DockerNetwork::name).toList()));
+        }
     }
 
-    NetworksMap networksMap() {
-        return networksMap;
+    // Previews
+
+    /** Everything it would have read. */
+    void fill(Yard yard, List<com.kubo.model.docker.Moment> moments, News news, Map<String, String> words, List<DockerNetwork> networks) {
+        this.networks = networks;
+        networksRead = true;
+        reader.fill(yard, moments, news, words, true);
     }
 
-    /** Only for the previews: the preview of an action on the picked container, frozen at a moment. */
-    ActionPreview previewForPreview(ActionPreview.Verb verb) {
-        return ActionPreview.picture(scene(verb));
+    LogSource sourceForPreview() {
+        return source;
     }
 
-    void selectForPreview(DockerContainer container, ContainerDetails read) {
-        showContainer(container);
-        showDetails(read);
+    StoreMap.Hands storeForPreview() {
+        return new Store();
     }
 
-    /**
-     * Shows a container listing without a server, for previews.
-     */
-    void showFilesForPreview(String path, ContainerFiles.Listing listing) {
-        previewListing = new DirectoryListing(path, listing.entries(), listing.truncated(), "");
-        setConsoleMode(Console.FILES);
-        peek.show(path, true);
+    StackWork stacksForPreview() {
+        return stacks;
     }
 
-    void showVariablesForPreview() {
-        setConsoleMode(Console.VARIABLES);
+    YardLog logForPreview() {
+        return log;
     }
 
-    void showLogsForPreview(String text) {
-        fillLog(selected, text);
+    Workshops workshopsForPreview() {
+        return workshops;
+    }
+
+    YardDesk deskForPreview() {
+        return desk;
+    }
+
+    YardReader readerForPreview() {
+        return reader;
+    }
+
+    void chooseForPreview(String name) {
+        choose(reader.yard().named(name));
+    }
+
+    void stackForPreview(String name) {
+        chooseStack(name);
+    }
+
+    void flipForPreview(String button) {
+        switch (button) {
+            case "images" -> flip(View.IMAGES);
+            case "networks" -> flip(View.NETWORKS);
+            case "log" -> flipLog();
+            default -> throw new IllegalArgumentException(button);
+        }
     }
 
     void enlargeForPreview() {
         enlarge();
     }
 
-    void showImagesForPreview(DockerDisk read) {
-        view = View.IMAGES;
-        showView();
-        showDisk(read);
-    }
-
-    void showNetworksForPreview(List<DockerNetwork> read) {
-        view = View.NETWORKS;
-        networks = read;
-        showView();
-        networksMap.show(networks, listed, selected == null ? "" : selected.id());
-    }
-
-    void showCardForPreview(Region card) {
-        showOverlay(card);
-    }
-
-    void confirmForPreview(DockerImage image) {
-        confirmRemoveImage(image);
-    }
-
-    void confirmDeleteForPreview() {
-        confirmDelete();
-    }
-
-    void confirmDisconnectForPreview(DockerNetwork network, String container) {
-        confirmDisconnect(network, container);
+    void sayForPreview(boolean good, String words) {
+        say(good, words);
     }
 }

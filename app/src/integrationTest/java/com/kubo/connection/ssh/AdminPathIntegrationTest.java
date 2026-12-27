@@ -82,6 +82,24 @@ class AdminPathIntegrationTest {
     }
 
     @Test
+    @DisplayName("the containers are named without measuring what each uses, which takes Docker two seconds")
+    void theFiguresOfTheContainersAreNotAskedFor() throws Exception {
+        try (SshConnection connection = SshConnection.open(server.target(),
+                new SshCredentials.Password(TestServer.PASSWORD.toCharArray()),
+                hostKey -> true, temp.resolve("known_hosts"))) {
+
+            CommandService commands = new CommandService();
+            com.kubo.docker.DockerService docker = new com.kubo.docker.DockerService(connection, commands,
+                    new Privilege(RootAccess.ROOT));
+            new NetworkService(connection, commands, null, docker).read();
+        }
+
+        String all = String.join("\n", TestServer.received());
+        assertTrue(all.contains("docker ps -a"), all);
+        assertFalse(all.contains("docker stats"), "nothing on this screen shows them");
+    }
+
+    @Test
     @DisplayName("what the user is shown is the plain command, not the PATH plumbing")
     void theHistoryStaysReadable() throws Exception {
         CommandService commands = new CommandService();

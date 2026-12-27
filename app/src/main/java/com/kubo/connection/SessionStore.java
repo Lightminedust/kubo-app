@@ -91,11 +91,15 @@ public final class SessionStore {
 
     /**
      * The user's own store, secrets protected by whatever this system offers — and not stored at all where it
-     * offers nothing.
+     * offers nothing. One for the whole application: two of them changing the file at once would undo each other.
      */
     public static SessionStore standard() {
-        Protection protection = Host.isWindows() ? new WindowsSecrets() : new NoSecrets();
-        return new SessionStore(FILE, protection, Clock.systemUTC());
+        return Standard.STORE;
+    }
+
+    private static final class Standard {
+        private static final SessionStore STORE = new SessionStore(FILE, Host.isWindows() ? new WindowsSecrets()
+                : new NoSecrets(), Clock.systemUTC());
     }
 
     public boolean canRememberSecrets() {
@@ -196,9 +200,9 @@ public final class SessionStore {
         long now = clock.millis();
         SavedSession saved = existing != null
                 ? new SavedSession(existing.id(), existing.username(), existing.host(), existing.port(), auth,
-                        existing.keyFile(), protectedSecret, now, jump)
+                        existing.keyFile(), protectedSecret, now, jump, existing.name(), existing.card())
                 : new SavedSession(UUID.randomUUID().toString(), target.username(), target.host(), target.port(), auth,
-                keyFile, protectedSecret, now, jump);
+                keyFile, protectedSecret, now, jump, "");
         sessions.remove(existing);
         sessions.add(0, saved);
         write(sessions);
@@ -224,7 +228,8 @@ public final class SessionStore {
         List<SavedSession> sessions = new ArrayList<>(load());
         sessions.replaceAll(session -> session.id().equals(id) && session.auth() == Auth.KEY
                 ? new SavedSession(session.id(), session.username(), session.host(), session.port(), session.auth(),
-                        keyFile, session.protectedSecret(), session.lastUsedMillis(), session.jump())
+                        keyFile, session.protectedSecret(), session.lastUsedMillis(), session.jump(), session.name(),
+                        session.card())
                 : session);
         write(sessions);
     }
@@ -243,9 +248,36 @@ public final class SessionStore {
         sessions.replaceAll(session -> session.id().equals(id)
                 ? new SavedSession(session.id(), session.username(), session.host(), session.port(), Auth.KEY,
                         keyFile, session.auth() == Auth.KEY && keyFile.equals(session.keyFile())
-                        ? session.protectedSecret() : "", session.lastUsedMillis(), session.jump())
+                        ? session.protectedSecret() : "", session.lastUsedMillis(), session.jump(), session.name(),
+                        session.card())
                 : session);
         write(sessions);
+    }
+
+    /**
+     * Keeps what the server at this address calls itself, for every account saved there: an address says little in a
+     * list of servers. Nothing is written when it is already known.
+     */
+    public synchronized void called(String host, int port, String name) throws IOException {
+        if (name == null || name.isBlank()) {
+            return;
+        }
+        change(host, port, session -> session.called(name));
+    }
+
+    /** Keeps what wakes the server at this address, for every account saved there; empty when nothing does any more. */
+    public synchronized void wakes(String host, int port, String card) throws IOException {
+        change(host, port, session -> session.withCard(card));
+    }
+
+    /** Every session of one server; nothing is written when nothing moves. */
+    private void change(String host, int port, java.util.function.UnaryOperator<SavedSession> how) throws IOException {
+        List<SavedSession> before = load();
+        List<SavedSession> after = before.stream().map(session -> session.host().equals(host) && session.port() == port
+                ? how.apply(session) : session).toList();
+        if (!after.equals(before)) {
+            write(after);
+        }
     }
 
     public synchronized void delete(String id) throws IOException {

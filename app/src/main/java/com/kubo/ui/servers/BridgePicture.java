@@ -72,8 +72,8 @@ final class BridgePicture extends Pane {
 
     private void draw() {
         getChildren().clear();
-        double width = Math.max(getWidth(), 320);
-        double box = Math.min(BOX, (width - 110) / 2);
+        double width = Math.max(getWidth(), 270);
+        double box = Math.min(BOX, (width - 84) / 2);
         Region left = server(a, box, false);
         Region right = server(b, box, true);
         left.relocate(0, TOP);

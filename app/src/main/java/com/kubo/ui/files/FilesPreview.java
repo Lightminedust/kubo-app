@@ -38,6 +38,18 @@ public final class FilesPreview {
     private FilesPreview() {
     }
 
+    /** The page of a file on its way, this long after the click. */
+    private static void renderLoading(Path output, String name, double seconds) throws java.io.IOException {
+        GhostPage page = new GhostPage();
+        page.setPrefSize(1365, 620);
+        Scene scene = new Scene(new javafx.scene.layout.StackPane(page), 1365, 620);
+        scene.setFill(javafx.scene.paint.Color.web("#06060b"));
+        page.getParent().resize(1365, 620);
+        page.getParent().layout();
+        page.showForPreview(com.kubo.i18n.Words.t("reading"), "/etc/nginx/nginx.conf", seconds);
+        ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png", output.resolve(name + ".png").toFile());
+    }
+
     public static void main(String[] args) throws Exception {
         Path output = Path.of(args.length > 0 ? args[0] : "build/previews");
         Files.createDirectories(output);
@@ -47,6 +59,9 @@ public final class FilesPreview {
             try {
                 renderHome(output);
                 renderDenied(output);
+                renderUnread(output, "files-unread", false);
+                renderUnread(output, "files-unread-opened", true);
+                renderUnlocated(output);
                 renderTree(output, "files-tree", false);
                 renderTree(output, "files-loading", true);
                 renderOpening(output);
@@ -77,7 +92,9 @@ public final class FilesPreview {
                 renderServerCard(output, "files-server", 1365, 735, false);
                 renderServerCard(output, "files-server-small", 1100, 640, false);
                 renderServerCard(output, "files-server-menu", 1365, 735, true);
+                FilesPlacesPreview.render(output);
                 com.kubo.ui.logs.LogsPreview.render(output);
+                renderLoading(output, "editor-loading", 1.4);
                 renderEditor(output, "editor", false);
                 renderEditor(output, "editor-readonly", true);
                 renderScript(output, "editor-script", 1365, 735, 0, 21, -1);
@@ -155,6 +172,38 @@ public final class FilesPreview {
             canvas.setListing(com.kubo.model.files.DirectoryListing.failed("/home/deploy", "Permission denied"));
             canvas.simulate(2.8, 4.0);
         });
+    }
+
+    /**
+     * The line was cut: what was read of a folder stays, a folder never read says why.
+     *
+     * @param opened false for a folder read again, true for one just opened
+     */
+    private static void renderUnread(Path output, String name, boolean opened) throws IOException {
+        FilesView view = new FilesView(null);
+        String why = com.kubo.i18n.Words.t("the line to the server is cut, it is being opened again");
+        write(view, output, name, 1365, 735, () -> {
+            BranchCanvas canvas = view.canvas();
+            view.choose(true);
+            openHome(canvas);
+            canvas.open(3, "/home/alex/projects");
+            canvas.simulate(2.4, 2.8);
+            if (opened) {
+                canvas.setListing(com.kubo.model.files.DirectoryListing.unread("/home/alex/projects", why));
+            } else {
+                canvas.setListing(listing("/home/alex/projects", projects()));
+                canvas.simulate(2.8, 4.0);
+                canvas.refresh("/home/alex/projects", null);
+                canvas.setListing(com.kubo.model.files.DirectoryListing.unread("/home/alex/projects", why));
+            }
+            canvas.simulate(4.0, 5.2);
+        });
+    }
+
+    private static void renderUnlocated(Path output) throws IOException {
+        FilesView view = new FilesView(null);
+        write(view, output, "files-unlocated", 1365, 735, () ->
+                view.unlocated(com.kubo.i18n.Words.t("the line to the server is cut, it is being opened again")));
     }
 
     private static void renderTree(Path output, String name, boolean endLoading) throws IOException {
@@ -260,7 +309,7 @@ public final class FilesPreview {
         });
     }
 
-    private static final Account ALEX = new Account(1000, "alex", Set.of("alex", "sudo", "docker"), "/home/alex");
+    static final Account ALEX = new Account(1000, "alex", Set.of("alex", "sudo", "docker"), "/home/alex");
 
     /**
      * Another server of the session over this one's tree, as its button beside "this computer" opens it: entries of
@@ -344,7 +393,7 @@ public final class FilesPreview {
         return view;
     }
 
-    private static void settle(Node node) {
+    static void settle(Node node) {
         node.setOpacity(1);
         node.setTranslateY(0);
     }
@@ -663,7 +712,7 @@ public final class FilesPreview {
             transfers.addSample(true, "dump-2026-09.sql.gz", downloads, dump, Transfer.State.SENDING, 312_000_000,
                     812_000_000, 11_200_000, "");
             transfers.addSample(true, "server-setup.sh", downloads, notes, Transfer.State.DONE, 2_204, 2_204, 0,
-                    "SAVED TO C:\\Users\\alex\\Downloads\\server-setup.sh");
+                    com.kubo.i18n.Words.t("saved to {0}", "C:\\Users\\alex\\Downloads\\server-setup.sh"));
             canvas.simulate(2.4, 3.3);
             view.applyCss();
             view.layout();
@@ -809,7 +858,8 @@ public final class FilesPreview {
             com.kubo.model.tasks.CronJob job = new com.kubo.model.tasks.CronJob(own, 1, "alex", "30 3 * * *",
                     "bash /home/alex/backup.sh >> $HOME/backup.log 2>&1", "backup.sh", false);
             panel.schedule().showReport(new com.kubo.model.tasks.TasksReport(now, java.time.ZoneOffset.ofHours(1),
-                    "alex", List.of(own), List.of(job), List.of(), List.of(), null, false, List.of(), List.of()));
+                    "alex", com.kubo.model.tasks.TasksReport.Host.UNKNOWN, List.of(own), List.of(job), List.of(), List.of(),
+                    com.kubo.model.tasks.Findings.NONE, List.of()));
             panel.schedule().choose("weekly", "04:15", "--full");
         } else if (tab == 2) {
             panel.blocksForPreview().openBlock("older");
@@ -1213,8 +1263,12 @@ public final class FilesPreview {
         write(view, output, name, 1440, 880, prepare);
     }
 
-    private static void write(FilesView view, Path output, String name, int width, int height, Runnable prepare)
+    static void write(FilesView view, Path output, String name, int width, int height, Runnable prepare)
             throws IOException {
+        if (!name.matches(System.getProperty("kubo.only", ".*"))) {
+            view.shutdown();
+            return;
+        }
         // Previews show the ROOT button, so its place in the header is checked like everything else.
         view.setRootSession(new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.SUDO_PASSWORD));
         Scene scene = new Scene(view, width, height, Color.web("#050508"));
@@ -1236,11 +1290,11 @@ public final class FilesPreview {
         System.out.println("Wrote " + file.toAbsolutePath());
     }
 
-    private static DirectoryListing listing(String path, List<RemoteEntry> entries) {
+    static DirectoryListing listing(String path, List<RemoteEntry> entries) {
         List<RemoteEntry> placed = entries.stream()
                 .map(entry -> new RemoteEntry(entry.name(), RemoteEntry.join(path, entry.name()), entry.type(),
                         entry.sizeBytes(), entry.modified(), entry.permissions(), entry.owner(), entry.group(),
-                        entry.linkTarget(), entry.childCount(), entry.readable()))
+                        entry.linkTarget(), entry.childCount(), entry.readable(), "", entry.holds()))
                 .sorted((a, b) -> a.isDirectory() != b.isDirectory()
                         ? (a.isDirectory() ? -1 : 1) : a.name().compareToIgnoreCase(b.name()))
                 .toList();
@@ -1258,7 +1312,7 @@ public final class FilesPreview {
 
     private static List<RemoteEntry> projects() {
         return List.of(folder("kubo", 11), folder("blog", 14), folder("site", 32), folder("shop", 58),
-                folder("teyalink", 21), folder("sandbox", 3), folder("archive", 204), folder("api-gateway", 16),
+                folder("shop-mobile", 21), folder("sandbox", 3), folder("archive", 204), folder("api-gateway", 16),
                 file("ideas.txt", 1_020));
     }
 
@@ -1275,22 +1329,22 @@ public final class FilesPreview {
         return entries;
     }
 
-    private static RemoteEntry folder(String name, int children) {
+    static RemoteEntry folder(String name, int children) {
         return new RemoteEntry(name, "/" + name, Type.DIRECTORY, 4096, MODIFIED, "drwxr-xr-x", "alex", "alex", "",
                 children, true);
     }
 
-    private static RemoteEntry lockedFolder(String name) {
+    static RemoteEntry lockedFolder(String name) {
         return new RemoteEntry(name, "/" + name, Type.DIRECTORY, 4096, MODIFIED, "drwx------", "root", "root", "",
                 RemoteEntry.UNKNOWN, false);
     }
 
-    private static RemoteEntry file(String name, long size) {
+    static RemoteEntry file(String name, long size) {
         return new RemoteEntry(name, "/" + name, Type.FILE, size, MODIFIED, "-rw-r--r--", "alex", "alex", "",
                 RemoteEntry.UNKNOWN, true);
     }
 
-    private static RemoteEntry link(String name, String target) {
+    static RemoteEntry link(String name, String target) {
         return new RemoteEntry(name, "/" + name, Type.LINK, 13, MODIFIED, "lrwxrwxrwx", "alex", "alex", target,
                 RemoteEntry.UNKNOWN, true);
     }

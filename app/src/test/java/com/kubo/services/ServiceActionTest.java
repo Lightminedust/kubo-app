@@ -80,13 +80,14 @@ class ServiceActionTest {
     @Test
     @DisplayName("a journal reading is pinned, quoted, and never asks for more lines than it can hold")
     void journalIsBounded() {
-        String command = ServiceCommands.journal("nginx.service", 200);
+        String command = ServiceCommands.journal("nginx.service", 200, 0, 0, 2);
 
-        assertTrue(command.startsWith("LC_ALL=C "), command);
-        assertTrue(command.contains("--lines 200"), command);
-        assertTrue(command.contains(com.kubo.files.ShellQuote.quote("nginx.service")), command);
-        assertTrue(ServiceCommands.journal("a.service", 999_999).contains("--lines 2000"),
+        assertTrue(command.startsWith("set -- " + com.kubo.files.ShellQuote.quote("nginx.service") + " 200 0 0 2\n"), command);
+        assertTrue(command.contains("LC_ALL=C"), command);
+        assertFalse(command.contains("\r"), "a carriage return would be part of a word on the server");
+        assertTrue(ServiceCommands.journal("a.service", 999_999, 0, 0, 2).startsWith("set -- 'a.service' 2000 "),
                 "a screen cannot show a million lines, and asking for them costs the server the work anyway");
-        assertTrue(ServiceCommands.journal("a.service", -5).contains("--lines 1"));
+        assertTrue(ServiceCommands.journal("a.service", -5, 0, 0, 2).startsWith("set -- 'a.service' 1 "));
+        assertTrue(ServiceCommands.journalSaid("a.service", 50, 7, 9).endsWith("--lines 50 --output=short-iso --since @7 --until @9"));
     }
 }

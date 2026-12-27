@@ -1,4 +1,49 @@
-=== 1.8.0 | 2026-12
+=== 2.0.0 | 2026-12-27
+# Kubo 2.0.0
+@ every screen redrawn, databases, keys, git, a line that opens again
+
+## every screen, redrawn
+A map where there was a list: who talks to whom, through which port, and what is wrong first. What is shown can be changed where it is shown, and there is always a way back.
+
+![The server: what needs you, the machine, the programs by use](server-overview.png)
+
+- **server**: health and the machine on one page, programs in cabinets by use, what changed since the last visit
+- **network**: click a port to get its own map, with who calls it, what it calls and how much they exchange
+- **access**: from the internet to root, one person at a time; invite someone with a key limited to the files, a command or a port, until a date
+- **services, apps, tasks, packages, files**: redone, with the reason of each fault and what fixes it
+
+## docker
+The project opens as a workshop: ports, variables, `.env`, networks, volumes, limits and logs are changed on the drawing. Add a database, a cache or a storage from a list. Before applying, Kubo shows the lines that change and the containers that restart. `compose.yml`, `Dockerfile`, `daemon.json` and Kubernetes files open on a drawing too.
+
+![A project: its containers, their ports, what each one needs](docker-project.png)
+
+## databases
+PostgreSQL, MySQL, MariaDB, MongoDB and Redis, on the server, in a container or hosted elsewhere: who asks them, the tables and what links them, the rows, the queries, import and export. A new database is made from one page, with its files written in front of you.
+
+![The map of the databases](databases-map.png)
+
+## keys and tokens
+Every secret of the server on one line: who holds it, who can read it, what protects it, what it opens. Each fault has its cure beside it.
+
+![Each secret: who holds it, who can read it, what it opens](keys-map.png)
+
+## git
+Sign the server in to GitHub, commit, push, join two sides that moved. In a clone, the files and the editor say what changed. Workflows, `.gitignore` and Dependabot files open on a drawing.
+
+![The map: what each repository has to commit, push or pull](github-map.png)
+
+## the connection
+- a line that breaks opens again by itself, and the windows stay where they are
+- a command that changes something is never sent twice
+- the connection page is a map of your servers, with the ones reached through another
+
+## the log
+Told as actions in plain words, day by day, with a search through every session.
+
+## at home
+Disks, RAID and their heat, a home router, Tailscale, Cloudflare tunnels, Proxmox: shown when the server has them.
+
+=== 1.8.0 | 2026-12-10
 # Kubo 1.8.0
 @ servers together, scripts read before they run, archives opened
 
@@ -46,10 +91,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - Cards in place for Git repositories, Compose folders and database containers.
 - The GitHub and Redis screens redrawn, and more screens in French.
 
-![The health board](health-check.png)
-
-![Each account with its ways in and its ways to root](ssh-access-map.png)
-
 === 1.6.0 | 2026-11-20
 # Kubo 1.6.0
 @ sealed local data, French, faster screens
@@ -62,8 +103,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - Without root, health and network say what they could not read instead of calling ports open.
 - A reproducible jar, published checksums, and readable code: no obfuscation.
 
-![The machine, read every two seconds](server-overview.png)
-
 === 1.5.0 | 2026-11-12
 # Kubo 1.5.0
 @ the updater, macOS, a refreshed desktop
@@ -71,8 +110,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - Kubo checks for a new version at startup, asks before downloading, and again before installing. The check can be turned off.
 - Packages for macOS, Apple Silicon and Intel.
 - The desktop app refreshed.
-
-![Services sorted by what is wrong with them](services.png)
 
 === 1.4.0 | 2026-10-16
 # Kubo 1.4.0
@@ -83,8 +120,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - A format Kubo cannot play is named as such, and the copy can be opened with another player.
 - Downloading a file as root works.
 
-![Files](file-manager.png)
-
 === 1.3.0 | 2026-09-25
 # Kubo 1.3.0
 @ a shell that can answer
@@ -92,8 +127,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - The console can be answered: git can ask for a password, ssh-keygen for a passphrase, sudo for its word. What is typed as an answer is never logged.
 - nano, vim and the other editors open the file in Kubo's editor.
 - `pm2 logs`, `tail -f` and `journalctl -f` open a log window of their own.
-
-![The process table](shell-top.png)
 
 === 1.2.0 | 2026-09-24
 # Kubo 1.2.0
@@ -104,8 +137,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - Services running on replaced libraries, and the button that restarts each.
 - Every address the server shut out, in one screen.
 
-![Packages, security first](packages.png)
-
 === 1.1.0 | 2026-09-23
 # Kubo 1.1.0
 @ nginx, the firewall, connections
@@ -115,8 +146,6 @@ A `.sh` opens in an editor that reads it: its steps, the programs it calls, the 
 - Connections grouped by where they come from, with who owns each address.
 - Every path field opens a picker on the server.
 - A session exported as JSON, with no output of any kind in it.
-
-![The route of a request](nginx-route.png)
 
 === 1.0.0 | 2026-09-21
 # Kubo 1.0.0

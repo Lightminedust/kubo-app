@@ -1,9 +1,12 @@
 package com.kubo.ui.shell;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.privilege.RootSession;
+import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -28,7 +31,8 @@ public final class TopWindow {
                 Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
-        stage.setTitle("Kubo — Processes");
+        stage.setTitle("Kubo — " + t("processes"));
+        Servers.bind(stage, Servers.of(connection), null);
         stage.setMinWidth(Math.min(980, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(440, screen.getHeight() - 48));
         stage.setOnHidden(event -> view.shutdown());
@@ -37,7 +41,7 @@ public final class TopWindow {
     public void show() {
         // It asks every few seconds, so while it is in front the screens behind stop: one connection, one
         // command at a time.
-        com.kubo.ui.Attentive.bind(stage, "PROCESSES");
+        com.kubo.ui.Attentive.bind(stage, "PROCESSES", view::resume);
         stage.show();
         stage.toFront();
         view.read();

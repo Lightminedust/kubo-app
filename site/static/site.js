@@ -1,9 +1,11 @@
-/* kubo.gemmi-e.com. Everything here is a bonus on top of a page that is complete without it: the screens,
-   the downloads and the questions are all in the HTML. Nothing is loaded from anywhere else. */
+/* kubo.gemmi-e.com. Everything here is a bonus on top of pages that are complete without it: the screens, the
+   library, the comparison and the downloads are all in the HTML. Nothing is loaded from anywhere else. */
 (function(){
   'use strict';
   var root = document.documentElement;
   var FR = root.lang === 'fr';
+  var HOME = FR ? '/fr/' : '/';
+  var MOVED = {/* moved */};
   var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   function $(s, n){ return (n || document).querySelector(s); }
   function $$(s, n){ return [].slice.call((n || document).querySelectorAll(s)); }
@@ -11,184 +13,157 @@
   function opened(d){ if (d && !d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); } }
   function shut(d){ if (d && d.open) { if (d.close) d.close(); else d.removeAttribute('open'); } }
 
-  /* ---- the bar: the menu on a phone, and a language picked on purpose is kept ---- */
+  /* ---- addresses of the former site ---- */
+  (function(){
+    var was = /^#screen-([\w-]+)$/.exec(location.hash), page = document.body.getAttribute('data-page');
+    if (was) location.replace(HOME + 'screens.html#' + (MOVED.screens[was[1]] || was[1]));
+    else if (!page && location.hash === '#news') location.replace(HOME + 'news.html');
+    else if (page === 'library') {
+      var now = MOVED.chapters[root.lang][location.hash.slice(1)];
+      if (now) history.replaceState(null, '', '#' + now);
+    }
+  })();
+
+  /* ---- the bar: the menu on a phone, and a language picked on purpose is kept, on the same part of the page ---- */
   var bar = $('.bar');
   on($('.menu'), 'click', function(){
     var open = bar.classList.toggle('open');
     this.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
-  $$('.nav a').forEach(function(a){ on(a, 'click', function(){ bar.classList.remove('open'); }); });
   $$('[data-lang-to]').forEach(function(a){
-    on(a, 'click', function(){ try { localStorage.setItem('kubo-lang', a.getAttribute('data-lang-to')); } catch(e){} });
-  });
-
-  /* ---- a picture, full size ---- */
-  var zoom = $('#zoom'), zoomImg = zoom && $('img', zoom), zoomCap = zoom && $('p', zoom);
-  function enlarge(src, alt){
-    if (!zoom) return;
-    zoomImg.src = src; zoomImg.alt = alt || ''; zoomCap.textContent = alt || '';
-    opened(zoom);
-  }
-  on(zoom, 'click', function(){ shut(zoom); });
-  on(document, 'click', function(e){
-    var img = e.target.closest && e.target.closest('img[data-full]');
-    if (!img || img.closest('.scope') || img.closest('.thumbs')) return;
-    enlarge(img.getAttribute('data-full'), img.alt);
-  });
-
-  /* ---- a gallery: thumbnails that put their picture in the large frame ---- */
-  function gallery(box){
-    var main = $('.main img', box) || $('figure img', box), cap = $('.cap', box) || $('figcaption', box);
-    var thumbs = $$('.thumbs button', box);
-    function show(i){
-      var t = thumbs[i]; if (!t) return;
-      main.src = t.getAttribute('data-src'); main.setAttribute('data-full', t.getAttribute('data-full'));
-      main.alt = t.getAttribute('data-cap') || '';
-      if (t.getAttribute('data-w')) { main.width = +t.getAttribute('data-w'); main.height = +t.getAttribute('data-h'); }
-      if (cap) cap.textContent = t.getAttribute('data-cap') || '';
-      thumbs.forEach(function(b, j){ b.setAttribute('aria-current', j === i ? 'true' : 'false'); });
-      box._at = i;
-    }
-    thumbs.forEach(function(b, i){ on(b, 'click', function(){ show(i); }); });
-    box._show = show; box._count = thumbs.length; box._at = 0;
-    return box;
-  }
-  $$('[data-gallery]').forEach(gallery);
-
-  /* ---- the screens on the home page, one group at a time; every card stays in the page ---- */
-  var gtabs = $$('[data-group-tab]');
-  function showGroup(key){
-    gtabs.forEach(function(b){
-      var me = b.getAttribute('data-group-tab') === key;
-      b.setAttribute('aria-selected', me ? 'true' : 'false');
-      b.tabIndex = me ? 0 : -1;
-      var g = document.getElementById('g-' + b.getAttribute('data-group-tab'));
-      if (g) g.hidden = !me;
+    on(a, 'click', function(){
+      try { localStorage.setItem('kubo-lang', a.getAttribute('data-lang-to')); } catch(e){}
+      if (document.body.getAttribute('data-page') !== 'library') a.hash = location.hash;
     });
+  });
+
+  /* ---- the drawing of the first screen: a command is typed, its part is drawn ---- */
+  var map = $('.map');
+  if (map) {
+    var line = $('.prompt code'), buttons = $$('[data-lit]').filter(function(b){ return b !== map; }), timer = null, over = false;
+    var part = function(key){ return $('[data-part="' + key + '"]', map); };
+    var finish = function(){
+      clearTimeout(timer); over = true;
+      $$('[data-part]', map).forEach(function(g){ g.classList.add('on'); });
+      map.classList.add('done');
+    };
+    var light = function(b){
+      if (!over) finish();
+      buttons.forEach(function(o){ o.classList.toggle('lit', o === b); });
+      $$('[data-part]', map).forEach(function(g){ g.classList.toggle('lit', !!b && g.getAttribute('data-part') === b.getAttribute('data-lit')); });
+      if (b) { map.setAttribute('data-lit', ''); line.textContent = b.textContent; }
+      else { map.removeAttribute('data-lit'); line.textContent = ''; }
+    };
+    buttons.forEach(function(b){
+      on(b, 'mouseenter', function(){ if (over) light(b); });
+      on(b, 'mouseleave', function(){ if (over) light(null); });
+      on(b, 'focus', function(){ if (b.matches(':focus-visible')) light(b); });
+      on(b, 'blur', function(){ if (over) light(null); });
+      on(b, 'click', function(){ light(b); });
+    });
+    if (calm) finish();
+    else {
+      var step = 0;
+      var play = function(){
+        var b = buttons[step++];
+        if (!b) { line.textContent = ''; over = true; map.classList.add('done'); return; }
+        var text = b.textContent, k = 0;
+        (function type(){
+          line.textContent = text.slice(0, ++k);
+          if (k < text.length) { timer = setTimeout(type, 34); return; }
+          timer = setTimeout(function(){
+            var g = part(b.getAttribute('data-lit')); if (g) g.classList.add('on');
+            timer = setTimeout(play, 780);
+          }, 160);
+        })();
+      };
+      timer = setTimeout(play, 450);
+    }
   }
-  if (gtabs.length) {
-    $('.group-tabs').hidden = false;
-    $('#screens').classList.add('tabbed');
-    gtabs.forEach(function(b, i){
-      on(b, 'click', function(){ showGroup(b.getAttribute('data-group-tab')); });
-      on(b, 'keydown', function(e){
-        var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-        if (!d) return;
-        var n = gtabs[(i + d + gtabs.length) % gtabs.length]; n.focus(); showGroup(n.getAttribute('data-group-tab'));
+
+  /* ---- the screens on the home page ---- */
+  var stage = $$('[data-stage]');
+  function showStage(id){
+    stage.forEach(function(a){ var me = a.getAttribute('data-stage') === id; a.setAttribute('aria-selected', me ? 'true' : 'false'); a.tabIndex = me ? 0 : -1; });
+    $$('[data-stage-of]').forEach(function(f){ f.hidden = f.getAttribute('data-stage-of') !== id; });
+  }
+  stage.forEach(function(a, i){
+    var id = a.getAttribute('data-stage');
+    on(a, 'click', function(e){ if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); showStage(id); });
+    on(a, 'pointerenter', function(){ var im = $('[data-stage-of="' + id + '"] img'); if (im) im.loading = 'eager'; });
+    on(a, 'keydown', function(e){
+      var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      var n = stage[(i + d + stage.length) % stage.length]; showStage(n.getAttribute('data-stage')); n.focus();
+    });
+  });
+
+  /* ---- a page read one part at a time. The others stay in the page: a search in it still finds them ---- */
+  var panes = $('[data-panes]');
+  if (panes) {
+    var parts = $$('[data-pane]', panes), links = $$('[data-pane-link]');
+    var show = function(id, scroll){
+      var found = parts.some(function(p){ return p.id === id; });
+      if (!found) { if (id) return false; id = parts[0].id; }
+      parts.forEach(function(p){ if (p.id === id) p.removeAttribute('hidden'); else p.setAttribute('hidden', 'until-found'); });
+      links.forEach(function(a){
+        if (a.getAttribute('data-pane-link') === id) {
+          a.setAttribute('aria-current', 'true');
+          var box = a.closest('.side');
+          if (box) {
+            var r = a.getBoundingClientRect(), s = box.getBoundingClientRect();
+            if (box.scrollWidth > box.clientWidth) box.scrollLeft += r.left - s.left - 24;
+            else if (r.top < s.top || r.bottom > s.bottom) box.scrollTop += r.top - s.top - 60;
+          }
+        } else a.removeAttribute('aria-current');
+      });
+      if (scroll) {
+        panes.classList.add('moved');
+        var top = panes.getBoundingClientRect().top + scrollY - ($('.side') && innerWidth <= 920 ? 140 : 100);
+        if ($('.picker')) top = Math.min(scrollY, top);
+        scrollTo(0, Math.max(0, top));
+      }
+      return true;
+    };
+    panes.classList.add('ready');
+    show(decodeURIComponent(location.hash.slice(1)), false) || show('', false);
+    on(document, 'click', function(e){
+      var a = e.target.closest && e.target.closest('a[href^="#"]');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      var id = a.getAttribute('href').slice(1);
+      if (id === 'download' || id === 'main') return;
+      if (show(id, true)) { e.preventDefault(); if (location.hash !== '#' + id) history.pushState(null, '', '#' + id); }
+    });
+    on(window, 'popstate', function(){ show(decodeURIComponent(location.hash.slice(1)), false) || show('', false); });
+    parts.forEach(function(p){ on(p, 'beforematch', function(){ show(p.id, false); }); });
+  }
+  /* an older version, opened from its address */
+  function unfold(){ var d = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1))); if (d && d.tagName === 'DETAILS') { d.open = true; d.scrollIntoView(); } }
+  unfold(); on(window, 'hashchange', unfold);
+
+  /* ---- pictures: a thumbnail takes the large frame, the large one opens at full size ---- */
+  $$('.gallery').forEach(function(box){
+    var main = $('.window img', box), cap = $('figcaption', box), thumbs = $$('.thumbs a', box);
+    thumbs.forEach(function(a){
+      on(a, 'click', function(e){
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        main.width = +a.getAttribute('data-w'); main.height = +a.getAttribute('data-h');
+        main.src = a.getAttribute('href'); main.setAttribute('data-full', a.getAttribute('href'));
+        main.alt = cap.textContent = a.getAttribute('data-cap');
+        thumbs.forEach(function(o){ if (o === a) o.setAttribute('aria-current', 'true'); else o.removeAttribute('aria-current'); });
       });
     });
-    showGroup(gtabs[0].getAttribute('data-group-tab'));
-  }
-
-  /* ---- the screens: a card opens its sheet; the address remembers which, so it can be shared ---- */
-  var sheet = $('#sheet');
-  var cards = $$('.scope[data-scope]');
-  var current = -1, demoTimer = null;
-
-  function stopDemo(){ if (demoTimer) { clearTimeout(demoTimer); demoTimer = null; } }
-  function playDemo(list){
-    stopDemo();
-    var lines = $$('li', list);
-    if (calm) { lines.forEach(function(l){ l.classList.remove('wait'); }); return; }
-    lines.forEach(function(l){
-      l.classList.add('wait');
-      if (l.classList.contains('run')) { l._text = l._text || l.textContent; l.textContent = ''; }
-    });
-    var i = 0;
-    function next(){
-      if (i > 0) lines[i - 1].classList.remove('now');
-      var l = lines[i++]; if (!l) return;
-      l.classList.remove('wait');
-      if (l.classList.contains('run')) {
-        l.classList.add('now');
-        var text = l._text, k = 0;
-        (function type(){
-          l.textContent = text.slice(0, ++k);
-          if (k < text.length) { demoTimer = setTimeout(type, 16); } else { demoTimer = setTimeout(next, 260); }
-        })();
-      } else {
-        demoTimer = setTimeout(next, l.classList.contains('out') ? 90 : 220);
-      }
-    }
-    demoTimer = setTimeout(next, 350);
-  }
-
-  function openScope(i, keepPicture){
-    if (!sheet || !cards[i]) return;
-    current = i;
-    var card = cards[i], id = card.getAttribute('data-scope');
-    var grp = card.closest('[data-group]'); if (grp && grp.hidden) showGroup(grp.getAttribute('data-group'));
-    var data = document.getElementById('d-' + id);
-    if (!data) return;
-    sheet.className = 'sheet ' + (card.className.match(/t-\w+/) || ['t-red'])[0];
-    $('.word', sheet).textContent = card.getAttribute('data-word');
-    $('h2', sheet).textContent = $('h3', card).textContent;
-    $('.count', sheet).textContent = (i + 1) + ' / ' + cards.length;
-
-    /* the pictures */
-    var pics = $('.sheet-pics', sheet);
-    var shots = $$('[data-shot]', data);
-    var thumbs = $('.thumbs', pics);
-    thumbs.innerHTML = '';
-    shots.forEach(function(s){
-      var b = document.createElement('button');
-      b.type = 'button';
-      ['src', 'full', 'cap', 'w', 'h'].forEach(function(k){ b.setAttribute('data-' + k, s.getAttribute('data-' + k) || ''); });
-      b.setAttribute('aria-label', s.getAttribute('data-cap') || '');
-      var t = document.createElement('img');
-      t.src = s.getAttribute('data-thumb'); t.alt = ''; t.loading = 'lazy'; t.decoding = 'async';
-      b.appendChild(t);
-      thumbs.appendChild(b);
-    });
-    thumbs.hidden = shots.length < 2;
-    gallery(pics);
-    pics._show(0);
-
-    /* the words, and what it sends */
-    var text = $('.sheet-text', sheet);
-    text.innerHTML = '';
-    $$('.d-text > *', data).forEach(function(n){ text.appendChild(n.cloneNode(true)); });
-    text.scrollTop = 0; pics.scrollTop = 0;
-
-    var prev = cards[(i - 1 + cards.length) % cards.length], next = cards[(i + 1) % cards.length];
-    $('[data-prev]', sheet).textContent = '‹ ' + $('h3', prev).textContent;
-    $('[data-next]', sheet).textContent = $('h3', next).textContent + ' ›';
-
-    opened(sheet);
-    var demo = $('.term ol', text);
-    if (demo) playDemo(demo);
-    if (history.replaceState) history.replaceState(null, '', '#screen-' + id);
-  }
-  function closeScope(){
-    stopDemo();
-    shut(sheet);
-  }
-  cards.forEach(function(card, i){ on(card, 'click', function(e){ e.preventDefault(); openScope(i); }); });
-  if (sheet) {
-    on($('.x', sheet), 'click', closeScope);
-    on($('[data-prev]', sheet), 'click', function(){ openScope((current - 1 + cards.length) % cards.length); });
-    on($('[data-next]', sheet), 'click', function(){ openScope((current + 1) % cards.length); });
-    on(sheet, 'close', function(){
-      stopDemo();
-      if (history.replaceState && /^#screen-/.test(location.hash)) history.replaceState(null, '', '#screens');
-    });
-    on(sheet, 'click', function(e){ if (e.target === sheet) closeScope(); });
-    on(sheet, 'keydown', function(e){
-      if (zoom && zoom.open) return;
-      var pics = $('.sheet-pics', sheet);
-      if (e.key === 'ArrowRight' && pics._count > 1) { pics._show((pics._at + 1) % pics._count); e.preventDefault(); }
-      if (e.key === 'ArrowLeft' && pics._count > 1) { pics._show((pics._at - 1 + pics._count) % pics._count); e.preventDefault(); }
-      if (e.key === 'PageDown') { openScope((current + 1) % cards.length); e.preventDefault(); }
-      if (e.key === 'PageUp') { openScope((current - 1 + cards.length) % cards.length); e.preventDefault(); }
-    });
-  }
-  function fromHash(){
-    var m = /^#screen-([\w-]+)$/.exec(location.hash);
-    if (!m) return;
-    for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute('data-scope') === m[1]) { openScope(i); return; }
-  }
-  fromHash();
-  on(window, 'hashchange', fromHash);
+  });
+  var zoom = $('#zoom'), zoomImg = zoom && $('img', zoom), zoomCap = zoom && $('p', zoom);
+  on(zoom, 'click', function(){ shut(zoom); });
+  on(document, 'click', function(e){
+    var img = e.target.closest && e.target.closest('.window img[data-full]');
+    if (!img || !zoom) return;
+    zoomImg.src = img.getAttribute('data-full'); zoomImg.alt = zoomCap.textContent = img.alt || '';
+    opened(zoom);
+  });
 
   /* ---- downloads ----
      Every download goes through gemme-stats on this same host: /download/… counts the click, then sends the
@@ -222,16 +197,18 @@
     $$('[data-winget-card]').forEach(function(c){ c.hidden = false; });
   }
 
-  /* The download window: the visitor's system is marked and opened first, the choice stays theirs. */
+  /* The download window: the visitor's system is opened first, the choice stays theirs. */
   var getbox = $('#download');
   var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
-  var os = /mac|iphone|ipad/i.test(ua) ? 'mac' : /linux|x11|cros/i.test(ua) && !/android/i.test(ua) ? 'linux'
+  var os = /mac|iphone|ipad/i.test(ua) ? 'mac' : /linux|x11|cros/i.test(ua) && !/android/i.test(navigator.userAgent) ? 'linux'
          : /win/i.test(ua) ? 'win' : null;
+  $$('[data-get]').forEach(function(b){ var say = JSON.parse(b.getAttribute('data-get'))[os]; if (say) $('span', b).textContent = say; });
   var tabs = $$('[data-tab]');
   function showFiles(){
     if (!getbox) return;
     $('.files', getbox).hidden = false;
     $('.after', getbox).hidden = true;
+    getbox.classList.remove('sent');
   }
   function pick(name){
     tabs.forEach(function(t){
@@ -244,7 +221,6 @@
     showFiles();
   }
   tabs.forEach(function(t, i){
-    if (t.getAttribute('data-tab') === os) { var here = $('.here', t); if (here) here.hidden = false; }
     on(t, 'click', function(){ pick(t.getAttribute('data-tab')); });
     on(t, 'keydown', function(e){
       var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -359,35 +335,35 @@
 
   /* What to do with the file: three lines, shown while the download starts. */
   var SHEETS = {
-    exe: { kind: "Installer", title: "Kubo-Setup.exe", note: "76.5 MB", steps: [
+    exe: { kind: "Installer", title: "Kubo-Setup.exe", note: "84.5 MB", steps: [
       "Run the file you just downloaded.",
       "If Windows warns about an unknown publisher, click <b>More info → Run anyway</b>.",
       "Open Kubo from the Start menu and enter your server address." ]},
-    zip: { kind: "Portable", title: "No installation", note: "74.8 MB", steps: [
+    zip: { kind: "Portable", title: "No installation", note: "82.8 MB", steps: [
       "Unzip the folder anywhere.",
       "Run <code>Kubo.exe</code>. No administrator rights needed.",
       "Your servers and logs are stored in <code>%USERPROFILE%\\.kubo</code>." ]},
-    macarm: { kind: "macOS · Apple Silicon", title: "Kubo for Apple Silicon", note: "78.2 MB", steps: [
+    macarm: { kind: "macOS · Apple Silicon", title: "Kubo for Apple Silicon", note: "86.2 MB", steps: [
       "Open <code>Kubo-macos-aarch64.dmg</code> and drag Kubo into Applications.",
       "Eject the disk image, then open Kubo from Applications.",
       "If macOS blocks the unsigned app, Control-click Kubo in Applications and choose <b>Open</b>." ]},
-    macintel: { kind: "macOS · Intel", title: "Kubo for Intel", note: "79.9 MB", steps: [
+    macintel: { kind: "macOS · Intel", title: "Kubo for Intel", note: "87.6 MB", steps: [
       "Open <code>Kubo-macos-x86_64.dmg</code> and drag Kubo into Applications.",
       "Eject the disk image, then open Kubo from Applications.",
       "If macOS blocks the unsigned app, Control-click Kubo in Applications and choose <b>Open</b>." ]},
-    deb: { kind: "Debian · Ubuntu", title: "The .deb", note: "57.9 MB", steps: [
+    deb: { kind: "Debian · Ubuntu", title: "The .deb", note: "65.7 MB", steps: [
       "<code>sudo apt install ./kubo_{v}_amd64.deb</code>",
       "Open Kubo from the applications menu, or run <code>/opt/kubo/bin/Kubo</code>.",
       "Uninstall with <code>sudo apt remove kubo</code>." ]},
-    rpm: { kind: "Fedora · RHEL · openSUSE", title: "The .rpm", note: "76.5 MB", steps: [
+    rpm: { kind: "Fedora · RHEL · openSUSE", title: "The .rpm", note: "65.7 MB", steps: [
       "<code>sudo dnf install ./kubo-{v}-1.x86_64.rpm</code>",
       "Open Kubo from the applications menu, or run <code>/opt/kubo/bin/Kubo</code>.",
       "Uninstall with <code>sudo dnf remove kubo</code>." ]},
-    targz: { kind: "Portable", title: "The archive", note: "76.8 MB", steps: [
+    targz: { kind: "Portable", title: "The archive", note: "84.8 MB", steps: [
       "<code>tar -xzf Kubo-linux-x86_64.tar.gz</code>",
       "Run <code>./Kubo/bin/Kubo</code>. No root needed.",
       "Settings are stored in <code>~/.kubo</code>." ]},
-    msi: { kind: "MSI", title: "Kubo.msi", note: "81.0 MB", steps: [
+    msi: { kind: "MSI", title: "Kubo.msi", note: "84.0 MB", steps: [
       "Double-click <code>Kubo.msi</code>, or run <code>msiexec /i Kubo.msi</code>.",
       "For a silent install: <code>msiexec /i Kubo.msi /qn</code>.",
       "Uninstall from Settings → Apps." ]},
@@ -397,35 +373,35 @@
       "Uninstall with <code>winget uninstall " + (WINGET_ID || "Gemmie.Kubo") + "</code>." ]}
   };
   var SHEETS_FR = {
-    exe: { kind: "Installeur", title: "Kubo-Setup.exe", note: "76,5 Mo", steps: [
+    exe: { kind: "Installeur", title: "Kubo-Setup.exe", note: "84,5 Mo", steps: [
       "Lancez le fichier téléchargé.",
       "Si Windows signale un éditeur inconnu, cliquez sur <b>Informations complémentaires → Exécuter quand même</b>.",
       "Ouvrez Kubo depuis le menu Démarrer et entrez l'adresse de votre serveur." ]},
-    zip: { kind: "Portable", title: "Sans installation", note: "74,8 Mo", steps: [
+    zip: { kind: "Portable", title: "Sans installation", note: "82,8 Mo", steps: [
       "Décompressez le dossier où vous voulez.",
       "Lancez <code>Kubo.exe</code>. Aucun droit administrateur requis.",
       "Vos serveurs et vos journaux sont enregistrés dans <code>%USERPROFILE%\\.kubo</code>." ]},
-    macarm: { kind: "macOS · Apple Silicon", title: "Kubo pour Apple Silicon", note: "78,2 Mo", steps: [
+    macarm: { kind: "macOS · Apple Silicon", title: "Kubo pour Apple Silicon", note: "86,2 Mo", steps: [
       "Ouvrez <code>Kubo-macos-aarch64.dmg</code> et glissez Kubo dans Applications.",
       "Éjectez l'image disque, puis ouvrez Kubo depuis Applications.",
       "Si macOS bloque l'application non signée, faites un clic avec Contrôle sur Kubo dans Applications, puis choisissez <b>Ouvrir</b>." ]},
-    macintel: { kind: "macOS · Intel", title: "Kubo pour Intel", note: "79,9 Mo", steps: [
+    macintel: { kind: "macOS · Intel", title: "Kubo pour Intel", note: "87,6 Mo", steps: [
       "Ouvrez <code>Kubo-macos-x86_64.dmg</code> et glissez Kubo dans Applications.",
       "Éjectez l'image disque, puis ouvrez Kubo depuis Applications.",
       "Si macOS bloque l'application non signée, faites un clic avec Contrôle sur Kubo dans Applications, puis choisissez <b>Ouvrir</b>." ]},
-    deb: { kind: "Debian · Ubuntu", title: "Le .deb", note: "57,9 Mo", steps: [
+    deb: { kind: "Debian · Ubuntu", title: "Le .deb", note: "65,7 Mo", steps: [
       "<code>sudo apt install ./kubo_{v}_amd64.deb</code>",
       "Ouvrez Kubo depuis le menu des applications, ou lancez <code>/opt/kubo/bin/Kubo</code>.",
       "Désinstallation : <code>sudo apt remove kubo</code>." ]},
-    rpm: { kind: "Fedora · RHEL · openSUSE", title: "Le .rpm", note: "76,5 Mo", steps: [
+    rpm: { kind: "Fedora · RHEL · openSUSE", title: "Le .rpm", note: "65,7 Mo", steps: [
       "<code>sudo dnf install ./kubo-{v}-1.x86_64.rpm</code>",
       "Ouvrez Kubo depuis le menu des applications, ou lancez <code>/opt/kubo/bin/Kubo</code>.",
       "Désinstallation : <code>sudo dnf remove kubo</code>." ]},
-    targz: { kind: "Portable", title: "L'archive", note: "76,8 Mo", steps: [
+    targz: { kind: "Portable", title: "L'archive", note: "84,8 Mo", steps: [
       "<code>tar -xzf Kubo-linux-x86_64.tar.gz</code>",
       "Lancez <code>./Kubo/bin/Kubo</code>. Pas besoin de root.",
       "Les réglages sont enregistrés dans <code>~/.kubo</code>." ]},
-    msi: { kind: "MSI", title: "Kubo.msi", note: "81,0 Mo", steps: [
+    msi: { kind: "MSI", title: "Kubo.msi", note: "84,0 Mo", steps: [
       "Double-cliquez sur <code>Kubo.msi</code>, ou lancez <code>msiexec /i Kubo.msi</code>.",
       "Installation silencieuse : <code>msiexec /i Kubo.msi /qn</code>.",
       "Désinstallation depuis Paramètres → Applications." ]},
@@ -450,7 +426,7 @@
       $('.started', after).hidden = key === 'winget';
       $('ol', after).innerHTML = data.steps.map(function(s){ return '<li><span>' + s.replace(/\{v\}/g, version) + '</span></li>'; }).join('');
       /* the download still starts: this explains, it does not stand in the way */
-      setTimeout(function(){ $('.files', getbox).hidden = true; after.hidden = false; $('[data-back]', after).focus(); }, 60);
+      setTimeout(function(){ $('.files', getbox).hidden = true; after.hidden = false; getbox.classList.add('sent'); $('[data-back]', after).focus({ preventScroll: true }); getbox.scrollTop = 0; }, 60);
     });
   }
 
@@ -466,19 +442,4 @@
         .then(function(){ setTimeout(function(){ b.textContent = WORDS.copy; }, 1800); });
     });
   });
-
-  /* ---- the library: the chapter being read is lit in the margin ---- */
-  var toc = $$('.toc a[href^="#"]');
-  if (toc.length && 'IntersectionObserver' in window) {
-    var byId = {};
-    toc.forEach(function(a){ byId[a.getAttribute('href').slice(1)] = a; });
-    var seen = new IntersectionObserver(function(entries){
-      entries.forEach(function(en){
-        if (!en.isIntersecting) return;
-        toc.forEach(function(a){ a.classList.remove('on'); });
-        var a = byId[en.target.id]; if (a) a.classList.add('on');
-      });
-    }, { rootMargin: '-20% 0px -70% 0px' });
-    Object.keys(byId).forEach(function(id){ var n = document.getElementById(id); if (n) seen.observe(n); });
-  }
 })();

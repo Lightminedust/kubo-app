@@ -3,11 +3,18 @@ package com.kubo.ui.apps;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.apps.AppCommands;
+import com.kubo.i18n.Words;
+import com.kubo.model.apps.AfterRestart.Fate;
+import com.kubo.model.apps.AppsReport;
+import com.kubo.model.apps.Launch;
+import com.kubo.model.apps.Launch.Sight;
 import com.kubo.model.files.PathKind;
+import com.kubo.ui.Figures;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.MapSigns;
 import com.kubo.ui.Parts;
-import javafx.geometry.Pos;
+import javafx.animation.PauseTransition;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -15,15 +22,20 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 
 /**
  * Starting a new application under PM2. On top what it will run, drawn as the choices make it: the port, the processes
- * on the cores, the memory each may take, whether it comes back after a reboot. Under it what a person decides; the
- * command that will be sent is behind one word, exactly as it goes to the server.
+ * on the cores, which are chosen there from the start, the memory they may take, whether it comes back after a reboot.
+ * Under it what else a person decides; the command that will be sent is behind one word, exactly as it goes to the
+ * server. What is typed is looked for on the server meanwhile, which says whether it is there, and whether several
+ * processes of it can share a port.
  */
 final class NewAppCard extends KuboCard {
 
@@ -32,94 +44,97 @@ final class NewAppCard extends KuboCard {
         void pick(PathKind kind, String start, Consumer<String> chosen);
     }
 
+    /** Looks on the server at what would run, and hands back what it says. */
+    interface Look {
+        void look(String path, boolean npm, Consumer<Launch> found);
+    }
+
     private static final int[] LIMITS = {0, 256, 512, 1024, 2048};
 
     private final Field path = Field.text(t("script"), "/srv/api/server.js", "");
     private final Field name = Field.text(t("name"), "api", "");
     private final Field port = Field.text(t("port"), "3000", "");
     private final Label command = new Label();
+    private final AppsReport report;
+    private final IntFunction<String> holder;
+    private final Look look;
+    private final BiConsumer<AppCommands.NewApp, Consumer<String>> onStart;
+    private final CoresMap map;
     private final Choice<Boolean> kinds;
-    private final Choice<Integer> counts;
-    private final VBox countSection;
-    private final String home;
-    private final WorkersFlow flow;
+    private final Choice<Integer> memory;
+    private final List<Node> fields = new ArrayList<>();
+    private final PauseTransition typed = new PauseTransition(Duration.millis(350));
+    /** What the server said of what is typed, null until it has. */
+    private Launch launch;
+    /** Only the answer about what is typed now counts. */
+    private int asked;
+    private boolean busy;
     private boolean npm;
+    /** As many as were asked for, whatever is typed after: it may be one process only until the script is whole. */
     private int workers = 1;
     private int limit;
     private boolean save = true;
     private String guessed = "";
 
     /**
-     * @param cores  the machine's cores, to offer as many workers as it has and no more
-     * @param home   the account's home, where browsing starts when nothing is typed yet
-     * @param picker opens the server's folders, or null when there is no server to walk
+     * @param report the server as it was read: its cores, its memory, and where browsing starts when nothing is typed
+     * @param holder  who is on a port already: null when nobody is, empty when it has no name
+     * @param picker  opens the server's folders, or null when there is no server to walk
+     * @param look    looks at what would run, or null when there is no server to ask
+     * @param onStart given the application, and what to call with null once it is started or with what went wrong
      */
-    NewAppCard(int cores, String home, Picker picker, Runnable onClose, Consumer<AppCommands.NewApp> onStart) {
+    NewAppCard(AppsReport report, IntFunction<String> holder, Picker picker, Look look, Runnable onClose,
+               BiConsumer<AppCommands.NewApp, Consumer<String>> onStart) {
         super(Glyph.Kind.PULSE, CYAN, t("new app"), "", onClose);
         setMark("pm2");
-        this.home = home == null ? "" : home;
-        this.flow = new WorkersFlow(cores);
+        this.report = report;
+        this.holder = holder;
+        this.look = look;
+        this.onStart = onStart;
+        this.map = new CoresMap(report);
         setPrefWidth(740);
-        pin(flow);
+        pin(map);
 
         kinds = new Choice<>(List.of(new Option<>(false, Glyph.Kind.FILE, t("a script"), null, CYAN),
                 new Option<>(true, Glyph.Kind.PACKAGE, "npm start", null, CYAN)), false, value -> {
                     npm = value;
-                    if (npm) {
-                        pickCount(1);
-                    }
-                    update();
+                    retyped();
                 });
         Button browse = smallQuiet(t("browse"), () -> picker.pick(npm ? PathKind.FOLDER : PathKind.SCRIPT,
                 startFolder(), chosen -> path.input().setText(chosen)));
         browse.setDisable(picker == null);
         browse.setMinHeight(35);
-        HBox.setHgrow(path, Priority.ALWAYS);
-        HBox pathRow = new HBox(8, path, browse);
-        pathRow.setAlignment(Pos.BOTTOM_LEFT);
+        HBox pathRow = path.beside(browse);
         path.input().textProperty().addListener((observable, before, now) -> {
             if (name.text().isBlank() || name.text().equals(guessed)) {
                 guessed = guessName(now);
                 name.input().setText(guessed);
             }
-            update();
+            retyped();
         });
         name.input().textProperty().addListener((observable, before, now) -> update());
         port.input().textProperty().addListener((observable, before, now) -> update());
         section(t("what it runs"), new VBox(10, kinds, pathRow, pair(name, port)));
 
-        List<Option<Integer>> options = new ArrayList<>();
-        int most = Math.max(1, cores);
-        for (int count : new int[]{1, 2, 4, 8, 16}) {
-            if (count == 1 || count <= most) {
-                options.add(new Option<>(count, Glyph.Kind.PULSE, String.valueOf(count), null, CYAN));
-            }
-        }
-        if (most > 1) {
-            options.add(new Option<>(0, Glyph.Kind.ARROWS, t("one per core"), null, CYAN));
-        }
-        counts = new Choice<>(options, 1, value -> {
-            workers = value;
-            update();
-        });
-        countSection = section(t("processes"), counts);
-
         List<Option<Integer>> limits = new ArrayList<>();
         for (int megabytes : LIMITS) {
             limits.add(new Option<>(megabytes, megabytes == 0 ? Glyph.Kind.ARROWS : Glyph.Kind.SERVER,
-                    megabytes == 0 ? t("no limit") : AppsBoard.bytes((long) megabytes << 20).replace(".0 ", " ")
+                    megabytes == 0 ? t("no limit") : Figures.bytes((long) megabytes << 20).replace(".0 ", " ")
                             .replace(",0 ", " "), null, megabytes == 0 ? GREEN : AMBER));
         }
-        section(t("memory of each"), new Choice<>(limits, 0, value -> {
+        memory = new Choice<>(limits, 0, value -> {
             limit = value;
             update();
-        }));
-        section(t("after a reboot"), new Choice<>(List.of(
-                new Option<>(true, Glyph.Kind.POWER, com.kubo.i18n.Words.context("boot", "comes back"), null, GREEN),
+        });
+        section(t("memory of each"), memory);
+        Choice<Boolean> reboot = new Choice<>(List.of(
+                new Option<>(true, Glyph.Kind.POWER, Words.context("boot", "comes back"), null, GREEN),
                 new Option<>(false, Glyph.Kind.CROSS, t("stays down"), null, GREY)), true, value -> {
                     save = value;
                     update();
-                }));
+                });
+        section(t("after a reboot"), reboot);
+        fields.addAll(List.of(map, kinds, pathRow, name, port, memory, reboot));
 
         command.getStyleClass().add("journal-command");
         command.setWrapText(true);
@@ -135,13 +150,68 @@ final class NewAppCard extends KuboCard {
         add(new VBox(10, show, command));
 
         secondary(t("cancel"), onClose);
-        primary(t("start"), () -> {
-            AppCommands.NewApp app = draft();
-            if (AppCommands.problem(app) == null) {
-                onStart.accept(app);
+        primary(t("start"), this::start);
+        update();
+    }
+
+    /** Something else would run: it is looked for once the typing stops. */
+    private void retyped() {
+        launch = null;
+        int mine = ++asked;
+        typed.stop();
+        String where = path.text().strip();
+        boolean folder = npm;
+        if (look != null && AppCommands.validPath(where)) {
+            typed.setOnFinished(event -> look.look(where, folder, found -> {
+                if (mine == asked && !busy) {
+                    launch = found;
+                    update();
+                }
+            }));
+            typed.playFromStart();
+        }
+        update();
+    }
+
+    /** Looks once more before it starts: it may have come, or gone, since it was typed. */
+    private void start() {
+        if (busy || AppCommands.problem(draft()) != null) {
+            return;
+        }
+        typed.stop();
+        if (look == null) {
+            send();
+            return;
+        }
+        waiting(true);
+        say(Tone.WORKING, t("checking"));
+        look.look(path.text().strip(), npm, found -> {
+            launch = found;
+            update();
+            if (!missing(found).isEmpty()) {
+                waiting(false);
+                say(Tone.PROBLEM, missing(found));
+            } else {
+                send();
             }
         });
-        update();
+    }
+
+    private void send() {
+        AppCommands.NewApp app = draft();
+        waiting(true);
+        say(Tone.WORKING, t("starting {0}", app.name()));
+        onStart.accept(app, trouble -> {
+            waiting(false);
+            if (trouble != null) {
+                say(Tone.PROBLEM, trouble);
+            }
+        });
+    }
+
+    private void waiting(boolean on) {
+        busy = on;
+        fields.forEach(field -> field.setDisable(on));
     }
 
     private static HBox pair(Node left, Node right) {
@@ -153,19 +223,14 @@ final class NewAppCard extends KuboCard {
         return row;
     }
 
-    private void pickCount(int count) {
-        workers = count;
-        counts.pick(count, false);
-    }
-
-    /** Only for the previews: the form as somebody filled it. */
-    void fillForPreview(String script, String port, int count) {
-        path.input().setText(script);
+    /** Only for the previews: the form as somebody filled it, and what the server said of it. */
+    void fillForPreview(boolean npm, String where, String port, int count, Launch found) {
+        kinds.pick(npm, true);
+        path.input().setText(where);
         this.port.input().setText(port);
-        pickCount(count);
-        limit = 512;
-        update();
-        flow.freeze(1.4);
+        workers = count;
+        launch = found;
+        memory.pick(512, true);
     }
 
     /** Where browsing opens: beside what is typed already, or at home. */
@@ -178,7 +243,7 @@ final class NewAppCard extends KuboCard {
             int slash = typed.lastIndexOf('/');
             return slash <= 0 ? "/" : typed.substring(0, slash);
         }
-        return home.startsWith("/") ? home : null;
+        return report.host().home().startsWith("/") ? report.host().home() : null;
     }
 
     private AppCommands.NewApp draft() {
@@ -191,27 +256,79 @@ final class NewAppCard extends KuboCard {
                 givenPort = -1;
             }
         }
-        return new AppCommands.NewApp(path.text().strip(), npm, name.text().strip(), workers, givenPort, save, limit);
+        String where = path.text().strip();
+        boolean shares = launch != null && launch.shares();
+        // What npm start runs is started without npm when it has several processes, which npm would keep PM2 from.
+        boolean itself = npm && shares && workers > 1;
+        int many = npm && !itself || !only(npm, where, givenPort, launch).isEmpty() ? 1 : workers;
+        return new AppCommands.NewApp(itself ? launch.script() : where, npm && !itself, name.text().strip(), many, givenPort,
+                save, limit, launch == null || npm && !itself ? "" : launch.folder(), itself ? launch.env() : List.of());
+    }
+
+    /** Why it can only be one process, empty when their number can be chosen or nothing says yet that it cannot. */
+    static String only(boolean npm, String where, int port, Launch launch) {
+        if (where.isEmpty() || launch != null && !missing(launch).isEmpty()) {
+            return "";
+        }
+        if (npm) {
+            return launch == null || launch.shares() ? "" : AppCommands.npmAlone();
+        }
+        boolean shares = launch != null && launch.sight() == Sight.THERE ? launch.shares() : AppCommands.sharesPort(where);
+        return shares ? "" : AppCommands.alone(Math.max(0, port));
+    }
+
+    /** What keeps it from running, empty when nothing does as far as the account can see. */
+    private static String missing(Launch launch) {
+        return switch (launch.sight()) {
+            case ABSENT -> t("not found on the server");
+            case FOLDER -> t("a folder, not a script");
+            case NO_PACKAGE -> t("no package.json in it");
+            case NO_START -> t("no start in its package.json");
+            case THERE, CLOSED, UNKNOWN -> "";
+        };
     }
 
     private void update() {
+        path.rename(npm ? t("folder") : t("script"));
         path.input().setPromptText(npm ? "/srv/site" : "/srv/api/server.js");
-        // Several processes share a port in cluster mode, which runs a Node script and nothing else.
-        boolean node = !npm && path.text().strip().matches(".*\\.(js|cjs|mjs)$");
-        if (!node && workers != 1) {
-            pickCount(1);
-        }
-        Parts.show(countSection, node);
         AppCommands.NewApp app = draft();
-        flow.show(app.name(), workers, Math.max(0, app.port()), limit, save);
+        String who = app.port() <= 0 ? null : holder.apply(app.port());
+        port.say(who == null ? "" : who.isEmpty() ? t("already in use") : t("{0} is on it already", who), false);
+        name.say(report.apps().stream().anyMatch(one -> one.name().equals(app.name())) ? t("already in use") : "", false);
+        boolean runs = launch != null && launch.sight() == Sight.THERE && !launch.line().isEmpty();
+        path.say(launch == null ? "" : runs ? t("runs {0}", launch.line()) : launch.sight() == Sight.CLOSED
+                ? t("closed to this account") : missing(launch), runs);
+        String only = only(npm, path.text().strip(), app.port(), launch);
+        map.show(new CoresMap.Crew(app.name(), List.of(), only.isEmpty() ? workers : 1, Math.max(0, app.port()), who == null
+                ? MapSigns.GREEN : MapSigns.AMBER, (long) limit << 20, true), after(), only, count -> {
+                    workers = count;
+                    update();
+                });
         boolean empty = path.text().isBlank();
         String trouble = empty ? null : AppCommands.problem(app);
         boolean ready = !empty && trouble == null;
         command.setText(ready ? "$ " + AppCommands.pm2Start(app) : "$ pm2 start …");
+        if (busy) {
+            return;
+        }
+        say(Tone.NOTE, trouble == null ? "" : t("missing: {0}", trouble));
         if (primaryButton() != null) {
             primaryButton().setDisable(!ready);
         }
-        say(Tone.NOTE, trouble == null ? "" : t("missing: {0}", trouble));
+    }
+
+    /** What becomes of it when the server restarts: saving it is not enough when PM2 does not start with the server. */
+    private CoresMap.After after() {
+        if (!save) {
+            return new CoresMap.After(Fate.GONE, t("does not come back"), "", MapSigns.MUTED);
+        }
+        if (report.stopsAtBoot()) {
+            return new CoresMap.After(Fate.GONE, t("does not come back"), t("pm2 not at boot"), MapSigns.AMBER);
+        }
+        // Its list is written down whole: what it has besides and PM2 does not goes.
+        String lost = report.dropped().isEmpty() ? "" : t("{0} leaves the saved list", AppsScope.few(report.dropped()));
+        return report.startsAtBoot() ? new CoresMap.After(Fate.RUNS, Words.context("app", "comes back"), lost, MapSigns.GREEN)
+                : new CoresMap.After(Fate.UNKNOWN, t("not known"), lost, MapSigns.MUTED);
     }
 
     /** The name of the script without its extension, or of the folder: what most people call it anyway. */

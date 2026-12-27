@@ -1,11 +1,13 @@
 package com.kubo.ui;
 
 import javafx.animation.AnimationTimer;
+import javafx.animation.PauseTransition;
 import javafx.beans.InvalidationListener;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.util.Duration;
 
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
@@ -23,7 +25,9 @@ import java.util.function.DoubleSupplier;
  *       A JavaFX animation that is stopped costs nothing at all;</li>
  *   <li>it stops as well while another Kubo window is in front of its own ({@link Attentive}): every screen opens
  *       maximized, so the one behind is not seen, and its reads already wait. Measured on the apps and network
- *       screens: about 60% of one core each while moving, under 1% stopped;</li>
+ *       screens: about 60% of one core each while moving, under 1% stopped. One frame is still drawn a moment later,
+ *       and again a moment after what is shown {@link #changed()}: on a second screen, a picture that was drawing
+ *       itself in would stay unfinished, and one whose answer came late would stay empty;</li>
  *   <li>it draws at most {@code maxFps} frames a second. Every animation in Kubo is driven by elapsed time, not by
  *       counting frames, so a lower rate changes nothing about how fast things move — only how often the picture
  *       is redrawn.</li>
@@ -41,10 +45,14 @@ public final class LiveTimer {
     /** Enough for drifting particles and slow sweeps, at half the work of a 60 Hz pulse. */
     public static final double AMBIENT = 30;
 
+    /** Longer than any picture of Kubo takes to draw itself in. */
+    private static final Duration DRAWN_IN = Duration.seconds(2);
+
     private final Node node;
     private final DoubleSupplier maxFps;
     private final DoubleConsumer frame;
     private final AnimationTimer timer;
+    private final PauseTransition last = new PauseTransition(DRAWN_IN);
     private final InvalidationListener recheck = observable -> update();
     /** Another screen came to the front, or this one did. Claims are made on the FX thread. */
     private final Runnable attentionMoved = () -> {
@@ -56,7 +64,10 @@ public final class LiveTimer {
     };
 
     private boolean wanted;
+    /** On screen, in front or not. */
+    private boolean present;
     private boolean running;
+    private boolean drawing;
     /** Set while the window is on screen: the clock listens to who is in front only then, so it never leaks. */
     private Runnable unwatch;
     private long origin = -1;
@@ -79,6 +90,7 @@ public final class LiveTimer {
                 tick(now);
             }
         };
+        last.setOnFinished(event -> tick(System.nanoTime()));
         node.sceneProperty().addListener((observable, before, scene) -> {
             watch(scene);
             update();
@@ -106,7 +118,19 @@ public final class LiveTimer {
             return;
         }
         lastFrame = now;
-        frame.accept((now - origin) / 1e9);
+        drawing = true;
+        try {
+            frame.accept((now - origin) / 1e9);
+        } finally {
+            drawing = false;
+        }
+    }
+
+    /** What the picture shows changed. Behind another window, where no frame comes any more, one does a moment later. */
+    public void changed() {
+        if (present && !running && !drawing) {
+            last.playFromStart();
+        }
     }
 
     /**
@@ -142,7 +166,7 @@ public final class LiveTimer {
     }
 
     private void update() {
-        boolean present = wanted && onScreen();
+        present = wanted && onScreen();
         if (present && unwatch == null) {
             unwatch = com.kubo.command.Attention.watch(attentionMoved);
         } else if (!present && unwatch != null) {
@@ -156,6 +180,11 @@ public final class LiveTimer {
             timer.stop();
         }
         running = run;
+        if (present && !run) {
+            last.playFromStart();
+        } else {
+            last.stop();
+        }
     }
 
     private boolean onScreen() {

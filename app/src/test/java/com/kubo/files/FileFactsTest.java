@@ -132,15 +132,7 @@ class FileFactsTest {
     }
 
     @Test
-    void readsFolderSizesHoldersAndOrigins() {
-        FileFacts.FolderSize size = FileFacts.parseFolder("/srv/app", String.join("\n",
-                "@@size 9000", "@@disk 12288", "@@files 3", "@@folders 1", "@@denied 0",
-                "@@largest", "9000\t/srv/app", "8000\t/srv/app/big.bin", "1000\t/srv/app/lib",
-                "@@types", "8000\t1\tbin", "1000\t2\t-", ""));
-        assertEquals(9000, size.bytes());
-        assertEquals(List.of("big.bin", "lib"), size.largest().stream().map(java.util.Map.Entry::getKey).toList());
-        assertEquals("bin", size.kinds().get(0).ending());
-
+    void readsHoldersAndOrigins() {
         List<FileFacts.Holder> lsof = FileFacts.parseUsers("@@lsof\np812\ncnginx\nLwww-data\np900\ncpython3\nu0\n")
                 .orElseThrow();
         assertEquals(2, lsof.size());

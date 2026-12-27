@@ -30,6 +30,11 @@ public record Endpoint(ListeningSocket socket, ServiceOwner owner, List<Vhost> s
          * known. Never counted as open, never as protected.
          */
         UNKNOWN,
+        /**
+         * Bound to every interface with nothing in the way, on a server behind a router: open to the local network.
+         * Whether the router lets the internet in as far as here is not known.
+         */
+        LAN,
         /** Bound to every interface with nothing in the way: open to the internet. */
         OPEN
     }
@@ -67,15 +72,18 @@ public record Endpoint(ListeningSocket socket, ServiceOwner owner, List<Vhost> s
      * firewalld say, so the firewall is not counted in front of it.
      */
     public static Reach reachOf(ListeningSocket socket, ServiceOwner owner, Firewall firewall) {
-        if (owner != null && owner.kind() == ServiceOwner.Kind.DOCKER && socket.exposure() == Exposure.PUBLIC) {
-            return Reach.OPEN;
-        }
-        return reachOf(socket, firewall);
+        return publishedByDocker(socket, owner) ? Reach.OPEN : reachOf(socket, firewall);
+    }
+
+    /** Docker's own proxy holds the port even when Docker would not say which container is behind it. */
+    private static boolean publishedByDocker(ListeningSocket socket, ServiceOwner owner) {
+        return socket.exposure() == Exposure.PUBLIC && (owner != null && owner.kind() == ServiceOwner.Kind.DOCKER
+                || socket.processName().equals("docker-proxy"));
     }
 
     /** True for a port Docker publishes on every address, which no firewall rule closes. */
     public boolean pastTheFirewall() {
-        return owner.kind() == ServiceOwner.Kind.DOCKER && socket.exposure() == Exposure.PUBLIC;
+        return publishedByDocker(socket, owner);
     }
 
     public int port() {
@@ -84,6 +92,11 @@ public record Endpoint(ListeningSocket socket, ServiceOwner owner, List<Vhost> s
 
     public boolean isOpenToTheWorld() {
         return reach == Reach.OPEN;
+    }
+
+    /** True when the server itself keeps nobody out of it, whoever can come as far as the server. */
+    public boolean isWideOpen() {
+        return reach == Reach.OPEN || reach == Reach.LAN;
     }
 
     /**

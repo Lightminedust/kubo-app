@@ -3,36 +3,43 @@ package com.kubo.tasks;
 import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
+import com.kubo.command.OnlyReading;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.files.ListingParser;
+import com.kubo.i18n.Words;
+import com.kubo.model.files.DirectoryListing;
+import com.kubo.model.services.JournalEntry;
 import com.kubo.model.tasks.CronJob;
-import com.kubo.model.tasks.CronRun;
 import com.kubo.model.tasks.CronSource;
+import com.kubo.model.tasks.Findings;
+import com.kubo.model.tasks.Run;
+import com.kubo.model.tasks.Task;
 import com.kubo.model.tasks.TasksReport;
 import com.kubo.model.tasks.TimerTask;
+import com.kubo.model.tasks.Trouble;
 import com.kubo.privilege.Privilege;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Reads and changes the scheduled tasks of the server: crontabs, the system cron files and systemd timers.
  *
- * <p>Reading needs nothing special and shows what this account can read. With root on, every user's crontab
- * and cron's own log come into view. Changing someone else's crontab, a system file or a timer needs root.
- * Methods block: call them off the UI thread.
+ * <p>Reading needs nothing special and shows what this account can read. With root on, every user's crontab and cron's
+ * own log come into view. Changing someone else's crontab, a system file or a timer needs root. Methods block: call them
+ * off the UI thread.
  */
 public final class TaskService {
 
-    private static final Duration READ = Duration.ofSeconds(30);
-    /** A task run by hand may take a while; it is cut off rather than left to block the screen. */
-    private static final Duration RUN = Duration.ofMinutes(3);
+    private static final Duration READ = Duration.ofSeconds(45);
     private static final Duration CHECK = Duration.ofSeconds(20);
+    private static final Duration INSTALL = Duration.ofMinutes(4);
+    /** On a server whose journal takes nothing, a run by hand lasts as long as Kubo listens to it. */
+    private static final Duration RUN = Duration.ofMinutes(30);
 
     private final SshConnection connection;
     private final CommandService commands;
@@ -61,223 +68,301 @@ public final class TaskService {
         return privilege != null && privilege.available() && !privilege.needsPassword();
     }
 
+    // Reading
+
+    /** The tasks as they are written: what they need and how they went is for {@link #look}. */
     public TasksReport read() {
-        List<String> notes = new ArrayList<>();
-        CommandEntry entry = runAsRoot(TaskCommands.READ, READ);
-        String output = entry.output();
-        if (output.isBlank()) {
-            notes.add(entry.error().isBlank() ? "the server did not answer" : firstLine(entry.error()));
-        }
-        Instant now = TaskCommands.now(output);
-        ZoneOffset offset = TaskCommands.offset(output);
-        String login = TaskCommands.section(output, "login").strip();
-        String me = TaskCommands.section(output, "me").strip();
-
-        List<CronSource> sources = new ArrayList<>();
-        Map<String, String> spool = TaskCommands.files(TaskCommands.section(output, "spool"));
-        if (!spool.containsKey(me)) {
-            String own = TaskCommands.ownCrontab(output);
-            if (!own.isBlank() || me.equals(login)) {
-                sources.add(new CronSource(CronSource.Kind.USER, me.isEmpty() ? login : me, own));
-            }
-        }
-        spool.forEach((user, text) -> sources.add(new CronSource(CronSource.Kind.USER, user,
-                TaskCommands.withoutHeader(text))));
-        if (!spool.containsKey(login) && !login.equals(me) && !login.isEmpty()) {
-            // Root is on, and the account's own crontab is empty or unreadable: still where a new task goes.
-            sources.add(new CronSource(CronSource.Kind.USER, login, ""));
-        }
-        TaskCommands.files(TaskCommands.section(output, "system"))
-                .forEach((path, text) -> sources.add(new CronSource(CronSource.Kind.FILE, path, text)));
-        List<CronJob> cron = new ArrayList<>();
-        for (CronSource source : sources) {
-            cron.addAll(TaskCommands.parseSource(source));
-        }
-        List<String> periodic = TaskCommands.section(output, "periodic").lines()
-                .map(String::strip).filter(line -> !line.isEmpty()).toList();
-
-        List<TimerTask> timers = readTimers(TaskCommands.timerNames(output), offset);
-
-        CommandEntry logEntry = runAsRoot(TaskCommands.CRON_LOG, READ);
-        List<CronRun> runs = TaskCommands.parseRuns(logEntry.output(), now, offset);
-        boolean closed = runs.isEmpty() && TaskCommands.logClosed(logEntry.output());
-        Instant from = runs.stream().map(CronRun::at).min(Instant::compareTo).orElse(null);
-        if (closed) {
-            notes.add("cron's log is closed to this account: turn on root to see when each line last ran");
-        } else if (from == null && !cron.isEmpty()) {
-            notes.add("cron's runs were found in no log, so whether a line ran cannot be checked");
-        }
-        return new TasksReport(now, offset, login.isEmpty() ? me : login, sources, cron, timers, runs, from,
-                closed, periodic, notes);
+        return OnlyReading.of(() -> readNow());
     }
 
-    private List<TimerTask> readTimers(List<String> names, ZoneOffset offset) {
-        if (names.isEmpty()) {
-            return List.of();
+    private TasksReport readNow() {
+        CommandEntry entry = send(TaskReading.READ, "read the scheduled tasks", null, rootOn(), READ);
+        if (!entry.output().contains("@@now")) {
+            throw failed(entry);
         }
-        Map<String, Map<String, String>> shown = TaskCommands.parseShow(run(TaskCommands.show(names), READ).output());
-        List<String> services = new ArrayList<>();
-        for (Map<String, String> timer : shown.values()) {
-            String unit = timer.getOrDefault("Unit", "");
-            if (!unit.isEmpty()) {
-                try {
-                    services.add(TaskCommands.checkedUnit(unit));
-                } catch (IllegalArgumentException e) {
-                    // A name Kubo does not send: that timer is shown without its service.
-                }
-            }
-        }
-        Map<String, Map<String, String>> units = services.isEmpty() ? Map.of()
-                : TaskCommands.parseShow(run(TaskCommands.show(services), READ).output());
-        List<TimerTask> timers = new ArrayList<>();
-        for (String name : names) {
-            Map<String, String> timer = shown.get(name);
-            if (timer != null) {
-                timers.add(TaskCommands.timer(timer, units.get(timer.getOrDefault("Unit", "")), offset));
-            }
-        }
-        return timers;
+        return TaskReading.report(entry.output(), List.of());
     }
 
-    // Acting
-
-    public CommandEntry runTimer(TimerTask timer) {
-        return runAsRoot(TaskCommands.runService(timer.unit()), RUN);
+    /** The same tasks with what the server says of them: what their lines need, what they wrote, how they went. */
+    public TasksReport look(TasksReport report) {
+        return OnlyReading.of(() -> look(report, true));
     }
 
-    public CommandEntry switchTimer(TimerTask timer, boolean on) {
-        return runAsRoot(TaskCommands.timerSwitch(timer.id(), on), READ);
-    }
-
-    public CommandEntry journal(String unit, int lines) {
-        return runAsRoot(TaskCommands.journal(unit, lines), READ);
-    }
-
-    /** Runs a cron line now, as its user. Another user's line needs root. */
-    public CommandEntry runCron(CronJob job, String login) {
-        if (job.usesPercent()) {
-            throw new IllegalStateException("this line uses %, which cron turns into a line break; run by hand it "
-                    + "would not do what cron does");
+    /** @param logs false to ask nothing of the logs, only what they told before */
+    private TasksReport look(TasksReport report, boolean logs) {
+        TaskHistory history = TaskHistory.of(connection, rootOn());
+        TaskReading.Asked asked = TaskReading.ask(report, history, logs);
+        CommandEntry entry = send(asked.command(), "look at how the tasks went", asked.input(), rootOn(), READ);
+        java.util.Map<String, String> parts = TaskReading.sections(entry.output());
+        if (!parts.containsKey("answers") && !history.told()) {
+            throw failed(entry);
         }
-        boolean own = job.user().equals(login) && job.source().kind() == CronSource.Kind.USER;
-        return own ? run(TaskCommands.runCron(job.user(), job.command(), false), RUN)
-                : runAsRoot(TaskCommands.runCron(job.user(), job.command(), true), RUN);
+        TasksReport found = TaskReading.found(report, asked, history.with(parts, logs ? asked.names() : List.of(),
+                logs ? asked.units() : List.of()));
+        TaskReading.Asked more = TaskReading.askMore(found);
+        if (more.questions().isEmpty()) {
+            return found;
+        }
+        CommandEntry second = send(more.command(), "look at what the tasks use and write", more.input(), rootOn(), READ);
+        return TaskReading.foundMore(found, more, second.output());
     }
 
     /**
-     * Writes a source with one change, after checking it is still what was read. Somebody editing the same
-     * crontab in a terminal meanwhile is not overwritten: the change is refused and the screen reads again.
+     * What the server says of a line that is not written yet: what would keep it from running, and what it does.
+     *
+     * @param itself the line it would replace, null for a new one
      */
-    public CommandEntry write(CronSource source, String newText, String login) {
-        boolean own = source.kind() == CronSource.Kind.USER && source.name().equals(login) && !rootOn();
-        String check = source.kind() == CronSource.Kind.USER
-                ? TaskCommands.readCrontab(source.name(), own) : TaskCommands.readFile(source.name());
-        CommandEntry now = own ? run(check, READ) : runAsRoot(check, READ);
-        if (!normal(now.output()).equals(normal(source.text()))) {
-            throw new IllegalStateException(source.describe() + " changed since it was read. Read it again first.");
-        }
-        String command = source.kind() == CronSource.Kind.USER
-                ? TaskCommands.writeCrontab(source.name(), own) : TaskCommands.writeFile(source.name());
-        return writing(command, newText, !own);
+    public Task check(TasksReport report, Draft draft, CronJob itself) {
+        return OnlyReading.of(() -> checkNow(report, draft, itself));
     }
 
-    private static String normal(String text) {
-        return text == null ? "" : text.replace("\r", "").replaceAll("\\s+$", "");
+    private Task checkNow(TasksReport report, Draft draft, CronJob itself) {
+        return Task.of(look(alone(report, draft, itself), false)).get(0);
     }
 
-    /** One folder on the server, for choosing a program by walking to it. As root when root is on. */
+    /** The task a line would be, without asking the server anything of it. */
+    public static Task drafted(TasksReport report, Draft draft, CronJob itself) {
+        return Task.of(alone(report, draft, itself)).get(0);
+    }
+
+    /** The same task as it is now: what runs of it, how it went. */
+    public Task again(Task task, TasksReport report) {
+        return OnlyReading.of(() -> againNow(task, report));
+    }
+
+    private Task againNow(Task task, TasksReport report) {
+        return Task.of(look(new TasksReport(report.now(), report.zone(), report.login(), report.host(),
+                task.cron() == null ? List.of() : List.of(task.cron().source()), task.cron() == null ? List.of()
+                : List.of(task.cron()), task.timer() == null ? List.of() : List.of(task.timer()), report.folders(),
+                Findings.NONE, List.of()))).get(0);
+    }
+
+    /** The server with this line and no other. */
+    private static TasksReport alone(TasksReport report, Draft draft, CronJob itself) {
+        CronSource there = itself != null ? itself.source() : report.source(CronSource.Kind.USER, draft.user());
+        CronSource source = new CronSource(itself == null ? CronSource.Kind.USER : itself.source().kind(), itself == null
+                ? draft.user() : itself.source().name(), "");
+        CronJob job = new CronJob(source, 0, draft.user(), draft.schedule().expression(), draft.command(), draft.title(), false)
+                .with(itself != null ? itself.env() : there == null ? java.util.Map.of() : Crontab.settings(there));
+        return new TasksReport(report.now(), report.zone(), report.login(), report.host(), List.of(source), List.of(job),
+                List.of(), report.folders(), Findings.NONE, List.of());
+    }
+
+    /** Whether something of what it wrote can be read: the journal kept it, or the task writes to a file. */
+    public static boolean readable(Task task, Run run) {
+        return run != null && run.ran() && (!run.log().isEmpty() || !task.doing().log().isEmpty());
+    }
+
     /**
-     * Fills in what a task is made of: whether each of its paths is there, then what its script touches, and
-     * whether those are there. Read as root when root is on, so a closed file is still seen.
+     * What a run wrote, as the journal kept it; otherwise the end of the file its task writes to.
+     *
+     * @throws IllegalStateException when that file cannot be read
      */
-    public com.kubo.model.tasks.Anatomy anatomy(com.kubo.model.tasks.Task task) {
-        com.kubo.model.tasks.Anatomy anatomy = com.kubo.model.tasks.Anatomy.plan(task);
-        anatomy = anatomy.seen(inspect(anatomy.paths()));
-        com.kubo.model.tasks.Anatomy.Part script = anatomy.script();
-        if (script != null && script.seen() == com.kubo.model.tasks.Anatomy.Seen.FILE && script.text()
-                && script.size() > 0 && script.size() < 2_000_000) {
-            CommandEntry read = runAsRoot(TaskCommands.readScript(script.path()), READ);
-            if (read.success()) {
-                List<com.kubo.model.tasks.Anatomy.Part> touched = com.kubo.model.tasks.Anatomy.touches(read.output(),
-                        script.path(), anatomy.workingDirectory());
-                if (!touched.isEmpty()) {
-                    com.kubo.model.tasks.Anatomy more = new com.kubo.model.tasks.Anatomy(touched);
-                    anatomy = anatomy.with(more.seen(inspect(more.paths())).parts());
-                }
-            }
-        }
-        return anatomy;
+    public Trace written(Task task, Run run, int lines) {
+        return OnlyReading.of(() -> writtenNow(task, run, lines));
     }
 
-    private Map<String, com.kubo.model.tasks.Anatomy.Part> inspect(List<String> paths) {
-        String input = TaskCommands.inspectInput(paths);
-        if (input.isEmpty()) {
-            return Map.of();
+    private Trace writtenNow(Task task, Run run, int lines) {
+        boolean timer = task.kind() == Task.Kind.TIMER;
+        if (!run.log().isEmpty()) {
+            String text = run(TaskCommands.output(run.log(), timer, lines, run.at().getEpochSecond(), run.end() == null
+                    || run.result() == Run.Result.CUT ? 0 : run.end().getEpochSecond())).answered().output();
+            return timer ? Trace.plain(JournalEntry.read(text).entries()) : Trace.of(text);
         }
-        CommandEntry entry = writing(TaskCommands.INSPECT, input, rootOn());
-        return TaskCommands.inspected(entry.output());
+        CommandEntry entry = run(TaskCommands.tail(task.doing().log(), lines));
+        if (!entry.success()) {
+            throw failed(entry);
+        }
+        return Trace.plain(JournalEntry.lines(entry.output()));
+    }
+
+    /** What was written under a name since then, for a run just started. */
+    public String outputSince(String name, Instant since) {
+        return OnlyReading.of(() -> outputSinceNow(name, since));
+    }
+
+    private String outputSinceNow(String name, Instant since) {
+        return run(TaskCommands.outputSince(name, since.getEpochSecond())).answered().output();
+    }
+
+    /** Why nothing comes out of it: what the server says is wrong, or that it says nothing. */
+    private static IllegalStateException failed(CommandEntry entry) {
+        String why = entry.error().isBlank() ? Words.t("the server did not answer") : firstLine(entry.error());
+        return entry.ran() ? new IllegalStateException(why) : new com.kubo.command.NoAnswer(why);
     }
 
     /** The beginning of a file to look at, read as root when root is on. See {@link TaskCommands#peek}. */
     public String peek(String path) {
-        CommandEntry entry = runAsRoot(TaskCommands.peek(path), READ);
+        return OnlyReading.of(() -> peekNow(path));
+    }
+
+    private String peekNow(String path) {
+        CommandEntry entry = run(TaskCommands.peek(path));
         if (!entry.ran()) {
-            return "!" + (entry.error().isBlank() ? "the server did not answer" : entry.error().strip());
+            return "!" + (entry.error().isBlank() ? Words.t("the server did not answer") : entry.error().strip());
         }
         return entry.output();
     }
 
-    public com.kubo.model.files.DirectoryListing list(String path) {
-        CommandEntry entry = runAsRoot(com.kubo.files.ListingParser.command(path), READ);
-        if (!entry.ran()) {
-            return com.kubo.model.files.DirectoryListing.failed(path, entry.error());
-        }
-        return com.kubo.files.ListingParser.parse(path, entry.output(), entry.error());
+    /** One folder on the server, for choosing a program by walking to it. As root when root is on. */
+    public DirectoryListing list(String path) {
+        return OnlyReading.of(() -> listNow(path));
+    }
+
+    private DirectoryListing listNow(String path) {
+        CommandEntry entry = run(ListingParser.command(path));
+        return entry.ran() ? ListingParser.parse(path, entry.output(), entry.error())
+                : DirectoryListing.unread(path, entry.error());
     }
 
     // Running
 
-    private CommandEntry run(String command, Duration timeout) {
-        CommandEntry raw = connection.exec(AdminPath.with(command), null, timeout);
-        CommandEntry entry = new CommandEntry(raw.executedAt(), command, false, raw.exitCode(), raw.output(),
-                raw.error(), raw.duration());
-        commands.add(entry, CommandService.Origin.TASKS);
-        return entry;
+    /**
+     * Starts a task now. It goes on by itself: what this gives back is the server's clock when it was started, from
+     * which on its output is found.
+     */
+    public Instant start(Task task, TasksReport report) {
+        CommandEntry entry = task.kind() == Task.Kind.TIMER ? run(TaskCommands.startUnit(task.timer().unit()))
+                : run(TaskCommands.runNow(task.cron(), task.journal(), report.host(), foreign(task.cron(), report)));
+        if (!entry.success()) {
+            throw failed(entry);
+        }
+        try {
+            return Instant.ofEpochSecond(Long.parseLong(entry.output().strip().lines().findFirst().orElse("")));
+        } catch (NumberFormatException e) {
+            return report.now();
+        }
     }
+
+    /**
+     * Runs a line and listens to it to its end, on a server whose journal takes nothing.
+     *
+     * @param line each line it writes, as it does
+     */
+    public Trace runHere(Task task, TasksReport report, Consumer<String> line) {
+        long begun = System.nanoTime();
+        String command = TaskCommands.runHere(task.cron(), task.journal(), report.host(), foreign(task.cron(), report));
+        String sent = AdminPath.with(command);
+        byte[] input = null;
+        if (rootOn()) {
+            Privilege.Command wrapped = privilege.asRoot(sent);
+            sent = wrapped.command();
+            input = wrapped.input();
+        }
+        CommandEntry raw = connection.execWatching(sent, input, said -> {
+            if (Trace.itsOwn(said)) {
+                line.accept(said);
+            }
+        }, RUN);
+        noted(raw, command, rootOn(), raw.output());
+        return Trace.heard(raw.output() + raw.error(), raw.exitCode(), Duration.ofNanos(System.nanoTime() - begun));
+    }
+
+    /** True when root is on and the line is somebody else's than root. */
+    private boolean foreign(CronJob job, TasksReport report) {
+        return !job.user().equals("root") && (rootOn() || !job.user().equals(report.login()));
+    }
+
+    /** Stops what is running of it. 3 when something of it is still there. */
+    public CommandEntry stop(Task task, boolean force) {
+        if (task.kind() == Task.Kind.TIMER) {
+            return run(TaskCommands.stopUnit(task.timer().unit()));
+        }
+        CommandEntry last = null;
+        for (Findings.Alive one : task.alive()) {
+            last = run(TaskCommands.stop(one, force));
+            if (!last.success()) {
+                return last;
+            }
+        }
+        return last;
+    }
+
+    // Changing
+
+    public CommandEntry switchTimer(TimerTask timer, boolean on) {
+        return run(TaskCommands.timerSwitch(timer.id(), on));
+    }
+
+    /** Other hours for a timer, or its own again when this is null. */
+    public CommandEntry timerHours(TimerTask timer, String calendar) {
+        return calendar == null ? run(TaskCommands.timerOwnHours(timer.id()))
+                : send(TaskCommands.timerHours(timer.id()), null, TaskCommands.hours(calendar), rootOn(), READ);
+    }
+
+    /**
+     * Writes a source with one change, after checking it is still what was read. Somebody editing the same crontab in a
+     * terminal meanwhile is not overwritten: the change is refused and the screen reads again.
+     */
+    public CommandEntry write(CronSource source, String text, String login) {
+        boolean user = source.kind() == CronSource.Kind.USER;
+        boolean own = user && source.name().equals(login) && !rootOn();
+        // No answer is not a change: it is said as it is.
+        CommandEntry now = OnlyReading.of(() -> send(user ? TaskCommands.readCrontab(source.name(), own)
+                : TaskCommands.readFile(source.name()), null, null, !own && rootOn(), READ)).answered();
+        if (!plain(now.output()).equals(plain(source.text()))) {
+            throw new IllegalStateException(Words.t("{0} has changed since it was read", user
+                    ? Words.t("the crontab of {0}", source.name()) : source.name()));
+        }
+        return send(user ? TaskCommands.writeCrontab(source.name(), own) : TaskCommands.writeFile(source.name()), null,
+                text.endsWith("\n") || text.isEmpty() ? text : text + "\n", !own && rootOn(), READ);
+    }
+
+    private static String plain(String text) {
+        return text == null ? "" : text.replace("\r", "").replaceAll("\\s+$", "");
+    }
+
+    /** What sets this right on the server, null when it is not a command that does. */
+    public CommandEntry cure(Trouble trouble) {
+        return switch (trouble.kind()) {
+            case CRON_STOPPED -> send(TaskCommands.startCron(trouble.where().equals(TasksReport.Daemon.ABSENT.name())), null,
+                    null, rootOn(), INSTALL);
+            case FILE_NAME -> run(TaskCommands.rename(trouble.what()));
+            case FILE_RIGHTS -> run(TaskCommands.ownedByRoot(trouble.what()));
+            case FILE_END -> run(TaskCommands.endLine(trouble.what()));
+            case NOT_EXECUTABLE -> run(TaskCommands.executable(trouble.what()));
+            case WINDOWS -> run(TaskCommands.withoutReturns(trouble.what()));
+            case SCRIPTS -> run(TaskCommands.letIn(trouble.where(), List.of(trouble.what().split(", "))));
+            case NOT_AT_BOOT -> run(TaskCommands.timerAtBoot(trouble.what()));
+            default -> null;
+        };
+    }
+
+    // Sending
 
     /** As root when root is on; as the account otherwise, which reads what it can and fails what it cannot. */
-    private CommandEntry runAsRoot(String command, Duration timeout) {
-        if (!rootOn()) {
-            return run(command, timeout);
-        }
-        Privilege.Command wrapped = privilege.asRoot(AdminPath.with(command));
-        CommandEntry raw = connection.exec(wrapped.command(), wrapped.input(), timeout);
-        CommandEntry entry = new CommandEntry(raw.executedAt(), command, true, raw.exitCode(), raw.output(),
-                raw.error(), raw.duration());
-        commands.add(entry, CommandService.Origin.TASKS);
-        return entry;
+    private CommandEntry run(String command) {
+        return send(command, null, null, rootOn(), READ);
     }
 
-    /** A file's content on standard input, never in the command. */
-    private CommandEntry writing(String command, String content, boolean asRoot) {
-        byte[] bytes = (content.endsWith("\n") || content.isEmpty() ? content : content + "\n")
-                .getBytes(StandardCharsets.UTF_8);
-        CommandEntry raw;
-        if (asRoot && rootOn()) {
-            Privilege.Command wrapped = privilege.asRootReadingInput(command);
-            raw = connection.exec(wrapped.command(), join(wrapped.input(), bytes), READ);
-        } else {
-            raw = connection.exec(command, bytes, READ);
+    /**
+     * @param said  what the journal of commands shows of a long script, whose answer is nobody's to read either; null for
+     *              a command that is shown as it is, with what it answered
+     * @param input what goes on standard input, never in the command
+     */
+    private CommandEntry send(String command, String said, String input, boolean asRoot, Duration timeout) {
+        byte[] data = input == null ? null : input.getBytes(StandardCharsets.UTF_8);
+        String sent = AdminPath.with(command);
+        if (asRoot) {
+            Privilege.Command wrapped = data == null ? privilege.asRoot(sent) : privilege.asRootReadingInput(sent);
+            sent = wrapped.command();
+            data = join(wrapped.input(), data);
         }
-        CommandEntry entry = new CommandEntry(raw.executedAt(), command, asRoot && rootOn(), raw.exitCode(),
-                raw.output(), raw.error(), raw.duration());
+        CommandEntry raw = connection.exec(sent, data, timeout);
+        noted(raw, said == null ? command : "# " + said, asRoot, said == null ? raw.output() : "");
+        return raw;
+    }
+
+    private CommandEntry noted(CommandEntry raw, String command, boolean asRoot, String output) {
+        CommandEntry entry = new CommandEntry(raw.executedAt(), command, asRoot, raw.exitCode(), output, raw.error(),
+                raw.duration());
         commands.add(entry, CommandService.Origin.TASKS);
         return entry;
     }
 
     private static byte[] join(byte[] first, byte[] second) {
-        if (first == null) {
-            return second;
+        if (first == null || second == null) {
+            return first == null ? second : first;
         }
         byte[] both = new byte[first.length + second.length];
         System.arraycopy(first, 0, both, 0, first.length);
@@ -286,8 +371,6 @@ public final class TaskService {
     }
 
     private static String firstLine(String text) {
-        String stripped = text.strip();
-        int end = stripped.indexOf('\n');
-        return end < 0 ? stripped : stripped.substring(0, end);
+        return text.strip().lines().findFirst().orElse("");
     }
 }

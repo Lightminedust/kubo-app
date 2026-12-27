@@ -6,6 +6,9 @@ import com.kubo.KuboApp;
 import com.kubo.apps.AppService;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.docker.DockerService;
+import com.kubo.model.network.NetworkMap;
+import com.kubo.network.NetworkService;
 import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.KuboWindow;
@@ -75,7 +78,7 @@ public final class AppsWindow {
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
-        stage.setTitle("Kubo — apps — " + connection.target());
+        stage.setTitle("Kubo — " + com.kubo.i18n.Words.t("apps") + " — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "apps");
         stage.setMinWidth(Math.min(1000, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
@@ -89,7 +92,7 @@ public final class AppsWindow {
 
         Thread thread = new Thread(() -> {
             RootSession session = rootSession != null ? rootSession
-                    : new RootSession(RootAccess.parse(connection.exec(RootAccess.DETECT).output()));
+                    : new RootSession(RootAccess.parse(connection.read(RootAccess.DETECT).output()));
             AppService service = new AppService(connection, commands, session.privilege());
             Platform.runLater(() -> {
                 scope = new AppsScope(service, connection.target().username());
@@ -116,6 +119,9 @@ public final class AppsWindow {
                         }
                     }, followUp, opened::hideCard));
                 });
+                scope.setOnSoftware(() -> com.kubo.ui.tools.ToolBoard.open(connection, commands, session, "apps",
+                        opened::showCard, opened::hideCard, () -> { }));
+                scope.setRoads(roads(connection, commands, session));
                 scope.setOnFirstRead(() -> journal.finish(com.kubo.i18n.Words.context("journal", "read"), null));
                 if (wanted != null) {
                     scope.prefer(wanted);
@@ -126,6 +132,30 @@ public final class AppsWindow {
         }, "kubo-apps-open");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /** The network of this server, the way its own screen reads it; nothing is asked before the first reading. */
+    public static AppsScope.Roads roads(SshConnection connection, CommandService commands, RootSession session) {
+        return new AppsScope.Roads() {
+            private NetworkService network;
+
+            @Override
+            public NetworkMap read() {
+                if (network == null) {
+                    DockerService docker = new DockerService(connection, commands, session.privilege());
+                    docker.detect();
+                    network = new NetworkService(connection, commands, session.privilege(), docker);
+                }
+                return network.read();
+            }
+
+            @Override
+            public void forget() {
+                if (network != null) {
+                    network.forget();
+                }
+            }
+        };
     }
 
     /** What one of the apps commands reads, in a few words, or null for one not worth a line. */

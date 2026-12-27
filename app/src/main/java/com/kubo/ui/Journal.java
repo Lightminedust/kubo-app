@@ -1,60 +1,41 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
+import com.kubo.i18n.Words;
 import javafx.animation.FadeTransition;
 import javafx.animation.KeyFrame;
-import javafx.animation.ParallelTransition;
 import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
-import javafx.animation.TranslateTransition;
 import javafx.application.Platform;
-import javafx.geometry.Pos;
-import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
+import java.time.Instant;
 import java.util.EnumSet;
-import java.util.Locale;
 import java.util.Set;
 import java.util.function.Function;
 
 /**
- * What a wait looks like in Kubo: the journal of what is being done, the way a Linux machine reports its boot.
+ * What a wait looks like in Kubo: this computer, the server at the other end of the line, and each answer as it comes back, where it stands
+ * in the time that went by. A screen says what its commands are for in its own words; when it is over a last line says so, and it fades.
  *
- * <p>A red block says what is happening ({@code reading}, {@code connecting}), then who it is happening to.
- * Each answer comes back as a line, {@code [  OK  ]} or {@code [FAILED]}, with what it was in plain words and
- * how long it took, and under them a braille spinner turns while the next one is awaited. When it is over a
- * last line says so, and the journal fades.
- *
- * <p>Laid over whatever it is waiting to fill, which shows faintly through it, so a wait never empties the
- * screen. Every screen that reads the server uses it, each with its own words for its own commands.
+ * <p>Laid over whatever it is waiting to fill, which shows faintly through it, so a wait never empties the screen.
  */
 public final class Journal extends StackPane {
 
-    private static final String[] FRAMES = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴",
-            "⠦", "⠧", "⠇", "⠏"};
-    /** How many lines stay on screen; older ones scroll off the top, the way a terminal does. */
-    private static final int KEPT = 8;
-
     private final Function<String, String> words;
-    private final Label mark = new Label();
-    private final Label where = new Label();
-    private final VBox lines = new VBox(3);
-    private final Label spinner = new Label(FRAMES[0]);
-    private final Label waiting = new Label();
-    private final HBox waitingRow = new HBox(8, spinner, waiting);
+    private final Answers answers = new Answers();
     private final Timeline spin;
-    private long startedAt;
     private boolean active;
-    private int frame;
     private PauseTransition hold;
     private FadeTransition out;
-    private String waitingText = com.kubo.i18n.Words.t("waiting for the server");
+    private String action = "";
+    private String who = "";
+    private String waitingText = Answers.waitingWords(null);
     private boolean opening;
     private String openingTrouble;
     private Runnable unfollow = () -> { };
@@ -65,28 +46,12 @@ public final class Journal extends StackPane {
     public Journal(Function<String, String> words) {
         this.words = words == null ? command -> null : words;
         getStyleClass().add("reading-overlay");
-        mark.getStyleClass().add("reading-mark");
-        where.getStyleClass().add("bash-host");
-        spinner.getStyleClass().add("reading-spinner");
-        waiting.getStyleClass().add("home-muted");
-        waitingRow.setAlignment(Pos.CENTER_LEFT);
-
-        HBox head = new HBox(10, mark, where);
-        head.setAlignment(Pos.CENTER_LEFT);
-        Region rule = new Region();
-        rule.getStyleClass().add("fetch-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
-        VBox block = new VBox(10, head, rule, lines, waitingRow);
+        StackPane block = new StackPane(answers);
         block.getStyleClass().add("reading-block");
-        block.setMinWidth(420);
         block.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         getChildren().add(block);
 
-        spin = new Timeline(new KeyFrame(Duration.millis(80), event -> {
-            frame = (frame + 1) % FRAMES.length;
-            spinner.setText(FRAMES[frame]);
-        }));
+        spin = new Timeline(new KeyFrame(Duration.millis(50), event -> answers.paint()));
         spin.setCycleCount(Timeline.INDEFINITE);
         setVisible(false);
         setManaged(false);
@@ -100,7 +65,7 @@ public final class Journal extends StackPane {
     /**
      * Starts showing a wait. Starting again while one is on screen keeps its lines and changes its words.
      *
-     * @param action what is happening, one word: reading, connecting, installing
+     * @param action what is happening, a word or two, in the language spoken: reading, connecting, installing
      * @param who    who it is happening to, as user@host
      */
     public void start(String action, String who) {
@@ -110,16 +75,14 @@ public final class Journal extends StackPane {
         if (out != null) {
             out.stop();
         }
-        mark.setText(action);
-        where.setText(who == null ? "" : who);
-        if (!active) {
-            lines.getChildren().clear();
-            startedAt = System.nanoTime();
+        if (active) {
+            answers.name(action, who == null ? "" : who, waitingText);
+        } else {
+            answers.begin(action, who == null ? "" : who, waitingText);
         }
+        this.action = action;
+        this.who = who == null ? "" : who;
         active = true;
-        waiting.setText(waitingText);
-        waitingRow.setVisible(true);
-        waitingRow.setManaged(true);
         setManaged(true);
         setVisible(true);
         spin.play();
@@ -128,10 +91,12 @@ public final class Journal extends StackPane {
         in.play();
     }
 
-    /** What the spinner line says it is waiting for. */
+    /** What it says it is waiting for. */
     public void waitingFor(String text) {
-        waitingText = text == null || text.isBlank() ? com.kubo.i18n.Words.t("waiting for the server") : text;
-        waiting.setText(waitingText);
+        waitingText = Answers.waitingWords(text);
+        if (active) {
+            answers.name(action, who, waitingText);
+        }
     }
 
     /** One command came back. Listed if its words say what it was. */
@@ -143,22 +108,30 @@ public final class Journal extends StackPane {
         if (what == null) {
             return;
         }
-        line(entry.success() ? "[  OK  ]" : entry.ran() ? "[FAILED]" : "[ SKIP ]",
-                entry.success() ? "journal-ok" : entry.ran() ? "journal-error" : "journal-warning",
-                what, entry.duration().toMillis() + "ms");
+        double took = entry.duration().toMillis() / 1000.0;
+        double ago = java.time.Duration.between(entry.executedAt(), Instant.now()).toMillis() / 1000.0;
+        answers.add(missing(entry) ? Answers.Told.NONE : entry.success() ? Answers.Told.DONE : entry.ran() ? Answers.Told.FAILED
+                : Answers.Told.SKIPPED, what, Math.max(took, ago), took);
+    }
+
+    /** Whether the server has no such program, which is an answer and not a failure. */
+    static boolean missing(CommandEntry entry) {
+        // Each shell says it its own way: "docker: command not found", or "sh: 1: docker: not found".
+        return entry.exitCode() == 127 || entry.ran() && !entry.success()
+                && entry.error().strip().matches("(?s).*(command not found|sh: \\d+: .*: not found)");
     }
 
     /** A step that is not a command, done. */
     public void done(String what, long millis) {
         if (active) {
-            line("[  OK  ]", "journal-ok", what, millis < 0 ? "" : millis + "ms");
+            answers.add(Answers.Told.DONE, what, millis / 1000.0, millis < 0 ? -1 : millis / 1000.0);
         }
     }
 
     /** A step that is not a command, failed. */
     public void failed(String what) {
         if (active) {
-            line("[FAILED]", "journal-error", what, "");
+            answers.add(Answers.Told.FAILED, what, 0, -1);
         }
     }
 
@@ -186,7 +159,7 @@ public final class Journal extends StackPane {
      */
     public void opening(CommandService commands, String who, CommandService.Origin first,
                         CommandService.Origin... more) {
-        start("reading", who);
+        start(t("reading"), who);
         opening = true;
         openingTrouble = null;
         unfollow.run();
@@ -208,7 +181,7 @@ public final class Journal extends StackPane {
                 opening = false;
                 unfollow.run();
                 unfollow = () -> { };
-                finish("read", openingTrouble);
+                finish(Words.context("journal", "read"), openingTrouble);
             }
         });
     }
@@ -239,14 +212,7 @@ public final class Journal extends StackPane {
         }
         active = false;
         spin.stop();
-        waitingRow.setVisible(false);
-        waitingRow.setManaged(false);
-        double seconds = (System.nanoTime() - startedAt) / 1e9;
-        if (trouble == null) {
-            line("[  OK  ]", "journal-ok", what, String.format(Locale.ROOT, "%.1fs", seconds));
-        } else {
-            line("[FAILED]", "journal-error", trouble, "");
-        }
+        answers.end(what, trouble);
         hold = new PauseTransition(Duration.millis(trouble == null ? 450 : 2800));
         out = new FadeTransition(Duration.millis(260), this);
         out.setToValue(0);
@@ -274,51 +240,28 @@ public final class Journal extends StackPane {
         setManaged(false);
     }
 
-    private void line(String state, String style, String what, String took) {
-        Label verdict = label(state, style);
-        verdict.setMinWidth(Region.USE_PREF_SIZE);
-        Label name = label(what, "fetch-value");
-        name.setMinWidth(0);
-        name.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(name, Priority.ALWAYS);
-        Label time = label(took, "home-muted");
-        time.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(12, verdict, name, time);
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.setOpacity(0);
-        row.setTranslateX(8);
-        lines.getChildren().add(row);
-        while (lines.getChildren().size() > KEPT) {
-            lines.getChildren().removeFirst();
-        }
-        FadeTransition fade = new FadeTransition(Duration.millis(180), row);
-        fade.setToValue(1);
-        TranslateTransition slide = new TranslateTransition(Duration.millis(180), row);
-        slide.setToX(0);
-        new ParallelTransition(fade, slide).play();
-    }
-
     /** Only for the previews: a wait part way through, with its lines already in. */
     public void showForPreview(String action, String who, java.util.List<CommandEntry> answered) {
         start(action, who);
-        answered.forEach(this::answered);
+        double all = answered.stream().mapToDouble(entry -> entry.duration().toMillis() / 1000.0).sum();
+        answers.sinceForPreview(all + 0.4);
+        double at = 0;
+        for (CommandEntry entry : answered) {
+            String what = words.apply(entry.command());
+            double took = entry.duration().toMillis() / 1000.0;
+            if (what != null) {
+                answers.add(missing(entry) ? Answers.Told.NONE : entry.success() ? Answers.Told.DONE : Answers.Told.FAILED, what,
+                        all + 0.4 - at, took);
+            }
+            at += took;
+        }
         settleForPreview();
     }
 
-    /** Only for the previews: every line as it ends up, without the animation in between. */
+    /** Only for the previews: as it ends up, without the fade in between. */
     public void settleForPreview() {
-        lines.getChildren().forEach(row -> {
-            row.setOpacity(1);
-            row.setTranslateX(0);
-        });
         setOpacity(1);
         spin.stop();
-        spinner.setText(FRAMES[3]);
-    }
-
-    private static Label label(String text, String style) {
-        Label label = new Label(text);
-        label.getStyleClass().add(style);
-        return label;
+        answers.stopForPreview();
     }
 }

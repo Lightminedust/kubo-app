@@ -1,5 +1,7 @@
 package com.kubo.update;
 
+import static com.kubo.i18n.Words.t;
+
 import com.kubo.platform.Host;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,12 +24,13 @@ public final class UpdateInstaller {
             // Do not exit Kubo if the helper could not even parse or initialise its script.
             for (int attempt = 0; attempt < 50; attempt++) {
                 if (Files.isRegularFile(ready)) return;
-                if (!helper.isAlive()) throw new IOException("The installer helper could not start. See " + log);
+                if (!helper.isAlive()) throw new IOException(t("the installer did not start. See {0}", log));
                 try { Thread.sleep(100); }
-                catch (InterruptedException e) { helper.destroy(); Thread.currentThread().interrupt(); throw new IOException("Installation cancelled", e); }
+                catch (InterruptedException e) { helper.destroy(); Thread.currentThread()
+                        .interrupt(); throw new IOException(t("Installation cancelled"), e); }
             }
             helper.destroy();
-            throw new IOException("The installer helper did not become ready. See " + log);
+            throw new IOException(t("the installer did not get ready. See {0}", log));
         }
 
         public void discard() throws IOException { if (staging != null) deleteStaging(staging); }
@@ -36,11 +39,11 @@ public final class UpdateInstaller {
     public static Prepared prepare(BuildInfo build, Release.Asset asset, Path downloaded) throws IOException {
         ReleaseClient.verify(downloaded, asset);
         if (build.kind() == PackageKind.UNKNOWN || build.launcher() == null || !Files.isRegularFile(build.launcher()))
-            throw new IOException("Install a packaged edition of Kubo to use automatic installation.");
+            throw new IOException(t("Install a packaged edition of Kubo to use automatic installation."));
         Path directory = downloaded.toAbsolutePath().getParent();
         boolean windows = build.kind().system() == Host.Kind.WINDOWS;
         if (!windows && !build.kind().portable() && !Files.isExecutable(Path.of("/usr/bin/pkexec")))
-            throw new IOException("A graphical package installer (pkexec) is required. The downloaded package is in " + directory);
+            throw new IOException(t("a graphical installer (pkexec) is needed. The file is in {0}", directory));
         Path target = build.kind().portable() ? portableRoot(build) : build.launcher().getParent();
         Path staging = null;
         Path stagedApp = directory; // replaced below for a portable build
@@ -59,7 +62,8 @@ public final class UpdateInstaller {
             Path ready = directory.resolve("helper.ready");
             Path result = Path.of(System.getProperty("user.home"), ".kubo", "updates", "last-result.txt");
             List<String> command = new ArrayList<>(windows
-                    ? List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", script.toString())
+                    ? List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File",
+                    script.toString())
                     : List.of("/bin/sh", script.toString()));
             command.addAll(List.of(build.kind().id(), Long.toString(ProcessHandle.current().pid()),
                     target.toString(), stagedApp.toString(), backup.toString(), build.launcher().toString(),
@@ -78,10 +82,10 @@ public final class UpdateInstaller {
             root = launcher.getParent();
         else if (build.kind() == PackageKind.TAR && launcher.getFileName().toString().equals("Kubo")
                 && launcher.getParent().getFileName().toString().equals("bin")) root = launcher.getParent().getParent();
-        else throw new IOException("Cannot locate this portable installation");
+        else throw new IOException(t("Cannot locate this portable installation"));
         Path config = root.resolve(build.kind() == PackageKind.ZIP ? "app/Kubo.cfg" : "lib/app/Kubo.cfg");
         if (root.getParent() == null || root.getParent().getParent() == null || !Files.isRegularFile(config))
-            throw new IOException("Unrecognised portable installation layout");
+            throw new IOException(t("Unrecognised portable installation layout"));
         return root;
     }
 

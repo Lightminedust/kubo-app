@@ -4,13 +4,16 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * One application and every process of it: one for a fork, several for a PM2 cluster.
+ * One application and every process of it: one for a fork, several for a PM2 cluster or for a program supervisor runs
+ * several times.
  *
- * @param ports   the ports it listens on, each with the address it is bound to
- * @param saved   for PM2, whether it is in the saved list that comes back after a reboot; true for supervisor,
- *                whose programs are files and always come back
+ * @param ports the ports it listens on, each with the address it is bound to
+ * @param saved for PM2, whether it is in the saved list that comes back after a reboot; true for supervisor,
+ *              whose programs are files
+ * @param back  how many of its processes PM2 starts again from its saved list, -1 when that is not known
  */
-public record App(Manager manager, String name, List<AppProcess> processes, List<Listening> ports, boolean saved) {
+public record App(Manager manager, String name, List<AppProcess> processes, List<Listening> ports, boolean saved,
+                  int back) {
 
     /** A port, and the address it listens on. */
     public record Listening(String address, int port) {
@@ -47,9 +50,19 @@ public record App(Manager manager, String name, List<AppProcess> processes, List
         ports = List.copyOf(ports);
     }
 
-    /** What actions address it by: its manager and its name. */
+    public App(Manager manager, String name, List<AppProcess> processes, List<Listening> ports, boolean saved) {
+        this(manager, name, processes, ports, saved, saved ? processes.size() : 0);
+    }
+
+    /** What tells it from every other: its manager and its name. */
     public String key() {
         return manager.word() + ":" + name;
+    }
+
+    /** What its manager is asked for: its name, or all of a group of supervisor's. */
+    public String address() {
+        return manager == Manager.SUPERVISOR && !processes.isEmpty() && !processes.get(0).app().equals(name)
+                ? name + ":*" : name;
     }
 
     public int online() {
@@ -81,6 +94,11 @@ public record App(Manager manager, String name, List<AppProcess> processes, List
 
     public int restarts() {
         return processes.stream().mapToInt(AppProcess::restarts).sum();
+    }
+
+    /** Whether it may be falling again and again: started several times, or by supervisor, which does not count. */
+    public boolean restless() {
+        return online() > 0 && (restarts() >= 3 || manager == Manager.SUPERVISOR) || state() == State.MOVING;
     }
 
     public boolean cluster() {

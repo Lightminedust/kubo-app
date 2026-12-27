@@ -78,9 +78,21 @@ public final class ConfirmCard extends KuboCard {
         });
     }
 
+    /** What a card is told when its screen stays as it is: it closes once it is done, and says what went wrong. */
+    public static Consumer<String> closing(Consumer<String> card, Runnable close) {
+        return trouble -> {
+            if (trouble == null) {
+                close.run();
+            } else {
+                card.accept(trouble);
+            }
+        };
+    }
+
     /** A card that only says why something will not be done, and closes. */
     public static VBox refusal(String title, String reason, Runnable onClose) {
         KuboCard card = new KuboCard(Glyph.Kind.LOCK, AMBER, lower(title), "", onClose);
+        card.setMark(com.kubo.i18n.Words.t("refused"));
         card.setPrefWidth(480);
         card.add(line(lower(reason)));
         card.primary(com.kubo.i18n.Words.t("close"), onClose);

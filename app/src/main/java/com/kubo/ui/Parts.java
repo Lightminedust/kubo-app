@@ -41,7 +41,10 @@ public final class Parts {
         word.getStyleClass().add("home-muted");
         word.setMinWidth(Region.USE_PREF_SIZE);
         word.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
-        HBox head = new HBox(10, square, title, gap, word);
+        HBox head = new HBox(10, square, title, gap);
+        if (!state.isEmpty()) {
+            head.getChildren().add(word);
+        }
         head.setAlignment(Pos.CENTER_LEFT);
         head.setPadding(new Insets(0, 0, 4, 0));
         return head;
@@ -244,7 +247,7 @@ public final class Parts {
                 + " " + units[unit];
     }
 
-    /** A length of time in its largest two units: 3 d 4 h, 12 min, 40 s. */
+    /** A length of time in its largest two units: 3 d 4 h, 12 min, 40 s; one when the second is nothing. */
     public static String duration(long seconds) {
         if (seconds < 0) {
             return "—";
@@ -256,9 +259,12 @@ public final class Parts {
             return seconds / 60 + " min";
         }
         if (seconds < 86_400) {
-            return seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
+            long minutes = seconds % 3600 / 60;
+            return seconds / 3600 + " h" + (minutes == 0 ? "" : " " + minutes + " min");
         }
-        return seconds / 86_400 + " " + com.kubo.i18n.Words.t("d") + " " + seconds % 86_400 / 3600 + " h";
+        // Past ten days nobody counts the hours.
+        long hours = seconds < 864_000 ? seconds % 86_400 / 3600 : 0;
+        return seconds / 86_400 + " " + com.kubo.i18n.Words.t("d") + (hours == 0 ? "" : " " + hours + " h");
     }
 
     /** Lower case for a sentence the server or a library wrote, leaving an acronym at its start alone. */

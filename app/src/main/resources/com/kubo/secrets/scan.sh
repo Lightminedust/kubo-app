@@ -1,7 +1,8 @@
 # Where keys, tokens and certificates live on this server. One record a line, fields split by tabs.
 # No secret is ever printed: a token is reduced to its kind (its prefix decides it), a key to its type and fingerprint.
 T=$(printf '\t')
-mode() { stat -L -c '%a:%U' -- "$1" 2>/dev/null; }
+# Its rights, who has it, their group, and when it was last written.
+mode() { stat -L -c '%a:%U:%G:%Y' -- "$1" 2>/dev/null; }
 kind() {
   case "$1" in
     ghp_*) echo ghp ;; github_pat_*) echo github_pat ;; gho_*) echo gho ;; ghu_*) echo ghu ;; ghs_*) echo ghs ;;
@@ -9,9 +10,16 @@ kind() {
     '') echo empty ;; *) echo "other:${#1}" ;;
   esac
 }
+# A token may stand where the name goes: it is never printed as one.
+token() { case "$1" in ghp_*|github_pat_*|gho_*|ghu_*|ghs_*|glpat-*|xox[bpa]-*|sk_live_*) return 0 ;; esac; return 1; }
 line() { printf '%s' "$1"; shift; for f in "$@"; do printf '\t%s' "$f"; done; printf '\n'; }
 
 if [ "$(id -u)" = 0 ]; then line ME root; else line ME "$(id -un)"; fi
+
+# Who is in each group: one that holds nobody else shares nothing.
+{ { getent passwd 2>/dev/null || cat /etc/passwd; } | sed 's/^/P:/'; { getent group 2>/dev/null || cat /etc/group; } | sed 's/^/G:/'; } |
+  awk -F: 'BEGIN{OFS="\t"} $1=="P"{first[$5]=first[$5] " " $2; next}
+    {all=$5; gsub(/,/," ",all); all=all first[$4]; sub(/^ +/,"",all); if (all!="") print "GROUP",$2,all}'
 
 # Accounts with a home: root and people.
 # A list of user:home lines may be given instead, for the tests.
@@ -45,7 +53,10 @@ while IFS=: read -r u h; do
       done
       a="$h/.ssh/authorized_keys"
       if [ -f "$a" ]; then
-        if [ -r "$a" ]; then line AUTHORIZED "$u" "$a" "$(mode "$a")" "$(grep -c '^[^#]' "$a" 2>/dev/null)"
+        if [ -r "$a" ]; then
+          line AUTHORIZED "$u" "$a" "$(mode "$a")" "$(grep -c '^[^#]' "$a" 2>/dev/null)"
+          command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -l -f "$a" 2>/dev/null |
+            awk -v u="$u" 'BEGIN{OFS="\t"} NF>=3 {kind=$NF; gsub(/[()]/,"",kind); name=""; for (i=3;i<NF;i++) name=name (i>3?" ":"") $i; print "LETIN",u,$2,kind,name}'
         else line CLOSED "$u" "$a"; fi
       fi
       c="$h/.ssh/config"
@@ -68,7 +79,10 @@ while IFS=: read -r u h; do
     [ -r "$f" ] || { line CLOSED "$u" "$f"; continue; }
     m=$(mode "$f")
     sed -n 's#^\([a-z]*\)://\([^:@/]*\):\([^@]*\)@\([^/]*\).*#\2\t\3\t\4#p' "$f" |
-    while IFS="$T" read -r who secret host; do line CREDENTIAL "$u" "$f" "$m" "$host" "$who" "$(kind "$secret")"; done
+    while IFS="$T" read -r who secret host; do
+      if token "$who"; then secret=$who; who=token; fi
+      line CREDENTIAL "$u" "$f" "$m" "$host" "$who" "$(kind "$secret")"
+    done
   done
 
   y="$h/.config/gh/hosts.yml"
@@ -152,7 +166,15 @@ for root in /srv /var/www /opt /home /root; do
     -path '*/.git/config' -type f -print 2>/dev/null | head -n 400 |
   while IFS= read -r f; do
     sed -n 's#^[[:space:]]*url[[:space:]]*=[[:space:]]*\([a-z]*\)://\([^:@/]*\):\([^@]*\)@\([^/]*\).*#\2\t\3\t\4#p' "$f" 2>/dev/null |
-    while IFS="$T" read -r who secret host; do line REMOTE "$(stat -c %U -- "$f" 2>/dev/null)" "${f%/.git/config}" "$(mode "$f")" "$host" "$who" "$(kind "$secret")"; done
+    while IFS="$T" read -r who secret host; do
+      if token "$who"; then secret=$who; who=token; fi
+      line REMOTE "$(stat -c %U -- "$f" 2>/dev/null)" "${f%/.git/config}" "$(mode "$f")" "$host" "$who" "$(kind "$secret")"
+    done
+    # The token alone, where the name goes.
+    sed -n 's#^[[:space:]]*url[[:space:]]*=[[:space:]]*[a-z]*://\([^:@/]*\)@\([^/]*\).*#\1\t\2#p' "$f" 2>/dev/null |
+    while IFS="$T" read -r secret host; do
+      token "$secret" && line REMOTE "$(stat -c %U -- "$f" 2>/dev/null)" "${f%/.git/config}" "$(mode "$f")" "$host" token "$(kind "$secret")"
+    done
   done
   find "$root" -maxdepth 6 \( -name node_modules -o -name vendor -o -name .cache -o -name .git \) -prune -o \
     -type f \( -name '.env' -o -name '.env.*' \) ! -name '*.example' ! -name '*.sample' ! -name '*.dist' -print 2>/dev/null | head -n 300 |

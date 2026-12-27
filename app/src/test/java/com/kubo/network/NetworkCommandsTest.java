@@ -46,6 +46,22 @@ class NetworkCommandsTest {
         assertEquals(ListeningSocket.UNKNOWN_PID, sockets.get(4).pid());
     }
 
+    /** ss -e says the group of each socket to any account, which is how a simple account knows whose a port is. */
+    @Test
+    void theServiceOfAPortIsReadWithoutRoot() {
+        List<ListeningSocket> sockets = NetworkCommands.parseSockets("""
+                tcp   LISTEN 0 511   0.0.0.0:80      0.0.0.0:*  ino:13333 sk:2 cgroup:/system.slice/nginx.service <->
+                tcp   LISTEN 0 4096  [::]:22         [::]:*     ino:11639 sk:9 cgroup:/system.slice/ssh.socket v6only:1 <->
+                tcp   LISTEN 0 200   127.0.0.1:5432  0.0.0.0:*  uid:107 ino:4087 sk:8 cgroup:/system.slice/system-postgresql.slice/postgresql@17-main.service <->
+                tcp   LISTEN 0 511   127.0.0.1:3000  0.0.0.0:*  uid:1000 ino:4088 sk:9 cgroup:/user.slice/user-1000.slice/session-4.scope <->
+                tcp   LISTEN 0 4096  0.0.0.0:9000    0.0.0.0:*  uid:1000 ino:4089 sk:a cgroup:/user.slice/user-1000.slice/user@1000.service/app.slice/shop.service <->
+                tcp   LISTEN 0 4096  0.0.0.0:9100    0.0.0.0:*  ino:15400 sk:3
+                """);
+        assertEquals(List.of("nginx.service", "ssh.socket", "postgresql@17-main.service", "", "user@1000.service", ""),
+                sockets.stream().map(ListeningSocket::unit).toList());
+        assertTrue(sockets.stream().noneMatch(ListeningSocket::hasPid));
+    }
+
     @Test
     void pm2ApplicationsAreRead() {
         String output = """

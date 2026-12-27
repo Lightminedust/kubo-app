@@ -162,7 +162,10 @@ final class CompletionBox extends VBox {
             case VERB -> "·";
             case VARIABLE -> "$";
             case FOLDER -> "/";
-            case FILE -> "□";
+            case FILE -> "";
+            case KEY -> ":";
+            case VALUE -> "=";
+            case NAME -> "›";
         };
     }
 
@@ -174,6 +177,9 @@ final class CompletionBox extends VBox {
             case OPTION, VERB -> KuboCard.GREY;
             case VARIABLE -> KuboCard.AMBER;
             case FOLDER, FILE -> ScriptLook.PATH;
+            case KEY -> KuboCard.GREY;
+            case VALUE -> KuboCard.CYAN;
+            case NAME -> KuboCard.AMBER;
         };
     }
 }

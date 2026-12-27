@@ -3,7 +3,7 @@
 
     python site/build.py
 
-Reads the words from site/content.py, the release notes and the library from the app's own books
+Reads the words from site/content.py and site/compare.py, the release notes and the library from the app's own books
 (app/src/main/resources/com/kubo/library), the version from gradle.properties, and the pictures made by
 site/shots.py. Writes the English pages at the root, the French ones in fr/, and what search engines and
 language models read: sitemap.xml, robots.txt, llms.txt, llms-full.txt, feed.xml.
@@ -19,6 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import compare as V  # noqa: E402
 import content as C  # noqa: E402
 
 try:
@@ -220,49 +221,93 @@ def img(name, lang, alt, thumb=False, lazy=True, extra=""):
 
 # ---------------------------------------------------------------- small pieces
 
-def badge(state, lang):
-    return f'<span class="b">[<i>{C.BADGE[lang][state]}</i>]</span>'
+SIGNS = {
+    "server": '<rect x="4" y="5" width="16" height="6"/><rect x="4" y="13" width="16" height="6"/><path d="M7 8h.01M7 16h.01M10 8h4M10 16h4"/>',
+    "globe": '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.4" ry="8"/><path d="M4 12h16"/>',
+    "users": '<circle cx="9" cy="9" r="3"/><path d="M3.5 19c.6-3.2 2.7-4.8 5.5-4.8s4.9 1.6 5.5 4.8M16 5.8a2.6 2.6 0 0 1 0 5M17.2 14.3c1.8.5 2.9 2 3.3 4.2"/>',
+    "key": '<circle cx="7.6" cy="12" r="3.6"/><path d="M11.2 12H20v3.4M16.6 12v2.6"/>',
+    "docker": '<rect x="3" y="12.5" width="5" height="5"/><rect x="9.5" y="12.5" width="5" height="5"/><rect x="16" y="12.5" width="5" height="5"/><rect x="9.5" y="6" width="5" height="5"/>',
+    "database": '<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>',
+    "apps": '<rect x="4" y="5" width="16" height="14"/><path d="M4 9.5h16M7 7.3h.01M9.6 7.3h.01"/>',
+    "services": '<path d="M3 12h4l2.4-6 4.2 12 2.4-6h5"/>',
+    "tasks": '<circle cx="12" cy="12" r="8"/><path d="M12 7.4V12l3.2 2"/>',
+    "packages": '<path d="M12 3.6 19.6 7.6v8.8L12 20.4l-7.6-4V7.6zM4.4 7.600l7.6 4 7.6-4M12 11.6v8.800"/>',
+    "files": '<path d="M3.5 18.500v-13h6l2 2.5h9v10.5z"/>',
+    "editor": '<path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 15.5h4"/>',
+    "git": '<circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.600M17 11.2c0 3.6-4.400 3.2-8 5.4"/>',
+    "servers": '<rect x="3" y="4.5" width="7.5" height="6"/><rect x="13.5" y="13.5" width="7.5" height="6"/><path d="M6.7 10.500v6h6.8"/>',
+    "machines": '<rect x="5" y="5" width="14" height="14"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2.5V5M15 2.5V5M9 19v2.5M15 19v2.5M2.500 9H5M2.5 15H5M19 9h2.5M19 15h2.5"/>',
+    "logs": '<path d="M5 6h.01M5 12h.01M5 18h.01M9 6h11M9 12h11M9 18h7"/>',
+    "tools": '<path d="M9 3.5v4M15 3.5v4M6 7.5h12v4a6 6 0 0 1-12 0zM12 17.5V21"/>',
+    "library": '<path d="M5 4.5h10.500a2.5 2.500 0 0 1 2.5 2.500v12.5H7.500A2.5 2.500 0 0 1 5 17zM5 17a2.5 2.500 0 0 1 2.5-2.500H18"/>',
+    "news": '<path d="M5.5 20.500V4.5h12l-2.7 3.700 2.7 3.800h-12"/>',
+    "compare": '<rect x="3.5" y="5" width="7" height="14"/><rect x="13.5" y="5" width="7" height="14"/>',
+    "screens": '<rect x="3.5" y="5" width="17" height="12"/><path d="M9 20.5h6M12 17v3.5"/>',
+    "star": '<path d="m12 4 2.4 5 5.5.700-4 3.8 1 5.5-4.900-2.7L7.100 19l1-5.5-4-3.8 5.500-.7z"/>',
+    "comment": '<path d="M4 5h16v10.5h-8.5L7 19.5v-4H4z"/>',
+    "mail": '<rect x="3.5" y="5.5" width="17" height="13"/><path d="m4 6.5 8 6 8-6"/>',
+    "go": '<path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/>',
+    "down": '<path d="M12 4v11.5M7.500 11l4.5 4.500 4.5-4.500M5 20h14"/>',
+}
+TONES = {"screens": "cyan", "library": "violet", "news": "green", "compare": "amber", "gemmie": "red"}
+
+
+def sign(name, tone=None, boxed=False):
+    if name == "gemmie":
+        return f'<span class="sign box g" aria-hidden="true">G<i>/</i></span>'
+    svg = f'<svg viewBox="0 0 24 24" aria-hidden="true" class="ico">{SIGNS[name]}</svg>'
+    if boxed:
+        return f'<span class="sign box t-{tone or "ink"}">{svg}</span>'
+    return svg.replace('class="ico"', f'class="ico t-{tone}"') if tone else svg
+
+
+NAMED = {"github": "GitHub", "sql": "SQL", "mongodb": "MongoDB", "nginx": "nginx", "redis": "Redis", "docker": "Docker"}
+
+
+def cap(text):
+    """The books write their headings small, as the app does; the site starts them with a capital."""
+    return NAMED.get(text, text[:1].upper() + text[1:])
+
+
+def go(href, text, outside=False, cls="go"):
+    rel = ' target="_blank" rel="noopener"' if outside else ""
+    return f'<a class="{cls}" href="{href}"{rel}>{esc(text)}{sign("go")}</a>'
 
 
 def status(state, text, lang, tag="li"):
-    return f'<{tag} class="st {state}">{badge(state, lang)}<span>{inline(text)}</span></{tag}>'
-
-
-def g_mark(size=22):
-    return f'<span class="g" style="--s:{size}px" aria-hidden="true">G<i>/</i></span>'
+    return f'<{tag} class="st {state}"><span>{inline(text)}</span></{tag}>'
 
 
 def g_word():
     return '<span class="gw">GEMMIE<i>/</i></span>'
 
 
-def head_row(word, n, total=8):
-    return (f'<div class="head"><span class="word">{esc(word)}</span><span class="rule"></span>'
-            f'<span class="n">{n:02d} / {total:02d}</span></div>')
+def window(name, lang, cap, lazy=True, tag="figure"):
+    """A picture of the app, in its window; its words under it."""
+    return f'<{tag} class="shot"><div class="window">{img(name, lang, cap, lazy=lazy)}</div><figcaption>{esc(cap)}</figcaption></{tag}>'
 
 
 def blocks_html(blocks, lang, skip=("title", "kicker"), heading="h3", frames=True):
-    out = []
+    out, statuses = [], False
     for kind, value in blocks:
         if kind in skip:
             continue
         if kind == "heading":
-            out.append(f"<{heading}>{inline(value)}</{heading}>")
+            out.append(f"<{heading}>{inline(cap(value))}</{heading}>")
         elif kind == "p":
             out.append(f"<p>{inline(value)}</p>")
         elif kind == "items":
             out.append('<ul class="dash">' + "".join(f"<li>{inline(v)}</li>" for v in value) + "</ul>")
         elif kind == "statuss":
-            out.append("<ul>" + "".join(status(s, x, lang) for s, x in value) + "</ul>")
+            out.append('<ul class="states">' + "".join(status(s, x, lang) for s, x in value) + "</ul>")
         elif kind == "codes":
             out.append('<pre class="cmds">' + "\n".join(f"<span>$</span> {esc(v)}" for v in value) + "</pre>")
         elif kind == "rows":
             out.append('<table class="rows"><tbody>' + "".join(
                 "<tr>" + "".join(f"<td>{inline(c)}</td>" for c in row) + "</tr>" for row in value) + "</tbody></table>")
         elif kind == "picture":
-            cap, name = value
             if frames:
-                out.append(f'<figure class="frame">{img(name, lang, cap)}<figcaption>{esc(cap)}</figcaption></figure>')
+                out.append(window(value[1], lang, value[0]))
         elif kind == "rule":
             out.append("<hr>")
     return "\n".join(out)
@@ -270,56 +315,68 @@ def blocks_html(blocks, lang, skip=("title", "kicker"), heading="h3", frames=Tru
 
 # ---------------------------------------------------------------- the page around everything
 
+PATHS = {"home": "", "screens": "screens.html", "library": "learn.html", "compare": "compare.html", "news": "news.html",
+         "gemmie": "gemmie.html"}
+
+
+def path(key, lang):
+    return ("/" if lang == "en" else "/fr/") + PATHS[key]
+
+
+def both(key):
+    return {lang: path(key, lang) for lang in LANGS}
+
+
 def asset_url(name):
     data = (ASSETS / name).read_bytes()
     return f"/assets/{name}?v={hashlib.sha1(data).hexdigest()[:10]}"
 
 
-def page(lang, paths, title, desc, body, graph, og_image=None, robots="index, follow, max-image-preview:large",
-         home=True, active=None):
+def page(lang, paths, title, desc, body, graph, robots="index, follow, max-image-preview:large", home=True, active=None):
     here = paths[lang]
-    other = "fr" if lang == "en" else "en"
     canonical = C.SITE + here
-    og_image = og_image or (C.SITE + ("/assets/social.png" if lang == "en" else "/assets/social-fr.png"))
+    og_image = C.SITE + ("/assets/social.png" if lang == "en" else "/assets/social-fr.png")
     alt = {"en": paths["en"], "fr": paths["fr"]}
-    redirect = (
-        "(function(){var h=document.documentElement.lang,a=" + json.dumps(alt) + ","
-        "q=/[?&]lang=(en|fr)\\b/.exec(location.search),w=q&&q[1],s=null,k=1;"
-        "try{s=localStorage.getItem('kubo-lang');if(w)localStorage.setItem('kubo-lang',w);}catch(e){k=0;}"
-        "if(!w&&k)w=s||(h==='en'&&/^fr\\b/i.test(navigator.language||'')?'fr':null);"
-        "if(w&&w!==h)location.replace(a[w]+location.hash);})();"
-    ) if home else ""
+    # the language kept, or the browser's the first time; and the addresses of the former site
+    first = "document.documentElement.classList.add('js');"
+    if home:
+        first += (
+            "(function(){var h=document.documentElement.lang,a=" + json.dumps(alt) + ","
+            "q=/[?&]lang=(en|fr)\\b/.exec(location.search),w=q&&q[1],s=null,k=1;"
+            "try{s=localStorage.getItem('kubo-lang');if(w)localStorage.setItem('kubo-lang',w);}catch(e){k=0;}"
+            "if(!w&&k)w=s||(h==='en'&&/^fr\\b/i.test(navigator.language||'')?'fr':null);"
+            "if(w&&w!==h)location.replace(a[w]+location.hash);})();")
     ld = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False, indent=1).replace("</", "<\\/")
     hreflang = "" if not home else (
         f'<link rel="alternate" hreflang="en" href="{C.SITE}{paths["en"]}">\n'
         f'<link rel="alternate" hreflang="fr" href="{C.SITE}{paths["fr"]}">\n'
         f'<link rel="alternate" hreflang="x-default" href="{C.SITE}{paths["en"]}">\n')
-    feed = "/feed.xml" if lang == "en" else "/fr/feed.xml"
-    root = "/" if lang == "en" else "/fr/"
-    library = "/learn.html" if lang == "en" else "/fr/learn.html"
-    news = "/news.html" if lang == "en" else "/fr/news.html"
+    feed = path("home", lang) + "feed.xml"
+    root = path("home", lang)
 
-    def nav_link(href, key, cls="", me=None):
-        current = ' aria-current="page"' if me and me == active else ""
-        klass = f' class="{cls}"' if cls else ""
-        return f'<a{klass} href="{href}"{current}>{esc(t(key, lang))}</a>'
+    def nav_link(key):
+        current = ' aria-current="page"' if key == active else ""
+        return f'<a href="{path(key, lang)}"{current}>{esc(t("nav_" + key, lang))}</a>'
 
     langs = "".join(
         f'<a href="{paths[code]}" hreflang="{code}" lang="{code}" data-lang-to="{code}"'
-        f'{" aria-current=" + chr(34) + "true" + chr(34) if code == lang else ""}>{code}</a>' for code in LANGS)
+        f'{" aria-current=" + chr(34) + "true" + chr(34) if code == lang else ""}>{code.upper()}</a>' for code in LANGS)
+    where = "" if not active else (
+        f'<span class="where" aria-hidden="true"><span class="wire"></span>{sign(active, TONES[active], True)}'
+        f'<b>{esc(t("nav_" + active, lang))}</b></span>')
     bar = f"""<a class="skip" href="#main">{esc(t('skip', lang))}</a>
 <header class="bar"><div class="wrap">
-  <a class="wordmark" href="{root}" aria-label="Kubo">kubo<i>_</i></a>
-  <a class="by" href="{root}#gemmie"><span>{esc(t('by', lang))}</span>{g_mark(20)}{g_word()}</a>
+  <a class="wordmark" href="{root}" aria-label="Kubo">Kubo<i>_</i></a>{where}
   <nav class="nav" aria-label="Kubo">
-    {nav_link(news if active in ('news', 'library') else root + '#news', 'nav_news', me='news')}
-    {nav_link(root + '#screens', 'nav_screens')}
-    {nav_link(library, 'nav_library', me='library')}
-    {nav_link(root + '#gemmie', 'nav_gemmie', 'opt')}
+    {nav_link('screens')}
+    {nav_link('library')}
+    {nav_link('compare')}
+    {nav_link('news')}
+    {nav_link('gemmie')}
     <span class="langs">{langs}</span>
   </nav>
   <a class="btn small" href="#download">{esc(t('nav_download', lang))}</a>
-  <button class="menu" type="button" aria-expanded="false">{esc(t('menu', lang))}</button>
+  <button class="menu" type="button" aria-expanded="false" aria-label="{esc(t('menu', lang))}"><i></i><i></i></button>
 </div></header>"""
 
     def foot_link(href, text, outside=False):
@@ -328,33 +385,31 @@ def page(lang, paths, title, desc, body, graph, og_image=None, robots="index, fo
 
     footer = f"""<footer><div class="wrap">
   <div class="foot-grid">
-    <div class="foot-brand">
-      <div class="row"><a class="wordmark" href="{root}" aria-label="Kubo">kubo<i>_</i></a><span>{esc(t('foot_product', lang))}</span></div>
-      <a class="row" href="{C.STUDIO}" target="_blank" rel="noopener">{g_mark(30)}{g_word()}</a>
-      <p>{esc(t('foot_ip', lang))}</p>
-    </div>
-    <div><h4>{esc(t('foot_kubo', lang))}</h4><ul>
-      {foot_link(news, t('nav_news', lang))}
-      {foot_link(root + '#screens', t('nav_screens', lang))}
-      {foot_link(library, t('nav_library', lang))}
-      {foot_link('#download', t('nav_download', lang))}
-      {foot_link(library + '#questions', t('faq_h2', lang).lower())}
+    <div class="foot-brand"><a class="wordmark" href="{root}" aria-label="Kubo">Kubo<i>_</i></a>
+      <p>{esc(t('foot_product', lang))}</p></div>
+    <div><h2>Kubo</h2><ul>
+      {foot_link(path('screens', lang), t('nav_screens', lang))}
+      {foot_link(path('library', lang), t('nav_library', lang))}
+      {foot_link(path('library', lang) + '#questions', t('questions', lang))}
+      {foot_link(path('compare', lang), t('nav_compare', lang))}
+      {foot_link(path('news', lang), t('nav_news', lang))}
     </ul></div>
-    <div><h4>{esc(t('foot_gemmie', lang))}</h4><ul>
+    <div><h2>Gemmie</h2><ul>
+      {foot_link(path('gemmie', lang), t('maker_story', lang))}
       {foot_link(C.STUDIO, 'gemmi-e.com', True)}
       {foot_link(C.REDDIT, 'r/Gemmie', True)}
-      {foot_link(C.YOUTUBE, 'youtube @gemmie_a', True)}
-      {foot_link('mailto:' + C.EMAIL + '?subject=Kubo', C.EMAIL)}
+      {foot_link(C.YOUTUBE, 'YouTube @gemmie_a', True)}
+      {foot_link(C.MAILTO, C.EMAIL)}
     </ul></div>
-    <div><h4>{esc(t('foot_code', lang))}</h4><ul>
+    <div><h2>{esc(t('foot_code', lang))}</h2><ul>
+      {foot_link(C.GITHUB, 'GitHub', True)}
       {foot_link(C.SOURCE, t('foot_source', lang), True)}
       {foot_link(C.RELEASES, t('foot_releases', lang), True)}
       {foot_link(C.ISSUES, t('foot_issues', lang), True)}
       {foot_link(feed, t('foot_feed', lang))}
-      {foot_link('/llms.txt', 'llms.txt')}
     </ul></div>
   </div>
-  <div class="foot-legal"><span>{esc(t('foot_counter', lang))}</span><span>{esc(t('foot_ipfs', lang))}</span></div>
+  <div class="foot-legal"><p>{esc(t('foot_counter', lang))}</p><p>{esc(t('foot_ip', lang))}</p></div>
 </div></footer>
 <dialog class="zoom" id="zoom"><img alt=""><p></p></dialog>
 {download_dialog(lang)}"""
@@ -368,8 +423,8 @@ def page(lang, paths, title, desc, body, graph, og_image=None, robots="index, fo
 <meta name="description" content="{esc(desc)}">
 <meta name="robots" content="{robots}">
 <link rel="canonical" href="{canonical}">
-{hreflang}<meta name="theme-color" content="#08080d">
-<meta name="color-scheme" content="dark">
+{hreflang}<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
 <meta name="author" content="Gemmie">
 <meta name="application-name" content="Kubo">
 <meta name="keywords" content="{esc(t('keywords', lang))}">
@@ -395,14 +450,15 @@ def page(lang, paths, title, desc, body, graph, og_image=None, robots="index, fo
 <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="alternate" type="application/atom+xml" title="Kubo" href="{feed}">
+<link rel="preload" href="/assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{asset_url('site.css')}">
-{'<script>' + redirect + '</script>' if redirect else ''}
+<script>{first}</script>
 <script type="application/ld+json">
 {ld}
 </script>
-<script src="{asset_url('site.js')}" defer></script>
+<script src="{asset_url('site.js')}" defer onerror="document.documentElement.classList.remove('js')"></script>
 </head>
-<body>
+<body{f' data-page="{active}"' if active else ''}>
 {bar}
 <main id="main">
 {body}
@@ -438,39 +494,39 @@ def website():
 def software(lang, releases):
     first = releases[-1]["note"]
     out = [r for r in releases if r["released"]]
-    shots = ["network", "users", "docker", "servers", "health", "editor-script-deploy-run"]
     return {
         "@type": "SoftwareApplication", "@id": C.SITE + "/#kubo", "name": "Kubo",
-        "description": t("description", lang), "url": C.SITE + ("/" if lang == "en" else "/fr/"),
+        "description": t("description", lang), "url": C.SITE + path("home", lang),
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": pick(("Linux server management", "Administration de serveurs Linux"), lang),
         "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
         "softwareVersion": VERSION, "datePublished": first,
         "dateModified": out[0]["note"] if out else first,
-        "releaseNotes": C.SITE + ("/news.html" if lang == "en" else "/fr/news.html"),
-        "downloadUrl": C.RELEASES, "installUrl": C.SITE + ("/#download" if lang == "en" else "/fr/#download"),
+        "releaseNotes": C.SITE + path("news", lang),
+        "downloadUrl": C.RELEASES, "installUrl": C.SITE + path("home", lang) + "#download",
         "softwareRequirements": pick(("An SSH account on a Linux server", "Un compte SSH sur un serveur Linux"), lang),
         "isAccessibleForFree": True, "inLanguage": ["en", "fr"],
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD",
                    "availability": "https://schema.org/InStock"},
         "image": C.SITE + ("/assets/social.png" if lang == "en" else "/assets/social-fr.png"),
-        "screenshot": [{"@type": "ImageObject", "url": pic(s, lang)["abs"],
-                        "caption": next((pick((c[1], c[2]), lang) for sc in C.SCOPES for c in sc["shots"] if c[0] == s), "")}
-                       for s in shots],
-        "featureList": [pick(sc["line"], lang) for sc in C.SCOPES],
+        "screenshot": [{"@type": "ImageObject", "url": pic(SCREEN[s]["shots"][0][0], lang)["abs"],
+                        "caption": pick(SCREEN[s]["shots"][0][1:], lang)} for s in C.STAGE],
+        "featureList": [pick(sc["line"], lang) for sc in C.SCREENS],
         "author": {"@id": C.SITE + "/#gemmie"}, "publisher": {"@id": C.SITE + "/#gemmie"},
         "sameAs": [C.GITHUB, C.SOURCE],
     }
 
 
-def crumbs(lang, name, path):
-    root = C.SITE + ("/" if lang == "en" else "/fr/")
+def crumbs(lang, name, here):
     return {"@type": "BreadcrumbList", "itemListElement": [
-        {"@type": "ListItem", "position": 1, "name": "Kubo", "item": root},
-        {"@type": "ListItem", "position": 2, "name": name, "item": C.SITE + path}]}
+        {"@type": "ListItem", "position": 1, "name": "Kubo", "item": C.SITE + path("home", lang)},
+        {"@type": "ListItem", "position": 2, "name": name, "item": C.SITE + here}]}
 
 
-# ---------------------------------------------------------------- the home page
+# ---------------------------------------------------------------- the books, cut
+
+SCREEN = {s["id"]: s for s in C.SCREENS}
+
 
 def releases_of(lang):
     out = []
@@ -480,88 +536,8 @@ def releases_of(lang):
     return out
 
 
-def weave(lang):
-    w = pick(C.T["weave"], lang)
-    tones = ["#35e8ff", "#35e8ff", "#b58cff", "#ffb347", "#ffb347", "#f0f0f5"]
-    parts = ['<svg class="weave" viewBox="0 0 600 340" role="img" aria-label="' + esc(t("promise_h2", lang)) + '">']
-    cy = 180
-    for i, (name, tone) in enumerate(zip(w["items"], tones)):
-        y = 22 + i * 56
-        parts.append(f'<path class="lit" stroke="{tone}" stroke-opacity=".55" d="M160 {y + 16} C 215 {y + 16}, 215 {cy}, 262 {cy}"/>')
-        parts.append(f'<rect class="box" x="10" y="{y}" width="150" height="32"/>')
-        parts.append(f'<rect x="20" y="{y + 12}" width="8" height="8" fill="{tone}"/>')
-        parts.append(f'<text class="lbl" x="38" y="{y + 21}">{esc(name)}</text>')
-    parts.append(f'<rect class="core" x="262" y="{cy - 22}" width="104" height="44"/>')
-    parts.append(f'<text class="core-t" x="278" y="{cy + 5}">kubo_</text>')
-    parts.append(f'<path class="lit" stroke="#ff2d55" d="M366 {cy} C 396 {cy}, 396 110, 420 110"/>')
-    parts.append(f'<path class="lit" stroke="#5f6174" stroke-dasharray="3 4" d="M366 {cy} C 396 {cy}, 396 250, 420 250"/>')
-    parts.append('<rect class="box" x="420" y="92" width="150" height="36" style="stroke:#ff2d55"/>')
-    parts.append(f'<text class="lbl" x="434" y="115">{esc(w["reading"])}</text>')
-    parts.append('<rect class="box" x="420" y="232" width="150" height="36"/>')
-    parts.append(f'<text class="lbl" x="434" y="255">$ {esc(w["shell"])}</text>')
-    parts.append(f'<text x="420" y="292">{esc(w["dig"])}</text>')
-    parts.append("</svg>")
-    return "".join(parts)
-
-
-def scope_data(scope, lang):
-    shots = "".join(
-        f'<li data-shot data-src="{pic(n, lang)["src"]}" data-full="{pic(n, lang)["src"]}" '
-        f'data-thumb="{pic(n, lang)["thumb"]}" data-cap="{esc(pick((en, fr), lang))}" '
-        f'data-w="{pic(n, lang)["w"]}" data-h="{pic(n, lang)["h"]}"></li>'
-        for n, en, fr in scope["shots"])
-    paras = "".join(f"<p>{inline(p)}</p>" for p in pick(scope["text"], lang))
-    flags = "".join(status(s, pick((en, fr), lang), lang) for s, en, fr in scope["flags"])
-    lines = []
-    for line in scope["demo"]:
-        kind = line[0]
-        if kind == "cmd":
-            lines.append(f'<li class="run">{esc(line[1])}</li>')
-        elif kind == "out":
-            lines.append(f'<li class="out">{esc(line[1])}</li>')
-        else:
-            lines.append(f'<li class="{kind}">{badge(kind, lang)}<span>{esc(pick((line[1], line[2]), lang))}</span></li>')
-    chips = "".join(f'<span class="chip">{esc(x)}</span>' for x in scope["tech"])
-    more = ""
-    if scope["lib"] is not None:
-        chapter = LIBRARY[lang][scope["lib"]]
-        href = ("/learn.html#" if lang == "en" else "/fr/learn.html#") + chapter["id"]
-        more = f'<p><a class="act" href="{href}">{esc(t("sheet_more", lang))}</a></p>'
-    return f"""<div class="scope-data" id="d-{scope['id']}" hidden>
-<ul>{shots}</ul>
-<div class="d-text">
-<div><h3>{esc(t('sheet_says', lang))}</h3>{paras}</div>
-<div><h3>{esc(t('sheet_demo', lang))}</h3><div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · {esc(t('sample', lang))}</span></div><ol>{''.join(lines)}</ol></div></div>
-<div><h3>{esc(t('sheet_flags', lang))}</h3><ul>{flags}</ul></div>
-<div><h3>{esc(t('sheet_tech', lang))}</h3><div class="chips">{chips}</div></div>
-{more}
-</div>
-</div>"""
-
-
-def scope_card(scope, lang):
-    first = scope["shots"][0]
-    chip = ""
-    if scope.get("new"):
-        chip = f'<span class="chip tone">{esc(t("new_chip", lang))}</span>'
-    elif scope.get("chip"):
-        chip = f'<span class="chip tone">{esc(pick(scope["chip"], lang))}</span>'
-    chips = "".join(f'<span class="chip">{esc(x)}</span>' for x in scope["tech"][:4])
-    wide = " wide" if scope.get("wide") else ""
-    flagged = ""
-    if scope.get("wide"):
-        flagged = '<div class="flagged">' + "".join(
-            status(s, pick((en, fr), lang), lang, "div") for s, en, fr in scope["flags"][:2]) + "</div>"
-    library = "/learn.html" if lang == "en" else "/fr/learn.html"
-    return f"""<a class="scope t-{scope['tone']}{wide}" href="{library}#screen-{scope['id']}" data-scope="{scope['id']}" data-word="{esc(pick(scope['word'], lang))}">
-  <div class="pic">{img(first[0], lang, pick((first[1], first[2]), lang), thumb=True)}{chip}</div>
-  <div class="in"><h3>{esc(pick(scope['name'], lang))}</h3><p>{esc(pick(scope['line'], lang))}</p>{flagged}
-  <div class="chips">{chips}</div><span class="open">{esc(t('open', lang))}</span></div>
-</a>"""
-
-
 def questions(lang):
-    book = LIBRARY_RAW[lang][-1]
+    book = LIBRARY[lang][-1]
     out, q, answer = [], None, []
     for kind, value in book["blocks"]:
         if kind == "heading":
@@ -577,451 +553,350 @@ def questions(lang):
     return out[:-1] + [(a, [b]) for a, b in extra] + out[-1:]
 
 
+# ---------------------------------------------------------------- the download window
+
 def download_dialog(lang):
     """The one way to download, on every page: the system first, then the file, then what to do with it."""
-    fr = lang == "fr"
-    mb = (lambda x: x.replace(".", ",") + " Mo") if fr else (lambda x: x + " MB")
-    dl = t("get", lang)
-    counted = ("exe", "zip", "msi", "macarm", "macintel", "deb", "rpm", "targz")
+    mb = (lambda x: x.replace(".", ",") + " Mo") if lang == "fr" else (lambda x: x + " MB")
 
     def get(kind_label, title, key, lead, href, size_text):
-        cls = "btn" if lead else "act"
-        return (f'<div class="get{" lead" if lead else ""}"><span class="n">{esc(kind_label)}</span><h4>{esc(title)}</h4>'
-                f'<div class="foot"><a class="{cls}" href="{href}" data-explain="{key}">{esc(dl)}</a>'
-                f'<span data-size="{key}">{size_text}</span>'
-                f'{f"<span class=count data-count={key} hidden></span>" if key in counted else ""}</div></div>')
+        return (f'<li class="get{" lead" if lead else ""}"><div><b>{esc(title)}</b><span>{esc(kind_label)}</span></div>'
+                f'<span class="count" data-count="{key}" hidden></span><span class="size" data-size="{key}">{size_text}</span>'
+                f'<a class="btn{"" if lead else " line"}" href="{href}" data-explain="{key}">{esc(t("get", lang))}</a></li>')
 
     def system(key, name, sub):
-        return (f'<button type="button" class="sys" role="tab" id="tab-{key}" data-tab="{key}" aria-controls="pane-{key}" '
-                f'aria-selected="false"><b>{name}</b><span>{esc(t(sub, lang))}</span>'
-                f'<span class="here" hidden>{esc(t("this_pc", lang))}</span></button>')
+        return (f'<button type="button" role="tab" id="tab-{key}" data-tab="{key}" aria-controls="pane-{key}" '
+                f'aria-selected="false"><b>{name}</b><span>{esc(t(sub, lang))}</span></button>')
 
-    return f"""<dialog class="getbox t-red" id="download" aria-labelledby="get-title">
-  <div class="sheet-head"><span class="word">kubo</span><h2 id="get-title" data-version>v{VERSION}</h2>
-    <span class="count">{esc(t('get_free', lang))}</span>
-    <span class="total" data-dl-total hidden><b data-dl-total-n></b> {esc(t('dl_total', lang))}</span>
-    <button class="x" type="button" aria-label="{esc(t('sheet_close', lang))}">×</button></div>
-  <div class="get-body">
-    <p class="step"><b>1</b>{esc(t('step_system', lang))}</p>
-    <div class="systems" role="tablist">
-      {system('win', 'windows', 'sys_win')}
-      {system('mac', 'macos', 'sys_mac')}
-      {system('linux', 'linux', 'sys_linux')}
+    return f"""<dialog class="getbox" id="download" aria-labelledby="get-title">
+  <div class="get-head"><h2 id="get-title">{esc(t('dl_title', lang))} <span data-version>v{VERSION}</span></h2>
+    <button class="x" type="button" aria-label="{esc(t('close', lang))}">×</button>
+    <p>{esc(t('get_free', lang))}<span data-dl-total hidden>, <b data-dl-total-n></b> {esc(t('dl_total', lang))}</span></p></div>
+  <div class="systems" role="tablist">
+    {system('win', 'Windows', 'sys_win')}{system('mac', 'macOS', 'sys_mac')}{system('linux', 'Linux', 'sys_linux')}
+  </div>
+  <div class="files">
+    <div id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+      <ul>
+        {get(t('installer', lang), 'Kubo-Setup.exe', 'exe', True, '/download/Kubo-Setup.exe', mb('84.5'))}
+        {get(t('portable', lang), 'Kubo-windows-portable.zip', 'zip', False, '/download/Kubo-windows-portable.zip', mb('82.8'))}
+        {get(t('msi', lang), 'Kubo.msi', 'msi', False, C.MSI, mb('84.0'))}
+        <li class="get" data-winget-card hidden><code data-winget-command>winget install Gemmie.Kubo</code><button class="btn line" type="button" data-copy="[data-winget-command]" data-explain="winget">{esc(t('copy', lang))}</button></li>
+      </ul>
+      <p class="note">{t('win_note', lang)}</p>
     </div>
-    <div class="files">
-      <p class="step"><b>2</b>{esc(t('step_file', lang))}</p>
-      <div class="pane" id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
-        <div class="gets">
-          {get(t('installer', lang), 'Kubo-Setup.exe', 'exe', True, '/download/Kubo-Setup.exe', mb('81.6'))}
-          {get(t('portable', lang), 'Kubo-windows-portable.zip', 'zip', False, '/download/Kubo-windows-portable.zip', mb('79.9'))}
-          {get(t('msi', lang), 'Kubo.msi', 'msi', False, C.MSI, mb('81.0'))}
-          <div class="get" data-winget-card hidden><span class="n">winget</span>
-            <div class="cmd"><code data-winget-command>winget install Gemmie.Kubo</code><button type="button" data-copy="[data-winget-command]" data-explain="winget">{esc(t('copy', lang))}</button></div></div>
-        </div>
-        <p class="note">{t('win_note', lang)}</p>
-      </div>
-      <div class="pane" id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
-        <div class="gets">
-          {get('apple silicon · M1 M2 M3 M4', 'Kubo-macos-aarch64.dmg', 'macarm', True, C.MAC_ARM, mb('83.2'))}
-          {get('intel', 'Kubo-macos-x86_64.dmg', 'macintel', False, C.MAC_INTEL, mb('84.9'))}
-        </div>
-        <p class="note">{t('mac_note', lang)}</p>
-      </div>
-      <div class="pane" id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
-        <div class="gets">
-          {get('debian · ubuntu', '.deb', 'deb', True, '/download/kubo_amd64.deb', mb('62.8'))}
-          {get('fedora · rhel · opensuse', '.rpm', 'rpm', False, '/download/kubo.x86_64.rpm', mb('62.9'))}
-          {get(t('any_distro', lang), '.tar.gz', 'targz', False, '/download/Kubo-linux-x86_64.tar.gz', mb('81.9'))}
-        </div>
-        <p class="note">{t('linux_note', lang)}</p>
-      </div>
+    <div id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+      <ul>
+        {get('Apple silicon: M1, M2, M3, M4', 'Kubo-macos-aarch64.dmg', 'macarm', True, C.MAC_ARM, mb('86.2'))}
+        {get('Intel', 'Kubo-macos-x86_64.dmg', 'macintel', False, C.MAC_INTEL, mb('87.6'))}
+      </ul>
+      <p class="note">{t('mac_note', lang)}</p>
     </div>
-    <div class="after" hidden>
-      <p class="step"><b>3</b>{esc(t('step_then', lang))}</p>
-      <div class="install"><span class="kind"></span><h3></h3><p class="started">{esc(t('started', lang))} · <span class="size"></span></p><ol></ol></div>
-      <button class="act" type="button" data-back>{esc(t('other_files', lang))}</button>
+    <div id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+      <ul>
+        {get('Debian, Ubuntu', '.deb', 'deb', True, '/download/kubo_amd64.deb', mb('65.7'))}
+        {get('Fedora, RHEL, openSUSE', '.rpm', 'rpm', False, '/download/kubo.x86_64.rpm', mb('65.7'))}
+        {get(t('any_distro', lang), '.tar.gz', 'targz', False, '/download/Kubo-linux-x86_64.tar.gz', mb('84.8'))}
+      </ul>
+      <p class="note">{t('linux_note', lang)}</p>
     </div>
   </div>
-  <div class="sheet-foot"><a class="act" href="{C.RELEASES}" target="_blank" rel="noopener">{esc(t('dl_other', lang))}</a></div>
+  <div class="after" hidden>
+    <p class="started">{esc(t('started', lang))}<span class="size"></span></p>
+    <h3></h3><span class="kind" hidden></span><ol></ol>
+    <div class="thanks"><p>{esc(t('ask_after', lang))}</p>{ask_links(lang, True)}</div>
+    <button class="back" type="button" data-back>‹ {esc(t('other_files', lang))}</button>
+  </div>
+  <p class="get-foot"><a href="{C.RELEASES}" target="_blank" rel="noopener">{esc(t('dl_other', lang))}</a></p>
 </dialog>"""
 
 
-def library_links(lang):
-    """Four doors into the library, so the home page stays short."""
-    library = "/learn.html" if lang == "en" else "/fr/learn.html"
-    picks = [(0, "t-cyan"), (1, "t-green"), (14, "t-red"), (16, "t-amber")]
-    tiles = []
-    for i, tone in picks:
-        ch = LIBRARY[lang][i]
-        tiles.append(f'<a class="door {tone}" href="{library}#{ch["id"]}"><span class="n">{esc(ch["label"])}</span>'
-                     f'<h3>{inline(ch["title"])}</h3><span class="open">{esc(t("read", lang))}</span></a>')
-    return f"""<section id="library" class="t-violet"><div class="wrap">
-  {head_row(t('lib_word', lang), 4, 5)}
-  <h2 class="title">{esc(t('lib_h2', lang))}</h2>
-  <p class="lead">{esc(t('lib_line', lang))}</p>
-  <div class="doors">{''.join(tiles)}</div>
-  <div class="all"><a class="act" href="{library}">{esc(t('lib_open', lang))}</a></div>
-</div></section>"""
+def ask_links(lang, short=False):
+    """The three ways to answer: a star, a comment, a mail."""
+    ways = [("star", "ask_star", t("ask_star_sub", lang), C.GITHUB, True), ("comment", "ask_comment", t("ask_comment_sub", lang), C.COMMENT, True),
+            ("mail", "ask_mail", C.EMAIL, C.MAILTO, False)]
+    out = []
+    for name, key, sub, href, outside in ways:
+        rel = ' target="_blank" rel="noopener"' if outside else ""
+        out.append(f'<li><a href="{href}"{rel}>{sign(name)}<b>{esc(t(key, lang))}</b>{"" if short else f"<span>{esc(sub)}</span>"}</a></li>')
+    return f'<ul class="ways{" short" if short else ""}">{"".join(out)}</ul>'
 
+
+def ask(lang):
+    return f"""<div class="ask"><h2>{esc(t('ask_h2', lang))}</h2>
+  <p>{esc(t('ask_p', lang))}</p>
+  {ask_links(lang)}</div>"""
+
+
+# ---------------------------------------------------------------- the drawing of the home page
+
+def server_map(lang):
+    """A small server, drawn part by part: each group is what one command gives. Complete without a script."""
+    w = lambda k: esc(pick(C.MAP_WORDS[k], lang))
+
+    def chip(x, y, port, tone, wide=46):
+        return (f'<g class="chip {tone}"><rect x="{x}" y="{y - 13}" width="{wide}" height="26" rx="3"/>'
+                f'<text x="{x + wide / 2}" y="{y + 5}" text-anchor="middle">{port}</text></g>')
+
+    def crate(x, y, name, load, wide=100):
+        bars = "".join(f'<rect class="{"full" if i < load else "void"}" x="{x + 12 + i * 7}" y="{y + 31}" width="4" height="7"/>' for i in range(11))
+        return (f'<g class="crate"><rect x="{x}" y="{y}" width="{wide}" height="48" rx="3"/><text x="{x + 12}" y="{y + 21}">{name}</text>{bars}</g>')
+
+    wire = lambda d, cls="": f'<path class="wire {cls}" pathLength="1" d="{d}"/>'
+    dot = lambda x, y, cls="": f'<circle class="node {cls}" cx="{x}" cy="{y}" r="4"/>'
+    return f"""<svg class="map" viewBox="0 0 580 520" role="img" aria-label="{esc(t('map_alt', lang))}">
+<g class="net"><circle cx="60" cy="52" r="38"/><ellipse cx="60" cy="52" rx="16" ry="38"/><path d="M22 52h76M28 32h64M28 72h64"/>
+  <text class="name" x="114" y="48">{w('internet')}</text><text class="dim" x="114" y="68">{w('ways')}</text></g>
+<g data-part="ufw">{wire('M60 90V134', 'mag')}
+  <path class="shield" d="M60 136l19 7v13c0 11-8 18-19 23-11-5-19-12-19-23v-13z"/><path class="tick" d="M52 157l6 6 11-12"/>
+  <text class="name gre" x="92" y="154">ufw</text><text class="dim" x="92" y="173">{w('allowed')}</text>
+  <path class="horizon" d="M270 158H574"/><text class="dim" x="574" y="150" text-anchor="end">{w('server')} shop-01</text>
+  {wire('M60 180V254H104', 'gre')}{wire('M60 254V424H104', 'gre')}<path class="wire shut" d="M60 424V492H104"/></g>
+<g data-part="ss">{dot(60, 254)}{chip(104, 254, 443, 'amb')}{dot(60, 424)}{chip(104, 424, 22, 'amb')}
+  {chip(104, 492, 3306, 'shut')}<text class="dim" x="162" y="497">mysql, {w('closed')}</text><path class="no" d="M76 486l12 12M88 486l-12 12"/>
+  {chip(294, 254, 3000, 'gre')}{chip(466, 254, 5432, 'gre')}{chip(367, 326, 6379, 'gre')}</g>
+<g data-part="docker">{crate(174, 230, 'nginx', 3)}{crate(340, 230, 'shop-api', 7)}{crate(340, 339, 'redis', 4)}
+  <g class="base"><path d="M530 238v32c0 4 9 8 20 8s20-4 20-8v-32"/><ellipse cx="550" cy="238" rx="20" ry="8"/><path d="M530 254c0 4 9 8 20 8s20-4 20-8"/></g>
+  <text x="574" y="301" text-anchor="end">postgres</text></g>
+<g data-part="inspect">{wire('M150 254H174', 'amb')}{wire('M274 254H294', 'gre')}{wire('M440 254H466', 'gre')}{wire('M512 254H530', 'gre')}{wire('M390 278V313', 'gre')}
+  {wire('M550 310V336', 'vio')}<g class="disk"><rect x="534" y="336" width="32" height="20" rx="3"/><path d="M540 350h12"/></g><text class="dim" x="574" y="376" text-anchor="end">shop-data</text></g>
+<g data-part="people">{wire('M150 424H196', 'amb')}
+  <g class="lock"><circle cx="207" cy="424" r="8"/><path d="M215 424h19v8M226 424v6"/></g>{wire('M240 424H268', 'cya')}
+  <g class="face"><rect x="268" y="404" width="40" height="40" rx="4"/><path d="M280 419v5M296 419v5M281 433h14"/></g><text class="name" x="288" y="464" text-anchor="middle">alex</text>
+  {wire('M308 424H452', 'amb')}<text class="dim" x="380" y="414" text-anchor="middle">sudo</text>
+  <path class="hex" d="M478 398l23 13v26l-23 13-23-13v-26z"/><text class="amb big" x="478" y="431" text-anchor="middle">#</text><text class="name" x="512" y="430">root</text></g>
+</svg>"""
+
+
+# ---------------------------------------------------------------- the home page
 
 def home(lang):
-    rel = RELEASES[lang]
-    feat = rel[0]
-    root = "/" if lang == "en" else "/fr/"
-    news_page = "/news.html" if lang == "en" else "/fr/news.html"
-
-    # ---- hero
-    checks = "".join(status(s, x, lang, "div") for s, x in pick(C.T["hero_checks"], lang))
-    facts = "".join(f"<span>{esc(f)}</span>" for f in pick(C.T["facts"], lang)) + f'<span data-version>v{VERSION}</span>'
-    fresh = "t-green" if feat["released"] else "t-amber"
-    fresh_word = t("latest_new", lang) if feat["released"] else t("latest_next", lang)
-    hero = f"""<section class="hero" id="top"><div class="wrap">
-  <div class="hero-top">
-    <div>
-      <p class="kicker">{esc(t('hero_kicker', lang))}</p>
-      <h1>{esc(t('hero_h1', lang))}</h1>
-      <p class="lede">{esc(t('hero_lede', lang))}</p>
-      <div class="cta">
-        <a class="btn" href="#download">{esc(t('get_kubo', lang))}</a>
-        <a class="btn ghost" href="#screens">{esc(t('see_screens', lang))}</a>
-      </div>
-      <div class="facts">{facts}</div>
-    </div>
-    <div>
-      <a class="latest {fresh}" href="#news">
-        <div class="top"><span class="word">{esc(fresh_word)}</span><time class="grey" datetime="{feat['note']}">{esc(when(feat['note'], lang))}</time></div>
-        <strong>kubo {esc(feat['label'])}</strong>
-        <p>{esc(feat['kicker'])}</p>
-        <span class="go">{esc(t('latest_go', lang))}</span>
-      </a>
-      <div class="checks">{checks}</div>
-    </div>
+    n = len(C.SCREENS)
+    commands = "".join(f'<button type="button" data-lit="{key}">{esc(cmd)}</button>' for key, cmd in C.COMMANDS)
+    tabs, figures = [], []
+    for i, sid in enumerate(C.STAGE):
+        s = SCREEN[sid]
+        name, cap = C.STAGE_SHOT.get(sid, s["shots"][0][0]), pick(s["line"], lang)
+        tabs.append(f'<a role="tab" href="{path("screens", lang)}#{sid}" data-stage="{sid}" aria-selected="{"true" if i == 0 else "false"}">'
+                    f'{sign(s["sign"], s["tone"])}<span>{esc(pick(s["name"], lang))}</span></a>')
+        figures.append(f'<figure class="shot" data-stage-of="{sid}"{"" if i == 0 else " hidden"}><div class="window">'
+                       f'{img(name, lang, cap, lazy=i > 0)}</div><figcaption>{esc(cap)}</figcaption></figure>')
+    three = "".join(f"<div><h3>{esc(a)}</h3><p>{esc(b)}</p></div>" for a, b in pick(C.T["three"], lang))
+    body = f"""<section class="hero"><div class="wrap">
+  <div class="hero-words">
+    <a class="fresh" href="{path('news', lang)}"><span></span>{esc(t('hero_new', lang).format(v='.'.join(VERSION.split('.')[:2])))}</a>
+    <h1>{esc(t('hero_h1', lang))}</h1>
+    <p class="lede">{esc(t('hero_lede', lang))}</p>
+    <div class="cta"><a class="btn" href="#download" data-get="{esc(json.dumps({k: t('get_' + k, lang) for k in ('win', 'mac', 'linux')}))}">{sign('down')}<span>{esc(t('get', lang))}</span></a>
+      {go(path('screens', lang), t('see_screens', lang))}</div>
+    <p class="facts">{esc(t('facts', lang))}</p>
   </div>
-  <figure class="frame">
-    <div class="frame-bar"><b>kubo_</b><span>{esc(t('hero_bar', lang))}</span><span class="sp"><i></i><i></i><i></i></span></div>
-    {img('network', lang, t('hero_cap', lang), lazy=False)}
-    <figcaption>{esc(t('hero_cap', lang))}</figcaption>
-  </figure>
+  <div class="hero-map">
+    <p class="prompt" aria-hidden="true"><span>$</span> <code></code><i></i></p>
+    {server_map(lang)}
+    <div class="commands">{commands}</div>
+  </div>
+</div></section>
+<section class="stage" id="screens"><div class="wrap">
+  <div class="top"><h2>{esc(t('stage_h2', lang))}</h2>{go(path('screens', lang), t('stage_all', lang).format(n=n))}</div>
+  <div class="tabs" role="tablist">{''.join(tabs)}</div>
+  {''.join(figures)}
+</div></section>
+<section class="three"><div class="wrap">{three}</div></section>
+<section class="versus"><div class="wrap"><div><h2>{esc(t('versus_h2', lang))}</h2><p>{esc(t('versus_p', lang))}</p></div>
+  {go(path('compare', lang), t('versus_go', lang), cls='btn line')}</div></section>
+<section class="maker" id="gemmie"><div class="wrap">
+  <div><h2>{esc(t('maker_h2', lang))}</h2><p>{esc(t('maker_p', lang))}</p>
+    <p class="links">{go(path('gemmie', lang), t('maker_story', lang))}{go(C.STUDIO, t('maker_site', lang), True)}</p></div>
+  {ask(lang)}
 </div></section>"""
+    return page(lang, both("home"), t("title", lang), t("description", lang), body, [org(lang), website(), software(lang, RELEASES[lang])])
 
-    # ---- what's new: the latest version only; the others are one link away
-    text_blocks = [b for b in feat["blocks"] if b[0] not in ("title", "kicker", "picture")]
-    pics = feat["pictures"]
-    thumbs = "".join(
-        f'<button type="button" data-src="{pic(f, lang)["src"]}" data-full="{pic(f, lang)["src"]}" '
-        f'data-cap="{esc(c)}" data-w="{pic(f, lang)["w"]}" data-h="{pic(f, lang)["h"]}" '
-        f'aria-label="{esc(c)}" aria-current="{"true" if i == 0 else "false"}">'
-        f'<img src="{pic(f, lang)["thumb"]}" alt="" width="{pic(f, lang)["tw"]}" height="{pic(f, lang)["th"]}" loading="lazy" decoding="async"></button>'
-        for i, (c, f) in enumerate(pics))
-    gallery = ""
-    if pics:
-        c0, f0 = pics[0]
-        gallery = f"""<div class="release-gallery" data-gallery>
-        <figure class="frame main">{img(f0, lang, c0)}<figcaption class="cap">{esc(c0)}</figcaption></figure>
-        <div class="thumbs">{thumbs}</div></div>"""
-    state = t("news_out", lang) if feat["released"] else t("news_next", lang)
-    news = f"""<section id="news" class="t-green"><div class="wrap">
-  {head_row(t('news_word', lang), 1, 5)}
-  <h2 class="title">{esc(t('news_h2', lang))}</h2>
-  <article class="release t-green">
-    <div class="release-head"><span class="word">{esc(feat['label'])}</span><h3>Kubo {esc(feat['label'])}</h3>
-      <span class="tag">{esc(feat['kicker'])}</span>
-      <span class="date"><span class="chip tone {'t-green' if feat['released'] else 't-amber'}">{esc(state)}</span> <time datetime="{feat['note']}">{esc(when(feat['note'], lang))}</time></span></div>
-    <div class="release-body">
-      <div class="release-text">{blocks_html(text_blocks, lang, heading='h4', frames=False)}</div>
-      {gallery}
-    </div>
-  </article>
-  <div class="all"><a class="act" href="{news_page}">{esc(t('news_all', lang))}</a></div>
-</div></section>"""
 
-    # ---- the promise
-    promise = f"""<section id="promise" class="promise t-red"><div class="wrap">
-  {head_row(t('promise_word', lang), 2, 5)}
-  <h2 class="title">{esc(t('promise_h2', lang))}</h2>
-  <div class="promise-grid">
-    <blockquote><p>{esc(t('promise', lang))}</p></blockquote>
-    {weave(lang)}
+# ---------------------------------------------------------------- the screens
+
+def side(lang, groups, label):
+    """The list on the left of a page read one part at a time."""
+    out = []
+    for name, links in groups:
+        out.append(f'<p>{esc(name)}</p><ul>' + "".join(f'<li><a href="#{i}" data-pane-link="{i}">{icon}{esc(text)}</a></li>' for i, icon, text in links) + "</ul>")
+    return f'<nav class="side" aria-label="{esc(label)}">{"".join(out)}</nav>'
+
+
+def turn(lang, before, after):
+    """The way to the part before and the one after."""
+    a = f'<a href="#{before[0]}" rel="prev"><span>{esc(t("prev", lang))}</span>{esc(before[1])}</a>' if before else "<i></i>"
+    b = f'<a href="#{after[0]}" rel="next"><span>{esc(t("next", lang))}</span>{esc(after[1])}</a>' if after else "<i></i>"
+    return f'<div class="turn">{a}{b}</div>'
+
+
+def screens_page(lang):
+    fr = lang == "fr"
+    n = len(C.SCREENS)
+    groups = [(pick(name, lang), [(s["id"], sign(s["sign"], s["tone"]), pick(s["name"], lang)) for s in C.SCREENS if s["group"] == key])
+              for key, name in C.GROUPS]
+    panes = []
+    for i, s in enumerate(C.SCREENS):
+        shots = s["shots"]
+        big = window(shots[0][0], lang, pick(shots[0][1:], lang), lazy=i > 0)
+        thumbs = ""
+        if len(shots) > 1:
+            buttons = []
+            for j, shot in enumerate(shots):
+                p, cap = pic(shot[0], lang), pick(shot[1:], lang)
+                buttons.append(f'<a href="{p["src"]}" data-w="{p["w"]}" data-h="{p["h"]}" data-cap="{esc(cap)}"{" aria-current=" + chr(34) + "true" + chr(34) if j == 0 else ""}>'
+                               f'<img src="{p["thumb"]}" alt="{esc(cap)}" width="{p["tw"]}" height="{p["th"]}" loading="lazy" decoding="async"></a>')
+            thumbs = f'<div class="thumbs">{"".join(buttons)}</div>'
+        does = "".join(f"<li>{esc(x)}</li>" for x in pick(s["does"], lang))
+        sends = f'<div><h3>{esc(t("sends", lang))}</h3><pre class="cmds">' + "\n".join(f"<span>$</span> {esc(c)}" for c in s["sends"]) + "</pre></div>" if s["sends"] else ""
+        near = lambda k: (C.SCREENS[k]["id"], pick(C.SCREENS[k]["name"], lang)) if 0 <= k < n else None
+        chapter = LIBRARY[lang][s["lib"]]["id"]
+        panes.append(f"""<section class="pane" id="{s['id']}" data-pane>
+  <h2>{esc(pick(s['name'], lang))}</h2><p class="lede">{esc(pick(s['line'], lang))}</p>
+  <div class="gallery">{big}{thumbs}</div>
+  <div class="cols"><div><h3>{esc(t('does', lang))}</h3><ul class="dash">{does}</ul></div>{sends}</div>
+  <p class="links">{go(path('library', lang) + '#' + chapter, t('more_library', lang))}</p>
+  {turn(lang, near(i - 1), near(i + 1))}
+</section>""")
+    body = f"""<div class="wrap split">
+  {side(lang, groups, t('nav_screens', lang))}
+  <div class="panes" data-panes><h1 class="quiet">{esc(t('screens_h1', lang))}</h1>
+{chr(10).join(panes)}
   </div>
-</div></section>"""
-
-    # ---- screens
-    groups, gtabs = [], []
-    for i, (key, name) in enumerate(C.GROUPS):
-        members = [s for s in C.SCOPES if s["group"] == key]
-        groups.append(f'<div class="group" id="g-{key}" data-group="{key}" role="tabpanel" aria-labelledby="gt-{key}">'
-                      f'<h3 class="group-name">{esc(pick(name, lang))}</h3>'
-                      f'<div class="grid">{"".join(scope_card(s, lang) for s in members)}</div></div>')
-        gtabs.append(f'<button type="button" role="tab" id="gt-{key}" data-group-tab="{key}" aria-controls="g-{key}" '
-                     f'aria-selected="{"true" if i == 0 else "false"}">{esc(pick(name, lang))}<span>{len(members)}</span></button>')
-    data = "\n".join(scope_data(s, lang) for s in C.SCOPES)
-    screens = f"""<section id="screens"><div class="wrap">
-  {head_row(t('screens_word', lang), 3, 5)}
-  <h2 class="title">{esc(t('screens_h2', lang))}</h2>
-  <div class="group-tabs" role="tablist" hidden>{''.join(gtabs)}</div>
-  {''.join(groups)}
-</div>
-{data}
-</section>"""
-
-    # ---- gemmie
-    facts_rows = "".join(f"<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in pick(C.T["gemmie_facts"], lang))
-    socials = "".join(
-        f'<a class="social {tone}" href="{href}"{" target=" + chr(34) + "_blank" + chr(34) + " rel=" + chr(34) + "noopener" + chr(34) if href.startswith("http") else ""}>'
-        f'<span class="ic">{esc(ic)}</span><span><b>{esc(name)}</b><span>{esc(what)}</span></span></a>'
-        for ic, name, what, href, tone in pick(C.T["social"], lang))
-    gemmie = f"""<section id="gemmie" class="gemmie t-red"><div class="wrap">
-  {head_row(t('gemmie_word', lang), 5, 5)}
-  <div class="gem-grid">
-    <div>
-      <div class="lockup">{g_mark(64)}{g_word()}</div>
-      <h2 class="motto">{esc(t('gemmie_motto', lang))}</h2>
-      <p class="lead">{esc(t('gemmie_p', lang))}</p>
-      <div class="cta">
-        <a class="btn" href="{C.STUDIO}" target="_blank" rel="noopener">{esc(t('gemmie_start', lang))}</a>
-        <a class="btn ghost" href="{C.STUDIO}" target="_blank" rel="noopener">gemmi-e.com/contact</a>
-      </div>
-      <div class="socials">{socials}</div>
-    </div>
-    <div>
-      <div class="panel t-red"><h3>gemmie/</h3><table class="rows"><tbody>{facts_rows}</tbody></table></div>
-      <div class="panel t-amber" style="margin-top:16px"><h3>{esc(t('support_h3', lang))}</h3><p>{esc(t('support_p', lang))}</p>
-        <div class="cmd" style="margin-top:14px"><code id="share-link">{C.SITE}{'/' if lang == 'en' else '/fr/'}</code><button type="button" data-copy="#share-link">{esc(t('copy', lang))}</button></div>
-      </div>
-    </div>
-  </div>
-</div></section>"""
-
-    dialogs = f"""<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
-  <div class="sheet-head"><span class="word"></span><h2 id="sheet-title"></h2><span class="count"></span>
-    <button class="x" type="button" aria-label="{esc(t('sheet_close', lang))}">×</button></div>
-  <div class="sheet-body">
-    <div class="sheet-pics"><div class="main"><img alt="" data-full=""></div><p class="cap"></p><div class="thumbs"></div></div>
-    <div class="sheet-text"></div>
-  </div>
-  <div class="sheet-foot"><button class="act" type="button" data-prev></button><span class="grow"></span><button class="act" type="button" data-next></button></div>
-</dialog>"""
-
-    body = "\n".join([hero, news, promise, screens, library_links(lang), gemmie, dialogs])
-    graph = [org(lang), website(), software(lang, rel),
-             {"@type": "WebPage", "@id": C.SITE + root + "#page", "url": C.SITE + root, "name": t("title", lang),
-              "description": t("description", lang), "inLanguage": lang, "isPartOf": {"@id": C.SITE + "/#website"},
-              "about": {"@id": C.SITE + "/#kubo"}, "primaryImageOfPage": pic("network", lang)["abs"],
-              "dateModified": TODAY}]
-    return page(lang, {"en": "/", "fr": "/fr/"}, t("title", lang), t("description", lang), body, graph, active="home")
+</div>"""
+    here = path("screens", lang)
+    return page(lang, both("screens"), t("screens_title", lang), t("screens_desc", lang).format(n=n), body,
+                [org(lang), website(), crumbs(lang, t("nav_screens", lang), here),
+                 {"@type": "ItemList", "name": t("screens_title", lang), "itemListElement": [
+                     {"@type": "ListItem", "position": i + 1, "name": pick(s["name"], lang), "description": pick(s["line"], lang),
+                      "url": C.SITE + here + "#" + s["id"]} for i, s in enumerate(C.SCREENS)]}], active="screens")
 
 
-# ---------------------------------------------------------------- the library and the news
-
-def scope_full(scope, lang):
-    """A screen in full, in the library: every picture, what it does, what it flags, what it sends, and the
-    chapter of the book that goes further."""
-    shots = scope["shots"]
-    n0, en0, fr0 = shots[0]
-    thumbs = "".join(
-        f'<button type="button" data-src="{pic(n, lang)["src"]}" data-full="{pic(n, lang)["src"]}" '
-        f'data-cap="{esc(pick((en, fr), lang))}" data-w="{pic(n, lang)["w"]}" data-h="{pic(n, lang)["h"]}" '
-        f'aria-label="{esc(pick((en, fr), lang))}" aria-current="{"true" if i == 0 else "false"}">'
-        f'<img src="{pic(n, lang)["thumb"]}" alt="" width="{pic(n, lang)["tw"]}" height="{pic(n, lang)["th"]}" loading="lazy" decoding="async"></button>'
-        for i, (n, en, fr) in enumerate(shots)) if len(shots) > 1 else ""
-    paras = "".join(f"<p>{inline(p)}</p>" for p in pick(scope["text"], lang))
-    flags = "".join(status(s, pick((en, fr), lang), lang) for s, en, fr in scope["flags"])
-    lines = []
-    for line in scope["demo"]:
-        if line[0] == "cmd":
-            lines.append(f'<li class="run">{esc(line[1])}</li>')
-        elif line[0] == "out":
-            lines.append(f'<li class="out">{esc(line[1])}</li>')
-        else:
-            lines.append(f'<li class="{line[0]}">{badge(line[0], lang)}<span>{esc(pick((line[1], line[2]), lang))}</span></li>')
-    chips = "".join(f'<span class="chip">{esc(x)}</span>' for x in scope["tech"])
-    chip = ""
-    if scope.get("new"):
-        chip = f'<span class="chip tone">{esc(t("new_chip", lang))}</span>'
-    elif scope.get("chip"):
-        chip = f'<span class="chip tone">{esc(pick(scope["chip"], lang))}</span>'
-    return f"""<article class="chapter screen t-{scope['tone']}" id="screen-{scope['id']}">
-  <div class="label"><span class="word">{esc(pick(scope['word'], lang))}</span>{chip}</div>
-  <h2>{esc(pick(scope['name'], lang))}</h2><p class="k">{esc(pick(scope['line'], lang))}</p>
-  <div class="screen-grid">
-    <div class="release-gallery" data-gallery>
-      <figure class="frame main">{img(n0, lang, pick((en0, fr0), lang))}<figcaption class="cap">{esc(pick((en0, fr0), lang))}</figcaption></figure>
-      {f'<div class="thumbs">{thumbs}</div>' if thumbs else ''}
-    </div>
-    <div class="screen-text">
-      <h3>{esc(t('sheet_says', lang))}</h3>{paras}
-      <h3>{esc(t('sheet_flags', lang))}</h3><ul>{flags}</ul>
-      <h3>{esc(t('sheet_tech', lang))}</h3><div class="chips">{chips}</div>
-    </div>
-  </div>
-  <h3>{esc(t('sheet_demo', lang))}</h3>
-  <div class="term"><div class="term-bar"><b>kubo_</b><span>alex@web-01 · {esc(t('sample', lang))}</span></div><ol>{''.join(lines)}</ol></div>
-</article>"""
-
+# ---------------------------------------------------------------- the library
 
 def library_page(lang):
-    chapters = LIBRARY[lang]
-    raw = LIBRARY_RAW[lang]
-    path = "/learn.html" if lang == "en" else "/fr/learn.html"
-    root = "/" if lang == "en" else "/fr/"
-    news = "/news.html" if lang == "en" else "/fr/news.html"
-    by_scope = {}
-    for sc in C.SCOPES:
-        if sc["lib"] is not None:
-            by_scope.setdefault(sc["lib"], sc["id"])
-
-    def chapter(ch, extra=""):
-        kicker = f'<p class="k">{esc(ch["kicker"])}</p>' if ch["kicker"] else ""
-        return f"""<article class="chapter prose t-red" id="{ch['id']}">
-  <div class="label"><span class="word">{esc(ch['label'])}</span></div>
-  <h2>{inline(ch['title'])}</h2>{kicker}
-  {blocks_html(ch['blocks'], lang)}{extra}
-</article>"""
-
-    # ---- start: how it reads, what it keeps, root
-    sealed = (f'<div class="panel t-violet" style="margin-top:20px"><h3>{esc(t("sealed_h3", lang))}</h3>'
-              + "".join(f'<p>{esc(p)}</p>' for p in pick(C.T["sealed"], lang)) + "</div>")
-    start = [chapter(chapters[0]), chapter(chapters[1], sealed),
-             chapter(chapters[2]), chapter(chapters[3])]
-
-    # ---- every screen, each followed by its chapter of the book when it has one of its own
-    screens = []
-    for key, name in C.GROUPS:
-        screens.append(f'<h2 class="part-sub">{esc(pick(name, lang))}</h2>')
-        for sc in (s for s in C.SCOPES if s["group"] == key):
-            block = scope_full(sc, lang)
-            if sc["lib"] is not None and by_scope.get(sc["lib"]) == sc["id"] and sc["lib"] not in (2, 13):
-                ch = chapters[sc["lib"]]
-                deep = (f'<div class="deep prose" id="{ch["id"]}"><p class="n">{esc(t("in_depth", lang))}</p>'
-                        f'<h3 class="deep-title">{inline(ch["title"])}</h3>{blocks_html(ch["blocks"], lang)}</div>')
-                block = block.replace("\n</article>", "\n" + deep + "\n</article>")
-            screens.append(block)
-    screens.append(chapter(chapters[13]))
-
-    # ---- reference: the flaws, the limits, the questions, the versions
-    flaws = raw[14]
-    panels, current = [], None
-    for kind, value in flaws["blocks"]:
-        if kind == "heading":
-            current = [value, []]
-            panels.append(current)
-        elif kind == "statuss" and current:
-            current[1].extend(value)
-    lead = next((v for k, v in flaws["blocks"] if k == "p"), "")
-    flag_html = "".join(
-        f'<div class="panel t-red"><h3>{esc(h)}</h3><ul>{"".join(status(s, x, lang) for s, x in lines)}</ul></div>'
-        for h, lines in panels)
-    flaws_html = f"""<article class="chapter prose t-red" id="{chapters[14]['id']}">
-  <div class="label"><span class="word">{esc(flaws['label'])}</span></div>
-  <h2>{esc(flaws['title'])}</h2>
-  <p>{inline(lead)}</p>
-  <div class="flags two">{flag_html}</div>
-</article>"""
-    qs = questions(lang)
-    faq_html = "".join(
-        f"<details><summary><h3>{esc(q)}</h3></summary>"
-        f"<div>{''.join(f'<p>{inline(a)}</p>' for a in ans)}</div></details>"
-        for q, ans in qs)
-    faq = f"""<article class="chapter t-red" id="questions">
-  <div class="label"><span class="word">{esc(chapters[16]['label'])}</span></div>
-  <h2>{esc(t('faq_h2', lang))}</h2>
-  <div class="faq" style="margin-top:18px">{faq_html}</div>
-</article>"""
-    versions = "".join(
-        f'<a class="ver {"t-green" if r["released"] else "t-amber"}" href="{news}#{r["id"]}">'
-        f'<span class="word">{esc(r["label"])}</span><span class="kick">{esc(r["kicker"])}</span>'
-        f'<time datetime="{r["note"]}">{esc(when(r["note"], lang))}</time></a>'
-        for r in RELEASES[lang])
-    versions_html = f"""<article class="chapter t-green" id="versions">
-  <div class="label"><span class="word">{esc(t('nav_news', lang))}</span></div>
-  <h2>{esc(t('versions_h2', lang))}</h2><p class="k">{esc(t('versions_k', lang))}</p>
-  <div class="vers">{versions}</div>
-</article>"""
-    reference = [flaws_html, chapter(chapters[15]), faq, versions_html]
-
-    # ---- the margin
-    def toc_link(href, text, new=False):
-        return f'<a href="#{href}"{" class=" + chr(34) + "new" + chr(34) if new else ""}>{esc(text)}</a>'
-    toc = (f'<p class="toc-h">{esc(t("part_start", lang))}</p>'
-           + "".join(toc_link(ch["id"], ch["label"]) for ch in chapters[:4])
-           + f'<p class="toc-h">{esc(t("part_screens", lang))}</p>'
-           + "".join(toc_link("screen-" + s["id"], pick(s["name"], lang), s.get("new")) for s in C.SCOPES)
-           + toc_link(chapters[13]["id"], chapters[13]["label"])
-           + f'<p class="toc-h">{esc(t("part_reference", lang))}</p>'
-           + toc_link(chapters[14]["id"], chapters[14]["label"]) + toc_link(chapters[15]["id"], chapters[15]["label"])
-           + toc_link("questions", chapters[16]["label"]) + toc_link("versions", t("versions_h2", lang).lower()))
-
-    def part(key, n, inner, intro=""):
-        return f'<div class="part" id="part-{key}">{head_row(t("part_" + key, lang), n, 3)}{intro}{"".join(inner)}</div>'
-
-    body = f"""<div class="page-head"><div class="wrap">
-  <p class="crumbs"><a href="{root}">kubo</a> / {esc(t('nav_library', lang))}</p>
-  <h1>{esc(t('library_h1', lang))}</h1>
-  <p class="lead">{esc(t('library_lede', lang))}</p>
-  <div class="cta" style="margin-top:22px"><a class="btn" href="#download">{esc(t('get_kubo', lang))}</a>
-    <a class="btn ghost" href="#part-screens">{esc(t('part_screens', lang))}</a></div>
-</div></div>
-<div class="wrap book">
-  <nav class="toc" aria-label="{esc(t('contents', lang))}">{toc}</nav>
-  <div>
-    {part('start', 1, start)}
-    {part('screens', 2, screens, f'<p class="lead part-lead">{esc(t("screens_intro", lang))}</p>')}
-    {part('reference', 3, reference)}
+    book = LIBRARY[lang]
+    last = len(book) - 1
+    parts = [("part_start", range(0, 4)), ("part_screens", range(4, 18)), ("part_reference", range(18, last + 1))]
+    groups = [(t(key, lang), [(book[i]["id"], "", cap(book[i]["label"])) for i in rows]) for key, rows in parts]
+    panes = []
+    for i, ch in enumerate(book):
+        near = lambda k: (book[k]["id"], cap(book[k]["label"])) if 0 <= k <= last else None
+        if i == last:
+            inside = "".join(f'<h3>{inline(q)}</h3>' + "".join(f"<p>{inline(a)}</p>" for a in answer) for q, answer in questions(lang))
+        else:
+            inside = blocks_html(ch["blocks"], lang)
+        kicker = f'<p class="lede">{esc(cap(ch["kicker"]))}</p>' if ch["kicker"] else ""
+        panes.append(f"""<section class="pane text" id="{ch['id']}" data-pane>
+  <h2>{inline(cap(ch['title']))}</h2>{kicker}
+  {inside}
+  {turn(lang, near(i - 1), near(i + 1))}
+</section>""")
+    body = f"""<div class="wrap split">
+  {side(lang, groups, t('nav_library', lang))}
+  <div class="panes" data-panes><h1 class="quiet">{esc(t('library_h1', lang))}</h1>
+{chr(10).join(panes)}
   </div>
 </div>"""
-    graph = [org(lang), website(),
-             {"@type": "TechArticle", "@id": C.SITE + path + "#article", "headline": t("library_title", lang),
-              "description": t("library_desc", lang), "inLanguage": lang, "url": C.SITE + path,
-              "image": pic("scope-full", lang)["abs"], "dateModified": TODAY,
-              "author": {"@id": C.SITE + "/#gemmie"}, "publisher": {"@id": C.SITE + "/#gemmie"},
-              "about": {"@id": C.SITE + "/#kubo"}, "isPartOf": {"@id": C.SITE + "/#website"}},
-             {"@type": "FAQPage", "@id": C.SITE + path + "#questions", "inLanguage": lang, "mainEntity": [
-                 {"@type": "Question", "name": q,
-                  "acceptedAnswer": {"@type": "Answer", "text": " ".join(plain(a) for a in ans)}} for q, ans in qs]},
-             crumbs(lang, t("library_h1", lang), path)]
-    return page(lang, {"en": "/learn.html", "fr": "/fr/learn.html"}, t("library_title", lang),
-                t("library_desc", lang), body, graph, active="library")
+    here = path("library", lang)
+    faq = {"@type": "FAQPage", "@id": C.SITE + here + "#questions", "inLanguage": lang, "mainEntity": [
+        {"@type": "Question", "name": plain(q), "acceptedAnswer": {"@type": "Answer", "text": " ".join(plain(a) for a in answer)}}
+        for q, answer in questions(lang)]}
+    return page(lang, both("library"), t("library_title", lang), t("library_desc", lang), body,
+                [org(lang), website(), crumbs(lang, t("nav_library", lang), here), faq], active="library")
 
+
+# ---------------------------------------------------------------- the comparison
+
+def way(lang, name, w):
+    """Where a program sits: your computer, the way in, the server and what is added to it."""
+    say = lambda v: pick(v, lang) if isinstance(v, tuple) else v
+    there = (f'<span class="put">{esc(say(w["there"]))}</span>' if w["there"] else f'<span class="none">{esc(t("nothing_added", lang))}</span>')
+    more = (f'<div class="hop"><span class="line"><i>{esc(w["more"])}</i></span><div class="spot"><small>{esc(t("other_servers", lang))}</small><span class="put">agent</span></div></div>'
+            if w.get("more") else "")
+    return f"""<div class="way{' own' if name == 'Kubo' else ''}"><h3>{esc(name)}</h3>
+  <div class="road"><div class="spot"><small>{esc(t('your_pc', lang))}</small><span class="run">{esc(say(w['here']))}</span></div>
+    <span class="line"><i>{esc(w['line'])}</i></span>
+    <div class="spot"><small>{esc(t('your_server', lang))}</small>{there}</div></div>{more}
+  <p>{esc(say(w['back']))}</p></div>"""
+
+
+def compare_page(lang):
+    chosen = []
+    for key in V.ORDER:
+        name = V.NAMES[key]
+        rows = "".join(f'<tr><th scope="row">{esc(pick(a, lang))}</th><td>{esc(pick(b, lang))}</td><td data-who="{esc(name)}">{esc(pick(c, lang))}</td></tr>' for a, b, c in V.APART[key])
+        lists = "".join(f'<div><h3>{esc(title)}</h3><ul class="dash">{"".join(f"<li>{esc(x)}</li>" for x in pick(items, lang))}</ul></div>' for title, items in (
+            (t("compare_better", lang).format(x=name), V.BETTER[key]), (t("compare_kubo", lang), V.KUBO_WHEN[key])))
+        sources = ", ".join(f'<a href="{u}" target="_blank" rel="noopener nofollow">{esc(re.sub(r"^https://(www[.])?", "", u).rstrip("/"))}</a>' for u in V.SOURCES[key])
+        chosen.append(f"""<section class="pane" id="{key}" data-pane>
+  <h2>{esc(name)}</h2><p class="lede">{esc(pick(V.LINE[key], lang))}</p>
+  <div class="ways-two">{way(lang, 'Kubo', V.KUBO_WAY)}{way(lang, name, V.WAYS[key])}</div>
+  <div class="scroll"><table class="apart"><thead><tr><td></td><th scope="col">Kubo</th><th scope="col">{esc(name)}</th></tr></thead><tbody>{rows}</tbody></table></div>
+  <div class="cols even">{lists}</div>
+  <p class="sources">{esc(t('compare_sources', lang))}{' :' if lang == 'fr' else ':'} {sources}</p>
+</section>""")
+    pickers = "".join(f'<a href="#{key}" data-pane-link="{key}">{esc(V.NAMES[key])}</a>' for key in V.ORDER)
+    head = "".join(f'<th scope="col">{esc(x)}</th>' for x in ["Kubo"] + [V.NAMES[k] for k in V.ORDER])
+    nl = set(V.NL)
+    cell = lambda v: f'<td{" class=" + chr(34) + "nl" + chr(34) if v in nl else ""}>{esc(v)}</td>'
+    table = "".join(f'<tr><th scope="row">{esc(pick(r[0], lang))}</th>' + "".join(cell(pick(v, lang)) for v in r[1:]) + "</tr>" for r in V.TABLE)
+    note = esc(t("compare_checked", lang)).replace("{mail}", f'<a href="{C.MAILTO}">{esc(t("compare_mail", lang))}</a>.')
+    body = f"""<div class="wrap page">
+  <h1>{esc(t('compare_h1', lang))}</h1><p class="lede">{esc(t('compare_lede', lang))}</p>
+  <nav class="picker" aria-label="{esc(t('compare_pick', lang))}"><span>{esc(t('compare_pick', lang))}</span>{pickers}</nav>
+  <div class="panes" data-panes>{chr(10).join(chosen)}</div>
+  <details class="all"><summary>{esc(t('compare_all', lang))}</summary>
+    <div class="scroll"><table class="whole"><thead><tr><td></td>{head}</tr></thead><tbody>{table}</tbody></table></div></details>
+  <p class="sources">{note}</p>
+</div>"""
+    return page(lang, both("compare"), t("compare_title", lang), t("compare_desc", lang), body,
+                [org(lang), website(), crumbs(lang, t("nav_compare", lang), path("compare", lang))], active="compare")
+
+
+# ---------------------------------------------------------------- the news
 
 def news_page(lang):
-    rel = RELEASES[lang]
-    path = "/news.html" if lang == "en" else "/fr/news.html"
-    root = "/" if lang == "en" else "/fr/"
-    toc = "".join(f'<a href="#{r["id"]}"{" class=" + chr(34) + "new" + chr(34) if not r["released"] else ""}>{esc(r["label"])}</a>' for r in rel)
-    parts = []
-    for r in rel:
-        state = t("news_out", lang) if r["released"] else t("news_next", lang)
-        tone = "t-green" if r["released"] else "t-amber"
-        parts.append(f"""<article class="chapter prose" id="{r['id']}">
-  <div class="label"><span class="word {tone}">{esc(r['label'])}</span><span class="note"><time datetime="{r['note']}">{esc(when(r['note'], lang))}</time>{'' if r['released'] else ' · ' + esc(state)}</span></div>
-  <h2>{esc(r['title'])}</h2><p class="k">{esc(r['kicker'])}</p>
-  {blocks_html(r['blocks'], lang)}
-</article>""")
-    body = f"""<div class="page-head"><div class="wrap">
-  <p class="crumbs"><a href="{root}">kubo</a> / {esc(t('nav_news', lang))}</p>
-  <h1>{esc(pick(('What is new in Kubo', 'Nouveautés de Kubo'), lang))}</h1>
-  <p class="lead">{esc(t('news_lede', lang))}</p>
-</div></div>
-<div class="wrap book">
-  <nav class="toc" aria-label="{esc(t('contents', lang))}">{toc}</nav>
-  <div>{''.join(parts)}</div>
+    first, rest = RELEASES[lang][0], RELEASES[lang][1:]
+    chip = "" if first["released"] else f' <span class="chip">{esc(t("news_next", lang))}</span>'
+    older = "".join(f"""<details class="version" id="{r['id']}"><summary><b>{esc(r['label'])}</b><span>{esc(cap(r['kicker']))}</span><time>{esc(when(r['note'], lang))}</time></summary>
+  <div class="text">{blocks_html(r['blocks'], lang, heading='h4')}</div></details>""" for r in rest)
+    body = f"""<div class="wrap page news">
+  <article class="text" id="{first['id']}"><p class="date">{esc(when(first['note'], lang))}{chip}</p>
+    <h1>{esc(first['title'])}</h1><p class="lede">{esc(cap(first['kicker']))}</p>
+    {blocks_html(first['blocks'], lang, heading='h2')}</article>
+  <section class="before"><h2>{esc(t('news_before', lang))}</h2>{older}</section>
 </div>"""
-    graph = [org(lang), website(),
-             {"@type": "CollectionPage", "@id": C.SITE + path + "#page", "name": t("news_title", lang),
-              "description": t("news_desc", lang), "inLanguage": lang, "url": C.SITE + path,
-              "about": {"@id": C.SITE + "/#kubo"}, "isPartOf": {"@id": C.SITE + "/#website"}, "dateModified": TODAY},
-             crumbs(lang, t("nav_news", lang), path)]
-    return page(lang, {"en": "/news.html", "fr": "/fr/news.html"}, t("news_title", lang), t("news_desc", lang),
-                body, graph, active="news")
+    return page(lang, both("news"), t("news_title", lang), t("news_desc", lang), body,
+                [org(lang), website(), software(lang, RELEASES[lang]), crumbs(lang, t("nav_news", lang), path("news", lang))], active="news")
+
+
+# ---------------------------------------------------------------- the studio
+
+def gemmie_page(lang):
+    story = "".join(f"<p>{esc(p)}</p>" for p in pick(C.T["gemmie_story"], lang))
+    line = "".join(f'<li><a href="{path("news", lang)}#{r["id"]}"><b>{esc(".".join(r["label"].split(".")[:2]))}</b><time>{esc(when(r["note"], lang))}</time>'
+                   f'<span>{esc(cap(r["kicker"]))}</span></a></li>' for r in RELEASES[lang])
+    facts = "".join(f"<div><dt>{esc(a)}</dt><dd>{esc(b)}</dd></div>" for a, b in pick(C.T["studio_facts"], lang))
+    social = "".join(f'<a href="{u}" target="_blank" rel="noopener"><b>{esc(a)}</b> {esc(b)}</a>' for a, b, u in pick(C.T["social"], lang))
+    body = f"""<div class="wrap page story">
+  <div class="tale"><h1>{esc(t('gemmie_h1', lang))}</h1>{story}</div>
+  <aside><ol class="line-of">{line}</ol></aside>
+</div>
+<section class="maker"><div class="wrap">
+  <div class="studio"><h2>{esc(t('studio_h2', lang))} {g_word()}</h2><dl>{facts}</dl>
+    <p class="links">{go(C.STUDIO, t('studio_go', lang), True)}</p>
+    <p class="follow">{social}</p></div>
+  {ask(lang)}
+</div></section>"""
+    return page(lang, both("gemmie"), t("gemmie_title", lang), t("gemmie_desc", lang), body,
+                [org(lang), website(), {"@type": "AboutPage", "name": t("gemmie_title", lang), "url": C.SITE + path("gemmie", lang),
+                                        "about": {"@id": C.SITE + "/#gemmie"}}, crumbs(lang, "Gemmie", path("gemmie", lang))], active="gemmie")
 
 
 def not_found(lang):
-    root = "/" if lang == "en" else "/fr/"
-    lines = "".join(status(s, x, lang, "div") for s, x in pick(C.T["nf_lines"], lang))
-    body = f"""<section class="hero"><div class="wrap">
-  <p class="kicker">404</p><h1>{esc(t('nf_h1', lang))}</h1><div class="checks">{lines}</div>
-  <div class="cta"><a class="btn" href="{root}">{esc(t('home', lang))}</a><a class="btn ghost" href="{root}#screens">{esc(t('see_screens', lang))}</a></div>
-</div></section>"""
+    body = f"""<div class="wrap page lost"><p class="date">404</p><h1>{esc(t('nf_h1', lang))}</h1><p class="lede">{esc(t('nf_p', lang))}</p>
+  <p class="links">{go(path('home', lang), t('home', lang))}{go(path('screens', lang), t('nav_screens', lang))}</p></div>"""
     return page(lang, {"en": "/404.html", "fr": "/fr/404.html"}, t("nf_title", lang), t("description", lang), body,
                 [org(lang)], robots="noindex", home=False)
 
@@ -1063,14 +938,16 @@ def feed(lang):
 
 
 def sitemap():
-    pages = [("/", "/fr/", 1.0, True), ("/learn.html", "/fr/learn.html", 0.8, False), ("/news.html", "/fr/news.html", 0.7, False)]
+    pages = [("/", "/fr/", 1.0, C.STAGE), ("/screens.html", "/fr/screens.html", 0.9, [s["id"] for s in C.SCREENS]),
+             ("/compare.html", "/fr/compare.html", 0.8, []), ("/learn.html", "/fr/learn.html", 0.8, []),
+             ("/news.html", "/fr/news.html", 0.7, []), ("/gemmie.html", "/fr/gemmie.html", 0.5, [])]
     urls = []
     for en, fr, prio, pictures in pages:
         for here, lang in ((en, "en"), (fr, "fr")):
             images = ""
             if pictures:
                 seen = []
-                for name in ["network"] + [s[0] for sc in C.SCOPES for s in sc["shots"]]:
+                for name in [s[0] for sid in pictures for s in SCREEN[sid]["shots"][:1 if prio == 1.0 else None]]:
                     p = pic(name, lang)["abs"]
                     if p not in seen:
                         seen.append(p)
@@ -1140,15 +1017,18 @@ def llms():
         "- Price: free, no account; source published, proprietary licence",
         f"- Contact: {C.EMAIL}; studio: {C.STUDIO}", "",
         "## Pages", "",
-        f"- [Home]({C.SITE}/): what Kubo is, the latest update, every screen, privacy, download, questions",
+        f"- [Home]({C.SITE}/): what Kubo is, six screens, download",
+        f"- [Screens]({C.SITE}/screens.html): every screen, what it shows, what can be changed there, the commands it sends",
+        f"- [Comparison]({C.SITE}/compare.html): Kubo beside Cockpit, Webmin, Portainer, MobaXterm and Termius, with sources",
+        f"- [Why Kubo exists]({C.SITE}/gemmie.html): its author, and how it started",
         f"- [Library]({C.SITE}/learn.html): how Kubo reads a server, what it keeps and how it is sealed, root and safety, every screen, every flaw it flags, limits",
         f"- [What's new]({C.SITE}/news.html): every version, newest first",
         f"- [Version française]({C.SITE}/fr/): the same site in French",
         f"- [Download]({C.RELEASES}): every package with its SHA-256", "",
         "## Screens", "",
     ]
-    for sc in C.SCOPES:
-        lines.append(f"- {pick(sc['name'], 'en')}: {pick(sc['line'], 'en')} With: {', '.join(sc['tech'])}.")
+    for sc in C.SCREENS:
+        lines.append(f"- [{pick(sc['name'], 'en')}]({C.SITE}/screens.html#{sc['id']}): {pick(sc['line'], 'en')}")
     lines += ["", "## Gemmie", "",
               f"- [Studio]({C.STUDIO}): web and mobile apps, e-commerce, APIs, Linux servers, AI integration, technical audits",
               f"- [Reddit]({C.REDDIT})", f"- [YouTube]({C.YOUTUBE})", f"- [GitHub]({C.GITHUB})", "",
@@ -1168,10 +1048,17 @@ def llms():
         full.append(f"_{r['kicker']}_\n")
         full.append(md_blocks(r["blocks"]))
     full += ["---", "", "# Screens in detail", ""]
-    for sc in C.SCOPES:
+    for sc in C.SCREENS:
         full.append(f"## {pick(sc['name'], 'en')}\n")
-        full.extend(p + "\n" for p in sc["text"][0])
-        full.extend(f"- [{s}] {en}" for s, en, fr in sc["flags"])
+        full.append(pick(sc["line"], "en") + "\n")
+        full.extend(f"- {x}" for x in sc["does"][0])
+        full.append("")
+    full += ["---", "", "# Kubo and other programs, facts read on their official pages in December 2026", ""]
+    for key in V.ORDER:
+        full.append(f"## {V.NAMES[key]}\n")
+        full.append(V.LINE[key][0] + "\n")
+        full.extend(f"- {a[0]}: Kubo: {b[0]}; {V.NAMES[key]}: {c[0]}" for a, b, c in V.APART[key])
+        full.extend(f"- Choose {V.NAMES[key]} when {x}" for x in V.BETTER[key][0])
         full.append("")
     return short, "\n".join(full).replace("\n\n\n", "\n\n")
 
@@ -1180,7 +1067,7 @@ MANIFEST = {
     "name": "Kubo", "short_name": "Kubo",
     "description": C.T["description"][0],
     "start_url": "/", "scope": "/", "display": "browser",
-    "background_color": "#08080d", "theme_color": "#08080d",
+    "background_color": "#ffffff", "theme_color": "#ffffff",
     "icons": [{"src": "/assets/icons/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png"},
               {"src": "/assets/icons/android-chrome-512x512.png", "sizes": "512x512", "type": "image/png"}],
 }
@@ -1206,17 +1093,16 @@ def check_copy(text, where):
             raise SystemExit(f"{where}: '{bad}' in: …{visible[max(0, i - 50):i + 50]}…")
 
 
-LIBRARY_RAW, LIBRARY, RELEASES = {}, {}, {}
+LIBRARY, RELEASES = {}, {}
 
 
 def main():
     if not (SHOTS / "network.webp").exists():
         raise SystemExit("no pictures yet: run site/shots.py first")
     for lang in LANGS:
-        LIBRARY_RAW[lang] = read_book("library", lang)
-        for ch in LIBRARY_RAW[lang]:
+        LIBRARY[lang] = read_book("library", lang)
+        for ch in LIBRARY[lang]:
             ch["id"] = slug(ch["label"])
-        LIBRARY[lang] = LIBRARY_RAW[lang]
         RELEASES[lang] = releases_of(lang)
     if len(LIBRARY["en"]) != len(LIBRARY["fr"]):
         raise SystemExit("the English and French libraries do not have the same chapters")
@@ -1224,6 +1110,10 @@ def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     for name in ("site.css", "site.js"):
         shutil.copyfile(HERE / "static" / name, ASSETS / name)
+    moved = json.dumps({"screens": C.MOVED, "chapters": C.CHAPTERS_MOVED}, separators=(",", ":"))
+    script = (ASSETS / "site.js").read_text(encoding="utf-8")
+    (ASSETS / "site.js").write_text(script.replace("{/* moved */}", moved), encoding="utf-8", newline="\n")
+    shutil.copytree(HERE / "static" / "fonts", ASSETS / "fonts", dirs_exist_ok=True)
     icons = ROOT / "assets"
     (ASSETS / "icons").mkdir(parents=True, exist_ok=True)
     for name in ("android-chrome-192x192.png", "android-chrome-512x512.png", "apple-touch-icon.png",
@@ -1234,7 +1124,8 @@ def main():
     written = []
     for lang in LANGS:
         prefix = "" if lang == "en" else "fr/"
-        for rel, build in (("index.html", home), ("learn.html", library_page), ("news.html", news_page),
+        for rel, build in (("index.html", home), ("screens.html", screens_page), ("learn.html", library_page),
+                           ("compare.html", compare_page), ("news.html", news_page), ("gemmie.html", gemmie_page),
                            ("404.html", not_found)):
             text = build(lang)
             check_copy(text, prefix + rel)

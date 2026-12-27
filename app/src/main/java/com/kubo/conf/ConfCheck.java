@@ -1,6 +1,7 @@
 package com.kubo.conf;
 
 import com.kubo.command.AdminPath;
+import com.kubo.command.JournalFiles;
 import com.kubo.conf.ConfReading.Link;
 import com.kubo.conf.ConfReading.LinkKind;
 import com.kubo.files.ShellQuote;
@@ -391,7 +392,8 @@ public final class ConfCheck {
                     .append(ShellQuote.quote(UnitRead.unitName(path))).append(" > \"$D/v\" 2>&1; ")
                     .append("echo \"status $?\"; grep -v '^$' \"$D/v\" | sed \"s|$D/||g; s/^/test /\" | head -n 30; fi; ");
         }
-        out.append("journalctl -u \"$U\" -n 8 --no-pager -o short-iso 2>/dev/null | grep -v '^-- ' ")
+        out.append(JournalFiles.newest(30, 4)).append("; journalctl $j -u \"$U\" -n 8 --no-pager -o short-iso 2>/dev/null")
+                .append(" | grep -v '^-- ' ")
                 .append("| sed 's/^/journal /'; else echo 'there no'; echo 'note no systemd'; fi; ");
         return out.toString();
     }

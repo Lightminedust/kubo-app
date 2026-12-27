@@ -94,7 +94,7 @@ public final class UsersWindow {
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
         String who = connection.target().username() + "@" + connection.target().host();
-        journal.start("reading", who);
+        journal.start(com.kubo.i18n.Words.t("reading"), who);
         stopJournal = journal.follow(commands, CommandService.Origin.USERS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -102,7 +102,7 @@ public final class UsersWindow {
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
-        stage.setTitle("Kubo — users — " + connection.target());
+        stage.setTitle("Kubo — " + com.kubo.i18n.Words.t("users") + " — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "users");
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
@@ -116,13 +116,16 @@ public final class UsersWindow {
 
         Thread thread = new Thread(() -> {
             RootSession session = rootSession != null ? rootSession
-                    : new RootSession(RootAccess.parse(connection.exec(RootAccess.DETECT).output()));
+                    : new RootSession(RootAccess.parse(connection.read(RootAccess.DETECT).output()));
             UserService service = new UserService(connection, commands, session.privilege());
             Platform.runLater(() -> {
                 scope = new UsersScope(service);
                 scope.setRootSession(session);
+                scope.setConsole(new com.kubo.ui.ServerConsole(connection, commands, session, "USERS", CommandService.Origin.USERS, java.util.Set
+                        .of()));
                 scope.setKeys(com.kubo.keys.KeyRing.standard(), com.kubo.connection.SessionStore.standard(),
                         connection.target().username(), connection.target().host(), connection.target().port());
+                scope.setBrowser(path -> com.kubo.ui.files.FilesWindow.reveal(connection, commands, session, path, true));
                 UsersScope created = scope;
                 scope.setOnFirstRead(() -> {
                     journal.finish("read", null);
@@ -147,7 +150,7 @@ public final class UsersWindow {
             return null;
         }
         if (command.equals(UserCommands.READ)) {
-            return "accounts and keys";
+            return com.kubo.i18n.Words.t("accounts and keys");
         }
         return null;
     }

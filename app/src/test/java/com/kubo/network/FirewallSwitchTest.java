@@ -36,17 +36,19 @@ class FirewallSwitchTest {
     void switchingOffAlwaysAsks() {
         Firewall on = firewall(Firewall.State.ACTIVE, DENY_IN, allows(22), allows(443));
 
-        Firewall.Lockout warning = on.ifSwitchedOff();
+        Firewall.Lockout warning = on.ifSwitchedOff(false);
 
         assertTrue(warning.risky());
-        assertTrue(warning.reason().contains("Every listening port"), warning.reason());
+        assertTrue(warning.reason().contains("Every listening port opens to the internet"), warning.reason());
         assertTrue(warning.reason().contains("2 rules kept"), warning.reason());
+        assertTrue(on.ifSwitchedOff(true).reason().contains("opens to the local network"),
+                "a router is in front: the internet does not come that far on its own");
     }
 
     @Test
     @DisplayName("switching off one that is already off has nothing to warn about")
     void switchingOffWhatIsOffIsNothing() {
-        assertFalse(firewall(Firewall.State.INACTIVE, DENY_IN).ifSwitchedOff().risky());
+        assertFalse(firewall(Firewall.State.INACTIVE, DENY_IN).ifSwitchedOff(false).risky());
     }
 
     @Test

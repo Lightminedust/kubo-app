@@ -1,6 +1,10 @@
 package com.kubo.ui;
 
 import com.kubo.command.Attention;
+import com.kubo.command.Pace;
+import com.kubo.session.Server;
+import com.kubo.session.Servers;
+import javafx.scene.Node;
 import javafx.stage.Stage;
 
 import java.util.Objects;
@@ -13,6 +17,9 @@ import java.util.Objects;
 public final class Attentive {
 
     private static final String BOUND = "kubo.attention.scope";
+    private static final String RESUME = "kubo.attention.resume";
+    /** Set on a window that was behind another when its line came back: it reads again once in front. */
+    private static final String BACK = "kubo.attention.back";
 
     private Attentive() {
     }
@@ -43,19 +50,15 @@ public final class Attentive {
     public static void bind(Stage stage, String scope, Runnable onResume) {
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(onResume, "onResume");
+        stage.getProperties().put(RESUME, onResume);
         // A window may be shown, hidden and shown again; it is bound once and keeps its listeners.
         if (stage.getProperties().put(BOUND, scope) != null) {
             Attention.claim(scope);
             return;
         }
         stage.focusedProperty().addListener((observable, before, focused) -> {
-            if (!Boolean.TRUE.equals(focused)) {
-                return;
-            }
-            boolean returning = !Attention.active().equals(scope);
-            Attention.claim(scope);
-            if (returning) {
-                onResume.run();
+            if (Boolean.TRUE.equals(focused)) {
+                front(stage);
             }
         });
         stage.showingProperty().addListener((observable, before, showing) -> {
@@ -70,5 +73,46 @@ public final class Attentive {
         if (stage.isShowing()) {
             Attention.claim(scope);
         }
+    }
+
+    /** How often this screen reads its server again by itself; the time its line was away does not count. */
+    public static Pace pace(Node screen) {
+        return new Pace(since -> {
+            Server server = screen.getScene() == null ? null : Servers.of(screen.getScene().getWindow());
+            return server != null && server.connection() != null && server.connection().brokeSince(since);
+        });
+    }
+
+    /** This window is the one in front from now on: after another one had it, it catches up. */
+    static void front(Stage stage) {
+        if (!(stage.getProperties().get(BOUND) instanceof String scope)) {
+            return;
+        }
+        boolean returning = !Attention.active().equals(scope);
+        Attention.claim(scope);
+        if (!returning) {
+            return;
+        }
+        if (stage.getProperties().get(RESUME) instanceof Runnable resume) {
+            resume.run();
+        }
+        if (stage.getProperties().remove(BACK) != null) {
+            Missed.again(stage);
+        }
+    }
+
+    /**
+     * The line to the server this window shows was cut and is open again. The window in front reads again at once, with
+     * what it could not read meanwhile; one that is behind does when it comes to the front.
+     */
+    static void lineBack(Stage stage) {
+        if (!stage.isShowing() || !inFront(stage)) {
+            stage.getProperties().put(BACK, true);
+            return;
+        }
+        if (stage.getProperties().get(RESUME) instanceof Runnable resume) {
+            resume.run();
+        }
+        Missed.again(stage);
     }
 }

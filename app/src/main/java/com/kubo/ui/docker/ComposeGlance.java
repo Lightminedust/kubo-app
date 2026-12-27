@@ -3,28 +3,27 @@ package com.kubo.ui.docker;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.docker.DockerService;
+import com.kubo.i18n.Words;
+import com.kubo.model.docker.Box;
 import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.DockerStatus;
 import com.kubo.model.docker.PortMapping;
 import com.kubo.model.server.ListeningPort.Exposure;
+import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
-import com.kubo.ui.Glyph;
-import com.kubo.ui.Heart;
-import com.kubo.ui.KuboCard;
-import com.kubo.ui.Parts;
+import com.kubo.ui.MapSigns;
+import com.kubo.ui.Sheet;
+import java.util.List;
 import javafx.application.Platform;
+import javafx.geometry.VPos;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-
-import java.util.List;
 
 /**
- * A folder Compose starts containers from, looked at where it was found: the containers it made, stacked like the
- * pile they are, each with how it is doing and what it opens. Docker's own screen is a click further.
+ * A folder Compose starts containers from, looked at where it was found: the containers it made, each with how it is doing and what it
+ * opens. Docker's own screen is a click further.
  */
-public final class ComposeGlance extends KuboCard {
+public final class ComposeGlance extends Sheet {
 
     /** What the card hands back to the screen it stands on. */
     public interface Hands {
@@ -40,23 +39,20 @@ public final class ComposeGlance extends KuboCard {
     private final String folder;
     private final Hands hands;
     private final Runnable onClose;
-    private final Pile pile = new Pile();
+    private final Rows rows = new Rows();
 
     /** @param docker null for the previews, which hand the containers in with {@link #show} */
     public ComposeGlance(DockerService docker, String folder, Hands hands, Runnable onClose) {
-        super(Glyph.Kind.BOX, CYAN, name(folder), "", onClose);
+        super(lastOf(folder), onClose);
         this.docker = docker;
         this.folder = folder;
         this.hands = hands;
         this.onClose = onClose == null ? () -> { } : onClose;
-        setMark("docker");
-        setPrefWidth(600);
-        add(Parts.muted(folder));
-        secondary(t("close"), this.onClose);
+        setSubtitle(folder);
         read();
     }
 
-    private static String name(String folder) {
+    private static String lastOf(String folder) {
         int slash = folder.lastIndexOf('/');
         return slash < 0 || slash == folder.length() - 1 ? folder : folder.substring(slash + 1);
     }
@@ -68,12 +64,19 @@ public final class ComposeGlance extends KuboCard {
         say(Tone.WORKING, t("reading"));
         Thread thread = new Thread(() -> {
             DockerStatus status = docker.detect();
-            List<DockerContainer> found = status.usable() ? docker.containersIn(folder) : List.of();
+            List<DockerContainer> found = null;
+            try {
+                found = status.usable() ? docker.containersIn(folder) : null;
+            } catch (com.kubo.command.NoAnswer unsaid) {
+                status = new DockerStatus(DockerStatus.Availability.NO_ANSWER, "", false);
+            }
+            DockerStatus last = status;
+            List<DockerContainer> containers = found;
             Platform.runLater(() -> {
-                if (status.usable()) {
-                    show(found);
+                if (containers != null) {
+                    show(containers);
                 } else {
-                    refused(status);
+                    refused(last);
                 }
             });
         }, "kubo-compose-glance");
@@ -83,8 +86,6 @@ public final class ComposeGlance extends KuboCard {
 
     /** Why Docker could not be asked, in the words the Docker screen uses. */
     private void refused(DockerStatus status) {
-        setAccent(Glyph.Kind.LOCK, AMBER);
-        setMark("docker");
         say(Tone.PROBLEM, switch (status.availability()) {
             case NO_PERMISSION -> t("not in the docker group");
             case STOPPED -> t("docker does not run");
@@ -99,22 +100,18 @@ public final class ComposeGlance extends KuboCard {
     public void show(List<DockerContainer> containers) {
         clearBody();
         clearActions();
-        secondary(t("close"), onClose);
-        add(Parts.muted(folder));
         if (!containers.isEmpty() && containers.get(0).inStack()) {
             setTitle(containers.get(0).project());
         }
         long broken = containers.stream().filter(DockerWords::broken).count();
-        setAccent(Glyph.Kind.BOX, broken > 0 ? RED : containers.isEmpty() ? GREY : CYAN);
-        setMark("docker");
         if (containers.isEmpty()) {
             say(Tone.NOTE, t("nothing started from this folder"));
         } else {
-            pile.show(containers);
-            pin(pile);
+            rows.show(containers);
+            add(rows);
             long up = containers.stream().filter(one -> one.state().isRunning()).count();
-            say(broken > 0 ? Tone.PROBLEM : Tone.NOTE, broken > 0 ? broken == 1 ? t("1 in trouble")
-                    : t("{0} in trouble", broken) : t("{0} of {1} up", up, containers.size()));
+            say(broken > 0 ? Tone.PROBLEM : Tone.NOTE, broken > 0 ? broken == 1 ? Words.context("containers", "1 in trouble")
+                    : Words.context("containers", "{0} in trouble", broken) : t("{0} of {1} up", up, containers.size()));
         }
         Runnable code = hands.code();
         if (code != null) {
@@ -131,20 +128,20 @@ public final class ComposeGlance extends KuboCard {
         hands.openDocker();
     }
 
-    /** The containers as plates on a pile, the first on top. */
-    private static final class Pile extends Flow {
+    /** One line each: the container, what is in it, how it is and the ports it opens. */
+    private static final class Rows extends Flow {
 
-        private static final double PLATE = 34;
-        private static final Font NAME = Font.font("Consolas", FontWeight.BOLD, 12);
+        private static final double ROW = 40;
         private List<DockerContainer> containers = List.of();
 
-        Pile() {
-            super(80, false);
+        Rows() {
+            super(ROW, false);
+            getStyleClass().remove("kdiagram");
         }
 
         void show(List<DockerContainer> shown) {
             containers = List.copyOf(shown);
-            double height = 22 + containers.size() * PLATE;
+            double height = containers.size() * ROW;
             setMinHeight(height);
             setPrefHeight(height);
             paint();
@@ -152,45 +149,39 @@ public final class ComposeGlance extends KuboCard {
 
         @Override
         protected void paint(GraphicsContext gc, double w, double h, double t) {
-            int count = containers.size();
-            for (int i = count - 1; i >= 0; i--) {
+            gc.setTextBaseline(VPos.CENTER);
+            double names = containers.stream().mapToDouble(one -> Math.max(width(called(one), FineSigns.STRONG), width(what(one), FineSigns.SAID)))
+                    .max().orElse(0);
+            double states = 54 + Math.min(w * 0.42, names) + 30;
+            for (int i = 0; i < containers.size(); i++) {
                 DockerContainer one = containers.get(i);
-                // Each plate a little further in than the one above it: a pile seen from the side.
-                double inset = 8 + (count - 1 - i) * 3;
-                double y = 10 + i * PLATE;
-                Color colour = DockerWords.colour(one);
+                double y = i * ROW + ROW / 2;
                 boolean runs = one.state().isRunning();
-                gc.setFill(WELL);
-                gc.fillRoundRect(inset, y, w - inset * 2, PLATE - 6, 8, 8);
-                gc.setStroke((runs ? Heart.LILAC : QUIET).deriveColor(0, 1, 1, 0.7));
-                gc.setLineWidth(1);
-                if (!runs) {
-                    gc.setLineDashes(3, 4);
-                }
-                gc.strokeRoundRect(inset + 0.5, y + 0.5, w - inset * 2 - 1, PLATE - 7, 8, 8);
-                gc.setLineDashes();
-                double mid = y + (PLATE - 6) / 2;
-                gc.setFill(colour);
-                gc.fillOval(inset + 12, mid - 3, 6, 6);
-                gc.setFont(NAME);
-                gc.setFill(runs ? TEXT : MUTED);
-                String name = one.service().isEmpty() ? one.name() : one.service();
-                gc.fillText(fit(name, NAME, w * 0.32), inset + 26, mid);
-                double x = inset + 26 + Math.min(width(name, NAME), w * 0.32) + 14;
-                text(gc, DockerWords.word(one), x, mid, colour);
-                double right = w - inset - 12;
+                Color colour = DockerWords.colour(one);
+                BoxSigns.box(gc, 0, y, 40, 26, colour, 0, runs ? BoxSigns.Look.PLAIN : BoxSigns.Look.OFF, BoxSigns.Cut.SMALL);
+                FineSigns.text(gc, fit(called(one), FineSigns.STRONG, states - 80), 54, y - 7, runs ? TEXT : MUTED, FineSigns.STRONG);
+                FineSigns.text(gc, fit(what(one), FineSigns.SAID, states - 80), 54, y + 8, QUIET, FineSigns.SAID);
+                FineSigns.text(gc, DockerWords.word(one), states, y, colour, FineSigns.LINE);
+                double right = w;
+                double from = states + width(DockerWords.word(one), FineSigns.LINE) + 20;
                 for (PortMapping port : one.publishedPorts().reversed()) {
-                    String said = ":" + port.hostPort();
-                    double wide = width(said, SMALL);
-                    if (right - wide < x + 110) {
+                    String said = String.valueOf(port.hostPort());
+                    double wide = FineSigns.chip(said);
+                    if (right - wide < from) {
                         break;
                     }
-                    right -= wide;
-                    text(gc, said, right, mid, !runs ? QUIET : port.exposure() == Exposure.PUBLIC ? KuboCard.RED
-                            : Heart.ROSE);
-                    right -= 10;
+                    FineSigns.chip(gc, right - wide, y, wide, 20, said, port.exposure() == Exposure.PUBLIC ? MapSigns.AMBER : MapSigns.GREEN, runs);
+                    right -= wide + 8;
                 }
             }
+        }
+
+        private static String called(DockerContainer one) {
+            return one.service().isEmpty() ? one.name() : one.service();
+        }
+
+        private static String what(DockerContainer one) {
+            return (BoxWords.program(one.image()) + " " + Box.tag(one.image())).strip();
         }
     }
 }

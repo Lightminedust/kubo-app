@@ -69,6 +69,9 @@ final class NginxScreen extends BorderPane {
         /** Opens a folder on the server to look at what is in it. */
         void browse(String path);
 
+        /** Opens a site's file in the editor, where it is tested before nginx reads it. */
+        void edit(String path);
+
         /** Leaves this screen and puts the map back. */
         void back();
     }
@@ -107,6 +110,8 @@ final class NginxScreen extends BorderPane {
     /** The buttons that send an Nginx command, held so they can be shut off when there is no Nginx. */
     private final List<Button> nginxActions = new ArrayList<>();
     private String selected = "";
+    /** True when the last reading got no answer: what is shown is from before it. */
+    private boolean old;
     private Below below = Below.REQUESTS;
     /** The chosen site's certificate in words, worked out once a drawing so every place says the same. */
     private String[] certificate = {"", "UNKNOWN"};
@@ -131,6 +136,11 @@ final class NginxScreen extends BorderPane {
      */
     void show(NginxSites sites, List<Vhost> vhosts, List<Upstream> upstreams, List<Certificate> certificates,
               List<Endpoint> listening) {
+        if (old) {
+            old = false;
+            status.setVisible(false);
+            status.setManaged(false);
+        }
         this.listening = listening == null ? List.of() : List.copyOf(listening);
         this.sites = sites == null ? NginxSites.none() : sites;
         this.vhosts = vhosts == null ? List.of() : List.copyOf(vhosts);
@@ -161,10 +171,15 @@ final class NginxScreen extends BorderPane {
     }
 
     /** Puts "reading" in the tally while the scope reads the server. */
-    void reading(boolean yes) {
-        if (yes) {
-            tally.setText("reading…");
-        }
+    void reading() {
+        tally.setText("reading…");
+    }
+
+    /** The server did not answer: the page stays as it was, and says that it is old and why. */
+    void unread(String why) {
+        old = true;
+        drawTally();
+        report(why, null);
     }
 
     /** Says a command came back: null for a success, otherwise what the server said. */
@@ -302,10 +317,13 @@ final class NginxScreen extends BorderPane {
         int all = sites.available().size();
         int on = sites.enabled().size();
         if (all == 0 && on == 0) {
-            tally.setText(WebServer.hasNginx(servers) || servers.isEmpty() ? "no site read" : "no nginx");
+            tally.setText(old ? "not read" : WebServer.hasNginx(servers) || servers.isEmpty() ? "no site read" : "no nginx");
             return;
         }
         List<String> parts = new ArrayList<>();
+        if (old) {
+            parts.add("not read");
+        }
         parts.add(all + (all == 1 ? " site" : " sites"));
         parts.add(on + " answering");
         if (!sites.disabled().isEmpty()) {
@@ -729,7 +747,7 @@ final class NginxScreen extends BorderPane {
         facts.getChildren().add(fact("file", "sites-available/" + selected, "fetch-value"));
         facts.getChildren().add(fact("state", broken ? "link to a missing file" : on ? "answering" : "switched off",
                 broken ? "port-alert" : on ? "journal-ok" : "port-what"));
-        List<String> names = new ArrayList<>(sites.namesOf(selected));
+        List<String> names = new ArrayList<>(sites.namesOf(selected).stream().distinct().toList());
         for (Vhost block : blocks) {
             block.serverNames().forEach(name -> add(names, name));
         }
@@ -816,6 +834,10 @@ final class NginxScreen extends BorderPane {
             paintTabs();
             loadBelow();
         }));
+        if (!sites.dangling().contains(selected)) {
+            actions.getChildren().add(bar("edit the file",
+                    event -> hands.edit("/etc/nginx/sites-available/" + selected)));
+        }
     }
 
     // The frame at the bottom

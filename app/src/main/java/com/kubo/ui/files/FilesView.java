@@ -10,9 +10,11 @@ import com.kubo.files.ArchiveListing;
 import com.kubo.files.ArchiveSource;
 import com.kubo.files.FileBrowser;
 import com.kubo.files.ServerTools;
+import com.kubo.files.Trash;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.DirectoryListing;
+import com.kubo.model.files.PlaceBook;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.scope.Format;
 import com.kubo.ui.files.BranchCanvas.MenuRequest;
@@ -38,6 +40,7 @@ import javafx.util.Duration;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +80,13 @@ public final class FilesView extends StackPane {
     private final FloatingLayer floating;
     private final TransferPanel transfers;
     private final Label notice = new Label();
-    private final PauseTransition noticeTimer = new PauseTransition(Duration.seconds(4));
+    /** What can be done about what was just said, beside it: taking it back. */
+    private final HBox noticeBox = new HBox(12, notice);
+    private final PauseTransition noticeTimer = new PauseTransition();
+    /** What the folders of this server are for, as last read. */
+    private PlaceWords places = new PlaceWords(PlaceBook.EMPTY);
+    private boolean readingPlaces;
+    private Consumer<String> onScreen;
 
     private final Label pathLabel = label("", "mono-muted");
     private final ToggleGroup viewGroup = new ToggleGroup();
@@ -86,6 +95,8 @@ public final class FilesView extends StackPane {
     /** Holds the ROOT button once the session's root state is known. */
     private final HBox rootSlot = new HBox();
     private com.kubo.privilege.RootSession rootSession;
+    /** Root on or off: what was closed opens, or closes again. */
+    private final javafx.beans.value.ChangeListener<Boolean> rightsChanged = (observable, before, now) -> readAgain();
     private StackPane rootOverlay;
     private final ToggleButton hiddenToggle = toggle(t("hidden files"));
     private final ToggleButton shellToggle = toggle(t("shell"));
@@ -110,8 +121,19 @@ public final class FilesView extends StackPane {
     private ServerCard serverCard;
     private String serverName = "";
     /** The other servers of the session, beside "this computer", each opening its card. */
-    private final HBox serverSlot = new HBox(18);
+    /** What moves the tree, the other servers, and what the tree shows: on as many lines as it takes. */
+    private final javafx.scene.layout.FlowPane moves = new javafx.scene.layout.FlowPane(18, 8);
+    private final List<javafx.scene.Node> serverButtons = new ArrayList<>();
+    private final Region afterServers = new Region();
     private com.kubo.ui.Tile detailsTile;
+    private HBox body;
+    /** What is added inside a cloned repository; null when git is not connected. */
+    private CloneDesk clones;
+    private final VBox underTree = new VBox();
+    /** What the editors ask about the file they show; null when git is not connected. */
+    private com.kubo.github.GitService git;
+    /** What stands where the tree would, while the server has not said who is connected. */
+    private Region unread;
 
     /**
      * @param browser null to build the view without a server (previews)
@@ -119,15 +141,18 @@ public final class FilesView extends StackPane {
     public FilesView(FileBrowser browser) {
         this.browser = browser;
         this.prompt = new CommandPrompt(browser, worker);
-        this.details = new DetailsPanel(browser, worker, canvas);
+        this.details = new DetailsPanel(this, worker, canvas);
         getStyleClass().add("files-view");
 
         notice.getStyleClass().add("files-notice");
-        notice.setVisible(false);
         notice.setMouseTransparent(true);
-        StackPane.setAlignment(notice, Pos.BOTTOM_LEFT);
-        StackPane.setMargin(notice, new Insets(0, 0, 18, 36));
-        noticeTimer.setOnFinished(event -> FloatingLayer.fade(notice, false));
+        noticeBox.setAlignment(Pos.CENTER_LEFT);
+        noticeBox.setPickOnBounds(false);
+        noticeBox.setVisible(false);
+        noticeBox.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane.setAlignment(noticeBox, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(noticeBox, new Insets(0, 0, 18, 36));
+        noticeTimer.setOnFinished(event -> FloatingLayer.fade(noticeBox, false));
 
         transfers = new TransferPanel(this);
         StackPane.setAlignment(transfers, Pos.BOTTOM_RIGHT);
@@ -135,19 +160,21 @@ public final class FilesView extends StackPane {
         map = new StackPane(canvas);
         floating = new FloatingLayer(this, map, canvas);
         // The cards float over everything else on the map, the zoom bar included.
-        map.getChildren().addAll(buildZoomBar(), notice, transfers, floating.overlay());
+        map.getChildren().addAll(noticeBox, transfers, floating.overlay());
         map.setMinSize(0, 0);
         // Floating cards may reach below the tree: they stay above the shell.
         map.setViewOrder(-1);
         new DropHandler(this, map, canvas);
 
-        com.kubo.ui.Tile treeTile = new com.kubo.ui.Tile(t("tree"), map).accent("tile-violet");
+        underTree.getChildren().add(map);
+        underTree.setMinSize(0, 0);
+        VBox.setVgrow(map, Priority.ALWAYS);
+        com.kubo.ui.Tile treeTile = new com.kubo.ui.Tile(t("tree"), underTree).accent("tile-violet").corner(buildZoomBar());
         treeTile.setMinWidth(0);
         VBox center = new VBox(14, treeTile, prompt);
         VBox.setVgrow(treeTile, Priority.ALWAYS);
         HBox.setHgrow(center, Priority.ALWAYS);
         prompt.setOnHide(() -> setShellVisible(false));
-        prompt.setOnLogs(() -> onLogs.run());
         prompt.setOnActivity(() -> {
             if (!prompt.isVisible()) {
                 unseen++;
@@ -159,7 +186,7 @@ public final class FilesView extends StackPane {
         detailsTile.setMinWidth(300);
         detailsTile.setPrefWidth(340);
         detailsTile.setMaxWidth(380);
-        HBox body = new HBox(18, center, detailsTile);
+        body = new HBox(18, center, detailsTile);
         body.getStyleClass().addAll("home-body", "tiles");
         VBox.setVgrow(body, Priority.ALWAYS);
         getChildren().add(new VBox(buildBar(), buildHeader(), body));
@@ -168,24 +195,27 @@ public final class FilesView extends StackPane {
         // Archives open in the tree like folders; a file double-clicked is read, shown or played.
         canvas.setOpensLikeFolder(archives::opens);
         canvas.setOnActivate(this::activate);
-        details.setArchives(archives);
-        details.setOnProperties(() -> showProperties(canvas.selectedEntry()));
+        canvas.setOnWeigh(this::weighEntries);
+        canvas.setUses(this::useOf);
         // Root on or off: what was read as the connected user said "no access" where root may read.
         com.kubo.ui.RootWatch.attach(this, () -> {
             cache.clear();
             details.clearMeasurements();
             canvas.refreshAll();
+            details.again();
+            readPlaces();
             ActionCard card = floating.card();
             if (card != null) {
                 card.rootChanged();
             }
         });
-        canvas.setOnSelect(entry -> {
-            details.show(entry, account, elevated());
-            details.repository(!hasGitHub() || !entry.isDirectory() ? null : repositoryOf(entry)
-                    .<Runnable>map(repository -> () -> openRepository(repository)).orElse(null));
-            details.compose(openCompose == null || !entry.isDirectory() || !composed(entry) ? null
-                    : () -> openCompose.accept(entry.path()));
+        canvas.setOnSelect(details::show);
+        canvas.setOnTogether(picked -> {
+            if (!picked.isEmpty()) {
+                details.showTogether(picked);
+            } else if (canvas.selectedEntry() != null) {
+                details.show(canvas.selectedEntry());
+            }
         });
         canvas.setOnNavigate(directory -> {
             // An archive closed in the tree stops being read.
@@ -193,6 +223,7 @@ public final class FilesView extends StackPane {
             pathLabel.setText(directory.path());
             // Inside an archive, the shell and what is sent here go to the folder holding it.
             RemoteEntry real = destination();
+            lookForClone();
             prompt.setDirectory(real == null ? directory.path() : real.path());
             if (localCard != null) {
                 localCard.setDestination(real);
@@ -211,13 +242,30 @@ public final class FilesView extends StackPane {
             applyFilter();
         });
         hiddenToggle.selectedProperty().addListener((observable, previous, selected) -> applyFilter());
+        // The keyboard starts on the tree, which letters narrow and arrows walk, not in the shell under it.
+        sceneProperty().addListener((observable, before, now) -> {
+            if (now != null) {
+                Platform.runLater(() -> {
+                    if (rootOverlay == null && floating.card() == null) {
+                        canvas.requestFocus();
+                    }
+                });
+            }
+        });
         addEventHandler(KeyEvent.KEY_PRESSED, this::handleKey);
+        addEventHandler(KeyEvent.KEY_TYPED, this::handleTyped);
         // Folders and files from the start; the top bar switches it at any time.
         choose(true);
     }
 
     public void shutdown() {
+        if (rootSession != null) {
+            rootSession.elevatedProperty().removeListener(rightsChanged);
+        }
         closeServerCard();
+        if (clones != null) {
+            clones.shutdown();
+        }
         floating.closePicker();
         transfers.shutdown();
         if (localCard != null) {
@@ -270,6 +318,76 @@ public final class FilesView extends StackPane {
         this.openCompose = openCompose;
     }
 
+    /** How the other screens of this server are opened from what a folder is for, by their key. */
+    public void setOnScreen(Consumer<String> onScreen) {
+        this.onScreen = onScreen;
+    }
+
+    void openScreen(String key) {
+        if (onScreen != null) {
+            onScreen.accept(key);
+        }
+    }
+
+    boolean looksAtCompose() {
+        return openCompose != null;
+    }
+
+    void openCompose(String folder) {
+        if (openCompose != null) {
+            openCompose.accept(folder);
+        }
+    }
+
+    // What the folders are for
+
+    PlaceWords.Use useOf(RemoteEntry entry) {
+        PlaceWords.Use changed = clones == null ? null : clones.of(entry);
+        return changed != null ? changed : places.beside(entry);
+    }
+
+    PlaceBook places() {
+        return places.book();
+    }
+
+    /** Asks what the folders of this server are for, one reading at a time; what is known stays until it is back. */
+    private void readPlaces() {
+        if (browser == null || readingPlaces) {
+            return;
+        }
+        readingPlaces = true;
+        work(browser::places, read -> {
+            readingPlaces = false;
+            if (read != null) {
+                read.ifPresent(this::setPlaces);
+            }
+        });
+    }
+
+    void setPlaces(PlaceBook book) {
+        places = new PlaceWords(book);
+        canvas.setUses(this::useOf);
+        details.again();
+    }
+
+    /** What each entry of a folder holds, for a column sorted by weight; from memory inside an archive. */
+    private void weighEntries(RemoteEntry folder) {
+        String path = folder.path();
+        if (archives.opens(folder) || archives.inside(path)) {
+            Map<String, Long> weights = new HashMap<>();
+            for (RemoteEntry entry : canvas.entriesOf(path)) {
+                archives.locate(entry.path()).ifPresent(found -> weights.put(entry.path(), entry.isDirectory()
+                        ? found.index().bytesUnder(found.member().path()) : found.member().size()));
+            }
+            Platform.runLater(() -> canvas.setWeights(path, weights));
+            return;
+        }
+        if (browser == null) {
+            return;
+        }
+        work(() -> browser.weighEach(path), weights -> canvas.setWeights(path, weights == null ? Map.of() : weights));
+    }
+
     /** True when the folder read holds a compose file. */
     boolean composed(RemoteEntry folder) {
         CachedListing cached = cache.get(folder.path());
@@ -281,13 +399,70 @@ public final class FilesView extends StackPane {
             "docker-compose.yml", "docker-compose.yaml");
     private Consumer<String> openCompose;
 
+    // Inside a cloned repository
+
+    /** @param git what the editors ask about the file they show */
+    void setClones(CloneDesk clones, com.kubo.github.GitService git) {
+        this.clones = clones;
+        this.git = git;
+        underTree.getChildren().add(clones.line());
+    }
+
+    CloneDesk clones() {
+        return clones;
+    }
+
+    /** The repository around the folder open, as far as the folders read on the way can tell. */
+    private void lookForClone() {
+        if (clones == null) {
+            return;
+        }
+        RemoteEntry folder = destination();
+        String found = null;
+        for (String path = folder == null ? null : folder.path(); path != null && found == null; path = RemoteEntry.parentOf(path).orElse(null)) {
+            CachedListing cached = cache.get(path);
+            if (path.endsWith("/.git") || cached != null && cached.listing().entries().stream().anyMatch(entry -> entry.name().equals(".git"))) {
+                found = path.endsWith("/.git") ? path.substring(0, path.length() - 5) : path;
+            }
+        }
+        clones.in(found);
+    }
+
+    /** What git says of the files is another now. */
+    void marked() {
+        canvas.setUses(this::useOf);
+        details.again();
+    }
+
+    /** Git changed the files itself: a pull, another branch, changes set aside. */
+    void gitMoved() {
+        cache.clear();
+        details.clearMeasurements();
+        canvas.refreshAll();
+    }
+
+    /** Shows this beside the tree in place of the details, or the details again with null. */
+    void beside(Region desk) {
+        if (desk != null) {
+            desk.setMinWidth(420);
+            desk.setPrefWidth(440);
+            desk.setMaxWidth(460);
+        }
+        body.getChildren().set(1, desk == null ? detailsTile : desk);
+        if (desk == null) {
+            canvas.requestFocus();
+        }
+    }
+
     /** True when git is connected to this window at all. */
     boolean hasGitHub() {
         return openRepository != null;
     }
 
     void openRepository(String path) {
-        if (openRepository != null) {
+        if (clones != null) {
+            clones.openAt(path);
+        } else if (openRepository != null) {
             openRepository.accept(path);
         }
     }
@@ -324,6 +499,7 @@ public final class FilesView extends StackPane {
     /** This server's name, as the other server's card and the transfers name it. */
     public void setServerName(String name) {
         serverName = name == null ? "" : name;
+        canvas.setServerName(serverName);
     }
 
     String serverName() {
@@ -332,9 +508,15 @@ public final class FilesView extends StackPane {
 
     /** The buttons of the session's other servers, shown after "this computer". */
     public void setServerButtons(List<? extends javafx.scene.Node> buttons) {
-        serverSlot.getChildren().setAll(buttons);
-        serverSlot.setVisible(!buttons.isEmpty());
-        serverSlot.setManaged(!buttons.isEmpty());
+        moves.getChildren().removeAll(serverButtons);
+        serverButtons.clear();
+        serverButtons.addAll(buttons);
+        for (javafx.scene.Node button : buttons) {
+            if (button instanceof Region region) {
+                region.setMinWidth(Region.USE_PREF_SIZE);
+            }
+        }
+        moves.getChildren().addAll(moves.getChildren().indexOf(afterServers), buttons);
     }
 
     /** Opens another server's card over the tree, in place of this computer's or another server's. */
@@ -345,7 +527,7 @@ public final class FilesView extends StackPane {
         }
         serverCard = card;
         canvas.setTransferDrag(true);
-        canvas.setDragMark("⇄");
+        canvas.setDragTo(card.name());
         card.setDestination(destination());
         card.setPrefWidth(460);
         card.setMaxWidth(460);
@@ -369,7 +551,7 @@ public final class FilesView extends StackPane {
         gone.maxHeightProperty().unbind();
         gone.shutdown();
         canvas.setTransferDrag(localCard != null);
-        canvas.setDragMark("⇩");
+        canvas.setDragTo(t("this computer"));
     }
 
     ServerCard serverCard() {
@@ -436,17 +618,19 @@ public final class FilesView extends StackPane {
         send(entry, folder, serverCard.folderEntry(), move);
     }
 
-    /** An entry of the tree dropped on the other server's card: copied into that folder over there. */
-    void sendToCard(String path, RemoteEntry into) {
-        if (archives.inside(path)) {
-            notice(t("{0}  ·  extract it first", RemoteEntry.folder(path).name()), true);
-            return;
-        }
-        canvas.menuFor(path).ifPresent(request -> {
-            if (request.entry() != null) {
-                send(request.entry(), request.folder(), into, false);
+    /** Entries of the tree dropped on the other server's card: copied into that folder over there. */
+    void sendToCard(String[] paths, RemoteEntry into) {
+        for (String path : paths) {
+            if (archives.inside(path)) {
+                notice(t("{0}  ·  extract it first", RemoteEntry.folder(path).name()), true);
+                return;
             }
-        });
+            canvas.menuFor(path).ifPresent(request -> {
+                if (request.entry() != null) {
+                    send(request.entry(), request.folder(), into, false);
+                }
+            });
+        }
     }
 
     private void send(RemoteEntry entry, RemoteEntry folder, RemoteEntry into, boolean move) {
@@ -492,16 +676,30 @@ public final class FilesView extends StackPane {
     void choose(boolean showFiles) {
         (showFiles ? foldersAndFiles : foldersOnly).setSelected(true);
         applyFilter();
-        if (browser == null) {
-            return;
+        if (browser != null) {
+            locate();
         }
+    }
+
+    /** Asks who is connected and where its home is, and opens the tree there or on what was asked to be shown. */
+    private void locate() {
+        map.getChildren().remove(unread);
         details.status(t("locating home"), "");
         worker.execute(() -> {
-            var found = browser.account();
-            List<String> missing = browser.missingGnuTools();
+            Optional<Account> found;
+            List<String> missing;
+            try {
+                found = browser.accountAnswered();
+                missing = browser.missingGnuTools();
+            } catch (RuntimeException e) {
+                String why = e.getMessage() == null ? t("the server did not answer") : e.getMessage();
+                Platform.runLater(() -> unlocated(why));
+                return;
+            }
             Platform.runLater(() -> {
                 if (found.isPresent()) {
                     account = found.get();
+                    readPlaces();
                     if (revealing != null) {
                         canvas.showPath(account.home(), revealing[0], revealing[1]);
                         revealing = null;
@@ -518,6 +716,17 @@ public final class FilesView extends StackPane {
         });
     }
 
+    /** The server did not say who is connected: there is no tree to show yet. */
+    void unlocated(String why) {
+        details.status("", "");
+        map.getChildren().remove(unread);
+        unread = com.kubo.ui.Parts.empty(com.kubo.ui.Glyph.Kind.CROSS, BranchStyle.ALERT, t("not read"),
+                com.kubo.ui.Parts.lower(why), com.kubo.ui.KuboCard.small(t("read again"), this::locate));
+        unread.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        map.getChildren().add(1, unread);
+        com.kubo.ui.Missed.in(this, this::locate);
+    }
+
     // Parts, for previews
 
     BranchCanvas canvas() {
@@ -526,6 +735,10 @@ public final class FilesView extends StackPane {
 
     CommandPrompt prompt() {
         return prompt;
+    }
+
+    DetailsPanel details() {
+        return details;
     }
 
     DestinationPicker picker() {
@@ -578,6 +791,7 @@ public final class FilesView extends StackPane {
         cache.clear();
         details.clearMeasurements();
         canvas.refreshAll();
+        readPlaces();
     }
 
     /**
@@ -587,6 +801,9 @@ public final class FilesView extends StackPane {
      */
     void changed(String select, String... folders) {
         details.clearMeasurements();
+        if (clones != null) {
+            clones.touched(folders);
+        }
         if (select != null && archives.at(select).isPresent()) {
             // An archive written over: what was read of it is read again.
             readArchiveAgain(select);
@@ -639,14 +856,22 @@ public final class FilesView extends StackPane {
 
     /** Opens a file to read it: shown for what it holds, nothing changes until "edit" is pressed. */
     void open(RemoteEntry file) {
+        open(file.path(), 0);
+    }
+
+    /** The same at a line, counted from 1; 0 for the beginning. */
+    void open(String path, int line) {
         if (browser == null) {
             return;
         }
-        EditorWindow window = editors.get(file.path());
+        EditorWindow window = editors.get(path);
         if (window == null || !window.isShowing()) {
-            window = new EditorWindow(browser, file.path(), (String saved) ->
-                    changed(saved, RemoteEntry.parentOf(saved).orElse(null)), true);
-            editors.put(file.path(), window);
+            window = new EditorWindow(browser, path, (String saved) ->
+                    changed(saved, RemoteEntry.parentOf(saved).orElse(null)), true).git(git);
+            editors.put(path, window);
+        }
+        if (line > 0) {
+            window.at(line);
         }
         window.show();
     }
@@ -658,7 +883,7 @@ public final class FilesView extends StackPane {
         EditorWindow window = editors.get(file.path());
         if (window == null || !window.isShowing()) {
             window = new EditorWindow(browser, file.path(), (String saved) ->
-                    changed(saved, RemoteEntry.parentOf(saved).orElse(null)));
+                    changed(saved, RemoteEntry.parentOf(saved).orElse(null))).git(git);
             editors.put(file.path(), window);
         }
         window.show();
@@ -668,8 +893,21 @@ public final class FilesView extends StackPane {
      * Opens the destination tree for a copy or a move.
      */
     void transfer(RemoteEntry entry, RemoteEntry folder, boolean move) {
+        transfer(List.of(entry), folder, move);
+    }
+
+    /** The same for several entries of one folder, as picked in the tree. */
+    void transfer(List<RemoteEntry> entries, boolean move) {
+        holderOf(entries.get(0).path()).ifPresent(folder -> transfer(entries, folder, move));
+    }
+
+    void transfer(List<RemoteEntry> entries, RemoteEntry folder, boolean move) {
+        if (archives.archiveOrInside(folder)) {
+            notice(t("{0}  ·  extract it first", entries.get(0).name()), true);
+            return;
+        }
         String home = account != null ? account.home() : folder.path();
-        floating.openPicker(entry, folder, move, home, hiddenToggle.isSelected());
+        floating.openPicker(entries, folder, move, home, hiddenToggle.isSelected());
     }
 
     void closePicker() {
@@ -695,8 +933,15 @@ public final class FilesView extends StackPane {
             Platform.runLater(() -> {
                 if (!listing.failed()) {
                     cache.put(listing.path(), new CachedListing(listing, System.nanoTime()));
+                    if (tree == canvas) {
+                        lookForClone();
+                    }
                 }
                 tree.setListing(listing);
+                if (!listing.answered()) {
+                    notice(com.kubo.ui.Parts.lower(listing.error()), true);
+                    com.kubo.ui.Missed.in(tree, tree::readMissed);
+                }
                 if (tree != canvas) {
                     // A folder read for the picker is fresh for the main tree too.
                     canvas.setListing(listing);
@@ -706,12 +951,26 @@ public final class FilesView extends StackPane {
     }
 
     void notice(String text, boolean error) {
+        notice(text, error, null, null);
+    }
+
+    /** Something done that can be taken back: said longer, with the word that takes it back. */
+    void notice(String text, boolean error, String word, Runnable back) {
+        noticeBox.getChildren().setAll(notice);
+        if (back != null) {
+            noticeBox.getChildren().add(com.kubo.ui.KuboCard.small(word, () -> {
+                noticeTimer.stop();
+                FloatingLayer.fade(noticeBox, false);
+                back.run();
+            }));
+        }
+        noticeTimer.setDuration(Duration.seconds(back == null ? 4 : 12));
         notice.setText(text);
         notice.getStyleClass().setAll("label", "files-notice");
         if (error) {
             notice.getStyleClass().add("files-notice-error");
         }
-        FloatingLayer.fade(notice, true);
+        FloatingLayer.fade(noticeBox, true);
         noticeTimer.playFromStart();
     }
 
@@ -745,6 +1004,7 @@ public final class FilesView extends StackPane {
         localCard = new LocalCard(this);
         // With the card open, dragging an entry of the tree carries it there to download it.
         canvas.setTransferDrag(true);
+        canvas.setDragTo(t("this computer"));
         localCard.setDestination(destination());
         localCard.setPrefWidth(430);
         localCard.setMaxWidth(430);
@@ -777,10 +1037,12 @@ public final class FilesView extends StackPane {
     }
 
     /**
-     * An entry dragged out of the tree and dropped on this computer's card.
+     * Entries dragged out of the tree and dropped on this computer's card.
      */
-    void downloadPath(String remotePath, Path folder) {
-        canvas.menuFor(remotePath).map(MenuRequest::entry).ifPresent(entry -> download(entry, folder));
+    void downloadPaths(String[] remotePaths, Path folder) {
+        for (String path : remotePaths) {
+            canvas.menuFor(path).map(MenuRequest::entry).ifPresent(entry -> download(entry, folder));
+        }
     }
 
     /**
@@ -815,10 +1077,24 @@ public final class FilesView extends StackPane {
                 floating.closeCard();
             } else if (picker != null && !picker.busy()) {
                 floating.closePicker();
+            } else if (rootOverlay == null && clones != null && clones.isOpen()) {
+                // What is being typed is left first, the desk only then.
+                if (typing) {
+                    canvas.requestFocus();
+                } else {
+                    clones.stepBack();
+                }
+            } else if (!typing && rootOverlay == null && !canvas.narrowed().isEmpty()) {
+                canvas.narrow("");
+            } else if (!typing && rootOverlay == null && !canvas.together().isEmpty()) {
+                canvas.alone();
             } else {
                 return;
             }
             event.consume();
+            return;
+        }
+        if (rootOverlay != null) {
             return;
         }
         if (picker != null) {
@@ -833,30 +1109,60 @@ public final class FilesView extends StackPane {
             event.consume();
             return;
         }
+        if (event.getCode() == KeyCode.F5 && card == null) {
+            // From the shell as well: there is nothing else it could mean there.
+            readAgainHere();
+            event.consume();
+            return;
+        }
         if (typing || card != null) {
             return;
         }
         RemoteEntry selected = canvas.selectedEntry();
-        switch (event.getCode()) {
-            case BACK_SPACE -> canvas.back();
-            case PLUS, ADD, EQUALS -> canvas.zoomIn();
-            case MINUS, SUBTRACT -> canvas.zoomOut();
-            case DIGIT0, NUMPAD0 -> canvas.resetZoom();
-            case F -> {
-                if (event.isShortcutDown()) {
-                    showFind();
-                } else {
-                    canvas.fit();
+        if (event.isShortcutDown()) {
+            // A letter alone narrows the folder open: what acts on the tree is held with ctrl.
+            switch (event.getCode()) {
+                case PLUS, ADD, EQUALS -> canvas.zoomIn();
+                case MINUS, SUBTRACT -> canvas.zoomOut();
+                case DIGIT0, NUMPAD0 -> canvas.resetZoom();
+                case F -> showFind();
+                case L -> showGoTo("");
+                case A -> canvas.pickAll();
+                case C -> {
+                    List<RemoteEntry> picked = canvas.together();
+                    if (picked.isEmpty() && selected == null) {
+                        return;
+                    }
+                    copyPaths(picked.isEmpty() ? List.of(selected) : picked);
                 }
-            }
-            case F5 -> readAgainHere();
-            case C -> {
-                if (!event.isShortcutDown() || selected == null) {
+                default -> {
                     return;
                 }
-                copyPath(selected);
+            }
+            event.consume();
+            return;
+        }
+        if (!event.isAltDown() && !event.isShiftDown() && canvas.walk(event.getCode())) {
+            event.consume();
+            return;
+        }
+        switch (event.getCode()) {
+            case BACK_SPACE -> {
+                String narrowed = canvas.narrowed();
+                if (narrowed.isEmpty()) {
+                    canvas.back();
+                } else {
+                    canvas.narrow(narrowed.substring(0, narrowed.length() - 1));
+                }
             }
             case DELETE, F2 -> {
+                if (!canvas.together().isEmpty()) {
+                    if (event.getCode() == KeyCode.DELETE) {
+                        cardForTogether(ActionCard::showDelete);
+                    }
+                    event.consume();
+                    return;
+                }
                 if (selected == null) {
                     return;
                 }
@@ -866,7 +1172,7 @@ public final class FilesView extends StackPane {
                     if (opened == null || request.folder() == null) {
                         return;
                     }
-                    if (account == null || account.canRemove(selected, request.folder())) {
+                    if (account == null || elevated() || account.canRemove(selected, request.folder())) {
                         if (event.getCode() == KeyCode.DELETE) {
                             opened.showDelete();
                         } else {
@@ -889,6 +1195,23 @@ public final class FilesView extends StackPane {
             default -> {
                 return;
             }
+        }
+        event.consume();
+    }
+
+    /** Letters typed on the tree narrow the folder open to the names that hold them; a slash starts a path. */
+    private void handleTyped(KeyEvent event) {
+        boolean typing = getScene() != null && getScene().getFocusOwner() instanceof TextInputControl;
+        String typed = event.getCharacter();
+        if (typing || event.isControlDown() || event.isMetaDown() || event.isAltDown() && !event.isControlDown()
+                || typed.isEmpty() || typed.charAt(0) < 32 || typed.charAt(0) == 127 || rootOverlay != null
+                || floating.card() != null || floating.picker() != null || canvas.currentDirectory() == null) {
+            return;
+        }
+        if (typed.equals("/")) {
+            showGoTo("/");
+        } else if (!typed.isBlank() || !canvas.narrowed().isEmpty()) {
+            canvas.narrow(canvas.narrowed() + typed);
         }
         event.consume();
     }
@@ -1004,12 +1327,17 @@ public final class FilesView extends StackPane {
         canvas.refresh(path, null);
     }
 
-    /** F5: the folder open read again, or the archive it is in. */
+    /** F5: the folder open read again with what was not read on the way to it, or the archive it is in. */
     private void readAgainHere() {
+        if (account == null && browser != null) {
+            locate();
+            return;
+        }
         RemoteEntry directory = canvas.currentDirectory();
         if (directory == null) {
             return;
         }
+        canvas.readMissed();
         String archive = archives.opens(directory) ? directory.path() : null;
         if (archive == null && archives.inside(directory.path())) {
             RemoteEntry holder = archives.knownHolder(directory.path());
@@ -1020,6 +1348,7 @@ public final class FilesView extends StackPane {
         } else {
             changed(null, directory.path());
         }
+        readPlaces();
     }
 
     /**
@@ -1196,6 +1525,116 @@ public final class FilesView extends StackPane {
         });
     }
 
+    /** The card of the entries picked together, turned to one of its steps. */
+    void cardForTogether(Consumer<ActionCard> step) {
+        List<RemoteEntry> picked = canvas.together();
+        if (!picked.isEmpty()) {
+            cardFor(picked.get(0).path(), step);
+        }
+    }
+
+    /** Thrown away: gone from the tree, and one word away from being back while it is said. */
+    void thrown(List<Trash.Went> went, String folder) {
+        List<Trash.Went> kept = went.stream().filter(Trash.Went::kept).toList();
+        for (Trash.Went one : went) {
+            if (one.kept() || one.fate() == Trash.Fate.GONE) {
+                forget(one.path());
+            }
+        }
+        changed(null, folder);
+        if (kept.isEmpty()) {
+            return;
+        }
+        notice(kept.size() == 1 ? t("in the trash  {0}", kept.get(0).path())
+                : t("{0} entries in the trash", Format.count(kept.size())), false, t("put back"), () -> putBack(kept, folder));
+    }
+
+    private void putBack(List<Trash.Went> kept, String folder) {
+        notice(t("putting back…"), false);
+        run(() -> browser.putBack(kept.stream().map(one -> new Trash.Thrown(one.trash(), one.name(), one.path(), null,
+                false, -1)).toList()), result -> {
+            changed(kept.get(0).path(), folder);
+            if (result.success()) {
+                notice(kept.size() == 1 ? t("back  {0}", kept.get(0).path()) : t("{0} entries back",
+                        Format.count(kept.size())), false);
+            } else {
+                notice(com.kubo.ui.Parts.lower(com.kubo.files.FileCommands.problem(result)), true);
+            }
+        });
+    }
+
+    /** What was thrown away on this server, to put back or to delete for good. */
+    void showTrash() {
+        if (floating.picker() == null) {
+            floating.closeCard();
+            showRootCard(new TrashCard(this));
+        }
+    }
+
+    /**
+     * A path typed, or a place of this server picked.
+     *
+     * @param typed what the field starts with; a folder with a slash at its end for what is under it
+     */
+    void showGoTo(String typed) {
+        if (floating.picker() == null) {
+            floating.closeCard();
+            showRootCard(new GoToCard(this, typed));
+        }
+    }
+
+    /** Opens the tree down to a path that may be a folder or a file: the folder holding it tells which. */
+    void goTo(String path) {
+        String clean = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        goTo(clean, clean);
+    }
+
+    /** Towards {@code wanted}, looking whether this part of the way is there. */
+    private void goTo(String clean, String wanted) {
+        Optional<String> parent = RemoteEntry.parentOf(clean);
+        if (parent.isEmpty()) {
+            revealInTree("/", true);
+            return;
+        }
+        listed(parent.get(), entries -> {
+            Optional<RemoteEntry> there = entries.stream().filter(entry -> entry.path().equals(clean)).findFirst();
+            CachedListing read = cache.get(parent.get());
+            if (there.isEmpty() && read == null && browser != null) {
+                // Not read: closed to this account, or not there either, which the folder before it tells.
+                goTo(parent.get(), wanted);
+                return;
+            }
+            if (there.isEmpty() && read != null && !read.listing().truncated()) {
+                // The folder was read and holds no such name: as far as the path goes, and said.
+                notice(t("nothing at {0}", wanted), true);
+                revealInTree(parent.get(), true);
+                return;
+            }
+            if (there.isPresent() && there.get().name().startsWith(".") || clean.contains("/.")) {
+                hiddenToggle.setSelected(true);
+            }
+            if (there.isPresent() && !there.get().isDirectory()) {
+                foldersAndFiles.setSelected(true);
+            }
+            revealInTree(clean, there.map(RemoteEntry::isDirectory).orElse(true));
+        });
+    }
+
+    /** What a folder holds, as last read while that is fresh; empty when it cannot be read. */
+    void listed(String folder, Consumer<List<RemoteEntry>> then) {
+        CachedListing cached = cache.get(folder);
+        if (cached != null && System.nanoTime() - cached.readAt() < CACHE_NANOS || browser == null) {
+            then.accept(entriesOf(folder));
+            return;
+        }
+        work(() -> browser.list(folder), listing -> {
+            if (listing != null && !listing.failed()) {
+                cache.put(listing.path(), new CachedListing(listing, System.nanoTime()));
+            }
+            then.accept(listing == null ? List.of() : listing.entries());
+        });
+    }
+
     /**
      * What an archive holds, for a card that asks without opening it in the tree: from memory while fresh, else
      * listed on the server and kept, as opening it would.
@@ -1306,10 +1745,16 @@ public final class FilesView extends StackPane {
 
     /** Puts a path on this computer's clipboard. */
     void copyPath(RemoteEntry entry) {
+        copyPaths(List.of(entry));
+    }
+
+    /** The same for several entries, one path a line. */
+    void copyPaths(List<RemoteEntry> entries) {
         ClipboardContent content = new ClipboardContent();
-        content.putString(entry.path());
+        content.putString(String.join("\n", entries.stream().map(RemoteEntry::path).toList()));
         Clipboard.getSystemClipboard().setContent(content);
-        notice(t("copied  {0}", entry.path()), false);
+        notice(entries.size() == 1 ? t("copied  {0}", entries.get(0).path())
+                : t("{0} paths copied", Format.count(entries.size())), false);
     }
 
     /** The folder holding an entry, as the tree read it; empty when its column is not there. */
@@ -1347,12 +1792,11 @@ public final class FilesView extends StackPane {
         fit.setOnAction(event -> canvas.fit());
         canvas.setOnZoomChanged(value -> reset.setText(Math.round(value * 100) + " %"));
 
-        HBox bar = new HBox(4, out, reset, in, fit);
+        // On the frame's own line: over the tree, it hid the end of the last names.
+        HBox bar = new HBox(out, reset, in, fit);
         bar.setAlignment(Pos.CENTER_RIGHT);
         bar.getStyleClass().add("zoom-bar");
         bar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(bar, Pos.BOTTOM_RIGHT);
-        StackPane.setMargin(bar, new Insets(0, 24, 18, 0));
         return bar;
     }
 
@@ -1361,7 +1805,13 @@ public final class FilesView extends StackPane {
      * root while root mode is on.
      */
     public void setRootSession(com.kubo.privilege.RootSession session) {
+        if (rootSession != null) {
+            rootSession.elevatedProperty().removeListener(rightsChanged);
+        }
         this.rootSession = session;
+        if (session != null) {
+            session.elevatedProperty().addListener(rightsChanged);
+        }
         if (browser != null) {
             browser.setRootSession(session);
         }
@@ -1395,8 +1845,26 @@ public final class FilesView extends StackPane {
         hideRootCard();
     }
 
+    /** A card opens over the tree, or is gone. */
+    void cardUp(boolean up) {
+        prompt.setReachable(!up);
+    }
+
+    /** The keyboard goes back to the tree when a card closes, unless it is in a field outside of it. */
+    void keepKeyboard(javafx.scene.Node card) {
+        javafx.scene.Node owner = getScene() == null ? null : getScene().getFocusOwner();
+        boolean inside = false;
+        for (javafx.scene.Node up = owner; up != null && !inside; up = up.getParent()) {
+            inside = up == card;
+        }
+        if (inside || !(owner instanceof TextInputControl)) {
+            canvas.requestFocus();
+        }
+    }
+
     private void showRootCard(Region card) {
         hideRootCard();
+        cardUp(true);
         Region scrim = new Region();
         scrim.getStyleClass().add("picker-scrim");
         rootOverlay = new StackPane(scrim, card);
@@ -1406,25 +1874,21 @@ public final class FilesView extends StackPane {
 
     private void hideRootCard() {
         if (rootOverlay != null) {
+            keepKeyboard(rootOverlay);
             getChildren().remove(rootOverlay);
             rootOverlay = null;
+            cardUp(false);
         }
     }
 
     /** The window's bar: the wordmark, where the tree is, and the root button. */
     private HBox buildBar() {
-        Label wordmark = com.kubo.ui.RootButton.wordmark();
         Label window = new Label(t("files"));
         window.getStyleClass().add("term-window");
         pathLabel.getStyleClass().setAll("label", "term-window-quiet");
         pathLabel.setMinWidth(0);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
         rootSlot.setAlignment(Pos.CENTER_LEFT);
-        HBox bar = new HBox(14, wordmark, window, pathLabel, spacer, rootSlot);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getStyleClass().add("term-bar");
-        return bar;
+        return new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("files"), window, pathLabel, rootSlot);
     }
 
     /** What moves the tree and what it shows, as the row of words every screen has under its bar. */
@@ -1434,6 +1898,10 @@ public final class FilesView extends StackPane {
         foldersAndFiles.setSelected(true);
         Button homeButton = bar(t("home"), event -> canvas.goHome());
         Button backButton = bar(t("back"), event -> canvas.back());
+        Button rereadButton = bar(t("re-read"), event -> readAgainHere());
+        Button goButton = bar(t("go to"), event -> showGoTo(""));
+        Button findButton = bar(t("find"), event -> showFind());
+        Button trashButton = bar(t("trash"), event -> showTrash());
         Button importButton = bar(t("this computer"), event -> toggleLocal());
         importButton.getStyleClass().add("apps-lit");
         Button logsButton = bar(t("log"), event -> onLogs.run());
@@ -1442,18 +1910,18 @@ public final class FilesView extends StackPane {
         for (Region control : new Region[]{foldersOnly, foldersAndFiles, hiddenToggle, shellToggle}) {
             control.setMinWidth(Region.USE_PREF_SIZE);
         }
-        Region rule = new Region();
-        rule.getStyleClass().add("rail-separator");
-        rule.setMinSize(1, 16);
-        rule.setMaxSize(1, 16);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
+        afterServers.getStyleClass().add("rail-separator");
+        afterServers.setMinSize(1, 16);
+        afterServers.setMaxSize(1, 16);
         HBox shows = new HBox(6, foldersOnly, foldersAndFiles, hiddenToggle);
         shows.setAlignment(Pos.CENTER_LEFT);
-        serverSlot.setAlignment(Pos.CENTER_LEFT);
-        setServerButtons(List.of());
-        HBox header = new HBox(18, homeButton, backButton, importButton, serverSlot, rule, shows, spacer, logsButton,
-                shellToggle);
+        // Many linked servers, or long words, go on to a second line: none is cut and none leaves the window.
+        moves.getChildren().setAll(homeButton, backButton, rereadButton, goButton, findButton, importButton, afterServers,
+                shows);
+        moves.setRowValignment(javafx.geometry.VPos.CENTER);
+        moves.setMinWidth(0);
+        HBox.setHgrow(moves, Priority.ALWAYS);
+        HBox header = new HBox(18, moves, trashButton, logsButton, shellToggle);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().addAll("home-nav", "redis-actions");
         return header;

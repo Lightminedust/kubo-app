@@ -1,24 +1,13 @@
 package com.kubo.connection.ssh;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.command.OnlyReading;
 import com.kubo.connection.ssh.SshConnectionException.Reason;
-import net.schmizz.keepalive.KeepAliveProvider;
-import net.schmizz.sshj.DefaultConfig;
-import net.schmizz.sshj.SSHClient;
+import com.kubo.i18n.Words;
+import net.schmizz.sshj.common.Buffer;
 import net.schmizz.sshj.connection.ConnectionException;
 import net.schmizz.sshj.connection.channel.direct.Session;
-import net.schmizz.sshj.common.Buffer;
-import net.schmizz.sshj.common.DisconnectReason;
-import net.schmizz.sshj.common.KeyType;
-import net.schmizz.sshj.transport.TransportException;
-import net.schmizz.sshj.transport.verification.OpenSSHKnownHosts;
-import net.schmizz.sshj.userauth.UserAuthException;
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider;
-import net.schmizz.sshj.userauth.method.AuthKeyboardInteractive;
-import net.schmizz.sshj.userauth.method.AuthPassword;
-import net.schmizz.sshj.userauth.method.PasswordResponseProvider;
-import net.schmizz.sshj.userauth.password.PasswordFinder;
-import net.schmizz.sshj.userauth.password.Resource;
 
 import java.io.ByteArrayInputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,9 +16,7 @@ import java.nio.ByteBuffer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -37,8 +24,10 @@ import java.security.PublicKey;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -50,35 +39,74 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 
 /**
- * An authenticated SSH session to one server.
+ * An authenticated SSH session to one server, for as long as somebody wants it.
+ *
+ * <p>The line under it is asked every few seconds whether the server is still there, so that a silence is known to be
+ * one. When it breaks, a connection that is {@link #keepOpen kept open} opens another by itself, and what uses it goes
+ * on with the same object: what was waiting is sent on the new line, a reading that was cut is asked again, and a change
+ * that was cut is never sent twice.
  */
 public final class SshConnection implements AutoCloseable {
+
+    private static final System.Logger LOG = System.getLogger(SshConnection.class.getName());
 
     /**
      * Servers trusted by Kubo, in OpenSSH known_hosts format.
      */
     public static final Path KNOWN_HOSTS = Path.of(System.getProperty("user.home"), ".kubo", "known_hosts");
 
-    private static final int CONNECT_TIMEOUT_MS = 10_000;
-    // Long enough for the user to compare the fingerprint before the key exchange gives up.
-    private static final int HANDSHAKE_TIMEOUT_MS = 180_000;
-    private static final int KEEP_ALIVE_SECONDS = 15;
     private static final Duration COMMAND_TIMEOUT = Duration.ofSeconds(15);
     // Output left to read once the command has exited.
     private static final long STREAM_TIMEOUT_MS = 5_000;
     // Output kept per stream; the largest needed are folder listings, well below this.
     static final int MAX_KEPT_BYTES = 8 * 1024 * 1024;
+    /** How long a command waits before the server takes it: the queue, refusals, a line being opened again. */
+    private static final Duration PATIENCE = Duration.ofSeconds(45);
+    /**
+     * How long a line that broke is waited for, from the moment it did: most are back within a second or two. Asked
+     * later, the answer is that it is cut, at once, as every window says by then.
+     */
+    private static final Duration LINE_PATIENCE = Duration.ofSeconds(12);
+    /** How long an account's shell is given to say which it is. */
+    private static final Duration SHELL_PATIENCE = Duration.ofSeconds(10);
+    /** How long what a command left behind is waited for once it has ended itself. */
+    private static final long LEFT_BEHIND_MS = 2_000;
 
-    private static final ExecutorService STREAM_READERS = Executors.newCachedThreadPool(runnable -> {
-        Thread thread = new Thread(runnable, "kubo-ssh-stream");
+    private static final Duration ASK_EVERY = Duration.ofSeconds(5);
+    /** Nothing heard for that long, though asked: the line is said to be quiet. */
+    private static final Duration QUIET_AFTER = Duration.ofSeconds(6);
+    /**
+     * And for that long, it is given up. A line that is really broken ends well before, by the system itself: this is
+     * for a server too busy to say a word, which a new line would only burden more.
+     */
+    private static final Duration GIVE_UP_AFTER = Duration.ofSeconds(75);
+    /** Once this computer has slept, the line it left is most often gone. */
+    private static final Duration AFTER_SLEEP = Duration.ofSeconds(5);
+    private static final long SLEPT_MS = 15_000;
+    /** The wait before each new try, in seconds, then the last one again. */
+    private static final int[] PAUSES = {1, 2, 3, 5, 8, 10};
+    private static final int TRIES = 100;
+    /** A server that starts refuses everybody for a moment; one that refuses more often means it. */
+    private static final int REFUSALS = 3;
+
+    /** What must not keep anybody waiting: reading a stream, letting a session go, opening a line again. */
+    static final ExecutorService POOL = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-ssh");
         thread.setDaemon(true);
         return thread;
     });
-    // Looks at streamed commands for a cancel while they are silent, as reading them only sees one between chunks.
-    private static final ScheduledExecutorService CANCEL_WATCH = Executors.newSingleThreadScheduledExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "kubo-ssh-cancel");
+    /** Looks at every line, and at streamed commands for a cancel while they are silent. Never waits for anything. */
+    private static final ScheduledExecutorService WATCH = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-ssh-watch");
+        thread.setDaemon(true);
+        return thread;
+    });
+    /** Says what changed, in order. */
+    private static final ExecutorService NEWS = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-ssh-news");
         thread.setDaemon(true);
         return thread;
     });
@@ -99,42 +127,385 @@ public final class SshConnection implements AutoCloseable {
         boolean trust(HostKey hostKey);
     }
 
-    private final SSHClient client;
     private final SshTarget target;
+    private final Dialer dialer;
     private final String hostKeyWarning;
     /** The fingerprint of the key this session signed in with, or null when it signed in with a password. */
     private final String keyFingerprint;
-    /**
-     * How many commands run at once on this connection: few enough for the server to accept them all. A
-     * server refusing one more teaches it the real number; see {@link SessionGate}.
-     */
-    private final SessionGate gate = new SessionGate(MAX_AT_ONCE);
-    /** The server this connection goes through, or null when it goes straight; closed with it. */
-    private SSHClient hop;
-    /**
-     * The open connection this one goes through, kept open by its own screen and never closed from here; null when
-     * this one goes straight or through a hop of its own.
-     */
-    private SshConnection via;
     /** The ports of the server opened on this computer, closed with the connection. */
-    private final java.util.List<Tunnel> tunnels = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<Tunnel> tunnels = new CopyOnWriteArrayList<>();
+    private final List<Consumer<LineState>> watchers = new CopyOnWriteArrayList<>();
+    private final ScheduledFuture<?> watch;
+    /** Stops following the line of the server in between. */
+    private final Runnable offRoad;
     /** What the private key that signed in adds to the vault's key ({@link KeySecret}); null after a password. */
     private byte[] keySecret;
 
-    /** Why the transport went down, as sshj reported it: its reason, then its message. Null while it is up. */
-    private volatile String[] drop;
+    /** The account's own shell, null as long as it has not said which it is. */
+    private volatile LoginShell shell;
+    private final java.util.concurrent.locks.ReentrantLock asking = new java.util.concurrent.locks.ReentrantLock();
 
-    private SshConnection(SSHClient client, SshTarget target, String hostKeyWarning, String keyFingerprint) {
-        this.client = client;
+    /** Held while the line or its state changes, for a moment; whoever waits for a line waits on it. */
+    private final Object turn = new Object();
+    private volatile LiveLine line;
+    private volatile LineState state;
+    /** When the line in place was opened. */
+    private volatile Instant opened = Instant.now();
+    private volatile boolean kept;
+    private volatile boolean closed;
+    private boolean hurry;
+    /** When the line broke, or was asked for again after it was given up, in {@link System#nanoTime()}. */
+    private long cutAt;
+    private long ticked = System.currentTimeMillis();
+    private long woke;
+
+    private SshConnection(Dialer dialer, SshTarget target, LiveLine first, String hostKeyWarning) {
+        this.dialer = dialer;
         this.target = target;
         this.hostKeyWarning = hostKeyWarning;
-        this.keyFingerprint = keyFingerprint;
-        // Kept so the screen can say where the line broke rather than only that it did.
-        client.getTransport().setDisconnectListener((reason, message) -> {
-            if (drop == null) {
-                drop = new String[]{reason == null ? null : reason.name(), message == null ? "" : message};
+        KeyProvider key = dialer.key();
+        this.keyFingerprint = key == null ? null : fingerprintOf(key);
+        this.keySecret = key == null ? null : secretOf(key);
+        take(first);
+        this.watch = WATCH.scheduleWithFixedDelay(this::look, 1, 1, TimeUnit.SECONDS);
+        SshConnection road = dialer.via();
+        // Once the server in between is there again, so may this one be: its next try does not wait.
+        this.offRoad = road == null ? () -> { } : road.onState(now -> {
+            if (now.up()) {
+                hurry();
             }
         });
+        // Known by the time the first command is sent.
+        POOL.execute(() -> {
+            try {
+                forSh("");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private static String fingerprintOf(KeyProvider key) {
+        try {
+            return fingerprint(key.getPublic());
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    private static byte[] secretOf(KeyProvider key) {
+        try {
+            return KeySecret.of(key.getPrivate());
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    // The line
+
+    /** From now on, a line that breaks is opened again by itself, until the connection is closed. */
+    public void keepOpen() {
+        kept = true;
+    }
+
+    /** Where the line stands now. */
+    public LineState state() {
+        LineState now = state;
+        return now.stage() == LineState.Stage.UP || now.stage() == LineState.Stage.QUIET ? new LineState(now.stage(),
+                now.cause(), now.said(), now.since(), now.attempt(), now.next(), line.trip()) : now;
+    }
+
+    /** Whether the line broke at least once since then, were it already open again. */
+    public boolean brokeSince(Instant moment) {
+        LineState.Stage now = state.stage();
+        return now == LineState.Stage.CUT || now == LineState.Stage.LOST || opened.isAfter(moment);
+    }
+
+    /**
+     * Tells each time the line changes, off the UI thread.
+     *
+     * @return what ends it
+     */
+    public Runnable onState(Consumer<LineState> watcher) {
+        watchers.add(watcher);
+        return () -> watchers.remove(watcher);
+    }
+
+    /**
+     * Opens the line again without waiting any longer: the next try at once, a new line in the place of one that says
+     * nothing, or of one that was given up.
+     */
+    public void reconnect() {
+        LiveLine silent = null;
+        synchronized (turn) {
+            if (closed) {
+                return;
+            }
+            kept = true;
+            LineState now = state;
+            switch (now.stage()) {
+                case CUT -> hurry();
+                case QUIET -> silent = line;
+                case LOST -> {
+                    cutAt = System.nanoTime();
+                    state = new LineState(LineState.Stage.CUT, now.cause(), "", now.since(), 1, null, null);
+                    POOL.execute(this::reopen);
+                }
+                case UP -> {
+                }
+            }
+        }
+        if (silent != null) {
+            LiveLine left = silent;
+            POOL.execute(() -> left.cut("nothing was heard"));
+        }
+        tell();
+    }
+
+    /** The next try at once, when one is waited for. */
+    private void hurry() {
+        synchronized (turn) {
+            hurry = true;
+            turn.notifyAll();
+        }
+    }
+
+    private void tell() {
+        NEWS.execute(() -> {
+            LineState now = state();
+            watchers.forEach(watcher -> {
+                try {
+                    watcher.accept(now);
+                } catch (RuntimeException e) {
+                    LOG.log(System.Logger.Level.WARNING, "A watcher of the line failed", e);
+                }
+            });
+        });
+    }
+
+    /** Puts a line in place. */
+    private void take(LiveLine fresh) {
+        line = fresh;
+        opened = Instant.now();
+        state = LineState.up(null);
+        fresh.onBreak(() -> broken(fresh));
+        POOL.execute(() -> fresh.ask(GIVE_UP_AFTER));
+    }
+
+    private void broken(LiveLine which) {
+        synchronized (turn) {
+            LineState now = state;
+            if (which != line || closed || now.stage() == LineState.Stage.CUT || now.stage() == LineState.Stage.LOST) {
+                return;
+            }
+            String[] drop = which.drop();
+            // What said nothing for a while before it broke was silent: the system only noticed later.
+            LinkLoss.Cause cause = now.stage() == LineState.Stage.QUIET ? LinkLoss.Cause.SILENT
+                    : drop == null ? LinkLoss.Cause.UNKNOWN : LinkLoss.classify(drop[0], drop[1]);
+            Instant since = Instant.now().minus(which.silence());
+            cutAt = System.nanoTime();
+            state = new LineState(kept ? LineState.Stage.CUT : LineState.Stage.LOST, cause, drop == null ? "" : drop[1], since,
+                    kept ? 1 : 0, null, null);
+            if (kept) {
+                POOL.execute(this::reopen);
+            }
+            turn.notifyAll();
+        }
+        tell();
+    }
+
+    /** Every second: whether something is heard, and when it was last asked. */
+    private void look() {
+        try {
+            long clock = System.currentTimeMillis();
+            boolean slept = clock - ticked > SLEPT_MS;
+            ticked = clock;
+            LiveLine now = line;
+            LineState was = state;
+            if (closed || was.stage() == LineState.Stage.LOST) {
+                return;
+            }
+            if (was.stage() == LineState.Stage.CUT) {
+                if (slept) {
+                    reconnect();
+                }
+                return;
+            }
+            if (!now.holds()) {
+                broken(now);
+                return;
+            }
+            if (slept || !now.asking() && now.sinceAsked().compareTo(ASK_EVERY) >= 0) {
+                POOL.execute(() -> now.ask(GIVE_UP_AFTER));
+            }
+            if (slept) {
+                woke = System.nanoTime();
+                return;
+            }
+            Duration silent = now.unanswered();
+            boolean justWoke = woke != 0 && now.silence().toNanos() > System.nanoTime() - woke;
+            if (!now.answers() && !justWoke) {
+                // A server that never answers this question is not silent: it does not know it.
+                return;
+            }
+            if (silent.compareTo(justWoke ? AFTER_SLEEP : GIVE_UP_AFTER) > 0) {
+                POOL.execute(() -> now.cut("nothing was heard for " + silent.toSeconds() + " s"));
+            } else if (silent.compareTo(QUIET_AFTER) >= 0) {
+                become(now, LineState.Stage.QUIET);
+                POOL.execute(() -> {
+                    if (now.stranded()) {
+                        now.cut("this computer is on another network");
+                    }
+                });
+            } else {
+                become(now, LineState.Stage.UP);
+            }
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Looking at the line failed", e);
+        }
+    }
+
+    private void become(LiveLine which, LineState.Stage stage) {
+        synchronized (turn) {
+            LineState now = state;
+            if (which != line || closed || now.stage() == stage || now.stage() != LineState.Stage.UP
+                    && now.stage() != LineState.Stage.QUIET) {
+                return;
+            }
+            state = stage == LineState.Stage.UP ? LineState.up(null) : new LineState(stage, null, "",
+                    Instant.now().minus(which.silence()), 0, null, null);
+        }
+        tell();
+    }
+
+    /** Tries until a line is there again, more and more slowly. */
+    private void reopen() {
+        int refused = 0;
+        for (int attempt = 1; ; attempt++) {
+            synchronized (turn) {
+                if (closed || state.stage() != LineState.Stage.CUT) {
+                    return;
+                }
+                hurry = false;
+                state = new LineState(LineState.Stage.CUT, state.cause(), state.said(), state.since(), attempt, null, null);
+            }
+            tell();
+            String said;
+            boolean hopeless = false;
+            try {
+                LiveLine fresh = dialer.again();
+                synchronized (turn) {
+                    if (!closed) {
+                        take(fresh);
+                        turn.notifyAll();
+                        fresh = null;
+                    }
+                }
+                if (fresh != null) {
+                    fresh.close();
+                    return;
+                }
+                tell();
+                return;
+            } catch (SshConnectionException e) {
+                said = switch (e.reason()) {
+                    case AUTH_FAILED -> Words.t("sign-in refused");
+                    case HOST_KEY_CHANGED, HOST_KEY_REJECTED -> Words.t("its host key changed");
+                    case KEY_UNREADABLE -> e.getMessage();
+                    case UNREACHABLE -> switch (e.met()) {
+                        case NO_NAME -> Words.t("{0} is not found from here", target.host());
+                        case REFUSAL -> Words.t("connection refused");
+                        case BREAK -> Words.t("connection closed before the sign in");
+                        case SILENCE -> Words.t("no answer");
+                    };
+                };
+                refused += e.reason() == Reason.AUTH_FAILED ? 1 : 0;
+                hopeless = refused >= REFUSALS || e.reason() == Reason.HOST_KEY_CHANGED || e.reason() == Reason.HOST_KEY_REJECTED;
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "Opening the line again failed", e);
+                said = String.valueOf(e.getMessage());
+            }
+            boolean over = hopeless || attempt >= TRIES;
+            long pause = refused > 0 ? 10_000 : PAUSES[Math.min(attempt, PAUSES.length) - 1] * 1_000L;
+            synchronized (turn) {
+                if (closed) {
+                    return;
+                }
+                state = new LineState(over ? LineState.Stage.LOST : LineState.Stage.CUT, state.cause(), said, state.since(), attempt,
+                        over ? null : Instant.now().plusMillis(pause), null);
+                turn.notifyAll();
+            }
+            tell();
+            if (over) {
+                return;
+            }
+            long end = System.nanoTime() + pause * 1_000_000L;
+            synchronized (turn) {
+                // Counted once for each turn: what is left goes down between two looks, and to wait for 0 is to wait for ever.
+                for (long left = pause; !hurry && !closed && left > 0; left = (end - System.nanoTime()) / 1_000_000L) {
+                    try {
+                        turn.wait(left);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /** The line, null while there is none. */
+    LiveLine line() {
+        LiveLine now = line;
+        return !closed && now.holds() ? now : null;
+    }
+
+    /** What is opened on a line: a session, a way to a port. */
+    interface Opening<T> {
+        T on(LiveLine line) throws IOException, InterruptedException;
+    }
+
+    /**
+     * Opens something on the line there is, or on the next one when it breaks before that: nothing has gone through yet,
+     * so nothing can be done twice.
+     *
+     * @param end until when a line is waited for, in {@link System#nanoTime()}
+     */
+    <T> T opened(long end, Opening<T> opening) throws IOException, InterruptedException {
+        for (int time = 1; ; time++) {
+            LiveLine on = ready(end);
+            try {
+                return opening.on(on);
+            } catch (IOException e) {
+                if (!on.broken(e) || !kept || time == 3) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private LiveLine ready(long end) throws IOException, InterruptedException {
+        while (true) {
+            LiveLine now = line;
+            if (!closed && now.holds()) {
+                return now;
+            }
+            // Nobody had noticed yet.
+            broken(now);
+            synchronized (turn) {
+                if (closed || state.stage() == LineState.Stage.LOST) {
+                    throw new ConnectionException(Words.t("the connection to the server is closed"));
+                }
+                if (line == now) {
+                    long clock = System.nanoTime();
+                    long left = Math.min(end - clock, cutAt + LINE_PATIENCE.toNanos() - clock) / 1_000_000L;
+                    if (left <= 0) {
+                        throw new ConnectionException(Words.t("the line to the server is cut, it is being opened again"));
+                    }
+                    turn.wait(Math.min(left, 1_000));
+                }
+            }
+        }
     }
 
     /**
@@ -144,14 +515,18 @@ public final class SshConnection implements AutoCloseable {
      * @param fallback the error a command met, used when the transport itself said nothing
      */
     public LinkLoss.Cause dropCause(String fallback) {
-        String[] seen = drop;
+        LineState now = state;
+        if (now.cause() != null && now.cause() != LinkLoss.Cause.UNKNOWN) {
+            return now.cause();
+        }
+        String[] seen = line.drop();
         return seen == null ? LinkLoss.classify(null, fallback) : LinkLoss.classify(seen[0], seen[1]);
     }
 
-    /** What the transport said as it went down, or empty. */
+    /** What the transport said as it went down, or why it could not be opened again; or empty. */
     public String dropMessage() {
-        String[] seen = drop;
-        return seen == null ? "" : seen[1];
+        String[] seen = line.drop();
+        return !state.said().isEmpty() ? state.said() : seen == null ? "" : seen[1];
     }
 
     /**
@@ -171,7 +546,8 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /**
-     * Opens a port of the server on this computer, through this connection, on 127.0.0.1 only.
+     * Opens a port of the server on this computer, through this connection, on 127.0.0.1 only. It stays the same when the
+     * line breaks and is opened again.
      *
      * @param remoteHost where the server sends the traffic, as the server sees it
      * @param wanted     the port wanted here; when it is taken, the system picks a free one
@@ -197,25 +573,39 @@ public final class SshConnection implements AutoCloseable {
         if (socket == null) {
             socket = new java.net.ServerSocket(0, 50, loopback);
         }
-        socket.setReuseAddress(true);
-        net.schmizz.sshj.connection.channel.direct.LocalPortForwarder forwarder = client.newLocalPortForwarder(
-                new net.schmizz.sshj.connection.channel.direct.Parameters(loopback.getHostAddress(),
-                        socket.getLocalPort(), remoteHost, remotePort), socket);
-        Tunnel tunnel = new Tunnel(socket.getLocalPort(), remoteHost, remotePort,
-                new Tunnel.Handle(socket, forwarder));
-        Thread listener = new Thread(() -> {
-            try {
-                forwarder.listen();
-            } catch (IOException ended) {
-                // Closed here or by the server: either way the tunnel is over.
-            } finally {
-                closeTunnel(tunnel);
-            }
-        }, "kubo-tunnel-" + tunnel.localPort());
-        listener.setDaemon(true);
-        listener.start();
+        Forwarder forwarder = new Forwarder(this, socket, remoteHost, remotePort);
+        Tunnel tunnel = new Tunnel(socket.getLocalPort(), remoteHost, remotePort, new Tunnel.Handle(forwarder));
         tunnels.add(tunnel);
+        forwarder.start();
         return tunnel;
+    }
+
+    /**
+     * A port as the server reaches it, without opening one here.
+     *
+     * @throws IOException when nobody answers there, when the server does not let ports through, or when the line is gone
+     */
+    public Pipe reach(String host, int port, Duration within) throws IOException {
+        try {
+            return Pipes.port(this, host, port, within);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted", e);
+        }
+    }
+
+    /**
+     * A command that stays open, talked to on its two streams. It is of no journal: whoever opens it says so there.
+     *
+     * @param first what it is given before anything else, null for nothing
+     */
+    public Pipe pipe(String command, byte[] first, Duration within) throws IOException {
+        try {
+            return Pipes.command(this, forSh(command), first, within);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted", e);
+        }
     }
 
     /** Closes one tunnel. Nothing happens when it is already closed. */
@@ -318,80 +708,30 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(credentials, "credentials");
         Objects.requireNonNull(prompt, "prompt");
 
-        DefaultConfig config = new DefaultConfig();
-        config.setKeepAliveProvider(KeepAliveProvider.KEEP_ALIVE);
-        SSHClient client = new SSHClient(config);
-        client.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        client.getTransport().setTimeoutMs(HANDSHAKE_TIMEOUT_MS);
-        SSHClient hop = null;
-
+        Dialer dialer = new Dialer(target, jump, null);
         try {
             // Read the key first: a wrong passphrase is reported without touching the network.
-            KeyProvider key = null;
-            if (credentials instanceof SshCredentials.KeyFile keyFile) {
+            if (credentials instanceof SshCredentials.KeyFile) {
                 onStep.accept(Step.READING_THE_KEY);
-                key = loadKey(client, keyFile);
             }
-
-            TrustOnFirstUse verifier = createVerifier(prompt, knownHosts);
-            client.addHostKeyVerifier(verifier);
-            onStep.accept(Step.REACHING_THE_SERVER);
-            if (jump == null) {
-                connect(client, target, verifier);
-            } else {
-                hop = new SSHClient(config);
-                hop.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                hop.getTransport().setTimeoutMs(HANDSHAKE_TIMEOUT_MS);
-                TrustOnFirstUse hopVerifier = createVerifier(prompt, knownHosts);
-                hop.addHostKeyVerifier(hopVerifier);
-                connect(hop, jump, hopVerifier);
-                authenticate(hop, jump, credentials, key);
-                hop.getConnection().getKeepAlive().setKeepAliveInterval(KEEP_ALIVE_SECONDS);
-                try {
-                    net.schmizz.sshj.connection.channel.direct.DirectConnection through =
-                            hop.newDirectConnection(target.host(), target.port());
-                    client.connectVia(through, target.host(), target.port());
-                } catch (IOException e) {
-                    if (verifier.keyChanged()) {
-                        throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
-                                "The server's host key changed since the last connection.", e, verifier.changedHost());
-                    }
-                    throw new SshConnectionException(Reason.UNREACHABLE, jump.host() + " could not reach "
-                            + target.host() + ":" + target.port() + " (" + e.getMessage() + ")", e);
-                }
-            }
-            onStep.accept(Step.AUTHENTICATING);
-            authenticate(client, target, credentials, key);
-
-            client.getConnection().getKeepAlive().setKeepAliveInterval(KEEP_ALIVE_SECONDS);
-            String used = null;
-            byte[] secret = null;
-            if (key != null) {
-                try {
-                    used = fingerprint(key.getPublic());
-                } catch (IOException | RuntimeException unreadable) {
-                    used = null;
-                }
-                try {
-                    secret = KeySecret.of(key.getPrivate());
-                } catch (IOException | RuntimeException unreadable) {
-                    secret = null;
-                }
-            }
-            SshConnection opened = new SshConnection(client, target, verifier.notSaved(), used);
-            opened.hop = hop;
-            synchronized (opened) {
-                opened.keySecret = secret;
-            }
-            return opened;
-        } catch (SshConnectionException e) {
-            disconnectQuietly(client);
-            if (hop != null) {
-                disconnectQuietly(hop);
-            }
+            dialer.with(credentials);
+            HostKeys.TrustOnFirstUse judge = judge(prompt, knownHosts);
+            LiveLine first = dialer.first(judge, jump == null ? null : judge(prompt, knownHosts), onStep);
+            return new SshConnection(dialer, target, first, judge.notSaved());
+        } catch (SshConnectionException | RuntimeException e) {
+            dialer.wipe();
             throw e;
         } finally {
             credentials.wipe();
+        }
+    }
+
+    private static HostKeys.TrustOnFirstUse judge(HostKeyPrompt prompt, Path knownHosts) throws SshConnectionException {
+        try {
+            return new HostKeys.TrustOnFirstUse(prompt, knownHosts);
+        } catch (IOException e) {
+            throw new SshConnectionException(Reason.HOST_KEY_REJECTED,
+                    "Cannot read the trusted servers file " + knownHosts + ": " + e.getMessage(), e);
         }
     }
 
@@ -410,72 +750,16 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(credentials, "credentials");
         Objects.requireNonNull(prompt, "prompt");
-        DefaultConfig config = new DefaultConfig();
-        config.setKeepAliveProvider(KeepAliveProvider.KEEP_ALIVE);
-        SSHClient client = new SSHClient(config);
-        client.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        client.getTransport().setTimeoutMs(HANDSHAKE_TIMEOUT_MS);
+        Dialer dialer = new Dialer(target, null, via);
         try {
-            KeyProvider key = null;
-            if (credentials instanceof SshCredentials.KeyFile keyFile) {
-                key = loadKey(client, keyFile);
-            } else if (credentials instanceof SshCredentials.KeyText keyText) {
-                key = loadText(config, keyText);
-            }
-            TrustOnFirstUse verifier = null;
-            Pinned pins = null;
-            if (pinned == null || pinned.isEmpty()) {
-                verifier = createVerifier(prompt, KNOWN_HOSTS);
-                client.addHostKeyVerifier(verifier);
-            } else {
-                pins = new Pinned(pinned);
-                client.addHostKeyVerifier(pins);
-            }
-            if (!via.isConnected()) {
-                throw new SshConnectionException(Reason.UNREACHABLE, via.target().host() + " is not connected");
-            }
-            try {
-                net.schmizz.sshj.connection.channel.direct.DirectConnection through =
-                        via.client.newDirectConnection(target.host(), target.port());
-                client.connectVia(through, target.host(), target.port());
-            } catch (IOException e) {
-                if (verifier != null && verifier.keyChanged()) {
-                    throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
-                            "The server's host key changed since the last connection.", e, verifier.changedHost());
-                }
-                if (pins != null && pins.refused()) {
-                    throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
-                            "The server's host key is not the one recorded when the link was made.", e,
-                            target.host());
-                }
-                throw new SshConnectionException(Reason.UNREACHABLE, via.target().host() + " could not reach "
-                        + target.host() + ":" + target.port() + " (" + e.getMessage() + ")", e);
-            }
-            authenticate(client, target, credentials, key);
-            client.getConnection().getKeepAlive().setKeepAliveInterval(KEEP_ALIVE_SECONDS);
-            String used = null;
-            byte[] secret = null;
-            if (key != null) {
-                try {
-                    used = fingerprint(key.getPublic());
-                } catch (IOException | RuntimeException unreadable) {
-                    used = null;
-                }
-                try {
-                    secret = KeySecret.of(key.getPrivate());
-                } catch (IOException | RuntimeException unreadable) {
-                    secret = null;
-                }
-            }
-            SshConnection opened = new SshConnection(client, target, verifier == null ? null : verifier.notSaved(),
-                    used);
-            opened.via = via;
-            synchronized (opened) {
-                opened.keySecret = secret;
-            }
-            return opened;
-        } catch (SshConnectionException e) {
-            disconnectQuietly(client);
+            dialer.with(credentials);
+            HostKeys.Judge judge = pinned == null || pinned.isEmpty() ? judge(prompt, KNOWN_HOSTS)
+                    : new HostKeys.Pinned(pinned);
+            LiveLine first = dialer.first(judge, null, step -> { });
+            return new SshConnection(dialer, target, first, judge instanceof HostKeys.TrustOnFirstUse asked
+                    ? asked.notSaved() : null);
+        } catch (SshConnectionException | RuntimeException e) {
+            dialer.wipe();
             throw e;
         } finally {
             credentials.wipe();
@@ -484,20 +768,37 @@ public final class SshConnection implements AutoCloseable {
 
     /** The connection this one goes through, when it was opened through one. */
     public Optional<SshConnection> via() {
-        return Optional.ofNullable(via);
+        return Optional.ofNullable(dialer.via());
     }
 
     public SshTarget target() {
         return target;
     }
 
+    /** True while there is a line: not while it is being opened again. */
     public boolean isConnected() {
-        return client.isConnected() && client.isAuthenticated();
+        return line() != null;
     }
+
+    /**
+     * How long the server takes to answer, there and back, through whatever it is reached by.
+     *
+     * @return null when nothing came back in time
+     */
+    public Duration roundTrip(Duration patience) {
+        LiveLine now = line();
+        return now == null ? null : now.ask(patience);
+    }
+
+    // Commands
 
     /**
      * Runs a command on the server and waits for it to finish. Never throws: a command that cannot run
      * comes back with {@link CommandEntry#NOT_RUN} and the reason in {@code error}.
+     *
+     * <p>For what changes something: it is sent once, whatever becomes of the line, and never stopped half way. Past its
+     * limit it goes on by itself on the server. What only reads goes through {@link #read}, or is sent from
+     * {@link OnlyReading}.
      */
     public CommandEntry exec(String command) {
         return exec(command, null, COMMAND_TIMEOUT);
@@ -510,8 +811,23 @@ public final class SshConnection implements AutoCloseable {
      * @param input sent then closed; null to send nothing
      */
     public CommandEntry exec(String command, byte[] input, Duration timeout) {
-        return exec(command, input == null ? null : new ByteArrayInputStream(input), sent -> {
-        }, () -> false, timeout);
+        return perform(command, input == null ? null : () -> new ByteArrayInputStream(input), sent -> {
+        }, () -> false, timeout, OnlyReading.here(), false);
+    }
+
+    /** Runs a command that changes nothing. See {@link #read(String, byte[], Duration)}. */
+    public CommandEntry read(String command) {
+        return read(command, null, COMMAND_TIMEOUT);
+    }
+
+    /**
+     * Runs a command that changes nothing, whose answer is all that matters. Past its limit it is stopped on the server
+     * too, where it would go on for nobody, next to the one asked after it; and it is asked again when the line broke
+     * under it.
+     */
+    public CommandEntry read(String command, byte[] input, Duration timeout) {
+        return perform(command, input == null ? null : () -> new ByteArrayInputStream(input), sent -> {
+        }, () -> false, timeout, true, false);
     }
 
     /**
@@ -525,80 +841,141 @@ public final class SshConnection implements AutoCloseable {
      */
     public CommandEntry exec(String command, InputStream input, LongConsumer onSent, BooleanSupplier cancelled,
                              Duration timeout) {
+        return perform(command, input == null ? null : () -> input, onSent, cancelled, timeout, false, false);
+    }
+
+    /** Runs a command somebody typed, in the shell they chose for their account. */
+    public CommandEntry execTyped(String command, Duration timeout) {
+        return perform(command, null, sent -> {
+        }, () -> false, timeout, OnlyReading.here(), true);
+    }
+
+    /**
+     * What is sent for a command written for sh, when the account's own shell reads another language. It is asked which it
+     * is once for as long as the connection lasts; when it does not say, the command goes as it is and it is asked again.
+     */
+    private String forSh(String command) throws InterruptedException {
+        if (shell == null) {
+            asking.lockInterruptibly();
+            try {
+                if (shell == null) {
+                    shell = askShell();
+                }
+            } finally {
+                asking.unlock();
+            }
+        }
+        LoginShell known = shell;
+        return known == null ? command : known.hand(command);
+    }
+
+    private LoginShell askShell() throws InterruptedException {
+        HeldSession held = null;
+        try {
+            long end = System.nanoTime() + SHELL_PATIENCE.toNanos();
+            held = opened(end, line -> HeldSession.open(line, true, true, end));
+            Session.Command asked = held.channel.exec(LoginShell.QUESTION);
+            Future<String> said = POOL.submit(() -> readText(asked.getInputStream()));
+            Future<String> refused = POOL.submit(() -> readText(asked.getErrorStream()));
+            if (!finished(held, SHELL_PATIENCE)) {
+                release(held, true);
+                return null;
+            }
+            held.done();
+            return LoginShell.of(said.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS),
+                    refused.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } catch (IOException | ExecutionException | TimeoutException e) {
+            release(held, true);
+            return null;
+        } catch (InterruptedException e) {
+            release(held, true);
+            throw e;
+        }
+    }
+
+    private CommandEntry perform(String command, Supplier<InputStream> input, LongConsumer onSent, BooleanSupplier cancelled,
+                                 Duration timeout, boolean reading, boolean typed) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(onSent, "onSent");
         Objects.requireNonNull(cancelled, "cancelled");
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
+        long end = System.nanoTime() + PATIENCE.toNanos();
+        for (int time = 1; ; time++) {
+            HeldSession held = null;
+            try {
+                String written = OnlyReading.within(command, timeout);
+                String sent = typed ? written : forSh(written);
+                held = opened(end, line -> HeldSession.open(line, true, reading, end));
+                Session.Command running = held.channel.exec(sent);
 
-        Session opened;
-        try {
-            opened = openSession(true);
-        } catch (IOException e) {
-            return notRun(executedAt, command, describe(e, timeout));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return notRun(executedAt, command, "Interrupted");
-        }
-        try (Session session = opened) {
-            Session.Command running = session.exec(command);
+                // Both streams are drained at the same time: a command filling one of them
+                // would otherwise block while we wait on the other.
+                Future<String> output = POOL.submit(() -> readText(running.getInputStream()));
+                Future<String> error = POOL.submit(() -> readText(running.getErrorStream()));
 
-            // Both streams are drained at the same time: a command filling one of them
-            // would otherwise block while we wait on the other.
-            Future<String> output = STREAM_READERS.submit(() -> readText(running.getInputStream()));
-            Future<String> error = STREAM_READERS.submit(() -> readText(running.getErrorStream()));
-
-            boolean stopped = false;
-            // Closing the input tells the command nothing more is coming, so one reading it does not wait forever.
-            try (OutputStream stdin = running.getOutputStream()) {
-                if (input != null) {
-                    stopped = pump(input, stdin, onSent, cancelled);
+                boolean stopped = false;
+                // Closing the input tells the command nothing more is coming, so one reading it does not wait forever.
+                try (OutputStream stdin = running.getOutputStream()) {
+                    if (input != null) {
+                        stopped = pump(input.get(), stdin, onSent, cancelled);
+                    }
+                } catch (IOException commandStoppedReading) {
+                    // The command exited before reading everything, e.g. a refused upload: its exit status says why.
                 }
-            } catch (IOException commandStoppedReading) {
-                // The command exited before reading everything, e.g. a refused upload: its exit status says why.
-            }
 
-            // Throws once the timeout is reached, so a command that never ends cannot block Kubo.
-            if (!finished(running, timeout)) {
-                return notRun(executedAt, command, describe(new TimeoutException(), timeout));
+                if (!finished(held, timeout)) {
+                    return overtime(held, executedAt, command, timeout, reading);
+                }
+                Integer exitStatus = running.getExitStatus();
+                held.done();
+                String out = output.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                String err = error.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                if (stopped) {
+                    return notRun(executedAt, command, "Cancelled");
+                }
+                if (exitStatus == null && !held.line.holds()) {
+                    throw new ConnectionException(dropMessage());
+                }
+                return new CommandEntry(executedAt, command, false,
+                        exitStatus == null ? CommandEntry.NOT_RUN : exitStatus, out, err,
+                        Duration.between(executedAt, Instant.now()));
+            } catch (IOException | ExecutionException | TimeoutException e) {
+                boolean cut = held != null && held.line.broken(e);
+                release(held, reading);
+                // Asked again on the next line. A change is not: it may have been done.
+                if (cut && reading && time < 3 && kept) {
+                    continue;
+                }
+                return notRun(executedAt, command, cut && !reading
+                        ? Words.t("the line was cut while it ran: it may have been done") : describe(e, timeout));
+            } catch (InterruptedException e) {
+                release(held, reading);
+                Thread.currentThread().interrupt();
+                return notRun(executedAt, command, "Interrupted");
             }
-            Integer exitStatus = running.getExitStatus();
-            String out = output.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            String err = error.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            if (stopped) {
-                return notRun(executedAt, command, "Cancelled");
-            }
-            return new CommandEntry(executedAt, command, false,
-                    exitStatus == null ? CommandEntry.NOT_RUN : exitStatus, out, err,
-                    Duration.between(executedAt, Instant.now()));
-        } catch (IOException | ExecutionException | TimeoutException e) {
-            return notRun(executedAt, command, describe(e, timeout));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return notRun(executedAt, command, "Interrupted");
-        } finally {
-            release();
         }
     }
 
-    /**
-     * Runs a command with bytes on its standard input, handing every line it prints to {@code onLine} as it
-     * arrives instead of only at the end.
-     *
-     * <p>For the one command in Kubo whose progress is worth watching: a package manager fetching and unpacking
-     * takes a minute on a slow mirror, and it says what it is doing the whole time. Its output is still kept and
-     * still returned, so the history keeps what it always kept.
-     *
-     * <p>{@code onLine} is called on a reader thread, not the UI thread, and a carriage return ends a line as
-     * well as a newline: that is how a package manager redraws a progress line in place.
-     *
-     * @param input sent then closed; null to send nothing, which is what a command needing no password does
-     */
-    /**
-     * A command that is still running and can be answered.
-     *
-     * <p>Handed to the caller once the command has started, and useless afterwards.
-     */
+    /** What nobody waits for any more: a reading is stopped, a change goes on. */
+    private static void release(HeldSession held, boolean reading) {
+        if (held == null) {
+            return;
+        }
+        if (reading) {
+            held.stop();
+        } else {
+            held.goOn();
+        }
+    }
+
+    private static CommandEntry overtime(HeldSession held, Instant executedAt, String command, Duration timeout,
+                                         boolean reading) {
+        release(held, reading);
+        return notRun(executedAt, command, reading ? late(timeout)
+                : Words.t("no answer after {0} s: it goes on by itself on the server", timeout.toSeconds()));
+    }
+
     /** What a terminal sends when somebody presses Control-C. */
     private static final int INTERRUPT = 3;
 
@@ -665,25 +1042,32 @@ public final class SshConnection implements AutoCloseable {
      */
     public CommandEntry execInteractive(String command, Consumer<Line> onLine, Consumer<Live> started,
                                         Duration timeout) {
+        return execInteractive(command, onLine, started, timeout, false);
+    }
+
+    /**
+     * The same, for what may have been typed.
+     *
+     * @param typed true for a command left to the shell of whoever typed it
+     */
+    public CommandEntry execInteractive(String command, Consumer<Line> onLine, Consumer<Live> started,
+                                        Duration timeout, boolean typed) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(onLine, "onLine");
         Objects.requireNonNull(started, "started");
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        Session opened;
+        HeldSession held = null;
         try {
-            opened = openSession(false);
-        } catch (IOException e) {
-            return notRun(executedAt, command, describe(e, timeout));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return notRun(executedAt, command, "Interrupted");
-        }
-        try (Session session = opened) {
+            long end = System.nanoTime() + PATIENCE.toNanos();
+            String written = OnlyReading.within(command, timeout);
+            String sent = typed ? written : forSh(written);
+            held = opened(end, line -> HeldSession.open(line, false, false, end));
+            HeldSession session = held;
             // Before exec, and for this command alone.
-            session.allocateDefaultPTY();
-            Session.Command running = session.exec(command);
+            session.channel.allocateDefaultPTY();
+            Session.Command running = session.channel.exec(sent);
             OutputStream stdin = running.getOutputStream();
             AtomicBoolean alive = new AtomicBoolean(true);
 
@@ -738,11 +1122,7 @@ public final class SshConnection implements AutoCloseable {
                 @Override
                 public void stop() {
                     interrupt();
-                    try {
-                        session.close();
-                    } catch (Exception alreadyGone) {
-                        // Closing twice, or closing one the server has already dropped.
-                    }
+                    session.stop();
                 }
             };
 
@@ -750,9 +1130,9 @@ public final class SshConnection implements AutoCloseable {
             // Reading starts before the handle is handed over, not after. The other way round, nothing was
             // being read while the caller decided what to do with the handle, so the first thing the command
             // said, which is usually the question it is waiting on, sat unread until that returned.
-            Future<String> output = STREAM_READERS.submit(() -> readInteractive(running.getInputStream(), onLine));
+            Future<String> output = POOL.submit(() -> readInteractive(running.getInputStream(), onLine));
             started.accept(handle);
-            boolean ended = finished(running, timeout);
+            boolean ended = finished(session, timeout);
             alive.set(false);
             try {
                 stdin.close();
@@ -760,38 +1140,50 @@ public final class SshConnection implements AutoCloseable {
                 // The command closed it first.
             }
             if (!ended) {
-                return notRun(executedAt, command, describe(new TimeoutException(), timeout));
+                session.stop();
+                return notRun(executedAt, command, late(timeout));
             }
             Integer exitStatus = running.getExitStatus();
+            session.done();
             return new CommandEntry(executedAt, command, false,
                     exitStatus == null ? CommandEntry.NOT_RUN : exitStatus,
                     output.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS), "",
                     Duration.between(executedAt, Instant.now()));
         } catch (IOException | ExecutionException | TimeoutException e) {
+            release(held, true);
             return notRun(executedAt, command, describe(e, timeout));
         } catch (InterruptedException e) {
+            release(held, true);
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
         }
     }
 
+    /**
+     * Runs a command with bytes on its standard input, handing every line it prints to {@code onLine} as it
+     * arrives instead of only at the end.
+     *
+     * <p>For the one command in Kubo whose progress is worth watching: a package manager fetching and unpacking
+     * takes a minute on a slow mirror, and it says what it is doing the whole time. Its output is still kept and
+     * still returned, so the history keeps what it always kept.
+     *
+     * <p>{@code onLine} is called on a reader thread, not the UI thread, and a carriage return ends a line as
+     * well as a newline: that is how a package manager redraws a progress line in place.
+     *
+     * @param input sent then closed; null to send nothing, which is what a command needing no password does
+     */
     public CommandEntry execWatching(String command, byte[] input, Consumer<String> onLine, Duration timeout) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(onLine, "onLine");
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        Session opened;
+        HeldSession held = null;
         try {
-            opened = openSession(false);
-        } catch (IOException e) {
-            return notRun(executedAt, command, describe(e, timeout));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return notRun(executedAt, command, "Interrupted");
-        }
-        try (Session session = opened) {
-            Session.Command running = session.exec(command);
+            long end = System.nanoTime() + PATIENCE.toNanos();
+            String sent = forSh(OnlyReading.within(command, timeout));
+            held = opened(end, line -> HeldSession.open(line, false, false, end));
+            Session.Command running = held.channel.exec(sent);
 
             // Both streams are drained at the same time, as everywhere else here: a command filling one of them
             // would block while we waited on the other.
@@ -800,8 +1192,8 @@ public final class SshConnection implements AutoCloseable {
             // that a repository would not answer, that a key has expired. Watching only standard output showed
             // a card that sat there for minutes with nothing on it while apt was explaining itself the whole
             // time. They are still kept apart in the entry; only the watching is shared.
-            Future<String> output = STREAM_READERS.submit(() -> readLines(running.getInputStream(), onLine));
-            Future<String> error = STREAM_READERS.submit(() -> readLines(running.getErrorStream(), onLine));
+            Future<String> output = POOL.submit(() -> readLines(running.getInputStream(), onLine));
+            Future<String> error = POOL.submit(() -> readLines(running.getErrorStream(), onLine));
 
             try (OutputStream stdin = running.getOutputStream()) {
                 if (input != null) {
@@ -812,18 +1204,23 @@ public final class SshConnection implements AutoCloseable {
                 // The command exited before reading its input; its exit status says why.
             }
 
-            if (!finished(running, timeout)) {
-                return notRun(executedAt, command, describe(new TimeoutException(), timeout));
+            if (!finished(held, timeout)) {
+                return overtime(held, executedAt, command, timeout, false);
             }
             Integer exitStatus = running.getExitStatus();
+            held.done();
             return new CommandEntry(executedAt, command, false,
                     exitStatus == null ? CommandEntry.NOT_RUN : exitStatus,
                     output.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS),
                     error.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS),
                     Duration.between(executedAt, Instant.now()));
         } catch (IOException | ExecutionException | TimeoutException e) {
-            return notRun(executedAt, command, describe(e, timeout));
+            boolean cut = held != null && held.line.broken(e);
+            release(held, false);
+            return notRun(executedAt, command, cut
+                    ? Words.t("the line was cut while it ran: it may have been done") : describe(e, timeout));
         } catch (InterruptedException e) {
+            release(held, false);
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
         }
@@ -860,31 +1257,22 @@ public final class SshConnection implements AutoCloseable {
         Objects.requireNonNull(timeout, "timeout");
         Instant executedAt = Instant.now();
 
-        Session opened;
+        ScheduledFuture<?> cancelling = null;
+        HeldSession held = null;
         try {
-            opened = openSession(true);
-        } catch (IOException e) {
-            return notRun(executedAt, command, describe(e, timeout));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return notRun(executedAt, command, "Interrupted");
-        }
-        ScheduledFuture<?> watch = null;
-        try (Session session = opened) {
-            Session.Command running = session.exec(command);
-            // A command may say nothing for minutes, a large file being packed or a slow server: closing the channel
-            // as soon as the user cancels ends the read at once instead of at the next chunk.
-            AtomicBoolean closed = new AtomicBoolean();
-            watch = CANCEL_WATCH.scheduleWithFixedDelay(() -> {
-                if (cancelled.getAsBoolean() && closed.compareAndSet(false, true)) {
-                    try {
-                        running.close();
-                    } catch (IOException alreadyClosed) {
-                        // Ending is all that was wanted.
-                    }
+            long end = System.nanoTime() + PATIENCE.toNanos();
+            String sent = forSh(OnlyReading.within(command, timeout));
+            held = opened(end, line -> HeldSession.open(line, true, false, end));
+            HeldSession session = held;
+            Session.Command running = session.channel.exec(sent);
+            // A command may say nothing for minutes, a large file being packed or a slow server: stopping it as soon as
+            // the user cancels ends the read at once instead of at the next chunk.
+            cancelling = WATCH.scheduleWithFixedDelay(() -> {
+                if (cancelled.getAsBoolean()) {
+                    session.stop();
                 }
             }, 200, 200, TimeUnit.MILLISECONDS);
-            Future<String> error = STREAM_READERS.submit(() -> readText(running.getErrorStream()));
+            Future<String> error = POOL.submit(() -> readText(running.getErrorStream()));
             try (OutputStream stdin = running.getOutputStream()) {
                 if (input != null && input.length > 0) {
                     stdin.write(input);
@@ -900,125 +1288,87 @@ public final class SshConnection implements AutoCloseable {
             int read;
             while ((read = stdout.read(buffer)) >= 0) {
                 if (cancelled.getAsBoolean()) {
-                    running.close();
+                    session.stop();
                     return notRun(executedAt, command, "Cancelled");
                 }
                 try {
                     sink.write(buffer, 0, read);
                 } catch (IOException localFailure) {
-                    running.close();
+                    session.stop();
                     return notRun(executedAt, command, "Local: " + describe(localFailure, timeout));
                 }
                 received += read;
                 onReceived.accept(received);
             }
             if (cancelled.getAsBoolean()) {
+                session.stop();
                 return notRun(executedAt, command, "Cancelled");
             }
             sink.flush();
 
-            if (!finished(running, timeout)) {
-                return notRun(executedAt, command, describe(new TimeoutException(), timeout));
+            if (!finished(session, timeout)) {
+                session.stop();
+                return notRun(executedAt, command, late(timeout));
             }
             Integer exitStatus = running.getExitStatus();
+            session.done();
             return new CommandEntry(executedAt, command, false,
                     exitStatus == null ? CommandEntry.NOT_RUN : exitStatus, "",
                     error.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS),
                     Duration.between(executedAt, Instant.now()));
         } catch (IOException | ExecutionException | TimeoutException e) {
+            release(held, true);
             return notRun(executedAt, command, cancelled.getAsBoolean() ? "Cancelled" : describe(e, timeout));
         } catch (InterruptedException e) {
+            release(held, true);
             Thread.currentThread().interrupt();
             return notRun(executedAt, command, "Interrupted");
         } finally {
-            if (watch != null) {
-                watch.cancel(false);
-            }
-            release();
-        }
-    }
-
-    /** Commands at once on one connection, at most; sshd allows ten sessions by default, shells included. */
-    private static final int MAX_AT_ONCE = 6;
-    /** How long a command waits for the server to take it, refusals and queue included. */
-    private static final long OPEN_PATIENCE_MS = 45_000;
-
-    /**
-     * Opens a session for one command, waiting in the queue for a place, and trying again when the server
-     * refuses because it has as many open as it allows. A shell or a followed log holds its session for long:
-     * it does not take a place, but its open is tried again the same way.
-     *
-     * @param counted true for a command that holds a place until {@link #release} is called
-     */
-    private Session openSession(boolean counted) throws IOException, InterruptedException {
-        long end = System.currentTimeMillis() + OPEN_PATIENCE_MS;
-        int attempt = 0;
-        while (true) {
-            if (counted && !gate.enter(Math.max(1, end - System.currentTimeMillis()))) {
-                throw new ConnectionException("Server busy: no free session after " + OPEN_PATIENCE_MS / 1000 + " s");
-            }
-            try {
-                Session session = client.startSession();
-                if (counted) {
-                    gate.opened();
-                }
-                return session;
-            } catch (net.schmizz.sshj.connection.channel.OpenFailException refused) {
-                if (counted) {
-                    gate.leave();
-                }
-                boolean full = refused.getReason() == net.schmizz.sshj.connection.channel.OpenFailException.Reason
-                        .ADMINISTRATIVELY_PROHIBITED || refused.getReason() == net.schmizz.sshj.connection.channel
-                        .OpenFailException.Reason.RESOURCE_SHORTAGE;
-                if (!full) {
-                    throw refused;
-                }
-                if (counted) {
-                    gate.refused();
-                }
-                attempt++;
-                long pause = Math.min(2_000, 150L * attempt);
-                if (System.currentTimeMillis() + pause > end) {
-                    throw new ConnectionException("No free session (sshd MaxSessions)", refused);
-                }
-                Thread.sleep(pause);
-            } catch (IllegalStateException gone) {
-                // What sshj throws once the link has dropped (a keepalive unanswered, the server gone). Turned into
-                // the IOException every caller already handles: exec then answers NOT_RUN, as it promises, and the
-                // monitor sees the connection is lost and says so once, instead of failing every ten seconds.
-                if (counted) {
-                    gate.leave();
-                }
-                throw new ConnectionException("The connection to the server is closed", gone);
-            } catch (IOException | RuntimeException other) {
-                if (counted) {
-                    gate.leave();
-                }
-                throw other;
+            if (cancelling != null) {
+                cancelling.cancel(false);
             }
         }
     }
 
-    /** Gives back the place a counted session held. */
-    private void release() {
-        gate.leave();
-    }
-
     /**
-     * Waits for a command to end.
+     * Waits for a command to end. The time the line says nothing does not count: the command may well have ended.
      *
      * @return false when it is still running after {@code timeout}
      */
-    private static boolean finished(Session.Command running, Duration timeout) throws ConnectionException {
-        try {
-            running.join(timeout.toMillis(), TimeUnit.MILLISECONDS);
-            return true;
-        } catch (ConnectionException e) {
-            // sshj reports an expired wait as a connection problem; the connection itself is fine.
-            if (running.isOpen() && running.getExitStatus() == null) {
+    private boolean finished(HeldSession held, Duration timeout) throws IOException, InterruptedException {
+        long left = timeout.toNanos();
+        long ended = 0;
+        while (true) {
+            long begun = System.nanoTime();
+            try {
+                held.channel.join(Math.max(1, Math.min(left / 1_000_000L, 500)), TimeUnit.MILLISECONDS);
+                return true;
+            } catch (ConnectionException e) {
+                // sshj reports an expired wait as a connection problem; the connection itself is fine.
+                if (e.getCause() instanceof InterruptedException) {
+                    throw new InterruptedException();
+                }
+                if (!held.line.holds()) {
+                    throw e;
+                }
+                if (!held.channel.isOpen()) {
+                    return true;
+                }
+            }
+            long now = System.nanoTime();
+            if (held.channel.getExitStatus() != null) {
+                // It has ended itself; something it started keeps its output open.
+                ended = ended == 0 ? now : ended;
+                if (now - ended > LEFT_BEHIND_MS * 1_000_000L) {
+                    return true;
+                }
+            }
+            if (state.stage() == LineState.Stage.UP) {
+                left -= now - begun;
+            }
+            if (left <= 0) {
                 return false;
             }
-            throw e;
         }
     }
 
@@ -1044,8 +1394,19 @@ public final class SshConnection implements AutoCloseable {
         return false;
     }
 
+    /** Leaves the server, and forgets what signed in. */
     @Override
     public void close() {
+        LiveLine last;
+        synchronized (turn) {
+            closed = true;
+            last = line;
+            state = new LineState(LineState.Stage.LOST, null, "", Instant.now(), 0, null, null);
+            turn.notifyAll();
+        }
+        watch.cancel(false);
+        offRoad.run();
+        dialer.wipe();
         synchronized (this) {
             if (keySecret != null) {
                 java.util.Arrays.fill(keySecret, (byte) 0);
@@ -1055,9 +1416,14 @@ public final class SshConnection implements AutoCloseable {
         for (Tunnel tunnel : tunnels) {
             closeTunnel(tunnel);
         }
-        disconnectQuietly(client);
-        if (hop != null) {
-            disconnectQuietly(hop);
+        // Told properly when it listens; a server that says nothing keeps nobody waiting.
+        Future<?> leaving = POOL.submit(last::close);
+        try {
+            leaving.get(2, TimeUnit.SECONDS);
+        } catch (TimeoutException | ExecutionException silent) {
+            POOL.execute(() -> last.cut("closed"));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -1204,167 +1570,16 @@ public final class SshConnection implements AutoCloseable {
     private static String describe(Exception e, Duration timeout) {
         Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
         if (cause instanceof TimeoutException) {
-            return "No complete answer within " + timeout.toSeconds() + " s";
+            return late(timeout);
         }
         String message = cause.getMessage();
-        return message == null || message.isBlank() ? cause.getClass().getSimpleName() : message;
+        // The words of the SSH library for an answer it stopped waiting for.
+        return message == null || message.isBlank() ? cause.getClass().getSimpleName()
+                : message.contains("Timeout expired") ? Words.t("the server did not answer") : message;
     }
 
-    /** Reads a key held in memory, without turning it into a String or writing it anywhere. */
-    private static KeyProvider loadText(DefaultConfig config, SshCredentials.KeyText keyText)
-            throws SshConnectionException {
-        try {
-            net.schmizz.sshj.userauth.keyprovider.KeyFormat format =
-                    net.schmizz.sshj.userauth.keyprovider.KeyProviderUtil.detectKeyFileFormat(
-                            new java.io.CharArrayReader(keyText.key()), false);
-            net.schmizz.sshj.userauth.keyprovider.FileKeyProvider provider =
-                    net.schmizz.sshj.common.Factory.Named.Util.create(config.getFileKeyProviderFactories(),
-                            format.toString());
-            if (provider == null) {
-                throw new SshConnectionException(Reason.KEY_UNREADABLE, "Unsupported key format: " + format);
-            }
-            char[] passphrase = keyText.passphrase().clone();
-            provider.init(new java.io.CharArrayReader(keyText.key().clone()), null,
-                    passphrase.length == 0 ? null : secretFinder(passphrase));
-            provider.getPrivate();
-            return provider;
-        } catch (IOException e) {
-            throw new SshConnectionException(Reason.KEY_UNREADABLE, "Cannot read the link's key: " + e.getMessage(), e);
-        }
-    }
-
-    private static KeyProvider loadKey(SSHClient client, SshCredentials.KeyFile keyFile) throws SshConnectionException {
-        if (!Files.isRegularFile(keyFile.file())) {
-            throw new SshConnectionException(Reason.KEY_UNREADABLE, "Key file not found: " + keyFile.file());
-        }
-        if (com.kubo.keys.KeptKeys.holds(keyFile.file())) {
-            return loadKept(keyFile);
-        }
-        String location = keyFile.file().toString();
-        try {
-            // The format (PuTTY .ppk, OpenSSH, PEM) is detected from the file content.
-            KeyProvider key = keyFile.passphrase().length == 0
-                    ? client.loadKeys(location)
-                    : client.loadKeys(location, secretFinder(keyFile.passphrase()));
-            key.getPrivate();
-            return key;
-        } catch (IOException e) {
-            if (keyFile.passphrase().length == 0) {
-                // Nothing was given for a key that is locked: not a wrong passphrase, a missing one.
-                throw new SshConnectionException(Reason.KEY_UNREADABLE,
-                        "Passphrase needed (" + e.getMessage() + ")", e);
-            }
-            throw new SshConnectionException(Reason.KEY_UNREADABLE,
-                    "Cannot read the private key (wrong passphrase or unsupported format): " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * A key Kubo keeps sealed: opened in memory, read by the SSH library from there, and the opened copy wiped as
-     * soon as it has been read. It is never written in clear.
-     */
-    private static KeyProvider loadKept(SshCredentials.KeyFile keyFile) throws SshConnectionException {
-        char[] text;
-        try {
-            text = com.kubo.keys.KeptKeys.standard().open(keyFile.file());
-        } catch (IOException e) {
-            throw new SshConnectionException(Reason.KEY_UNREADABLE,
-                    "Kubo's sealed key does not open on this computer: " + e.getMessage(), e);
-        }
-        try {
-            boolean putty = new String(text, 0, Math.min(text.length, 20)).startsWith("PuTTY-User-Key-File");
-            net.schmizz.sshj.userauth.keyprovider.FileKeyProvider key = putty
-                    ? new net.schmizz.sshj.userauth.keyprovider.PuTTYKeyFile()
-                    : new com.hierynomus.sshj.userauth.keyprovider.OpenSSHKeyV1KeyFile();
-            if (keyFile.passphrase().length == 0) {
-                key.init(new java.io.CharArrayReader(text));
-            } else {
-                key.init(new java.io.CharArrayReader(text), secretFinder(keyFile.passphrase()));
-            }
-            // Read now, while the text is in hand: the provider keeps what it read.
-            key.getPrivate();
-            key.getPublic();
-            return key;
-        } catch (IOException e) {
-            throw new SshConnectionException(Reason.KEY_UNREADABLE,
-                    "Cannot read Kubo's sealed key: " + e.getMessage(), e);
-        } finally {
-            java.util.Arrays.fill(text, '\0');
-        }
-    }
-
-    private static TrustOnFirstUse createVerifier(HostKeyPrompt prompt, Path knownHosts) throws SshConnectionException {
-        try {
-            return new TrustOnFirstUse(prompt, knownHosts);
-        } catch (IOException e) {
-            throw new SshConnectionException(Reason.HOST_KEY_REJECTED,
-                    "Cannot read the trusted servers file " + knownHosts + ": " + e.getMessage(), e);
-        }
-    }
-
-    private static void connect(SSHClient client, SshTarget target, TrustOnFirstUse verifier)
-            throws SshConnectionException {
-        try {
-            client.connect(target.host(), target.port());
-        } catch (TransportException e) {
-            if (verifier.keyChanged()) {
-                throw new SshConnectionException(Reason.HOST_KEY_CHANGED,
-                        "The server's host key changed since the last connection.", e, verifier.changedHost());
-            }
-            if (e.getDisconnectReason() == DisconnectReason.HOST_KEY_NOT_VERIFIABLE) {
-                throw new SshConnectionException(Reason.HOST_KEY_REJECTED, "The server's host key was not trusted.", e);
-            }
-            throw new SshConnectionException(Reason.UNREACHABLE, "Connection interrupted: " + e.getMessage(), e);
-        } catch (UnknownHostException e) {
-            throw new SshConnectionException(Reason.UNREACHABLE, "Unknown host: " + target.host(), e);
-        } catch (IOException e) {
-            throw new SshConnectionException(Reason.UNREACHABLE,
-                    "No answer from " + target.host() + ":" + target.port() + " (" + e.getMessage() + ")", e);
-        }
-    }
-
-    private static void authenticate(SSHClient client, SshTarget target, SshCredentials credentials, KeyProvider key)
-            throws SshConnectionException {
-        try {
-            if (credentials instanceof SshCredentials.Password password) {
-                // Servers take a password through "password" or "keyboard-interactive"; try both.
-                PasswordFinder finder = secretFinder(password.password());
-                client.auth(target.username(),
-                        new AuthPassword(finder),
-                        new AuthKeyboardInteractive(new PasswordResponseProvider(finder)));
-            } else {
-                client.authPublickey(target.username(), key);
-            }
-        } catch (UserAuthException e) {
-            throw new SshConnectionException(Reason.AUTH_FAILED,
-                    "Methods accepted by the server: "
-                            + String.join(", ", client.getUserAuth().getAllowedMethods()), e);
-        } catch (TransportException e) {
-            throw new SshConnectionException(Reason.UNREACHABLE,
-                    "Connection lost during authentication: " + e.getMessage(), e);
-        }
-    }
-
-    private static PasswordFinder secretFinder(char[] secret) {
-        return new PasswordFinder() {
-            @Override
-            public char[] reqPassword(Resource<?> resource) {
-                return secret.clone();
-            }
-
-            @Override
-            public boolean shouldRetry(Resource<?> resource) {
-                return false;
-            }
-        };
-    }
-
-    private static void disconnectQuietly(SSHClient client) {
-        try {
-            client.disconnect();
-        } catch (IOException ignored) {
-            // The connection is already gone; nothing left to release.
-        }
+    private static String late(Duration timeout) {
+        return Words.t("no complete answer within {0} s", timeout.toSeconds());
     }
 
     /**
@@ -1381,13 +1596,6 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /**
-     * Known servers pass silently, new servers go through the prompt and are remembered,
-     * servers whose key changed are refused.
-     */
-    /** One change at a time to the trusted keys, so two servers trusted at once both stay. */
-    private static final Object KNOWN_HOSTS_CHANGES = new Object();
-
-    /**
      * Forgets the key kept for a server whose key changed, so the next connection shows the new one to be checked
      * and trusted like a server never seen. Only for a server that was reinstalled: otherwise the changed key is
      * somebody between this computer and it.
@@ -1399,143 +1607,12 @@ public final class SshConnection implements AutoCloseable {
         return forgetHostKey(KNOWN_HOSTS, host);
     }
 
+    /** The keys this server is trusted by, none when it was never reached. Reads the disk. */
+    public static java.util.List<HostKey> trusted(String host, int port) throws IOException {
+        return HostKeys.known(KNOWN_HOSTS, host, port);
+    }
+
     static int forgetHostKey(Path knownHosts, String host) throws IOException {
-        Objects.requireNonNull(host, "host");
-        if (host.isBlank()) {
-            return 0;
-        }
-        com.kubo.vault.LocalSeal seal = com.kubo.vault.LocalSeal.forFile(knownHosts);
-        synchronized (KNOWN_HOSTS_CHANGES) {
-            OpenSSHKnownHosts known = new OpenSSHKnownHosts(new java.io.StringReader(knownHostsText(seal, knownHosts)));
-            StringBuilder kept = new StringBuilder();
-            int forgotten = 0;
-            for (OpenSSHKnownHosts.KnownHostEntry entry : known.entries()) {
-                if (entry.appliesTo(host)) {
-                    forgotten++;
-                } else {
-                    kept.append(entry.getLine()).append('\n');
-                }
-            }
-            if (forgotten > 0) {
-                seal.write(knownHosts, kept.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            return forgotten;
-        }
-    }
-
-    /** The trusted keys as text, opened if they are sealed; empty when there are none yet. */
-    private static String knownHostsText(com.kubo.vault.LocalSeal seal, Path knownHosts) throws IOException {
-        byte[] bytes = seal.read(knownHosts);
-        return bytes == null ? "" : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Accepts only a host key recorded beforehand, whatever name the server is reached by: the keys a link wrote down
-     * when it was made.
-     */
-    private static final class Pinned implements net.schmizz.sshj.transport.verification.HostKeyVerifier {
-
-        private final java.util.Set<String> keys = new java.util.HashSet<>();
-        private final java.util.List<String> algorithms = new java.util.ArrayList<>();
-        private volatile boolean refused;
-
-        Pinned(java.util.List<String> lines) {
-            for (String line : lines) {
-                String[] parts = line.strip().split("\\s+");
-                // "type base64", or a known_hosts line "host type base64".
-                int at = parts.length >= 3 && !parts[0].startsWith("ssh-") && !parts[0].startsWith("ecdsa-") ? 1 : 0;
-                if (parts.length >= at + 2) {
-                    keys.add(parts[at] + " " + parts[at + 1]);
-                    if (!algorithms.contains(parts[at])) {
-                        algorithms.add(parts[at]);
-                    }
-                }
-            }
-        }
-
-        boolean refused() {
-            return refused;
-        }
-
-        @Override
-        public boolean verify(String hostname, int port, PublicKey key) {
-            String type = KeyType.fromKey(key).toString();
-            String blob = Base64.getEncoder().encodeToString(new Buffer.PlainBuffer().putPublicKey(key)
-                    .getCompactData());
-            boolean known = keys.contains(type + " " + blob);
-            if (!known) {
-                refused = true;
-            }
-            return known;
-        }
-
-        @Override
-        public java.util.List<String> findExistingAlgorithms(String hostname, int port) {
-            return java.util.List.copyOf(algorithms);
-        }
-    }
-
-    private static final class TrustOnFirstUse extends OpenSSHKnownHosts {
-
-        private final HostKeyPrompt prompt;
-        private final Path knownHosts;
-        private final com.kubo.vault.LocalSeal seal;
-        private volatile boolean keyChanged;
-        private volatile String changedHost = "";
-        private volatile String notSaved;
-
-        TrustOnFirstUse(HostKeyPrompt prompt, Path knownHosts) throws IOException {
-            this(prompt, knownHosts, com.kubo.vault.LocalSeal.forFile(knownHosts));
-        }
-
-        private TrustOnFirstUse(HostKeyPrompt prompt, Path knownHosts, com.kubo.vault.LocalSeal seal)
-                throws IOException {
-            // Read from the opened text: sealed on disk, the file itself is nothing sshj could read.
-            super(new java.io.StringReader(knownHostsText(seal, knownHosts)));
-            this.prompt = prompt;
-            this.knownHosts = knownHosts;
-            this.seal = seal;
-        }
-
-        boolean keyChanged() {
-            return keyChanged;
-        }
-
-        String changedHost() {
-            return changedHost;
-        }
-
-        @Override
-        protected boolean hostKeyUnverifiableAction(String hostname, PublicKey key) {
-            KeyType type = KeyType.fromKey(key);
-            if (!prompt.trust(new HostKey(hostname, type.toString(), fingerprint(key)))) {
-                return false;
-            }
-            try {
-                HostEntry entry = new HostEntry(null, hostname, type, key);
-                synchronized (KNOWN_HOSTS_CHANGES) {
-                    // What is there now, not what this verifier read: another server may have been trusted since.
-                    String current = knownHostsText(seal, knownHosts);
-                    String separator = current.isEmpty() || current.endsWith("\n") ? "" : "\n";
-                    seal.write(knownHosts, (current + separator + entry.getLine() + "\n")
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-            } catch (IOException e) {
-                // Trusted for this session only; the connection reports it so the user knows why they are asked again.
-                notSaved = "Trusted for this session only (" + e.getMessage() + ")";
-            }
-            return true;
-        }
-
-        String notSaved() {
-            return notSaved;
-        }
-
-        @Override
-        protected boolean hostKeyChangedAction(String hostname, PublicKey key) {
-            keyChanged = true;
-            changedHost = hostname;
-            return false;
-        }
+        return HostKeys.forget(knownHosts, host);
     }
 }

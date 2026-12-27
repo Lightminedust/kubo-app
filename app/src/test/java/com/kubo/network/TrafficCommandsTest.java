@@ -98,6 +98,17 @@ class TrafficCommandsTest {
     }
 
     @Test
+    @DisplayName("without root the service of a connection is still said")
+    void namesTheService() {
+        Connection connection = TrafficCommands.parseConnections(
+                "tcp 0 72 10.0.0.5:22 86.15.2.9:51234 cgroup:/system.slice/ssh.service", LISTENING).get(0);
+
+        assertEquals("ssh.service", connection.unit());
+        assertEquals("", connection.process());
+        assertTrue(connection.inbound());
+    }
+
+    @Test
     @DisplayName("UDP lines, which some versions print without a state column, are read too")
     void readsUdp() {
         String output = "udp  UNCONN 0 0 10.0.0.5:68 10.0.0.1:67 users:((\"dhclient\",pid=500,fd=6))";

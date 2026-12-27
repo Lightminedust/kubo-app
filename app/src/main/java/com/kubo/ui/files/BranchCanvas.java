@@ -28,9 +28,8 @@ import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 
 import static com.kubo.ui.BranchCamera.HEADER_HEIGHT;
-import static com.kubo.ui.files.BranchTree.COLUMN_GAP;
+import static com.kubo.ui.files.BranchTree.GAP;
 import static com.kubo.ui.files.BranchTree.ROW;
-import static com.kubo.ui.files.BranchTree.columnX;
 import static com.kubo.ui.files.BranchTree.indexOf;
 
 /**
@@ -50,8 +49,13 @@ public final class BranchCanvas extends Pane {
      * @param entry  the entry, or null for a folder's space
      * @param folder the folder holding the entry, or the folder whose space was clicked; null for the server root
      * @param x      where to anchor a floating card, in this pane's coordinates
+     * @param together every entry picked with this one, itself included; empty when it is alone
      */
-    public record MenuRequest(RemoteEntry entry, RemoteEntry folder, double x, double y) {
+    public record MenuRequest(RemoteEntry entry, RemoteEntry folder, double x, double y, List<RemoteEntry> together) {
+
+        public MenuRequest(RemoteEntry entry, RemoteEntry folder, double x, double y) {
+            this(entry, folder, x, y, List.of());
+        }
 
         public boolean onSpace() {
             return entry == null;
@@ -66,7 +70,7 @@ public final class BranchCanvas extends Pane {
     }
 
     /**
-     * Clipboard format of an entry dragged out of the tree: its path on the server.
+     * Clipboard format of what is dragged out of the tree: paths on the server, one a line.
      */
     public static final DataFormat REMOTE_PATH = new DataFormat("application/x-kubo-remote-path");
 
@@ -91,8 +95,11 @@ public final class BranchCanvas extends Pane {
     private boolean menus;
     private int hoveredSpace = -1;
     private boolean transferDrag;
-    /** The sign carried with a dragged entry: down to this computer, or across to the other server. */
-    private String dragMark = "⇩";
+    /** Where a dragged entry can be dropped, written on the tag that follows the pointer. */
+    private String dragTo = "";
+    /** Entries of one column picked together, in the order they were picked; empty while only one is. */
+    private final java.util.LinkedHashSet<String> together = new java.util.LinkedHashSet<>();
+    private int togetherIn = -1;
 
     private Consumer<MenuRequest> onMenu = request -> {
     };
@@ -105,14 +112,18 @@ public final class BranchCanvas extends Pane {
     };
     private Consumer<RemoteEntry> onNavigate = entry -> {
     };
+    /** Told the entries picked together, or nothing once only one is. */
+    private Consumer<List<RemoteEntry>> onTogether = entries -> {
+    };
+    /** Told a folder whose own folders are to be weighed: its column was sorted by weight. */
+    private Consumer<RemoteEntry> onWeigh = folder -> {
+    };
     private DoubleConsumer onZoomChanged = value -> {
     };
 
     public BranchCanvas() {
         canvas.setManaged(false);
         getChildren().add(canvas);
-        // An opened folder's entries, names included, end this far right of it: kept in view in a half window.
-        camera.setNextReach(COLUMN_GAP + BranchTree.LANE + 10);
         setMinSize(0, 0);
 
         setOnMouseMoved(this::handleMove);
@@ -285,6 +296,17 @@ public final class BranchCanvas extends Pane {
         tree.markAllRefreshing().forEach(onOpen);
     }
 
+    /** The open folders the server did not answer about, for the tests: the tree is drawn, not written. */
+    List<String> missed() {
+        return tree.columns().stream().filter(column -> !column.missed.isEmpty()).map(column -> column.directory.path())
+                .toList();
+    }
+
+    /** Reads again the open folders the server did not answer about. */
+    void readMissed() {
+        tree.markMissed().forEach(onOpen);
+    }
+
     /** Reads again the open folders inside a path, such as the folders of an archive read again. */
     public void refreshInside(String path) {
         tree.markRefreshingInside(path).forEach(onOpen);
@@ -335,8 +357,12 @@ public final class BranchCanvas extends Pane {
             Column column = tree.column(k);
             int index = indexOf(column.visible, path);
             if (index >= 0) {
+                // Past the row's own words when a card fits there: it hides neither them nor the ones around.
+                double end = camera.sx(tree.columnX(k) + tree.lane(k)) - 20;
+                double x = end + ActionCard.WIDTH + 50 < canvas.getWidth() ? end : camera.sx(tree.columnX(k));
                 return Optional.of(new MenuRequest(column.visible.get(index), tree.folderOf(k),
-                        camera.sx(columnX(k)), camera.sy(tree.nodeY(column, index))));
+                        x, camera.sy(tree.nodeY(column, index)),
+                        together.contains(path) ? together() : List.of()));
             }
         }
         return Optional.empty();
@@ -352,7 +378,7 @@ public final class BranchCanvas extends Pane {
             if (column.directory.path().equals(path)) {
                 double y = column.top + (Math.max(1, column.visible.size()) - 1) * ROW / 2;
                 return Optional.of(new MenuRequest(null, column.directory,
-                        camera.sx(columnX(k) - COLUMN_GAP * 0.35), camera.sy(y)));
+                        camera.sx(tree.columnX(k) - GAP * 0.6), camera.sy(y)));
             }
         }
         return Optional.empty();
@@ -366,8 +392,8 @@ public final class BranchCanvas extends Pane {
     }
 
     /**
-     * The folder something dropped at this point goes into: a folder's dot, the folder holding a file's dot,
-     * or the folder whose space is there.
+     * The folder something dropped at this point goes into: the folder there, the one holding the file there, or the
+     * folder whose space it is.
      */
     public Optional<RemoteEntry> folderAt(double x, double y) {
         Hit hit = hitTest(x, y);
@@ -400,13 +426,58 @@ public final class BranchCanvas extends Pane {
         painter.outgoing = Set.copyOf(paths);
     }
 
+    /** Where what is dragged out of the tree goes, in the words of the tag that follows the pointer. */
+    public void setDragTo(String where) {
+        this.dragTo = where == null ? "" : where;
+    }
+
+    /** Told the entries picked together with ctrl or shift; an empty list once a single one is. */
+    public void setOnTogether(Consumer<List<RemoteEntry>> onTogether) {
+        this.onTogether = Objects.requireNonNull(onTogether);
+    }
+
+    /** Told a folder to weigh, entry by entry; answer with {@link #setWeights}. */
+    public void setOnWeigh(Consumer<RemoteEntry> onWeigh) {
+        this.onWeigh = Objects.requireNonNull(onWeigh);
+    }
+
+    /** What the folders of an open folder hold on the disk, by path. */
+    public void setWeights(String folder, java.util.Map<String, Long> weights) {
+        tree.weighed(folder, weights);
+        keepLane();
+        timer.changed();
+    }
+
+    /** The rows of the folder open last grew longer: kept whole in sight, unless something else is looked at. */
+    private void keepLane() {
+        int last = tree.size() - 1;
+        if (last < 1 || canvas.getWidth() < 1) {
+            return;
+        }
+        tree.layout();
+        camera.revealRight(tree.columnX(last), tree.columnX(last) + tree.lane(last), canvas.getWidth());
+    }
+
+    /** What an entry of the tree holds on the disk, once its folder was weighed. */
+    Optional<Long> weightOf(String path) {
+        return tree.columns().stream().map(column -> column.weights.get(path)).filter(Objects::nonNull).findFirst();
+    }
+
+    /** What an entry is for on this server, in a few words written beside its name. */
+    void setUses(java.util.function.Function<RemoteEntry, PlaceWords.Use> uses) {
+        tree.setUses(uses);
+        keepLane();
+        timer.changed();
+    }
+
+    /** The server's name, written over its root. */
+    public void setServerName(String name) {
+        painter.serverName = name == null ? "" : name;
+    }
+
     /**
      * When on, dragging an entry (instead of empty space) carries it out of the tree, e.g. to download it.
      */
-    public void setDragMark(String mark) {
-        this.dragMark = mark;
-    }
-
     public void setTransferDrag(boolean enabled) {
         this.transferDrag = enabled;
     }
@@ -424,14 +495,19 @@ public final class BranchCanvas extends Pane {
      * Delivers the content of a folder requested through {@code onOpen}. Ignored if the user moved elsewhere meanwhile.
      */
     public void setListing(DirectoryListing listing) {
+        timer.changed();
         Delivery delivery = tree.deliver(listing, selectedPath, pendingSelect);
         if (delivery == null) {
             return;
         }
         if (!delivery.refreshed()) {
             continueChain(delivery.column());
+            // How long its rows are is only known now.
+            keepLane();
             return;
         }
+        keepTogether();
+        weighIfAsked(delivery.column());
         if (delivery.pathShortened()) {
             onNavigate.accept(currentDirectory());
         }
@@ -440,7 +516,7 @@ public final class BranchCanvas extends Pane {
             if (delivery.revealIndex() >= 0) {
                 pendingSelect = null;
                 tree.layout();
-                camera.reveal(columnX(delivery.column()), tree.nodeY(tree.column(delivery.column()), delivery.revealIndex()),
+                camera.reveal(tree.columnX(delivery.column()), tree.nodeY(tree.column(delivery.column()), delivery.revealIndex()),
                         canvas.getWidth(), canvas.getHeight());
             }
         }
@@ -482,6 +558,7 @@ public final class BranchCanvas extends Pane {
      */
     public void setMeasuring(String path) {
         painter.measuringPath = path;
+        timer.changed();
     }
 
     public void zoomIn() {
@@ -533,6 +610,198 @@ public final class BranchCanvas extends Pane {
 
     void sort(int column, BranchTree.SortKey key) {
         tree.sort(column, key);
+        weighIfAsked(column);
+    }
+
+    /** Sorted by weight, a column needs to know what its folders hold: asked once, when it is not known. */
+    private void weighIfAsked(int column) {
+        if (tree.wantsWeights(column)) {
+            RemoteEntry folder = tree.column(column).directory;
+            tree.weighing(folder.path());
+            onWeigh.accept(folder);
+        }
+    }
+
+    // Picking several entries of a column
+
+    /** The entries picked together, in the order of their column; empty when at most one is picked. */
+    public List<RemoteEntry> together() {
+        if (together.size() < 2 || togetherIn < 0 || togetherIn >= tree.size()) {
+            return List.of();
+        }
+        return tree.column(togetherIn).visible.stream().filter(entry -> together.contains(entry.path())).toList();
+    }
+
+    /** Back to one entry at a time. */
+    void alone() {
+        if (!together.isEmpty()) {
+            together.clear();
+            togetherIn = -1;
+            sayTogether();
+        }
+    }
+
+    /** Every entry shown in the folder open last, as ctrl+A does. */
+    void pickAll() {
+        int k = tree.size() - 1;
+        if (k >= 1 && !tree.column(k).visible.isEmpty()) {
+            pickTogether(k, tree.column(k).visible.stream().map(RemoteEntry::path).toList());
+        }
+    }
+
+    /** Picks these entries of a column together; the first one is the one whose details would show alone. */
+    void pickTogether(int column, java.util.Collection<String> paths) {
+        together.clear();
+        together.addAll(paths);
+        togetherIn = column;
+        sayTogether();
+    }
+
+    /** What was picked and is not there any more, after a folder is read again, is let go. */
+    private void keepTogether() {
+        if (together.isEmpty()) {
+            return;
+        }
+        if (togetherIn >= tree.size()) {
+            alone();
+            return;
+        }
+        List<RemoteEntry> visible = tree.column(togetherIn).visible;
+        if (together.removeIf(path -> indexOf(visible, path) < 0)) {
+            sayTogether();
+        }
+    }
+
+    private void sayTogether() {
+        List<RemoteEntry> picked = together();
+        painter.together = picked.isEmpty() ? Set.of() : Set.copyOf(together);
+        timer.changed();
+        onTogether.accept(picked);
+    }
+
+    /** Ctrl adds an entry to those picked or takes it away; shift takes everything from the last one to it. */
+    private void pickWith(Hit hit, boolean range) {
+        List<RemoteEntry> visible = tree.column(hit.column()).visible;
+        int from = indexOf(visible, selectedPath);
+        if (range) {
+            int to = indexOf(visible, hit.entry().path());
+            if (from < 0 || from == to) {
+                select(hit.entry());
+                return;
+            }
+            pickTogether(hit.column(), visible.subList(Math.min(from, to), Math.max(from, to) + 1).stream()
+                    .map(RemoteEntry::path).toList());
+            return;
+        }
+        if (togetherIn != hit.column()) {
+            together.clear();
+            togetherIn = hit.column();
+        }
+        if (together.isEmpty() && from >= 0) {
+            together.add(selectedPath);
+        }
+        if (!together.remove(hit.entry().path())) {
+            together.add(hit.entry().path());
+        }
+        if (together.size() == 1) {
+            String last = together.iterator().next();
+            together.clear();
+            sayTogether();
+            int left = indexOf(visible, last);
+            if (left >= 0) {
+                select(visible.get(left));
+            }
+            return;
+        }
+        if (from < 0) {
+            select(hit.entry());
+        }
+        sayTogether();
+    }
+
+    // The keyboard
+
+    /**
+     * Walks the tree with the arrows: up and down along a folder, right into the one picked, left back to the one that
+     * holds it.
+     *
+     * @return false when the key means nothing here
+     */
+    boolean walk(javafx.scene.input.KeyCode key) {
+        if (tree.size() < 2) {
+            return false;
+        }
+        int k = tree.size() - 1;
+        while (k > 0 && indexOf(tree.column(k).visible, selectedPath) < 0) {
+            k--;
+        }
+        Column column = tree.column(k);
+        int at = indexOf(column.visible, selectedPath);
+        int page = Math.max(1, (int) ((canvas.getHeight() - HEADER_HEIGHT) / (ROW * camera.zoom)) - 2);
+        switch (key) {
+            case UP -> walkTo(k, at - 1);
+            case DOWN -> walkTo(k, at + 1);
+            case PAGE_UP -> walkTo(k, at - page);
+            case PAGE_DOWN -> walkTo(k, at + page);
+            case HOME -> walkTo(k, 0);
+            case END -> walkTo(k, column.visible.size() - 1);
+            case RIGHT -> {
+                if (at < 0 || !tree.opens(column.visible.get(at))) {
+                    return true;
+                }
+                if (column.visible.get(at).path().equals(column.openedPath) && k + 1 < tree.size()) {
+                    walkTo(k + 1, 0);
+                } else {
+                    open(k, column.visible.get(at));
+                }
+            }
+            case LEFT -> {
+                if (k >= 1) {
+                    Column above = tree.column(k - 1);
+                    walkTo(k - 1, Math.max(0, indexOf(above.visible, above.openedPath)));
+                }
+            }
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void walkTo(int k, int index) {
+        Column column = tree.column(k);
+        if (column.loading || column.visible.isEmpty()) {
+            return;
+        }
+        alone();
+        int to = Math.clamp(index, 0, column.visible.size() - 1);
+        select(column.visible.get(to));
+        tree.layout();
+        camera.reveal(tree.columnX(k), tree.nodeY(column, to), canvas.getWidth(), canvas.getHeight());
+    }
+
+    /** Keeps in the folder open last only the names holding this text, and picks the first of them. */
+    void narrow(String text) {
+        tree.narrow(text);
+        timer.changed();
+        int k = tree.size() - 1;
+        if (k < 1 || tree.column(k).visible.isEmpty()) {
+            return;
+        }
+        Column column = tree.column(k);
+        int at = indexOf(column.visible, selectedPath);
+        if (at < 0 && !text.isEmpty()) {
+            walkTo(k, 0);
+        } else {
+            // The rows moved closer together, or apart again: the one picked is kept in sight.
+            tree.layout();
+            camera.reveal(tree.columnX(k), tree.nodeY(column, Math.max(0, at)), canvas.getWidth(), canvas.getHeight());
+        }
+    }
+
+    /** What the folder open last is narrowed to; empty when it is whole. */
+    String narrowed() {
+        return tree.narrowed();
     }
 
     /**
@@ -546,7 +815,8 @@ public final class BranchCanvas extends Pane {
     }
 
     void renderFrame(double time, boolean draw) {
-        double dt = lastTime < 0 ? 0 : Math.min(0.1, time - lastTime);
+        double since = lastTime < 0 ? 0 : time - lastTime;
+        double dt = Math.min(0.1, since);
         lastTime = time;
         tree.clock = time;
         if (canvas.getWidth() < 1 || tree.isEmpty()) {
@@ -558,7 +828,7 @@ public final class BranchCanvas extends Pane {
             focus(pendingFocus.column(), pendingFocus.worldY(), pendingFocus.snap());
             pendingFocus = null;
         }
-        camera.step(dt);
+        camera.follow(since);
         if (Math.abs(camera.zoom - reportedZoom) > 0.004) {
             reportedZoom = camera.zoom;
             onZoomChanged.accept(camera.zoom);
@@ -599,7 +869,10 @@ public final class BranchCanvas extends Pane {
     // Navigation
 
     private void open(int column, RemoteEntry entry) {
+        alone();
         if (!tree.open(column, entry)) {
+            // Open already: asked for again, it is read again when the server did not answer about it.
+            readMissed();
             return;
         }
         tree.layout();
@@ -627,7 +900,8 @@ public final class BranchCanvas extends Pane {
             pendingFocus = null;
             tree.layout();
             Column column = tree.column(columnIndex);
-            camera.center(columnX(columnIndex), tree.nodeY(column, indexOf(column.visible, next.path())),
+            reach(columnIndex);
+            camera.center(tree.columnX(columnIndex), tree.nodeY(column, indexOf(column.visible, next.path())),
                     canvas.getWidth(), canvas.getHeight());
         }
     }
@@ -647,7 +921,7 @@ public final class BranchCanvas extends Pane {
         pendingFocus = null;
         select(column.visible.get(index));
         tree.layout();
-        camera.center(columnX(columnIndex), tree.nodeY(column, index), canvas.getWidth(), canvas.getHeight());
+        camera.center(tree.columnX(columnIndex), tree.nodeY(column, index), canvas.getWidth(), canvas.getHeight());
     }
 
     private void select(RemoteEntry entry) {
@@ -657,12 +931,18 @@ public final class BranchCanvas extends Pane {
         onSelect.accept(entry);
     }
 
+    /** An opened folder's entries, names included, end this far right of it: kept in view in a half window. */
+    private void reach(int column) {
+        camera.setNextReach(tree.lane(column) + GAP + tree.lane(column + 1) + 10);
+    }
+
     private void focus(int column, double worldY, boolean snap) {
+        reach(column);
         if (canvas.getWidth() < 1) {
             pendingFocus = new Focus(column, worldY, snap);
             return;
         }
-        camera.focus(columnX(column), worldY, canvas.getWidth(), canvas.getHeight(), snap);
+        camera.focus(tree.columnX(column), worldY, canvas.getWidth(), canvas.getHeight(), snap);
     }
 
     // Input
@@ -711,11 +991,13 @@ public final class BranchCanvas extends Pane {
         }
         camera.settle();
         painter.carried = hit.entry().path();
+        List<RemoteEntry> carried = together.contains(painter.carried) ? together() : List.of(hit.entry());
         Dragboard board = startDragAndDrop(TransferMode.COPY);
         ClipboardContent content = new ClipboardContent();
-        content.put(REMOTE_PATH, painter.carried);
+        content.put(REMOTE_PATH, String.join("\n", carried.stream().map(RemoteEntry::path).toList()));
         board.setContent(content);
-        board.setDragView(LocalCard.tag(dragMark + "  " + hit.entry().name(), "#6ee0c8"), -12, -12);
+        String what = carried.size() == 1 ? hit.entry().name() : com.kubo.i18n.Words.t("{0} items", carried.size());
+        board.setDragView(LocalCard.tag(dragTo.isEmpty() ? what : what + "  →  " + dragTo, "#6ee0c8"), -12, -12);
         event.consume();
     }
 
@@ -733,11 +1015,22 @@ public final class BranchCanvas extends Pane {
         if (primary) {
             BranchPainter.SortChip chip = painter.chipAt(event.getX(), event.getY());
             if (chip != null) {
-                sort(chip.column(), chip.key());
+                if (chip.key() == null) {
+                    narrow("");
+                } else {
+                    sort(chip.column(), chip.key());
+                }
                 return;
             }
         }
         Hit hit = hitTest(event.getX(), event.getY());
+        if (primary && hit != null && hit.column() >= 1 && menus && (event.isShortcutDown() || event.isShiftDown())) {
+            pickWith(hit, event.isShiftDown());
+            return;
+        }
+        if (hit == null || primary || !together.contains(hit.entry().path())) {
+            alone();
+        }
         if (hit == null) {
             int space = menus && event.getClickCount() == 1 ? spaceTest(event.getX(), event.getY()) : -1;
             if (space >= 1) {
@@ -745,7 +1038,7 @@ public final class BranchCanvas extends Pane {
             }
             return;
         }
-        if (!hit.entry().path().equals(selectedPath)) {
+        if (!hit.entry().path().equals(selectedPath) && !together.contains(hit.entry().path())) {
             select(hit.entry());
         }
         if (secondary) {

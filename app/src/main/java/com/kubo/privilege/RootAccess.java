@@ -25,7 +25,13 @@ public enum RootAccess {
     /**
      * No way to become root: the user is not root and sudo is not installed.
      */
-    NONE;
+    NONE,
+
+    /**
+     * Not found out: the server did not answer when it was asked. It is asked again, and nothing is concluded
+     * meanwhile about the account.
+     */
+    UNKNOWN;
 
     /**
      * The command that finds this out. It never blocks: {@code sudo -n} fails at once when a password is needed.
@@ -39,12 +45,13 @@ public enum RootAccess {
             case "ROOT" -> ROOT;
             case "SUDO_NOPASSWD" -> SUDO_NOPASSWD;
             case "SUDO_PASSWORD" -> SUDO_PASSWORD;
-            default -> NONE;
+            case "NONE" -> NONE;
+            default -> UNKNOWN;
         };
     }
 
     public boolean available() {
-        return this != NONE;
+        return this != NONE && this != UNKNOWN;
     }
 
     /**

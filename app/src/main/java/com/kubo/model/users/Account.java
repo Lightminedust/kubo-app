@@ -11,7 +11,8 @@ import java.util.Objects;
  * @param password     whether a password is set, locked or empty, read from the first character of its
  *                     shadow entry, never from the hash itself
  * @param keys         its authorized keys, empty when it has none or they could not be read
- * @param keysReadable false when the file is there but closed to this account: root reads it
+ * @param keysReadable false when the file is closed to this account, or lies in a folder it cannot enter, where
+ *                     nobody can tell whether there is one: root reads it
  * @param keyFile      the authorized_keys file as it was read, so a change can be checked against it
  * @param gid          its primary group's number, from passwd; -1 when it was not read
  */

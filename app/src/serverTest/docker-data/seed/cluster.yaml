@@ -1,0 +1,165 @@
+# A shop on a small cluster: what runs well, what crashes, what runs out of memory, what has no room, an image that
+# does not exist, a task that ended, and the ways in from outside.
+apiVersion: v1
+kind: Namespace
+metadata: {name: shop}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: monitoring}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shop-api, namespace: shop}
+spec:
+  replicas: 3
+  selector: {matchLabels: {app: shop-api}}
+  template:
+    metadata: {labels: {app: shop-api}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: api
+          image: busybox:1.37
+          command: ["sh", "-c", "while true; do echo \"$(date -Iseconds) info  GET /orders 200\"; sleep 5; done"]
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {memory: 64Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shop-web, namespace: shop}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: shop-web}}
+  template:
+    metadata: {labels: {app: shop-web}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - {name: web, image: "busybox:1.37", command: ["sh", "-c", "mkdir -p /w; echo hello > /w/index.html; exec httpd -f -p 80 -h /w"], ports: [{containerPort: 80}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      containers:
+        - {name: worker, image: "busybox:1.37", command: ["sh", "-c", "echo 'info  connecting to redis'; sleep 2; echo 'error SMTP_HOST is not set'; exit 3"]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: reports, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: reports}}
+  template:
+    metadata: {labels: {app: reports}}
+    spec:
+      containers:
+        - name: reports
+          image: busybox:1.37
+          command: ["sh", "-c", "echo 'info  building the yearly report'; sleep 3; tail /dev/zero"]
+          resources: {requests: {memory: 16Mi}, limits: {memory: 24Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: search, namespace: shop}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: search}}
+  template:
+    metadata: {labels: {app: search}}
+    spec:
+      containers:
+        - {name: search, image: "busybox:1.37", command: ["sleep", "86400"], resources: {requests: {memory: 900Gi}}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: redis, namespace: shop}
+spec:
+  serviceName: redis
+  replicas: 1
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - {name: redis, image: "busybox:1.37", command: ["sleep", "86400"]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grafana, namespace: monitoring}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: grafana}}
+  template:
+    metadata: {labels: {app: grafana}}
+    spec:
+      containers:
+        - {name: grafana, image: "localhost:9/grafana:none"}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: node-exporter, namespace: monitoring}
+spec:
+  selector: {matchLabels: {app: node-exporter}}
+  template:
+    metadata: {labels: {app: node-exporter}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - {name: exporter, image: "busybox:1.37", command: ["sleep", "86400"]}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: import-prices, namespace: shop}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - {name: import, image: "busybox:1.37", command: ["sh", "-c", "echo done"]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: shop-api, namespace: shop}
+spec: {selector: {app: shop-api}, ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: shop-web, namespace: shop}
+spec: {type: NodePort, selector: {app: shop-web}, ports: [{port: 80, targetPort: 80, nodePort: 31443}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: shop}
+spec: {clusterIP: None, selector: {app: redis}, ports: [{port: 6379}]}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: shop, namespace: shop}
+spec:
+  tls: [{hosts: [shop.example.com], secretName: shop-tls}]
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: shop-web, port: {number: 80}}}}
+          - {path: /api, pathType: Prefix, backend: {service: {name: shop-api, port: {number: 80}}}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: nightly-report, namespace: shop}
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - {name: report, image: "busybox:1.37", command: ["sh", "-c", "echo 'info  report written'"]}

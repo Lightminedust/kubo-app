@@ -304,6 +304,14 @@ public final class ConfsOnServer {
         ConfPanel panel = fx(editor::confPanel);
         check("the workbench shown for an nginx site", panel != null);
         waitFor("checked on the server", () -> quietly(() -> panel.lastCheck() != null), 30_000);
+        check("the margin and the colours stand on the very lines of the text", fx(() -> {
+            TextArea text = (TextArea) editor.area();
+            var skin = (javafx.scene.control.skin.TextAreaSkin) text.getSkin();
+            int last = text.getText().stripTrailing().lastIndexOf('\n') + 1;
+            long lines = text.getText(0, last).chars().filter(c -> c == '\n').count();
+            double apart = skin.getCharacterBounds(last).getMinY() - skin.getCharacterBounds(0).getMinY();
+            return Math.abs(apart - lines * (double) fieldOf(editor, "lineHeight")) < 1;
+        }));
         check("its kind and what it does", fx(() -> texts(screen).contains("FORWARDS")));
         check("nothing on 3999, said on its line", fx(() -> {
             List<?> targets = (List<?>) fieldOf(find(screen, "ConfMap"), "targets");

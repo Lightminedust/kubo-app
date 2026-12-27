@@ -1,5 +1,6 @@
 package com.kubo.ui;
 
+import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.control.Label;
 import javafx.scene.layout.ColumnConstraints;
@@ -34,16 +35,11 @@ public final class FactTable extends GridPane {
     /** A row: its key, then its values, each in its column. The row's labels come back, the key first. */
     public List<Label> add(String key, String... values) {
         List<Label> made = new ArrayList<>();
-        Label name = new Label(key);
-        name.getStyleClass().add("fetch-key");
-        name.setMnemonicParsing(false);
-        name.setMinWidth(Region.USE_PREF_SIZE);
+        Label name = key(key);
         add(name, 0, rows);
         made.add(name);
         for (int i = 0; i < values.length; i++) {
-            Label value = new Label(values[i]);
-            value.getStyleClass().add("fetch-value");
-            value.setMnemonicParsing(false);
+            Label value = value(values[i]);
             if (i == values.length - 1) {
                 value.setWrapText(true);
                 value.setMinWidth(0);
@@ -60,6 +56,44 @@ public final class FactTable extends GridPane {
         rows++;
         fitColumns(values.length + 1);
         return made;
+    }
+
+    /** A row whose value is made of several parts; it takes the rest of the width. */
+    public void add(String key, Region value) {
+        Label name = key(key);
+        GridPane.setValignment(name, VPos.TOP);
+        add(name, 0, rows);
+        value.setMinWidth(0);
+        GridPane.setColumnSpan(value, GridPane.REMAINING);
+        GridPane.setHgrow(value, Priority.ALWAYS);
+        add(value, 1, rows);
+        rows++;
+        fitColumns(2);
+    }
+
+    /** What the rows under it have in common, across the table. */
+    public void title(String words) {
+        Label title = new Label(words);
+        title.getStyleClass().add("detail-section");
+        GridPane.setColumnSpan(title, GridPane.REMAINING);
+        add(title, 0, rows);
+        rows++;
+    }
+
+    private static Label key(String words) {
+        Label key = new Label(words);
+        key.getStyleClass().add("fetch-key");
+        key.setMnemonicParsing(false);
+        key.setMinWidth(Region.USE_PREF_SIZE);
+        return key;
+    }
+
+    /** A value as the rows write theirs. */
+    public static Label value(String words) {
+        Label value = new Label(words);
+        value.getStyleClass().add("fetch-value");
+        value.setMnemonicParsing(false);
+        return value;
     }
 
     /** The values of a row in this colour; the key too when asked. */

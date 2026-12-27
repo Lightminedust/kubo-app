@@ -3,33 +3,39 @@ package com.kubo.ui.secrets;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.secrets.Secrets;
-import com.kubo.ui.Glyph;
-import com.kubo.ui.KuboCard;
-import com.kubo.ui.Parts;
+import com.kubo.model.secrets.Secrets.Secret;
+import com.kubo.secrets.SecretsService;
+import com.kubo.secrets.SecretsService.Tried;
 import com.kubo.ui.Tile;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
+import com.kubo.ui.Waiting;
+import com.kubo.ui.drawn.Pair;
+import javafx.application.Platform;
 import javafx.scene.Node;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.FlowPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
+import javafx.scene.layout.StackPane;
 
-import java.util.ArrayList;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
- * The map of who holds which secret and what it opens, the one picked beside it, and who commits as whom under
- * that: the keys screen's body, also shown in the GitHub screen for GitHub's keys and tokens alone.
+ * The keys of a server on their wires with, beside them, what to put right or what is known of the one picked: the body of the keys
+ * screen, and what the GitHub screen shows of the keys and tokens that reach it.
  */
-public final class KeysBoard extends HBox {
+public final class KeysBoard extends StackPane {
 
-    /** What the board can open elsewhere, and the one fix it offers. */
+    /** What the board can open elsewhere. */
     public interface Hands {
         /** The file manager, at this path. */
         void reveal(String path, boolean folder);
@@ -39,238 +45,383 @@ public final class KeysBoard extends HBox {
 
         /** The GitHub screen, on the repository in this folder. */
         void repository(String path);
-
-        /** Takes the rights of the group and of everyone off this file. */
-        void restrict(String path);
     }
 
+    /** The screen the board is on. */
+    public interface Screen {
+        void notice(String words, boolean bad);
+
+        void cover(Region card);
+
+        void uncover();
+
+        /** The keys are read again. */
+        void again();
+
+        /** Root is asked for. */
+        void root();
+    }
+
+    private final SecretsService service;
+    private final Executor worker;
     private final Hands hands;
-    private final KeysMap map = new KeysMap(this::pick);
-    private final VBox mapBox = new VBox(10);
-    private final VBox detail = new VBox(10);
-    private final VBox identities = new VBox(8);
+    private final Screen screen;
+    private final boolean hub;
+    private final KeysMap map;
+    private final KeysSide side;
+    private final Tile sideTile;
+    private final Node back;
+    private final Waiting waiting = new Waiting();
 
     private Secrets read;
-    private List<Secrets.Secret> shown = List.of();
-    private Secrets.Secret picked;
-    private boolean reading;
-    private String noneWords = "";
+    private List<Secret> base = List.of();
+    private String none = "";
+    private Secret picked;
+    private KeysMap.Only only = KeysMap.Only.ALL;
+    private String place = "";
+    private String words = "";
+    private final Map<String, Tried> tried = new HashMap<>();
+    /** What gives back the rights that were taken last. */
+    private Supplier<Boolean> undo;
+    private String undone = "";
 
     /**
-     * @param mapTitle what the map's tile is called
+     * @param service null in the previews
+     * @param hub     whether only what reaches GitHub is shown
      */
-    public KeysBoard(Hands hands, String mapTitle) {
-        super(18);
+    public KeysBoard(SecretsService service, Executor worker, Hands hands, Screen screen, boolean hub) {
+        this.service = service;
+        this.worker = worker;
         this.hands = hands;
-        ScrollPane mapScroll = new ScrollPane(mapBox);
-        mapScroll.getStyleClass().add("track-scroll");
-        mapScroll.setFitToWidth(true);
-        mapScroll.setMinHeight(0);
-        mapBox.setPadding(new Insets(6, 8, 10, 4));
-        Tile mapTile = new Tile(mapTitle, mapScroll).accent("tile-cyan");
-        mapTile.setMinWidth(420);
-        HBox.setHgrow(mapTile, Priority.ALWAYS);
+        this.screen = screen;
+        this.hub = hub;
+        map = new KeysMap(new KeysMap.Hands() {
+            @Override
+            public void pick(Secret secret) {
+                KeysBoard.this.pick(secret);
+            }
 
-        detail.setMinWidth(0);
-        ScrollPane detailScroll = new ScrollPane(detail);
-        detailScroll.setFitToWidth(true);
-        detailScroll.getStyleClass().add("track-scroll");
-        detailScroll.setMinHeight(0);
-        Tile detailTile = new Tile(t("picked"), detailScroll).accent("tile-violet");
-        VBox.setVgrow(detailTile, Priority.ALWAYS);
-        ScrollPane identityScroll = new ScrollPane(identities);
-        identityScroll.setFitToWidth(true);
-        identityScroll.getStyleClass().add("track-scroll");
-        identityScroll.setMinHeight(0);
-        Tile identityTile = new Tile(t("who commits as whom"), identityScroll).accent("tile-amber");
-        identityTile.setMinHeight(150);
-        identityTile.setPrefHeight(190);
-        VBox right = new VBox(18, detailTile, identityTile);
-        right.setMinWidth(340);
-        right.setPrefWidth(460);
-        right.setMaxWidth(540);
-        getChildren().addAll(mapTile, right);
-        setMinHeight(0);
-        draw();
+            @Override
+            public void only(KeysMap.Only which) {
+                only = which;
+                place = "";
+                draw();
+            }
+
+            @Override
+            public void root() {
+                screen.root();
+            }
+        });
+        side = new KeysSide(new Desk());
+        Tile large = new Tile(hub ? t("what reaches github") : t("map"), map).accent("tile-amber");
+        sideTile = new Tile(t("right now"), side).accent("tile-green");
+        back = Tile.back(() -> pick((Secret) null));
+        sideTile.before(back);
+        com.kubo.ui.Sheet.show(back, false);
+        getChildren().setAll(new Pair(large, sideTile), waiting);
+        setMinSize(0, 0);
+        addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+            if (event.getButton() == MouseButton.BACK && back()) {
+                event.consume();
+            }
+        });
+        addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ESCAPE && back()) {
+                event.consume();
+            }
+        });
+    }
+
+    /** Whose keys they are, as the map names it. */
+    public void setServer(String name) {
+        map.setServer(name);
+    }
+
+    /** Says over the board what is asked of the server, until what it gives back is run. */
+    public Runnable over(String word, String what) {
+        return waiting.over(word, what, null);
     }
 
     /**
-     * Shows a scan, or the wait for one.
+     * Shows a scan.
      *
-     * @param secrets the ones to draw, already filtered
-     * @param none    what to say when the scan found none of them
+     * @param found null as long as nothing was read
+     * @param none  what to say when it found none
      */
-    public void show(Secrets found, List<Secrets.Secret> secrets, boolean stillReading, String none) {
+    public void show(Secrets found, String none) {
         read = found;
-        shown = secrets == null ? List.of() : secrets;
-        reading = stillReading;
-        noneWords = none == null ? "" : none;
+        this.none = none;
+        base = found == null ? List.of() : hub ? found.github() : found.secrets();
         if (picked != null) {
-            Secrets.Secret was = picked;
-            picked = shown.stream().filter(one -> one.path().equals(was.path()) && one.name().equals(was.name()))
-                    .findFirst().orElse(null);
+            Secret was = picked;
+            picked = base.stream().filter(one -> one.path().equals(was.path()) && one.name().equals(was.name()) && one.opens().equals(was.opens()))
+                    .findFirst().or(() -> base.stream().filter(one -> one.path().equals(was.path()) && one.name().equals(was.name())).findFirst())
+                    .orElse(null);
+            map.still(picked);
         }
         draw();
     }
 
-    /** Picks the secret of this name, for the previews. */
-    public void pick(String name) {
-        picked = shown.stream().filter(one -> one.name().equals(name)).findFirst().orElse(null);
+    /** Only those that these words are found in. */
+    public void search(String looked) {
+        words = looked == null ? "" : looked.strip().toLowerCase(Locale.ROOT);
         draw();
+    }
+
+    /** Picks the secret of this name. */
+    public void pick(String name) {
+        pick(base.stream().filter(one -> one.name().equals(name)).findFirst().orElse(null));
+    }
+
+    /** Lets go of what is picked, then of what the map was narrowed to. False when there was nothing. */
+    public boolean back() {
+        if (picked != null) {
+            pick((Secret) null);
+            return true;
+        }
+        if (only != KeysMap.Only.ALL || !place.isEmpty()) {
+            only = KeysMap.Only.ALL;
+            place = "";
+            draw();
+            return true;
+        }
+        return false;
+    }
+
+    private void pick(Secret secret) {
+        picked = secret;
+        draw();
+        map.pick(secret);
+    }
+
+    private List<Secret> shown() {
+        return base.stream().filter(one -> KeysMap.in(one, only)).filter(one -> place.isEmpty() || one.places().contains(place))
+                .filter(one -> words.isEmpty() || String.join(" ", one.name(), one.path(), one.opens(), one.owner(), t(one.kind().word()),
+                        KeysWords.place(one.opens())).toLowerCase(Locale.ROOT).contains(words)).toList();
     }
 
     private void draw() {
-        drawMap();
-        drawDetail();
-        drawIdentities();
+        List<Secret> shown = shown();
+        if (picked != null && !shown.contains(picked)) {
+            picked = null;
+            map.pick(null);
+        }
+        map.show(read, base, shown, only, only != KeysMap.Only.ALL || !place.isEmpty() || !words.isEmpty(), hub,
+                base.isEmpty() ? none : t("nothing matches"));
+        side.show(read, base, picked, tried, undone);
+        com.kubo.ui.Sheet.show(back, picked != null);
+        sideTile.setTitle(picked == null ? t("right now") : t(picked.kind().word()));
     }
 
-    private void drawMap() {
-        mapBox.getChildren().clear();
-        if (read == null) {
-            mapBox.getChildren().add(reading ? com.kubo.ui.Pulse.waiting(t("looking for keys")) : Parts.muted(""));
+    /** For the previews: the day it is, and what a place answered. */
+    void preview(Instant now, Map<String, Tried> answers) {
+        map.setNow(now);
+        side.setNow(now);
+        tried.putAll(answers);
+    }
+
+    /** For the previews: only what opens this place. */
+    void find(String its) {
+        place = its;
+        draw();
+    }
+
+    KeysMap map() {
+        return map;
+    }
+
+    KeysSide side() {
+        return side;
+    }
+
+    // What is done
+
+    /** Asks the server away from the screen, says so over the board, and gives what came back or why it did not. */
+    private <T> void ask(String word, String what, Supplier<T> asked, Consumer<T> then) {
+        if (service == null || waiting.on()) {
             return;
         }
-        if (shown.isEmpty()) {
-            mapBox.getChildren().add(Parts.empty(Glyph.Kind.KEY, KuboCard.GREY, noneWords, ""));
-            return;
-        }
-        map.show(shown, picked);
-        mapBox.getChildren().add(map);
+        Runnable over = over(word, what);
+        worker.execute(() -> {
+            T answer = null;
+            String trouble = null;
+            try {
+                answer = asked.get();
+            } catch (RuntimeException failed) {
+                trouble = failed.getMessage() == null ? t("the server did not answer") : failed.getMessage();
+            }
+            T its = answer;
+            String said = trouble;
+            Platform.runLater(() -> {
+                over.run();
+                if (said != null) {
+                    screen.notice(said, true);
+                } else {
+                    then.accept(its);
+                }
+            });
+        });
     }
 
-    private void pick(Secrets.Secret secret) {
-        picked = secret == picked ? null : secret;
-        drawMap();
-        drawDetail();
+    private void shut(List<Secret> all) {
+        List<String> files = all.stream().map(Secret::file).distinct().toList();
+        String what = files.size() == 1 ? files.get(0) : t("{0} files", files.size());
+        ask(t("keeping it to its owner"), what, () -> done(service.restrict(files)), done -> {
+            undone = files.size() == 1 ? t("{0}: only its owner reads it now", all.get(0).name())
+                    : t("{0} files: only their owner reads them now", files.size());
+            undo = () -> {
+                all.forEach(one -> done(service.restore(one.file(), one.mode())));
+                return true;
+            };
+            screen.notice(t("only its owner can read it now"), false);
+            screen.again();
+        });
     }
 
-    private void drawDetail() {
-        detail.getChildren().clear();
-        Secrets.Secret secret = picked;
-        if (secret == null) {
-            detail.getChildren().add(Parts.muted(read == null || shown.isEmpty() ? "" : t("pick a secret on the map")));
-            return;
+    private static boolean done(com.kubo.command.CommandEntry entry) {
+        if (!entry.answered().success()) {
+            throw new IllegalStateException(entry.error().strip().lines().findFirst().orElse(t("it said no (exit {0})", entry.exitCode())));
         }
-        String state = secret.flags().isEmpty() ? t("well kept") : t(secret.flags().get(0));
-        HBox head = Parts.head(KeysMap.colour(secret.tone()), secret.name(), state);
-        head.setPadding(Insets.EMPTY);
-        detail.getChildren().add(head);
-
-        Label path = KuboCard.mono(secret.path());
-        path.setWrapText(true);
-        path.setMinHeight(Region.USE_PREF_SIZE);
-        boolean folder = secret.kind() == Secrets.Kind.REMOTE || secret.kind() == Secrets.Kind.CERTIFICATE
-                || secret.kind() == Secrets.Kind.GPG;
-        Button files = KuboCard.smallQuiet(t("files"), () -> hands.reveal(secret.path(), folder));
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox where = new HBox(10, path, gap, files);
-        where.setAlignment(Pos.CENTER_LEFT);
-        detail.getChildren().add(where);
-
-        FlowPane facts = new FlowPane(8, 6);
-        facts.getChildren().add(KuboCard.fact(t("what"), t(secret.kind().word())));
-        facts.getChildren().add(KuboCard.fact(t("held by"), secret.owner().equals("*") ? t("everyone")
-                : secret.owner()));
-        if (!secret.opens().isBlank()) {
-            facts.getChildren().add(KuboCard.fact(t("opens"), KeysMap.place(secret.opens())));
-        }
-        if (!secret.mode().isBlank()) {
-            facts.getChildren().add(KuboCard.fact(t("mode"), secret.mode()));
-        }
-        for (Map.Entry<String, String> fact : secret.facts().entrySet()) {
-            facts.getChildren().add(KuboCard.fact(t(fact.getKey()), fact.getValue().length() > 60
-                    ? fact.getValue().substring(0, 59) + "…" : t(fact.getValue())));
-        }
-        detail.getChildren().add(facts);
-
-        for (String flag : secret.flags()) {
-            detail.getChildren().add(flagRow(secret, flag));
-        }
-        List<Node> verbs = new ArrayList<>();
-        if (secret.kind() == Secrets.Kind.REMOTE) {
-            verbs.add(KuboCard.small(t("its repository"), () -> hands.repository(secret.path())));
-        } else if (secret.kind() == Secrets.Kind.CERTIFICATE) {
-            verbs.add(KuboCard.smallQuiet(t("read it"), () -> hands.read(secret.path().replaceFirst("/?$", "/")
-                    + "fullchain.pem")));
-        } else if (secret.kind() != Secrets.Kind.GPG && secret.kind() != Secrets.Kind.HOST_KEY) {
-            verbs.add(KuboCard.smallQuiet(t("read it"), () -> hands.read(secret.path())));
-        }
-        FlowPane row = new FlowPane(10, 8);
-        row.getChildren().addAll(verbs);
-        detail.getChildren().add(row);
+        return true;
     }
 
-    /** One thing wrong, and the one thing that fixes it when there is one. */
-    private Node flagRow(Secrets.Secret secret, String flag) {
-        Label said = KuboCard.line(t(flag));
-        said.setStyle("-fx-text-fill: " + KuboCard.hex(KeysMap.colour(secret.tone())) + ";");
-        HBox row = new HBox(10, Glyph.of(Glyph.Kind.CROSS, 11, KeysMap.colour(secret.tone())), said);
-        row.setAlignment(Pos.CENTER_LEFT);
-        boolean tooOpen = flag.contains("can read it") || flag.contains("can change it");
-        if (tooOpen) {
-            String target = secret.kind() == Secrets.Kind.CERTIFICATE
-                    ? secret.path().replaceFirst("/?$", "/") + "privkey.pem"
-                    : secret.kind() == Secrets.Kind.REMOTE ? secret.path() + "/.git/config" : secret.path();
-            Region gap = new Region();
-            HBox.setHgrow(gap, Priority.ALWAYS);
-            row.getChildren().addAll(gap, KuboCard.small(t("keep it to its owner"), () -> hands.restrict(target)));
-        }
-        return row;
-    }
-
-    /** Where the signing key is as a path, or empty when it is an id kept by gpg. */
-    static String keyPath(Secrets.Identity identity) {
-        String key = identity.signingKey().strip();
-        if (key.startsWith("key::")) {
-            return "";
-        }
-        if (key.startsWith("~/")) {
-            String file = identity.file();
-            String home = file.endsWith("/.gitconfig") ? file.substring(0, file.length() - "/.gitconfig".length())
-                    : file.endsWith("/.config/git/config")
-                    ? file.substring(0, file.length() - "/.config/git/config".length()) : "";
-            return home.isEmpty() ? "" : home + key.substring(1);
-        }
-        return key.startsWith("/") ? key : "";
-    }
-
-    private void drawIdentities() {
-        identities.getChildren().clear();
+    /** Makes a new key: for whom, what it is called and where it goes. */
+    public void make() {
         if (read == null) {
             return;
         }
-        if (read.identities().isEmpty()) {
-            identities.getChildren().add(Parts.muted(t("no git identity set")));
-            return;
+        boolean root = service != null && service.elevated();
+        List<String> accounts = root ? read.homes().keySet().stream().filter(who -> !read.closed().contains(read.homes().get(who))).toList()
+                : List.of(read.me());
+        NewKeySheet card = new NewKeySheet(accounts, read.me(), map.server(), read, screen::uncover);
+        card.setOnMake(asked -> worker.execute(() -> {
+            try {
+                SecretsService.Made made = service.make(asked.account(), read.homes().getOrDefault(asked.account(), "~"), asked.name(),
+                        asked.comment(),
+                        asked.phrase(), asked.to());
+                Platform.runLater(() -> {
+                    card.made(made, asked);
+                    screen.again();
+                });
+            } catch (RuntimeException failed) {
+                Platform.runLater(() -> card.refused(failed.getMessage() == null ? t("the server did not answer") : failed.getMessage()));
+            } finally {
+                asked.forget();
+            }
+        }));
+        screen.cover(card);
+    }
+
+    private void lock(Secret key) {
+        LockSheet card = new LockSheet(key.name(), screen::uncover);
+        card.setOnLock(phrase -> worker.execute(() -> {
+            try {
+                service.lock(key, phrase);
+                Platform.runLater(() -> {
+                    screen.uncover();
+                    screen.notice(t("{0} asks for its passphrase now", key.name()), false);
+                    screen.again();
+                });
+            } catch (RuntimeException failed) {
+                Platform.runLater(() -> card.refused(failed.getMessage() == null ? t("the server did not answer") : failed.getMessage()));
+            } finally {
+                java.util.Arrays.fill(phrase, '\0');
+            }
+        }));
+        screen.cover(card);
+    }
+
+    static void copy(String words) {
+        ClipboardContent content = new ClipboardContent();
+        content.putString(words);
+        Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    private final class Desk implements KeysSide.Hands {
+        @Override
+        public void pick(Secret secret) {
+            KeysBoard.this.pick(secret);
         }
-        for (Secrets.Identity identity : read.identities()) {
-            String who = identity.name().isBlank() && identity.email().isBlank() ? t("no name set")
-                    : (identity.name() + (identity.email().isBlank() ? "" : "  <" + identity.email() + ">")).strip();
-            String signing = identity.signingKey().isBlank() ? t("commits not signed")
-                    : identity.signs() ? t("commits signed") : t("signing key set, signing off");
-            HBox head = Parts.head(identity.signingKey().isBlank() ? KuboCard.GREY : identity.signs() ? KuboCard.GREEN
-                    : KuboCard.AMBER, identity.owner().equals("*") ? t("everyone") : identity.owner(), signing);
-            head.setPadding(Insets.EMPTY);
-            FlowPane facts = new FlowPane(8, 6);
-            facts.getChildren().add(KuboCard.fact(t("commits as"), who));
-            if (!identity.signingKey().isBlank()) {
-                facts.getChildren().add(KuboCard.fact(identity.format().isBlank() ? t("signs with")
-                        : t("signs with {0}", identity.format()), identity.signingKey()));
+
+        @Override
+        public void place(String its) {
+            only = KeysMap.Only.ALL;
+            place = its.equals(place) ? "" : its;
+            draw();
+        }
+
+        @Override
+        public void cure(Secret secret, String flag) {
+            if (flag.contains("can read it") || flag.contains("can change it")) {
+                shut(List.of(secret));
+            } else if (flag.equals("no passphrase")) {
+                lock(secret);
+            } else if (flag.equals("token in the remote's address")) {
+                ask(t("moving the token"), secret.path(), () -> service.moveToken(secret), moved -> {
+                    screen.notice(moved ? t("the token is out of the address, git finds it in its own file")
+                            : t("the repository did not answer that way: everything was put back"), !moved);
+                    screen.again();
+                });
+            } else {
+                hands.read(secret.file());
             }
-            if (!identity.helper().isBlank()) {
-                facts.getChildren().add(KuboCard.fact(t("passwords kept by"), identity.helper().equals("store")
-                        ? t("a file in clear") : identity.helper()));
+        }
+
+        @Override
+        public void restrict(List<Secret> all) {
+            shut(all);
+        }
+
+        @Override
+        public void undo() {
+            Supplier<Boolean> back = undo;
+            if (back != null) {
+                ask(t("putting it back"), "", back, done -> {
+                    undo = null;
+                    undone = "";
+                    screen.notice(t("put back as it was"), false);
+                    screen.again();
+                });
             }
-            FlowPane files = new FlowPane(10, 8);
-            files.getChildren().add(KuboCard.smallQuiet(identity.file(), () -> hands.read(identity.file())));
-            String key = keyPath(identity);
-            if (!key.isEmpty()) {
-                files.getChildren().add(KuboCard.smallQuiet(t("the signing key"),
-                        () -> hands.reveal(key, false)));
-            }
-            identities.getChildren().add(new VBox(6, head, facts, files));
+        }
+
+        @Override
+        public void reveal(Secret secret) {
+            boolean folder = secret.kind() == Secrets.Kind.REMOTE || secret.kind() == Secrets.Kind.CERTIFICATE || secret.kind() == Secrets.Kind.GPG;
+            hands.reveal(secret.path(), folder);
+        }
+
+        @Override
+        public void read(String path) {
+            hands.read(path);
+        }
+
+        @Override
+        public void repository(Secret secret) {
+            hands.repository(secret.path());
+        }
+
+        @Override
+        public void copyPublic(Secret key) {
+            ask(t("reading"), key.name(), () -> service.publicHalf(key), half -> {
+                KeysBoard.copy(half);
+                screen.notice(t("public half copied"), false);
+            });
+        }
+
+        @Override
+        public void copy(String text, String said) {
+            KeysBoard.copy(text);
+            screen.notice(said, false);
+        }
+
+        @Override
+        public void attempt(Secret key, String to) {
+            ask(t("trying the key"), to, () -> service.attempt(key, to), answer -> {
+                tried.put(key.path() + " " + to, answer);
+                draw();
+            });
         }
     }
 }

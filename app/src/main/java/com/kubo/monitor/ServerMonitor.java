@@ -2,6 +2,7 @@ package com.kubo.monitor;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
+import com.kubo.connection.ssh.LineState;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.server.DiskPartition;
 import com.kubo.model.server.ListeningPort;
@@ -60,6 +61,7 @@ public final class ServerMonitor implements AutoCloseable {
     private ServerMetrics metrics;
     private List<ListeningPort> ports = List.of();
     private List<DiskPartition> disks = List.of();
+    private final com.kubo.command.Pace pace;
     /** When the metrics were last read while nobody was looking, in {@link System#nanoTime()}. */
     private long readBehind = Long.MIN_VALUE;
 
@@ -73,8 +75,8 @@ public final class ServerMonitor implements AutoCloseable {
 
     /**
      * @param onUpdate  receives each new snapshot
-     * @param onFailure receives a message once, when monitoring stops because the identity cannot be read
-     *                  or the connection is lost
+     * @param onFailure receives a message once, when monitoring stops because what the server says of itself cannot be
+     *                  read. A line that breaks does not stop it: the readings wait for the next one
      */
     public ServerMonitor(SshConnection connection, CommandService commands,
                          Consumer<Server> onUpdate, Consumer<String> onFailure) {
@@ -82,6 +84,7 @@ public final class ServerMonitor implements AutoCloseable {
         this.commands = Objects.requireNonNull(commands, "commands");
         this.onUpdate = Objects.requireNonNull(onUpdate, "onUpdate");
         this.onFailure = Objects.requireNonNull(onFailure, "onFailure");
+        this.pace = new com.kubo.command.Pace(connection::brokeSince);
     }
 
     /**
@@ -115,9 +118,10 @@ public final class ServerMonitor implements AutoCloseable {
     }
 
     private void initialize() {
-        CommandEntry entry = run(IdentityParser.COMMAND);
-        if (!entry.ran()) {
-            fail("Cannot read the server identity: " + entry.error());
+        CommandEntry entry = away() ? null : run(IdentityParser.COMMAND);
+        if (entry == null || !entry.ran()) {
+            // Nothing came back: asked again, for as long as somebody waits for it.
+            later(this::initialize);
             return;
         }
         try {
@@ -134,14 +138,45 @@ public final class ServerMonitor implements AutoCloseable {
         }
         publish();
 
+        Runnable metrics = guarded(this::refreshMetrics, true);
         long metricsMs = METRICS_INTERVAL.toMillis();
         long inventoryMs = INVENTORY_INTERVAL.toMillis();
-        scheduler.scheduleWithFixedDelay(guarded(this::refreshMetrics, true), metricsMs, metricsMs, TimeUnit.MILLISECONDS);
+        scheduler.scheduleWithFixedDelay(() -> {
+            if (pace.rested()) {
+                metrics.run();
+            }
+        }, metricsMs, metricsMs, TimeUnit.MILLISECONDS);
         scheduler.scheduleWithFixedDelay(guarded(this::refreshInventory, false), inventoryMs, inventoryMs, TimeUnit.MILLISECONDS);
     }
 
+    private void later(Runnable step) {
+        if (stopped.get()) {
+            return;
+        }
+        try {
+            scheduler.schedule(() -> {
+                try {
+                    step.run();
+                } catch (RuntimeException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Monitoring could not start", e);
+                    fail("Monitoring could not start: " + describe(e));
+                }
+            }, METRICS_INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException closing) {
+            // Left in the meantime.
+        }
+    }
+
+    /** True while there is no line, being opened again or lost: nothing is asked meanwhile, and what was read stays. */
+    private boolean away() {
+        LineState.Stage now = connection.state().stage();
+        return now == LineState.Stage.CUT || now == LineState.Stage.LOST;
+    }
+
     private void refreshMetrics() {
+        pace.begins();
         CommandEntry entry = run(MetricsParser.COMMAND);
+        pace.ends();
         if (!entry.ran()) {
             return;
         }
@@ -167,15 +202,10 @@ public final class ServerMonitor implements AutoCloseable {
         }
     }
 
-    /**
-     * Runs a command and records it. Stops the monitor when the connection is gone.
-     */
+    /** Runs a command and records it. */
     private CommandEntry run(String command) {
-        CommandEntry entry = connection.exec(command);
+        CommandEntry entry = connection.read(command);
         commands.add(entry, CommandService.Origin.MONITOR);
-        if (!entry.ran() && !connection.isConnected()) {
-            fail("Connection lost: " + entry.error());
-        }
         return entry;
     }
 
@@ -185,7 +215,7 @@ public final class ServerMonitor implements AutoCloseable {
      */
     private Runnable guarded(Runnable refresh, boolean keepsTime) {
         return () -> {
-            if (stopped.get()) {
+            if (stopped.get() || away() || identity == null) {
                 return;
             }
             if (!awake.getAsBoolean()) {

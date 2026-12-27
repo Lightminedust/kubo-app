@@ -7,6 +7,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
+import javafx.scene.canvas.Canvas;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
@@ -41,11 +42,27 @@ final class Pages {
     static VBox chapter(Book.Chapter chapter, String language, ObservableDoubleValue width, Consumer<Image> zoom) {
         VBox page = new VBox(12);
         page.getStyleClass().add("book-page");
-        for (Book.Block block : chapter.blocks()) {
+        VBox states = null;
+        for (int i = 0; i < chapter.blocks().size(); i++) {
+            Book.Block block = chapter.blocks().get(i);
             Node node = block(block, language, width, zoom);
-            if (node != null) {
-                page.getChildren().add(node);
+            if (node == null) {
+                continue;
             }
+            if (block instanceof Book.Status) {
+                if (states == null) {
+                    states = new VBox(node);
+                    states.getStyleClass().add("book-states");
+                    states.setUserData(i);
+                    page.getChildren().add(states);
+                } else {
+                    states.getChildren().add(node);
+                }
+                continue;
+            }
+            states = null;
+            node.setUserData(i);
+            page.getChildren().add(node);
         }
         return page;
     }
@@ -54,7 +71,7 @@ final class Pages {
         return switch (block) {
             case Book.Title title -> label(title.text(), "book-title");
             case Book.Kicker kicker -> label(kicker.text(), "book-kicker");
-            case Book.Heading heading -> label(heading.text(), "book-heading");
+            case Book.Heading heading -> heading(heading.text());
             case Book.Paragraph paragraph -> flow(paragraph.text(), "book-paragraph");
             case Book.Item item -> item(item.text());
             case Book.Status status -> status(status);
@@ -63,6 +80,20 @@ final class Pages {
             case Book.Picture picture -> picture(picture, language, width, zoom);
             case Book.Rule rule -> rule();
         };
+    }
+
+    /** What a part of the page is about, and a hairline to its end. */
+    private static Node heading(String text) {
+        Label words = label(text, "book-heading");
+        Region rule = new Region();
+        rule.getStyleClass().add("book-rule");
+        rule.setMinHeight(1);
+        rule.setMaxHeight(1);
+        HBox.setHgrow(rule, Priority.ALWAYS);
+        HBox row = new HBox(12, words, rule);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("book-section");
+        return row;
     }
 
     static Label label(String text, String styleClass) {
@@ -116,41 +147,29 @@ final class Pages {
         return row;
     }
 
-    /** The word of a state, centred in six places between brackets, as the journal writes them. */
-    static String badge(Book.State state) {
-        String word = switch (state) {
-            case OK -> "OK";
-            case WARN -> t("WARN");
-            case ALERT -> t("ALERT");
-            case NO -> t("NO");
-        };
-        if (word.length() >= 6) {
-            return "[" + word.substring(0, 6) + "]";
-        }
-        int left = (6 - word.length() + 1) / 2;
-        int right = 6 - word.length() - left;
-        return "[" + " ".repeat(left) + word + " ".repeat(right) + "]";
-    }
-
+    /** The sign of a state, in its frame, and what is so. */
     private static Node status(Book.Status status) {
-        Label badge = new Label(badge(status.state()));
-        badge.getStyleClass().addAll("book-badge", switch (status.state()) {
-            case OK -> "book-badge-ok";
-            case WARN -> "book-badge-warn";
-            case ALERT -> "book-badge-alert";
-            case NO -> "book-badge-no";
+        Canvas sign = com.kubo.ui.Glyph.badge(switch (status.state()) {
+            case OK -> com.kubo.ui.Glyph.Kind.CHECK;
+            case WARN -> com.kubo.ui.Glyph.Kind.EYE;
+            case ALERT, NO -> com.kubo.ui.Glyph.Kind.CROSS;
+        }, 20, switch (status.state()) {
+            case OK -> com.kubo.ui.MapSigns.GREEN;
+            case WARN -> com.kubo.ui.MapSigns.AMBER;
+            case ALERT -> com.kubo.ui.FineSigns.FAULT;
+            case NO -> com.kubo.ui.FineSigns.DEAD;
         });
-        badge.setMinWidth(Region.USE_PREF_SIZE);
         TextFlow flow = flow(status.text(), "book-status");
         HBox.setHgrow(flow, Priority.ALWAYS);
-        HBox row = new HBox(12, badge, flow);
-        row.setAlignment(Pos.TOP_LEFT);
+        HBox row = new HBox(14, sign, flow);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("book-state");
         return row;
     }
 
+    /** A command as it is typed, taken with a click. */
     private static Node code(Book.Code code) {
         VBox lines = new VBox(3);
-        lines.getStyleClass().add("book-code-block");
         for (String line : code.lines()) {
             Label prompt = new Label("$");
             prompt.getStyleClass().add("book-prompt");
@@ -159,10 +178,15 @@ final class Pages {
             command.getStyleClass().add("book-command");
             command.setWrapText(true);
             command.setMinHeight(Region.USE_PREF_SIZE);
-            HBox row = new HBox(10, prompt, command);
-            lines.getChildren().add(row);
+            lines.getChildren().add(new HBox(10, prompt, command));
         }
-        return lines;
+        HBox.setHgrow(lines, Priority.ALWAYS);
+        javafx.scene.control.Button copy = com.kubo.ui.Sheet.link(t("copy"), () -> { });
+        copy.setOnAction(event -> copy.setText(Gemmie.copy(String.join("\n", code.lines())) ? t("copied") : t("copy")));
+        HBox block = new HBox(16, lines, copy);
+        block.setAlignment(Pos.CENTER_LEFT);
+        block.getStyleClass().add("book-code-block");
+        return block;
     }
 
     private static Node table(Book.Table table) {
@@ -181,6 +205,13 @@ final class Pages {
         for (Book.Row line : table.rows()) {
             TextFlow key = flow(line.key(), "book-key");
             TextFlow value = flow(line.value(), "book-value");
+            if (row > 0) {
+                Region seam = new Region();
+                seam.getStyleClass().add("book-seam");
+                seam.setMinHeight(1);
+                seam.setMaxHeight(1);
+                grid.add(seam, 0, row++, 2, 1);
+            }
             grid.add(key, 0, row);
             grid.add(value, 1, row++);
         }

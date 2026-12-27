@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en" data-version="2.0.0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Every screen of Kubo: ports, Docker, databases, keys, users, files</title>
+<meta name="description" content="The 17 screens of Kubo with their pictures, what each one shows, what you can change there, and the commands it sends over SSH.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://kubo.gemmi-e.com/screens.html">
+<link rel="alternate" hreflang="en" href="https://kubo.gemmi-e.com/screens.html">
+<link rel="alternate" hreflang="fr" href="https://kubo.gemmi-e.com/fr/screens.html">
+<link rel="alternate" hreflang="x-default" href="https://kubo.gemmi-e.com/screens.html">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
+<meta name="author" content="Gemmie">
+<meta name="application-name" content="Kubo">
+<meta name="keywords" content="linux server gui, ssh client, server management, vps, open ports, firewall, docker gui, redis gui, mongodb over ssh, ssh keys, sudo, cron, systemd, cockpit alternative, webmin alternative, portainer alternative">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kubo">
+<meta property="og:title" content="Every screen of Kubo: ports, Docker, databases, keys, users, files">
+<meta property="og:description" content="The 17 screens of Kubo with their pictures, what each one shows, what you can change there, and the commands it sends over SSH.">
+<meta property="og:url" content="https://kubo.gemmi-e.com/screens.html">
+<meta property="og:image" content="https://kubo.gemmi-e.com/assets/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kubo: your Linux server, drawn">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Every screen of Kubo: ports, Docker, databases, keys, users, files">
+<meta name="twitter:description" content="The 17 screens of Kubo with their pictures, what each one shows, what you can change there, and the commands it sends over SSH.">
+<meta name="twitter:image" content="https://kubo.gemmi-e.com/assets/social.png">
+<meta name="twitter:image:alt" content="Kubo: your Linux server, drawn">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/icons/favicon-16x16.png">
+<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="alternate" type="application/atom+xml" title="Kubo" href="/feed.xml">
+<link rel="preload" href="/assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=03318c6d61">
+<script>document.documentElement.classList.add('js');(function(){var h=document.documentElement.lang,a={"en": "/screens.html", "fr": "/fr/screens.html"},q=/[?&]lang=(en|fr)\b/.exec(location.search),w=q&&q[1],s=null,k=1;try{s=localStorage.getItem('kubo-lang');if(w)localStorage.setItem('kubo-lang',w);}catch(e){k=0;}if(!w&&k)w=s||(h==='en'&&/^fr\b/i.test(navigator.language||'')?'fr':null);if(w&&w!==h)location.replace(a[w]+location.hash);})();</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://kubo.gemmi-e.com/#gemmie",
+   "name": "Gemmie",
+   "alternateName": "GEMMIE/",
+   "url": "https://gemmi-e.com/contact",
+   "email": "nellawassi@gmail.com",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://kubo.gemmi-e.com/assets/gemmie.png",
+    "width": 512,
+    "height": 512
+   },
+   "description": "Digital architecture studio: web and mobile apps, e-commerce, APIs, Linux servers, AI integration, technical audits.",
+   "founder": {
+    "@type": "Person",
+    "name": "Awassi Nell Damas"
+   },
+   "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Kigali",
+    "addressCountry": "RW"
+   },
+   "sameAs": [
+    "https://www.reddit.com/r/Gemmie/",
+    "https://www.youtube.com/@gemmie_a",
+    "https://github.com/Lightminedust"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://kubo.gemmi-e.com/#website",
+   "url": "https://kubo.gemmi-e.com/",
+   "name": "Kubo",
+   "inLanguage": [
+    "en",
+    "fr"
+   ],
+   "publisher": {
+    "@id": "https://kubo.gemmi-e.com/#gemmie"
+   }
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Kubo",
+     "item": "https://kubo.gemmi-e.com/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "Screens",
+     "item": "https://kubo.gemmi-e.com/screens.html"
+    }
+   ]
+  },
+  {
+   "@type": "ItemList",
+   "name": "Every screen of Kubo: ports, Docker, databases, keys, users, files",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Server",
+     "description": "What needs you on the left, the machine and its programs on the right.",
+     "url": "https://kubo.gemmi-e.com/screens.html#server"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "Network",
+     "description": "What the internet really reaches: each port with its program, its firewall rule and its container.",
+     "url": "https://kubo.gemmi-e.com/screens.html#network"
+    },
+    {
+     "@type": "ListItem",
+     "position": 3,
+     "name": "Users and root",
+     "description": "Who can sign in, and every way to root, through sudo or around it.",
+     "url": "https://kubo.gemmi-e.com/screens.html#access"
+    },
+    {
+     "@type": "ListItem",
+     "position": 4,
+     "name": "Keys and tokens",
+     "description": "Every secret of the server on one line: who holds it, who can read it, what protects it, what it opens.",
+     "url": "https://kubo.gemmi-e.com/screens.html#keys"
+    },
+    {
+     "@type": "ListItem",
+     "position": 5,
+     "name": "Docker",
+     "description": "Every container with its port, the ones it calls, and the volume it writes to.",
+     "url": "https://kubo.gemmi-e.com/screens.html#docker"
+    },
+    {
+     "@type": "ListItem",
+     "position": 6,
+     "name": "Databases",
+     "description": "PostgreSQL, MySQL, MariaDB, MongoDB and Redis, with the programs that ask them.",
+     "url": "https://kubo.gemmi-e.com/screens.html#databases"
+    },
+    {
+     "@type": "ListItem",
+     "position": 7,
+     "name": "Apps",
+     "description": "pm2 and supervisor: who reaches each app, what it calls, why it fell.",
+     "url": "https://kubo.gemmi-e.com/screens.html#apps"
+    },
+    {
+     "@type": "ListItem",
+     "position": 8,
+     "name": "Services",
+     "description": "Running now, and started at boot: two different things, shown together.",
+     "url": "https://kubo.gemmi-e.com/screens.html#services"
+    },
+    {
+     "@type": "ListItem",
+     "position": 9,
+     "name": "Tasks",
+     "description": "Cron jobs and systemd timers on one agenda.",
+     "url": "https://kubo.gemmi-e.com/screens.html#tasks"
+    },
+    {
+     "@type": "ListItem",
+     "position": 10,
+     "name": "Packages",
+     "description": "What waits to be installed, security first, and what it will restart.",
+     "url": "https://kubo.gemmi-e.com/screens.html#packages"
+    },
+    {
+     "@type": "ListItem",
+     "position": 11,
+     "name": "Files",
+     "description": "The whole filesystem as a tree, and beside a folder, what uses it.",
+     "url": "https://kubo.gemmi-e.com/screens.html#files"
+    },
+    {
+     "@type": "ListItem",
+     "position": 12,
+     "name": "Editor",
+     "description": "Scripts and configuration files, read before they run or apply.",
+     "url": "https://kubo.gemmi-e.com/screens.html#editor"
+    },
+    {
+     "@type": "ListItem",
+     "position": 13,
+     "name": "GitHub",
+     "description": "Each repository of the server on its line to GitHub, with what waits on either side.",
+     "url": "https://kubo.gemmi-e.com/screens.html#github"
+    },
+    {
+     "@type": "ListItem",
+     "position": 14,
+     "name": "Servers",
+     "description": "Every server you opened, on one network: links, bridges, and who enters where.",
+     "url": "https://kubo.gemmi-e.com/screens.html#servers"
+    },
+    {
+     "@type": "ListItem",
+     "position": 15,
+     "name": "Machines and clusters",
+     "description": "Proxmox and libvirt machines, Kubernetes, and the disks under them.",
+     "url": "https://kubo.gemmi-e.com/screens.html#machines"
+    },
+    {
+     "@type": "ListItem",
+     "position": 16,
+     "name": "Log",
+     "description": "What you did on each server, in plain words, sealed on your computer.",
+     "url": "https://kubo.gemmi-e.com/screens.html#logs"
+    },
+    {
+     "@type": "ListItem",
+     "position": 17,
+     "name": "Tools",
+     "description": "The programs that would help on this server, and why this one.",
+     "url": "https://kubo.gemmi-e.com/screens.html#tools"
+    }
+   ]
+  }
+ ]
+}
+</script>
+<script src="/assets/site.js?v=2ac1dda239" defer onerror="document.documentElement.classList.remove('js')"></script>
+</head>
+<body data-page="screens">
+<a class="skip" href="#main">skip to the content</a>
+<header class="bar"><div class="wrap">
+  <a class="wordmark" href="/" aria-label="Kubo">Kubo<i>_</i></a><span class="where" aria-hidden="true"><span class="wire"></span><span class="sign box t-cyan"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><rect x="3.5" y="5" width="17" height="12"/><path d="M9 20.5h6M12 17v3.5"/></svg></span><b>Screens</b></span>
+  <nav class="nav" aria-label="Kubo">
+    <a href="/screens.html" aria-current="page">Screens</a>
+    <a href="/learn.html">Library</a>
+    <a href="/compare.html">Compare</a>
+    <a href="/news.html">What&#x27;s new</a>
+    <a href="/gemmie.html">Gemmie</a>
+    <span class="langs"><a href="/screens.html" hreflang="en" lang="en" data-lang-to="en" aria-current="true">EN</a><a href="/fr/screens.html" hreflang="fr" lang="fr" data-lang-to="fr">FR</a></span>
+  </nav>
+  <a class="btn small" href="#download">Download</a>
+  <button class="menu" type="button" aria-expanded="false" aria-label="Menu"><i></i><i></i></button>
+</div></header>
+<main id="main">
+<div class="wrap split">
+  <nav class="side" aria-label="Screens"><p>The server</p><ul><li><a href="#server" data-pane-link="server"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-cyan"><rect x="4" y="5" width="16" height="6"/><rect x="4" y="13" width="16" height="6"/><path d="M7 8h.01M7 16h.01M10 8h4M10 16h4"/></svg>Server</a></li><li><a href="#network" data-pane-link="network"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-magenta"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.4" ry="8"/><path d="M4 12h16"/></svg>Network</a></li><li><a href="#access" data-pane-link="access"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-cyan"><circle cx="9" cy="9" r="3"/><path d="M3.5 19c.6-3.2 2.7-4.8 5.5-4.8s4.9 1.6 5.5 4.8M16 5.8a2.6 2.6 0 0 1 0 5M17.2 14.3c1.8.5 2.9 2 3.3 4.2"/></svg>Users and root</a></li><li><a href="#keys" data-pane-link="keys"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-amber"><circle cx="7.6" cy="12" r="3.6"/><path d="M11.2 12H20v3.4M16.6 12v2.6"/></svg>Keys and tokens</a></li></ul><p>What runs</p><ul><li><a href="#docker" data-pane-link="docker"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-blue"><rect x="3" y="12.5" width="5" height="5"/><rect x="9.5" y="12.5" width="5" height="5"/><rect x="16" y="12.5" width="5" height="5"/><rect x="9.5" y="6" width="5" height="5"/></svg>Docker</a></li><li><a href="#databases" data-pane-link="databases"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-violet"><ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/></svg>Databases</a></li><li><a href="#apps" data-pane-link="apps"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-green"><rect x="4" y="5" width="16" height="14"/><path d="M4 9.5h16M7 7.3h.01M9.6 7.3h.01"/></svg>Apps</a></li><li><a href="#services" data-pane-link="services"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-green"><path d="M3 12h4l2.4-6 4.2 12 2.4-6h5"/></svg>Services</a></li><li><a href="#tasks" data-pane-link="tasks"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-amber"><circle cx="12" cy="12" r="8"/><path d="M12 7.4V12l3.2 2"/></svg>Tasks</a></li><li><a href="#packages" data-pane-link="packages"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-amber"><path d="M12 3.6 19.6 7.6v8.8L12 20.4l-7.6-4V7.6zM4.4 7.600l7.6 4 7.6-4M12 11.6v8.800"/></svg>Packages</a></li></ul><p>Files and code</p><ul><li><a href="#files" data-pane-link="files"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-violet"><path d="M3.5 18.500v-13h6l2 2.5h9v10.5z"/></svg>Files</a></li><li><a href="#editor" data-pane-link="editor"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-violet"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 15.5h4"/></svg>Editor</a></li><li><a href="#github" data-pane-link="github"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-violet"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.2v7.600M17 11.2c0 3.6-4.400 3.2-8 5.4"/></svg>GitHub</a></li></ul><p>Around it</p><ul><li><a href="#servers" data-pane-link="servers"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-cyan"><rect x="3" y="4.5" width="7.5" height="6"/><rect x="13.5" y="13.5" width="7.5" height="6"/><path d="M6.7 10.500v6h6.8"/></svg>Servers</a></li><li><a href="#machines" data-pane-link="machines"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-violet"><rect x="5" y="5" width="14" height="14"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2.5V5M15 2.5V5M9 19v2.5M15 19v2.5M2.500 9H5M2.5 15H5M19 9h2.5M19 15h2.5"/></svg>Machines and clusters</a></li><li><a href="#logs" data-pane-link="logs"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-grey"><path d="M5 6h.01M5 12h.01M5 18h.01M9 6h11M9 12h11M9 18h7"/></svg>Log</a></li><li><a href="#tools" data-pane-link="tools"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico t-amber"><path d="M9 3.5v4M15 3.5v4M6 7.5h12v4a6 6 0 0 1-12 0zM12 17.5V21"/></svg>Tools</a></li></ul></nav>
+  <div class="panes" data-panes><h1 class="quiet">Screens</h1>
+<section class="pane" id="server" data-pane>
+  <h2>Server</h2><p class="lede">What needs you on the left, the machine and its programs on the right.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/server-company.webp" alt="A company server: what needs you, the machine, the programs by use" width="1365" height="662" fetchpriority="high" decoding="async" data-full="/assets/shots/server-company.webp"></div><figcaption>A company server: what needs you, the machine, the programs by use</figcaption></figure></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See failed services, waiting updates, a full disk, a database open to the internet, and fix them from the same line</li><li>See the programs by what they are for: web, apps, data, mail, containers</li><li>See what changed since your last visit</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> df
+<span>$</span> systemctl list-units
+<span>$</span> journalctl
+<span>$</span> apt list --upgradable</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-server">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><i></i><a href="#network" rel="next"><span>Next</span>Network</a></div>
+</section>
+<section class="pane" id="network" data-pane>
+  <h2>Network</h2><p class="lede">What the internet really reaches: each port with its program, its firewall rule and its container.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/network.webp" alt="The port map: the internet, the firewall, each program" width="1400" height="860" loading="lazy" decoding="async" data-full="/assets/shots/network.webp"></div><figcaption>The port map: the internet, the firewall, each program</figcaption></figure><div class="thumbs"><a href="/assets/shots/network.webp" data-w="1400" data-h="860" data-cap="The port map: the internet, the firewall, each program" aria-current="true"><img src="/assets/shots/t/network.webp" alt="The port map: the internet, the firewall, each program" width="480" height="295" loading="lazy" decoding="async"></a><a href="/assets/shots/network-port-app.webp" data-w="1366" data-h="768" data-cap="One port, with who calls it and what it calls"><img src="/assets/shots/t/network-port-app.webp" alt="One port, with who calls it and what it calls" width="480" height="270" loading="lazy" decoding="async"></a><a href="/assets/shots/network-home.webp" data-w="1400" data-h="860" data-cap="A server at home: the router, the local network, a tunnel"><img src="/assets/shots/t/network-home.webp" alt="A server at home: the router, the local network, a tunnel" width="480" height="295" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Click a port to get its own map: who calls it, what it calls, how much they exchange</li><li>Open or close a port, limit it to one address, ban an address</li><li>Spot a port Docker publishes past the firewall, a database left open, a program named like known malware</li><li>Find why the server cannot go out: gateway, DNS, route</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> ss -tulpn
+<span>$</span> ufw status numbered
+<span>$</span> nft list ruleset
+<span>$</span> fail2ban-client status</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-network">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#server" rel="prev"><span>Previous</span>Server</a><a href="#access" rel="next"><span>Next</span>Users and root</a></div>
+</section>
+<section class="pane" id="access" data-pane>
+  <h2>Users and root</h2><p class="lede">Who can sign in, and every way to root, through sudo or around it.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/users.webp" alt="Six accounts, from the internet to root" width="1365" height="732" loading="lazy" decoding="async" data-full="/assets/shots/users.webp"></div><figcaption>Six accounts, from the internet to root</figcaption></figure><div class="thumbs"><a href="/assets/shots/users.webp" data-w="1365" data-h="732" data-cap="Six accounts, from the internet to root" aria-current="true"><img src="/assets/shots/t/users.webp" alt="Six accounts, from the internet to root" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/users-one-alex.webp" data-w="1365" data-h="732" data-cap="One person: keys, groups, what was asked as root"><img src="/assets/shots/t/users-one-alex.webp" alt="One person: keys, groups, what was asked as root" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/users-limit.webp" data-w="1365" data-h="732" data-cap="A key that opens one command, from one address"><img src="/assets/shots/t/users-limit.webp" alt="A key that opens one command, from one address" width="480" height="257" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Follow one person from the internet to root: keys, groups, commands asked as root</li><li>Invite someone with a key limited to the files, one command or one port, until a date</li><li>Change groups and sudo rules without writing the syntax</li><li>Spot a sudo rule that opens a root shell</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> getent passwd
+<span>$</span> sshd -T
+<span>$</span> last
+<span>$</span> visudo -c</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#access-and-root">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#network" rel="prev"><span>Previous</span>Network</a><a href="#keys" rel="next"><span>Next</span>Keys and tokens</a></div>
+</section>
+<section class="pane" id="keys" data-pane>
+  <h2>Keys and tokens</h2><p class="lede">Every secret of the server on one line: who holds it, who can read it, what protects it, what it opens.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/keys.webp" alt="The secrets of a server, four of them at risk" width="1365" height="732" loading="lazy" decoding="async" data-full="/assets/shots/keys.webp"></div><figcaption>The secrets of a server, four of them at risk</figcaption></figure><div class="thumbs"><a href="/assets/shots/keys.webp" data-w="1365" data-h="732" data-cap="The secrets of a server, four of them at risk" aria-current="true"><img src="/assets/shots/t/keys.webp" alt="The secrets of a server, four of them at risk" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/keys-token.webp" data-w="1365" data-h="732" data-cap="A token left in the address of a repository"><img src="/assets/shots/t/keys-token.webp" alt="A token left in the address of a repository" width="480" height="257" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Find SSH keys, GitHub tokens, .env files and certificates, wherever they are</li><li>Take back a key everyone can read, move a token out of a repository address</li><li>Try a key, make a new one, put a passphrase on an old one</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> stat
+<span>$</span> ssh-keygen -l
+<span>$</span> openssl x509
+<span>$</span> gh auth status</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#keys-and-tokens">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#access" rel="prev"><span>Previous</span>Users and root</a><a href="#docker" rel="next"><span>Next</span>Docker</a></div>
+</section>
+<section class="pane" id="docker" data-pane>
+  <h2>Docker</h2><p class="lede">Every container with its port, the ones it calls, and the volume it writes to.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/docker.webp" alt="Every project on one map, what is broken first" width="1365" height="732" loading="lazy" decoding="async" data-full="/assets/shots/docker.webp"></div><figcaption>Every project on one map, what is broken first</figcaption></figure><div class="thumbs"><a href="/assets/shots/docker.webp" data-w="1365" data-h="732" data-cap="Every project on one map, what is broken first" aria-current="true"><img src="/assets/shots/t/docker.webp" alt="Every project on one map, what is broken first" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/bench-shop.webp" data-w="1337" data-h="640" data-cap="One project opened as a workshop"><img src="/assets/shots/t/bench-shop.webp" alt="One project opened as a workshop" width="480" height="230" loading="lazy" decoding="async"></a><a href="/assets/shots/page-compose.webp" data-w="1365" data-h="732" data-cap="A compose.yml in the editor"><img src="/assets/shots/t/page-compose.webp" alt="A compose.yml in the editor" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/page-layers.webp" data-w="1365" data-h="732" data-cap="A Dockerfile, layer by layer"><img src="/assets/shots/t/page-layers.webp" alt="A Dockerfile, layer by layer" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/page-kube.webp" data-w="1365" data-h="732" data-cap="A Kubernetes file"><img src="/assets/shots/t/page-kube.webp" alt="A Kubernetes file" width="480" height="257" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Open a project and change its ports, variables, networks, volumes, limits and logs on the drawing</li><li>Add a database, a cache or a storage from a list</li><li>See the lines that change and the containers that restart before applying</li><li>Read compose.yml, Dockerfile, daemon.json and Kubernetes files as drawings</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> docker ps
+<span>$</span> docker inspect
+<span>$</span> docker compose config
+<span>$</span> docker logs</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#docker">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#keys" rel="prev"><span>Previous</span>Keys and tokens</a><a href="#databases" rel="next"><span>Next</span>Databases</a></div>
+</section>
+<section class="pane" id="databases" data-pane>
+  <h2>Databases</h2><p class="lede">PostgreSQL, MySQL, MariaDB, MongoDB and Redis, with the programs that ask them.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/databases-home.webp" alt="Who asks which database, and where the data is kept" width="1365" height="732" loading="lazy" decoding="async" data-full="/assets/shots/databases-home.webp"></div><figcaption>Who asks which database, and where the data is kept</figcaption></figure><div class="thumbs"><a href="/assets/shots/databases-home.webp" data-w="1365" data-h="732" data-cap="Who asks which database, and where the data is kept" aria-current="true"><img src="/assets/shots/t/databases-home.webp" alt="Who asks which database, and where the data is kept" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/databases-links.webp" data-w="1365" data-h="732" data-cap="The tables of a shop, and what links them"><img src="/assets/shots/t/databases-links.webp" alt="The tables of a shop, and what links them" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/databases-redis.webp" data-w="1365" data-h="732" data-cap="What fills the memory of Redis"><img src="/assets/shots/t/databases-redis.webp" alt="What fills the memory of Redis" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/databases-new.webp" data-w="1365" data-h="732" data-cap="A new PostgreSQL, with its compose.yaml"><img src="/assets/shots/t/databases-new.webp" alt="A new PostgreSQL, with its compose.yaml" width="480" height="257" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See the tables or the collections, and what links them</li><li>Read and edit rows, write queries with your own schema proposed, import and export</li><li>See what fills Redis, what ends and when</li><li>Make a new database: engine, port, memory, access, with its files written in front of you</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> psql
+<span>$</span> mysql
+<span>$</span> redis INFO
+<span>$</span> pg_dump</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#databases">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#docker" rel="prev"><span>Previous</span>Docker</a><a href="#apps" rel="next"><span>Next</span>Apps</a></div>
+</section>
+<section class="pane" id="apps" data-pane>
+  <h2>Apps</h2><p class="lede">pm2 and supervisor: who reaches each app, what it calls, why it fell.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/apps.webp" alt="An app of four processes, from the internet to Redis" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/apps.webp"></div><figcaption>An app of four processes, from the internet to Redis</figcaption></figure></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Restart, reload, change the number of processes, set a memory limit</li><li>Start a new app and choose its cores</li><li>Read its logs under its drawing</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> pm2 jlist
+<span>$</span> pm2 logs
+<span>$</span> supervisorctl status</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#apps-and-tasks">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#databases" rel="prev"><span>Previous</span>Databases</a><a href="#services" rel="next"><span>Next</span>Services</a></div>
+</section>
+<section class="pane" id="services" data-pane>
+  <h2>Services</h2><p class="lede">Running now, and started at boot: two different things, shown together.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/services-postgres.webp" alt="PostgreSQL, who calls it, and since when it runs" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/services-postgres.webp"></div><figcaption>PostgreSQL, who calls it, and since when it runs</figcaption></figure><div class="thumbs"><a href="/assets/shots/services-postgres.webp" data-w="1365" data-h="735" data-cap="PostgreSQL, who calls it, and since when it runs" aria-current="true"><img src="/assets/shots/t/services-postgres.webp" alt="PostgreSQL, who calls it, and since when it runs" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/services-boot.webp" data-w="1365" data-h="735" data-cap="The last start of the server, second by second"><img src="/assets/shots/t/services-boot.webp" alt="The last start of the server, second by second" width="480" height="258" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See first what failed, falls again and again, or will be lost at the next reboot, with the reason</li><li>Start, stop, limit memory, edit the settings, turn a script into a service</li><li>See what slowed the last start of the server</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> systemctl list-units
+<span>$</span> systemd-analyze blame
+<span>$</span> journalctl -u</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#services">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#apps" rel="prev"><span>Previous</span>Apps</a><a href="#tasks" rel="next"><span>Next</span>Tasks</a></div>
+</section>
+<section class="pane" id="tasks" data-pane>
+  <h2>Tasks</h2><p class="lede">Cron jobs and systemd timers on one agenda.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/tasks-running.webp" alt="A task running for three minutes, and its sixty last runs" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/tasks-running.webp"></div><figcaption>A task running for three minutes, and its sixty last runs</figcaption></figure><div class="thumbs"><a href="/assets/shots/tasks-running.webp" data-w="1365" data-h="735" data-cap="A task running for three minutes, and its sixty last runs" aria-current="true"><img src="/assets/shots/t/tasks-running.webp" alt="A task running for three minutes, and its sixty last runs" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/tasks-hours.webp" data-w="1365" data-h="735" data-cap="The hours of a backup"><img src="/assets/shots/t/tasks-hours.webp" alt="The hours of a backup" width="480" height="258" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See what failed or never starts, and why</li><li>See what each task saves, sends or deletes, and what its last runs wrote</li><li>Pick the hours on a drawing, run a task now with cron&#x27;s own settings</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> crontab -l
+<span>$</span> systemctl list-timers
+<span>$</span> journalctl</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#apps-and-tasks">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#services" rel="prev"><span>Previous</span>Services</a><a href="#packages" rel="next"><span>Next</span>Packages</a></div>
+</section>
+<section class="pane" id="packages" data-pane>
+  <h2>Packages</h2><p class="lede">What waits to be installed, security first, and what it will restart.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/packages.webp" alt="Nine programs to update, and what restarts after" width="1365" height="629" loading="lazy" decoding="async" data-full="/assets/shots/packages.webp"></div><figcaption>Nine programs to update, and what restarts after</figcaption></figure></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See what a change really does before it is made, simulated by apt itself</li><li>See which services will restart, and which still run on old code</li><li>Take a change back from the history, manage sources and their keys</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> apt list --upgradable
+<span>$</span> apt-get -s install
+<span>$</span> dpkg-query</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-rest">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#tasks" rel="prev"><span>Previous</span>Tasks</a><a href="#files" rel="next"><span>Next</span>Files</a></div>
+</section>
+<section class="pane" id="files" data-pane>
+  <h2>Files</h2><p class="lede">The whole filesystem as a tree, and beside a folder, what uses it.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/files-places.webp" alt="The folders of a server, each with the site or the service that uses it" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/files-places.webp"></div><figcaption>The folders of a server, each with the site or the service that uses it</figcaption></figure><div class="thumbs"><a href="/assets/shots/files-places.webp" data-w="1365" data-h="735" data-cap="The folders of a server, each with the site or the service that uses it" aria-current="true"><img src="/assets/shots/t/files-places.webp" alt="The folders of a server, each with the site or the service that uses it" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/files-tree.webp" data-w="1440" data-h="880" data-cap="A project folder"><img src="/assets/shots/t/files-tree.webp" alt="A project folder" width="480" height="293" loading="lazy" decoding="async"></a><a href="/assets/shots/files-archive.webp" data-w="1365" data-h="735" data-cap="An archive opened like a folder"><img src="/assets/shots/t/files-archive.webp" alt="An archive opened like a folder" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/files-properties.webp" data-w="1365" data-h="735" data-cap="Who can go down to a file, folder by folder"><img src="/assets/shots/t/files-properties.webp" alt="Who can go down to a file, folder by folder" width="480" height="258" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Upload by drag and drop, download, edit, change rights written in words</li><li>Open an archive like a folder, pack and unpack</li><li>Find a name or words, the largest files, the last ones changed</li><li>Take back what was deleted, from a trash on the server</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> stat
+<span>$</span> find
+<span>$</span> tar -tf
+<span>$</span> sftp</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#files">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#packages" rel="prev"><span>Previous</span>Packages</a><a href="#editor" rel="next"><span>Next</span>Editor</a></div>
+</section>
+<section class="pane" id="editor" data-pane>
+  <h2>Editor</h2><p class="lede">Scripts and configuration files, read before they run or apply.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/editor-script-deploy-run.webp" alt="A deploy script, at the line it is running" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/editor-script-deploy-run.webp"></div><figcaption>A deploy script, at the line it is running</figcaption></figure><div class="thumbs"><a href="/assets/shots/editor-script-deploy-run.webp" data-w="1365" data-h="735" data-cap="A deploy script, at the line it is running" aria-current="true"><img src="/assets/shots/t/editor-script-deploy-run.webp" alt="A deploy script, at the line it is running" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/conf-nginx.webp" data-w="1365" data-h="735" data-cap="An nginx site, and the way of a request"><img src="/assets/shots/t/conf-nginx.webp" alt="An nginx site, and the way of a request" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/conf-sshd.webp" data-w="1365" data-h="735" data-cap="sshd_config, and what it lets in"><img src="/assets/shots/t/conf-sshd.webp" alt="sshd_config, and what it lets in" width="480" height="258" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Follow a script line by line while it runs, secrets hidden</li><li>See what an nginx site, a systemd unit, sshd_config, WireGuard or a .env means, and what is wrong in it</li><li>Apply after the program&#x27;s own test, with the former version kept</li><li>Be stopped before a change of sshd_config that would shut you out</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> bash -n
+<span>$</span> nginx -t
+<span>$</span> sshd -t
+<span>$</span> systemd-analyze verify</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-editor">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#files" rel="prev"><span>Previous</span>Files</a><a href="#github" rel="next"><span>Next</span>GitHub</a></div>
+</section>
+<section class="pane" id="github" data-pane>
+  <h2>GitHub</h2><p class="lede">Each repository of the server on its line to GitHub, with what waits on either side.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/github.webp" alt="Six repositories, and what each one waits for" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/github.webp"></div><figcaption>Six repositories, and what each one waits for</figcaption></figure><div class="thumbs"><a href="/assets/shots/github.webp" data-w="1365" data-h="735" data-cap="Six repositories, and what each one waits for" aria-current="true"><img src="/assets/shots/t/github.webp" alt="Six repositories, and what each one waits for" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/github-graph.webp" data-w="1500" data-h="900" data-cap="The commits of a repository"><img src="/assets/shots/t/github-graph.webp" alt="The commits of a repository" width="480" height="288" loading="lazy" decoding="async"></a><a href="/assets/shots/page-flow.webp" data-w="1365" data-h="732" data-cap="A GitHub Actions workflow"><img src="/assets/shots/t/page-flow.webp" alt="A GitHub Actions workflow" width="480" height="257" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Sign the server in to GitHub with a code; the token stays there</li><li>Tick files, read the changes, commit, push, pull</li><li>Join two sides that moved; nothing is ever pushed by force</li><li>Read a workflow, a .gitignore or a Dependabot file as a drawing</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> git status
+<span>$</span> git log --graph
+<span>$</span> git pull --ff-only
+<span>$</span> gh auth login --web</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#github">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#editor" rel="prev"><span>Previous</span>Editor</a><a href="#servers" rel="next"><span>Next</span>Servers</a></div>
+</section>
+<section class="pane" id="servers" data-pane>
+  <h2>Servers</h2><p class="lede">Every server you opened, on one network: links, bridges, and who enters where.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/servers.webp" alt="Four servers, and a bridge between two of them" width="1365" height="735" loading="lazy" decoding="async" data-full="/assets/shots/servers.webp"></div><figcaption>Four servers, and a bridge between two of them</figcaption></figure><div class="thumbs"><a href="/assets/shots/servers.webp" data-w="1365" data-h="735" data-cap="Four servers, and a bridge between two of them" aria-current="true"><img src="/assets/shots/t/servers.webp" alt="Four servers, and a bridge between two of them" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/servers-company.webp" data-w="1365" data-h="735" data-cap="Sixteen servers, alike ones together"><img src="/assets/shots/t/servers-company.webp" alt="Sixteen servers, alike ones together" width="480" height="258" loading="lazy" decoding="async"></a><a href="/assets/shots/servers-trust.webp" data-w="1365" data-h="735" data-cap="Who enters where"><img src="/assets/shots/t/servers-trust.webp" alt="Who enters where" width="480" height="258" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Go from one server to another through a link, with read, write or root rights</li><li>Join two servers with a WireGuard bridge, and only the ports you offer</li><li>See which key opens which account on which server</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> wg show
+<span>$</span> ssh-keygen
+<span>$</span> ss -tnp</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#servers">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#github" rel="prev"><span>Previous</span>GitHub</a><a href="#machines" rel="next"><span>Next</span>Machines and clusters</a></div>
+</section>
+<section class="pane" id="machines" data-pane>
+  <h2>Machines and clusters</h2><p class="lede">Proxmox and libvirt machines, Kubernetes, and the disks under them.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/machines.webp" alt="Two Proxmox hosts" width="1365" height="767" loading="lazy" decoding="async" data-full="/assets/shots/machines.webp"></div><figcaption>Two Proxmox hosts</figcaption></figure><div class="thumbs"><a href="/assets/shots/machines.webp" data-w="1365" data-h="767" data-cap="Two Proxmox hosts" aria-current="true"><img src="/assets/shots/t/machines.webp" alt="Two Proxmox hosts" width="480" height="270" loading="lazy" decoding="async"></a><a href="/assets/shots/kubernetes.webp" data-w="1365" data-h="767" data-cap="A cluster of three nodes"><img src="/assets/shots/t/kubernetes.webp" alt="A cluster of three nodes" width="480" height="270" loading="lazy" decoding="async"></a><a href="/assets/shots/hardware-nas.webp" data-w="1365" data-h="667" data-cap="A NAS with a disk too hot"><img src="/assets/shots/t/hardware-nas.webp" alt="A NAS with a disk too hot" width="480" height="235" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See what each virtual machine takes from its host, start, stop, keep a state</li><li>See why a pod restarts, and change its memory</li><li>See which disk of a RAID is failing, and which folders stand on it</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> pvesh get
+<span>$</span> virsh list --all
+<span>$</span> kubectl get pods -A
+<span>$</span> smartctl</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-rest">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#servers" rel="prev"><span>Previous</span>Servers</a><a href="#logs" rel="next"><span>Next</span>Log</a></div>
+</section>
+<section class="pane" id="logs" data-pane>
+  <h2>Log</h2><p class="lede">What you did on each server, in plain words, sealed on your computer.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/logs.webp" alt="This morning&#x27;s session" width="1365" height="732" loading="lazy" decoding="async" data-full="/assets/shots/logs.webp"></div><figcaption>This morning&#x27;s session</figcaption></figure><div class="thumbs"><a href="/assets/shots/logs.webp" data-w="1365" data-h="732" data-cap="This morning&#x27;s session" aria-current="true"><img src="/assets/shots/t/logs.webp" alt="This morning&#x27;s session" width="480" height="257" loading="lazy" decoding="async"></a><a href="/assets/shots/logs-a-day.webp" data-w="1365" data-h="732" data-cap="Another day, session by session"><img src="/assets/shots/t/logs-a-day.webp" alt="Another day, session by session" width="480" height="257" loading="lazy" decoding="async"></a></div></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>Go through a day: installed, restarted, deleted, refused</li><li>Search in every session, export one</li><li>Check each command Kubo sent, including the ones it sends by itself</li></ul></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-rest">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#machines" rel="prev"><span>Previous</span>Machines and clusters</a><a href="#tools" rel="next"><span>Next</span>Tools</a></div>
+</section>
+<section class="pane" id="tools" data-pane>
+  <h2>Tools</h2><p class="lede">The programs that would help on this server, and why this one.</p>
+  <div class="gallery"><figure class="shot"><div class="window"><img src="/assets/shots/tools.webp" alt="What is here, and what would help" width="1365" height="732" loading="lazy" decoding="async" data-full="/assets/shots/tools.webp"></div><figcaption>What is here, and what would help</figcaption></figure></div>
+  <div class="cols"><div><h3>What you do there</h3><ul class="dash"><li>See what each program would add, and what it weighs, before installing it</li><li>Install several at once; nothing is installed without your click</li></ul></div><div><h3>What it sends</h3><pre class="cmds"><span>$</span> command -v
+<span>$</span> apt-get -s install</pre></div></div>
+  <p class="links"><a class="go" href="/learn.html#the-rest">More in the library<svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M5 12h13M13.5 7.500 18 12l-4.5 4.500"/></svg></a></p>
+  <div class="turn"><a href="#logs" rel="prev"><span>Previous</span>Log</a><i></i></div>
+</section>
+  </div>
+</div>
+</main>
+<footer><div class="wrap">
+  <div class="foot-grid">
+    <div class="foot-brand"><a class="wordmark" href="/" aria-label="Kubo">Kubo<i>_</i></a>
+      <p>A Gemmie product. © 2026 Gemmie</p></div>
+    <div><h2>Kubo</h2><ul>
+      <li><a href="/screens.html">Screens</a></li>
+      <li><a href="/learn.html">Library</a></li>
+      <li><a href="/learn.html#questions">Questions</a></li>
+      <li><a href="/compare.html">Compare</a></li>
+      <li><a href="/news.html">What&#x27;s new</a></li>
+    </ul></div>
+    <div><h2>Gemmie</h2><ul>
+      <li><a href="/gemmie.html">The story of Kubo</a></li>
+      <li><a href="https://gemmi-e.com/contact" target="_blank" rel="noopener">gemmi-e.com</a></li>
+      <li><a href="https://www.reddit.com/r/Gemmie/" target="_blank" rel="noopener">r/Gemmie</a></li>
+      <li><a href="https://www.youtube.com/@gemmie_a" target="_blank" rel="noopener">YouTube @gemmie_a</a></li>
+      <li><a href="mailto:nellawassi@gmail.com?subject=Kubo">nellawassi@gmail.com</a></li>
+    </ul></div>
+    <div><h2>Code</h2><ul>
+      <li><a href="https://github.com/Lightminedust/Kubo" target="_blank" rel="noopener">GitHub</a></li>
+      <li><a href="https://github.com/Lightminedust/kubo-app" target="_blank" rel="noopener">Source code</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">Releases</a></li>
+      <li><a href="https://github.com/Lightminedust/Kubo/issues" target="_blank" rel="noopener">Issues</a></li>
+      <li><a href="/feed.xml">Releases feed</a></li>
+    </ul></div>
+  </div>
+  <div class="foot-legal"><p>This site counts downloads and clicks to GitHub and Gemmie. Counts only: no cookie, no address kept.</p><p>Kubo is the intellectual property of Gemmie. Not related to the IPFS implementation of the same name.</p></div>
+</div></footer>
+<dialog class="zoom" id="zoom"><img alt=""><p></p></dialog>
+<dialog class="getbox" id="download" aria-labelledby="get-title">
+  <div class="get-head"><h2 id="get-title">Download Kubo <span data-version>v2.0.0</span></h2>
+    <button class="x" type="button" aria-label="Close">×</button>
+    <p>Free, no account<span data-dl-total hidden>, <b data-dl-total-n></b> downloads so far</span></p></div>
+  <div class="systems" role="tablist">
+    <button type="button" role="tab" id="tab-win" data-tab="win" aria-controls="pane-win" aria-selected="false"><b>Windows</b><span>10 and 11</span></button><button type="button" role="tab" id="tab-mac" data-tab="mac" aria-controls="pane-mac" aria-selected="false"><b>macOS</b><span>Apple silicon, Intel</span></button><button type="button" role="tab" id="tab-linux" data-tab="linux" aria-controls="pane-linux" aria-selected="false"><b>Linux</b><span>deb, rpm, tar.gz</span></button>
+  </div>
+  <div class="files">
+    <div id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+      <ul>
+        <li class="get lead"><div><b>Kubo-Setup.exe</b><span>installer</span></div><span class="count" data-count="exe" hidden></span><span class="size" data-size="exe">84.5 MB</span><a class="btn" href="/download/Kubo-Setup.exe" data-explain="exe">Download</a></li>
+        <li class="get"><div><b>Kubo-windows-portable.zip</b><span>portable</span></div><span class="count" data-count="zip" hidden></span><span class="size" data-size="zip">82.8 MB</span><a class="btn line" href="/download/Kubo-windows-portable.zip" data-explain="zip">Download</a></li>
+        <li class="get"><div><b>Kubo.msi</b><span>msi package</span></div><span class="count" data-count="msi" hidden></span><span class="size" data-size="msi">84.0 MB</span><a class="btn line" href="/download/Kubo.msi" data-explain="msi">Download</a></li>
+        <li class="get" data-winget-card hidden><code data-winget-command>winget install Gemmie.Kubo</code><button class="btn line" type="button" data-copy="[data-winget-command]" data-explain="winget">copy</button></li>
+      </ul>
+      <p class="note">Not signed yet: if Windows warns, <b>More info → Run anyway</b>.</p>
+    </div>
+    <div id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+      <ul>
+        <li class="get lead"><div><b>Kubo-macos-aarch64.dmg</b><span>Apple silicon: M1, M2, M3, M4</span></div><span class="count" data-count="macarm" hidden></span><span class="size" data-size="macarm">86.2 MB</span><a class="btn" href="/download/Kubo-macos-aarch64.dmg" data-explain="macarm">Download</a></li>
+        <li class="get"><div><b>Kubo-macos-x86_64.dmg</b><span>Intel</span></div><span class="count" data-count="macintel" hidden></span><span class="size" data-size="macintel">87.6 MB</span><a class="btn line" href="/download/Kubo-macos-x86_64.dmg" data-explain="macintel">Download</a></li>
+      </ul>
+      <p class="note">Not notarized yet: the first time, Control-click Kubo and choose <b>Open</b>.</p>
+    </div>
+    <div id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
+      <ul>
+        <li class="get lead"><div><b>.deb</b><span>Debian, Ubuntu</span></div><span class="count" data-count="deb" hidden></span><span class="size" data-size="deb">65.7 MB</span><a class="btn" href="/download/kubo_amd64.deb" data-explain="deb">Download</a></li>
+        <li class="get"><div><b>.rpm</b><span>Fedora, RHEL, openSUSE</span></div><span class="count" data-count="rpm" hidden></span><span class="size" data-size="rpm">65.7 MB</span><a class="btn line" href="/download/kubo.x86_64.rpm" data-explain="rpm">Download</a></li>
+        <li class="get"><div><b>.tar.gz</b><span>any distribution</span></div><span class="count" data-count="targz" hidden></span><span class="size" data-size="targz">84.8 MB</span><a class="btn line" href="/download/Kubo-linux-x86_64.tar.gz" data-explain="targz">Download</a></li>
+      </ul>
+      <p class="note">x86-64, GTK 3. Kubo runs on your computer, not on the server.</p>
+    </div>
+  </div>
+  <div class="after" hidden>
+    <p class="started">The download has started<span class="size"></span></p>
+    <h3></h3><span class="kind" hidden></span><ol></ol>
+    <div class="thanks"><p>While it downloads: Kubo is free and made by one person. A star on GitHub is the simplest way to say thank you.</p><ul class="ways short"><li><a href="https://github.com/Lightminedust/Kubo" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="m12 4 2.4 5 5.5.700-4 3.8 1 5.5-4.900-2.7L7.100 19l1-5.5-4-3.8 5.500-.7z"/></svg><b>Give a star</b></a></li><li><a href="https://github.com/Lightminedust/Kubo/issues/new" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 5h16v10.5h-8.5L7 19.5v-4H4z"/></svg><b>Leave a comment</b></a></li><li><a href="mailto:nellawassi@gmail.com?subject=Kubo"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><rect x="3.5" y="5.5" width="17" height="13"/><path d="m4 6.5 8 6 8-6"/></svg><b>Write to me</b></a></li></ul></div>
+    <button class="back" type="button" data-back>‹ Other files</button>
+  </div>
+  <p class="get-foot"><a href="https://github.com/Lightminedust/Kubo/releases/latest" target="_blank" rel="noopener">Every file with its SHA-256, on GitHub</a></p>
+</dialog>
+</body>
+</html>

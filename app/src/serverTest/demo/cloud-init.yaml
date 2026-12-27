@@ -1,0 +1,21 @@
+#cloud-config
+# The account the filmed demonstrations sign in with, on throwaway machines of this computer only.
+preserve_hostname: true
+timezone: Europe/Paris
+ssh_pwauth: true
+users:
+  - default
+  - name: deploy
+    gecos: Deploy
+    shell: /bin/bash
+    lock_passwd: false
+    groups: [adm]
+chpasswd:
+  expire: false
+  users:
+    - {name: deploy, password: demo-only, type: text}
+write_files:
+  - path: /etc/sudoers.d/90-demo
+    permissions: "0440"
+    content: |
+      deploy ALL=(ALL) PASSWD: ALL

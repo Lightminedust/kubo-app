@@ -53,7 +53,8 @@ final class CloneCard extends KuboCard {
     private final Field repository = Field.text(t("repository"), t("owner/name"), "");
     private final Field folder = Field.text(t("folder on the server"), "/srv/app", "");
     private final Field branch = Field.text(t("branch"), t("the default one"), "");
-    private final Choice<Access> access;
+    private Choice<Access> access;
+    private final VBox accessBox = new VBox();
     private final Label as = line("");
     private final VBox progress = new VBox(2);
     private final Deque<String> lines = new ArrayDeque<>();
@@ -64,6 +65,8 @@ final class CloneCard extends KuboCard {
     /** Set once the key is on the server and GitHub has been told, or the operator says they pasted it. */
     private boolean keyReady;
     private boolean folderTyped;
+    /** The server is signed in to GitHub. */
+    private boolean account;
 
     /**
      * @param preset      owner/name to start with, or empty
@@ -117,7 +120,8 @@ final class CloneCard extends KuboCard {
         section(t("repository"), repository);
         section(t("where"), new VBox(6, where, as));
         section(t("branch"), branch);
-        section(t("access"), access);
+        section(t("access"), accessBox);
+        accessBox.getChildren().setAll(access);
         keyBox.setMinWidth(0);
         add(keyBox);
         progress.getStyleClass().add("kblock");
@@ -141,6 +145,21 @@ final class CloneCard extends KuboCard {
         readDestination();
     }
 
+    /** The server is signed in: what this account may read is cloned as it, and needs no key of its own. */
+    void signedIn(String login) {
+        if (login == null || working) {
+            return;
+        }
+        account = true;
+        access = new Choice<>(List.of(
+                new Option<>(Access.PUBLIC, Glyph.Kind.USER, "@" + login, t("public or private"), GREEN),
+                new Option<>(Access.KEY, Glyph.Kind.KEY, t("private"), t("deploy key"), VIOLET)), Access.PUBLIC, chosen -> {
+                    keyReady = false;
+                    keyBox.getChildren().clear();
+                });
+        accessBox.getChildren().setAll(access);
+    }
+
     /** Asks GitHub whether the repository is private, so the right way in is already picked. */
     private void learn(String name) {
         if (hub == null) {
@@ -151,7 +170,7 @@ final class CloneCard extends KuboCard {
                 GitHubService.About about = hub.about(name);
                 Platform.runLater(() -> {
                     if (!working && repository.text().strip().equals(name)) {
-                        access.pick(about.privateRepository() ? Access.KEY : Access.PUBLIC, false);
+                        access.pick(about.privateRepository() && !account ? Access.KEY : Access.PUBLIC, false);
                         if (branch.text().isBlank() && !about.branch().isBlank()) {
                             branch.input().setPromptText(about.branch());
                         }
@@ -309,7 +328,7 @@ final class CloneCard extends KuboCard {
         buttons.setAlignment(Pos.CENTER_LEFT);
         keyBox.getChildren().add(block(VIOLET, said, key, buttons));
         keyReady = true;
-        go.setText("added, clone");
+        go.setText(t("added, clone"));
         say(Tone.NOTE, "");
     }
 

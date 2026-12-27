@@ -1,9 +1,5 @@
 package com.kubo.connection.ssh;
 
-import net.schmizz.sshj.connection.channel.direct.LocalPortForwarder;
-
-import java.io.IOException;
-import java.net.ServerSocket;
 import java.util.Objects;
 
 /**
@@ -17,33 +13,20 @@ import java.util.Objects;
  */
 public record Tunnel(int localPort, String remoteHost, int remotePort, Handle handle) {
 
-    /** What closes a tunnel: the listening socket here and the forwarder that serves it. */
+    /** What closes a tunnel. */
     public static final class Handle {
-        private final ServerSocket socket;
-        private final LocalPortForwarder forwarder;
-        private volatile boolean closed;
+        private final Forwarder forwarder;
 
-        Handle(ServerSocket socket, LocalPortForwarder forwarder) {
-            this.socket = socket;
+        Handle(Forwarder forwarder) {
             this.forwarder = forwarder;
         }
 
         boolean closed() {
-            return closed;
+            return forwarder.closed();
         }
 
         void close() {
-            closed = true;
-            try {
-                forwarder.close();
-            } catch (IOException | RuntimeException ignored) {
-                // Closing the socket below ends it either way.
-            }
-            try {
-                socket.close();
-            } catch (IOException ignored) {
-                // Already closed.
-            }
+            forwarder.close();
         }
     }
 

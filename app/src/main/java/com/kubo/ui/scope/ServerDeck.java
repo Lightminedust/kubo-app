@@ -4,6 +4,8 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
+import com.kubo.connection.SavedSession;
+import com.kubo.connection.SessionStore;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshConnectionException;
 import com.kubo.connection.ssh.SshCredentials;
@@ -13,9 +15,8 @@ import com.kubo.links.LinkService;
 import com.kubo.privilege.RootSession;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
-import com.kubo.ui.Glyph;
-import com.kubo.ui.KuboCard;
 import com.kubo.ui.Palette;
+import com.kubo.ui.connection.Reaching;
 import javafx.application.Platform;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
@@ -26,13 +27,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 
 /**
- * The main window's servers: one screen per open server, the one the session shows in front. The first is the server
- * connected to from this computer; the others are reached through it by their links and kept open once reached, so
- * going back to one is instant.
+ * The main window's servers: one screen per open server, the one the session shows in front. Some are connected to
+ * from this computer, side by side; the others are reached through them by their links. All are kept open once
+ * reached, so going back to one is instant. The session lasts as long as one connected to from here is open.
  */
 public final class ServerDeck extends StackPane implements Servers.Opener {
 
@@ -42,11 +41,14 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
     /** Every screen shut down, so the app can wait for their disconnects as it exits. */
     private final List<ScopeView> left = new ArrayList<>();
     private final javafx.beans.value.ChangeListener<Server> follow = (observable, before, now) -> display(now);
+    private final SessionStore store = SessionStore.standard();
+    /** What a server being opened asks, shown over the screen in front. */
+    private StackPane question;
     private boolean ended;
 
     /**
      * @param stage   the main window
-     * @param onEnded called once the server connected to from this computer is left: the session is over
+     * @param onEnded called once the last server connected to from this computer is left: the session is over
      */
     public ServerDeck(Stage stage, Runnable onEnded) {
         this.stage = stage;
@@ -64,6 +66,19 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
         Palette.offerFor(this::paletteEntries);
         hold(first);
         display(first);
+        readSaved();
+    }
+
+    /** The other servers saved on this computer become known to the session, ready to be looked at or opened. */
+    private void readSaved() {
+        store.whenReady(() -> aside(() -> {
+            List<SavedSession> sessions = store.list();
+            Platform.runLater(() -> {
+                if (!ended) {
+                    Servers.saved(sessions);
+                }
+            });
+        }));
     }
 
     /** Called when the main window comes back to the front. */
@@ -106,19 +121,24 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
 
     @Override
     public void open(Server server) {
+        if (server.via() == null) {
+            openSaved(server);
+            return;
+        }
         Server via = server.via();
         Link link = server.link();
         SshConnection through = via == null ? null : via.connection();
         CommandService viaCommands = via == null ? null : via.commands();
         RootSession viaRoot = via == null ? null : via.root();
         if (through == null || viaCommands == null || link == null) {
-            Servers.failed(server, t("{0} is not open", via == null ? "?" : via.name()));
+            Servers.failed(server, t("{0} is not open", via == null ? "?" : via.name()), Server.Met.NOTHING);
             return;
         }
         // Another account's link: its key is that account's, and only root reads it.
         boolean asRoot = !link.owner().equals(through.target().username());
         if (asRoot && (viaRoot == null || !viaRoot.isElevated())) {
-            Servers.failed(server, t("the key belongs to {0}: root on {1} reads it", link.owner(), via.name()));
+            Servers.failed(server, t("the key belongs to {0}: root on {1} reads it", link.owner(), via.name()),
+                    Server.Met.QUESTION);
             return;
         }
         Thread thread = new Thread(() -> {
@@ -131,7 +151,8 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
                         new SshCredentials.KeyText(key, new char[0]), this::askHostKey, link.hostKeys());
             } catch (SshConnectionException | RuntimeException failed) {
                 String why = failed.getMessage() == null ? failed.getClass().getSimpleName() : failed.getMessage();
-                Platform.runLater(() -> Servers.failed(server, why));
+                Server.Met met = met(failed);
+                Platform.runLater(() -> Servers.failed(server, why, met));
                 return;
             }
             Platform.runLater(() -> {
@@ -140,7 +161,7 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
                     closing.setDaemon(true);
                     closing.start();
                     if (server.state() == Server.State.OPENING) {
-                        Servers.failed(server, t("{0} is not open", via.name()));
+                        Servers.failed(server, t("{0} is not open", via.name()), Server.Met.NOTHING);
                     }
                     return;
                 }
@@ -148,6 +169,61 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
                 display(Servers.shown());
             });
         }, "kubo-link-open");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** What an opening through another server met, as far as that server says. */
+    private static Server.Met met(Exception failed) {
+        if (failed instanceof SshConnectionException told && told.reason() != SshConnectionException.Reason.UNREACHABLE) {
+            return Server.Met.QUESTION;
+        }
+        return String.valueOf(failed.getMessage()).toLowerCase(java.util.Locale.ROOT).contains("refused")
+                ? Server.Met.REFUSAL : Server.Met.SILENCE;
+    }
+
+    /** Opens a saved server from this computer, beside the ones already open. */
+    private void openSaved(Server server) {
+        SshConnection lent = server.takeLent();
+        if (lent != null) {
+            reached(server, lent);
+            return;
+        }
+        Reaching.open(server.saved(), store, questions, open -> reached(server, open), failure -> {
+            if (ended || server.state() != Server.State.OPENING) {
+                return;
+            }
+            if (failure.why() == Reaching.Why.GIVEN_UP) {
+                Servers.letGo(server);
+            } else {
+                Servers.failed(server, failure.words(), failure.met());
+            }
+        });
+    }
+
+    private void reached(Server server, SshConnection open) {
+        if (ended || server.state() != Server.State.OPENING) {
+            aside(open::close);
+            return;
+        }
+        Servers.opened(server, open, this::hold);
+        display(Servers.shown());
+        SavedSession used = server.saved();
+        // Used now: it comes first in the list of saved servers, what is kept of it unchanged.
+        aside(() -> {
+            try {
+                store.remember(used.target(), used.auth(), used.keyFile().isEmpty() ? null : used.keyFile(),
+                        store.list().stream().anyMatch(one -> one.id().equals(used.id()) && one.remembersSecret()),
+                        null, used.jump());
+            } catch (java.io.IOException notKept) {
+                return;
+            }
+            readSaved();
+        });
+    }
+
+    private static void aside(Runnable work) {
+        Thread thread = new Thread(work, "kubo-deck");
         thread.setDaemon(true);
         thread.start();
     }
@@ -161,7 +237,7 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
             getChildren().remove(view);
         }
         Servers.closed(server);
-        if (server.via() == null && !ended) {
+        if (server.via() == null && !ended && !Servers.goesOn()) {
             ended = true;
             Servers.shownProperty().removeListener(follow);
             Servers.setOpener(null);
@@ -172,6 +248,19 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
 
     /** Gives an open server its screen, kept behind the one shown. */
     private void hold(Server server) {
+        // It has a screen now: a line that breaks is opened again by itself, until this server is left.
+        server.connection().keepOpen();
+        if (server.via() == null) {
+            SshTarget target = server.connection().target();
+            // What it calls itself, for the lists where only its address was known.
+            server.nameProperty().addListener((observable, before, name) -> aside(() -> {
+                try {
+                    store.called(target.host(), target.port(), name);
+                } catch (java.io.IOException notKept) {
+                    // Known for this session.
+                }
+            }));
+        }
         ScopeView view = new ScopeView();
         views.put(server, view);
         view.setShown(false);
@@ -210,6 +299,12 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
                         Servers.show(server);
                     }));
         }
+        for (Server server : Servers.saved()) {
+            all.add(new Palette.Entry(server.name(), server.saved().target().toString(), t("saved server"), () -> {
+                stage.toFront();
+                Servers.show(server);
+            }));
+        }
         return all;
     }
 
@@ -218,32 +313,29 @@ public final class ServerDeck extends StackPane implements Servers.Opener {
      * connection asks. Called from the opening thread; blocks until answered.
      */
     private boolean askHostKey(SshConnection.HostKey hostKey) {
-        CompletableFuture<Boolean> decision = new CompletableFuture<>();
-        Platform.runLater(() -> {
+        return !ended && Reaching.trust(hostKey, questions);
+    }
+
+    private final Reaching.Place questions = new Reaching.Place() {
+        @Override
+        public void show(Region card) {
+            hide();
             if (ended) {
-                decision.complete(false);
                 return;
             }
-            KuboCard card = new KuboCard(Glyph.Kind.KEY, KuboCard.AMBER, t("trust this server?"), "",
-                    () -> decision.complete(false));
-            card.section(t("server"), KuboCard.mono(hostKey.host()));
-            card.section(hostKey.algorithm(), KuboCard.mono(hostKey.fingerprint()));
-            card.secondary(t("refuse"), () -> decision.complete(false));
-            card.primary(t("trust"), () -> decision.complete(true));
             Region scrim = new Region();
             scrim.getStyleClass().add("picker-scrim");
-            StackPane overlay = new StackPane(scrim, card);
-            overlay.setMinSize(0, 0);
-            getChildren().add(overlay);
-            decision.whenComplete((answer, problem) -> Platform.runLater(() -> getChildren().remove(overlay)));
-        });
-        try {
-            return decision.get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        } catch (ExecutionException e) {
-            return false;
+            question = new StackPane(scrim, card);
+            question.setMinSize(0, 0);
+            getChildren().add(question);
         }
-    }
+
+        @Override
+        public void hide() {
+            if (question != null) {
+                getChildren().remove(question);
+                question = null;
+            }
+        }
+    };
 }

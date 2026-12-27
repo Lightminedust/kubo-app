@@ -3,6 +3,7 @@ package com.kubo.ui.shell;
 import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -28,6 +29,7 @@ public final class ProcessWindow {
         scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — PM2");
+        Servers.bind(stage, Servers.of(connection), null);
         stage.setMinWidth(Math.min(900, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(420, screen.getHeight() - 48));
         stage.setOnHidden(event -> view.shutdown());

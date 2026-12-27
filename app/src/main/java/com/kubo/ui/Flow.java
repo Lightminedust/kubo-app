@@ -14,7 +14,9 @@ import javafx.scene.text.FontWeight;
 import javafx.scene.text.TextAlignment;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A live drawing above a card's choices: what the choice means, redrawn on every change.
@@ -37,6 +39,8 @@ public abstract class Flow extends Pane {
     public static final Color WELL = Color.web("#08080d");
 
     private final Canvas canvas = new Canvas();
+    /** Null for a picture that stays still. */
+    private final LiveTimer clock;
     private double frozen = -1;
 
     protected Flow(double height) {
@@ -50,8 +54,9 @@ public abstract class Flow extends Pane {
         setMinHeight(height);
         setPrefHeight(height);
         getStyleClass().add("kdiagram");
+        clock = moves ? new LiveTimer(this, LiveTimer.AMBIENT, seconds -> paint()) : null;
         if (moves) {
-            new LiveTimer(this, LiveTimer.AMBIENT, seconds -> paint()).start();
+            clock.start();
         }
     }
 
@@ -61,19 +66,28 @@ public abstract class Flow extends Pane {
         paint();
     }
 
+    /** How far beyond its sides it may draw, for what frames its words without moving them. */
+    protected double beyond() {
+        return 0;
+    }
+
     @Override
     protected void layoutChildren() {
-        canvas.setWidth(getWidth());
+        canvas.setLayoutX(-beyond());
+        canvas.setWidth(getWidth() + 2 * beyond());
         canvas.setHeight(getHeight());
         paint();
     }
 
     /** Draws again now, after the state behind the picture changed. */
     public final void paint() {
-        double w = canvas.getWidth();
+        if (clock != null) {
+            clock.changed();
+        }
+        double w = canvas.getWidth() - 2 * beyond();
         double h = canvas.getHeight();
         GraphicsContext gc = canvas.getGraphicsContext2D();
-        gc.clearRect(0, 0, w, h);
+        gc.clearRect(0, 0, canvas.getWidth(), h);
         // Not laid out yet. Narrow is fine: the machine on the network screen is drawn in a column.
         if (w < 120 || h < 20) {
             return;
@@ -81,7 +95,10 @@ public abstract class Flow extends Pane {
         gc.setLineDashes();
         gc.setTextBaseline(VPos.CENTER);
         gc.setTextAlign(TextAlignment.LEFT);
+        gc.save();
+        gc.translate(beyond(), 0);
         paint(gc, w, h, frozen >= 0 ? frozen : System.nanoTime() / 1e9);
+        gc.restore();
     }
 
     /** @param t seconds, for the light running along the lines */
@@ -229,6 +246,15 @@ public abstract class Flow extends Pane {
             return new Strand(xs.clone(), ys.clone());
         }
 
+        /** Several, each beginning where the one before ends. */
+        public static Strand join(Strand... parts) {
+            double[] xs = java.util.Arrays.stream(parts).flatMapToDouble(part -> java.util.Arrays.stream(part.xs))
+                    .toArray();
+            double[] ys = java.util.Arrays.stream(parts).flatMapToDouble(part -> java.util.Arrays.stream(part.ys))
+                    .toArray();
+            return new Strand(xs, ys);
+        }
+
         public static Strand line(double x1, double y1, double x2, double y2) {
             return new Strand(new double[]{x1, x2}, new double[]{y1, y2});
         }
@@ -256,6 +282,52 @@ public abstract class Flow extends Pane {
                 double u = 1 - k;
                 xs[i] = u * u * x1 + 2 * u * k * cx + k * k * x2;
                 ys[i] = u * u * y1 + 2 * u * k * cy + k * k * y2;
+            }
+            return new Strand(xs, ys);
+        }
+
+        /**
+         * Straight from each point to the next, x, y, x, y and so on, its corners rounded. What has no room for the
+         * whole corner has a smaller one.
+         */
+        public static Strand bent(double round, double... points) {
+            int last = points.length / 2 - 1;
+            List<Strand> parts = new ArrayList<>();
+            double x = points[0];
+            double y = points[1];
+            for (int i = 1; i < last; i++) {
+                double cx = points[2 * i];
+                double cy = points[2 * i + 1];
+                double before = Math.hypot(cx - points[2 * i - 2], cy - points[2 * i - 1]);
+                double after = Math.hypot(points[2 * i + 2] - cx, points[2 * i + 3] - cy);
+                double r = Math.min(round, Math.min(i == 1 ? before : before / 2, i == last - 1 ? after : after / 2));
+                if (before < 0.01 || after < 0.01) {
+                    continue;
+                }
+                double ax = cx - (cx - points[2 * i - 2]) * r / before;
+                double ay = cy - (cy - points[2 * i - 1]) * r / before;
+                double bx = cx + (points[2 * i + 2] - cx) * r / after;
+                double by = cy + (points[2 * i + 3] - cy) * r / after;
+                parts.add(line(x, y, ax, ay));
+                parts.add(quad(ax, ay, cx, cy, bx, by));
+                x = bx;
+                y = by;
+            }
+            parts.add(line(x, y, points[2 * last], points[2 * last + 1]));
+            return join(parts.toArray(Strand[]::new));
+        }
+
+        /** One of several that leave together and part from one another at the stem, each flat where it arrives. */
+        public static Strand fan(double x1, double y1, double stem, double x2, double y2) {
+            int steps = 26;
+            double[] xs = new double[steps + 2];
+            double[] ys = new double[steps + 2];
+            xs[0] = x1;
+            ys[0] = y1;
+            for (int i = 0; i <= steps; i++) {
+                double k = i / (double) steps;
+                xs[i + 1] = stem + (x2 - stem) * (1.5 * k * (1 - k) + k * k * k);
+                ys[i + 1] = y1 + (y2 - y1) * k * k * (3 - 2 * k);
             }
             return new Strand(xs, ys);
         }
@@ -313,6 +385,26 @@ public abstract class Flow extends Pane {
                 ry[i] = ys[ys.length - 1 - i];
             }
             return new Strand(rx, ry);
+        }
+
+        /** Its beginning, as far as this share of the way: a line on its way. */
+        public Strand upTo(double share) {
+            return between(0, share);
+        }
+
+        /** Only from this share of the way to that one, for a line that starts after what stands on it. */
+        public Strand between(double from, double to) {
+            double start = length() * from;
+            double end = Math.max(start, length() * to);
+            int steps = Math.max(1, (int) Math.ceil((end - start) / 6));
+            double[] sx = new double[steps + 1];
+            double[] sy = new double[steps + 1];
+            for (int i = 0; i <= steps; i++) {
+                double[] point = at(start + (end - start) * i / steps);
+                sx[i] = point[0];
+                sy[i] = point[1];
+            }
+            return new Strand(sx, sy);
         }
 
         /** The point halfway along. */
@@ -425,12 +517,27 @@ public abstract class Flow extends Pane {
     }
 
     private static final javafx.scene.text.Text RULER = new javafx.scene.text.Text();
+    /** What was measured already: a drawing asks for the same words at every frame. */
+    private static final Map<Font, Map<String, Double>> WIDTHS = new HashMap<>();
+    private static final int KEPT = 4000;
 
     /** How wide these words are drawn in this type, measured rather than estimated. */
     public static double width(String words, Font font) {
-        RULER.setFont(font);
-        RULER.setText(words == null ? "" : words);
-        return RULER.getLayoutBounds().getWidth();
+        if (words == null || words.isEmpty()) {
+            return 0;
+        }
+        Map<String, Double> known = WIDTHS.computeIfAbsent(font, key -> new HashMap<>());
+        Double wide = known.get(words);
+        if (wide == null) {
+            RULER.setFont(font);
+            RULER.setText(words);
+            wide = RULER.getLayoutBounds().getWidth();
+            if (known.size() >= KEPT) {
+                known.clear();
+            }
+            known.put(words, wide);
+        }
+        return wide;
     }
 
     /** Text cut to a width, measured in its type: whole whenever it fits. */
@@ -446,6 +553,37 @@ public abstract class Flow extends Pane {
             kept = kept.substring(0, kept.length() - 1);
         }
         return kept + "…";
+    }
+
+    /**
+     * A list as long as there is room for, then how many more there are; of a single thing the end of its path, or as many of its words
+     * as fit. Never half a word when it can be helped.
+     */
+    public static String whole(String said, Font font, double room) {
+        if (said == null || width(said, font) <= room) {
+            return said == null ? "" : said;
+        }
+        String[] all = said.split(", ");
+        for (int many = all.length - 1; many > 0; many--) {
+            String its = String.join(", ", java.util.Arrays.copyOf(all, many)) + "  +" + (all.length - many);
+            if (width(its, font) <= room) {
+                return its;
+            }
+        }
+        String more = all.length > 1 ? "  +" + (all.length - 1) : "";
+        double left = room - width(more, font);
+        String one = all[0];
+        if (one.matches("[.~…]{0,2}/\\S+")) {
+            while (one.indexOf('/', 1) > 0 && width("…" + one, font) > left) {
+                one = one.substring(one.indexOf('/', 1));
+            }
+            return fit("…" + one, font, left) + more;
+        }
+        int end = one.lastIndexOf(' ');
+        while (end > 0 && width(one.substring(0, end) + " …", font) > left) {
+            end = one.lastIndexOf(' ', end - 1);
+        }
+        return (end > 0 ? one.substring(0, end) + " …" : fit(one, font, left)) + more;
     }
 
     /** Text cut to a width, by an average character width, with an ellipsis. */

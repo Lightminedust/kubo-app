@@ -7,8 +7,15 @@ import com.kubo.model.users.Login;
 import com.kubo.model.users.SshdSettings;
 import com.kubo.model.users.UsersReport;
 import net.schmizz.sshj.common.Buffer;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.time.Instant;
@@ -16,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -119,6 +127,40 @@ class UsersTest {
         assertEquals("sudo", UserCommands.sudoGroup(UserCommands.groups(output(keyA, keyB))));
         assertFalse(UserCommands.READ.contains("getent shadow;"), "the shadow entries never come over whole");
         assertTrue(UserCommands.READ.contains("substr($2, 1, 1)"));
+    }
+
+    @Test
+    @DisplayName("A folder nobody else enters is unread, never an account without a key: the script itself, run")
+    void aClosedFolderIsNotTakenForAnAccountWithoutAKey(@TempDir Path homes) throws Exception {
+        Assumptions.assumeFalse(System.getProperty("os.name").startsWith("Windows"), "needs a POSIX shell");
+        Files.writeString(Files.createDirectories(homes.resolve("nell/.ssh")).resolve("authorized_keys"),
+                "ssh-ed25519 AAAA nell@laptop\n");
+        Files.createDirectories(homes.resolve("sam"));
+        Path home = Files.createDirectories(homes.resolve("ci"));
+        Path ssh = Files.createDirectories(homes.resolve("lea/.ssh"));
+        StringBuilder passwd = new StringBuilder("odd:x:1009:1009:::/bin/sh\n");
+        for (String name : List.of("nell", "sam", "ci", "lea", "gone")) {
+            passwd.append(name).append(":x:1000:1000::").append(homes.resolve(name)).append(":/bin/bash\n");
+        }
+        Path list = homes.resolve("passwd");
+        Files.writeString(list, passwd);
+        try {
+            for (Path closed : List.of(home, ssh)) {
+                Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("---------"));
+            }
+            Assumptions.assumeFalse(Files.isExecutable(home), "root enters every folder");
+            Process process = new ProcessBuilder("sh", "-c", "getent() { cat '" + list + "'; }; " + UserCommands.KEYS)
+                    .redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS));
+            assertEquals(List.of("@@keys", "@@@ nell", "ssh-ed25519 AAAA nell@laptop", "@@! ci", "@@! lea"),
+                    output.lines().filter(line -> !line.isEmpty()).toList(),
+                    "a home that is open without a key, or not there at all, has none");
+        } finally {
+            for (Path closed : List.of(home, ssh)) {
+                Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwx------"));
+            }
+        }
     }
 
     @Test

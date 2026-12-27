@@ -1,51 +1,56 @@
 package com.kubo.ui.network;
 
+import static com.kubo.i18n.Words.t;
+
+import com.kubo.i18n.Words;
+import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
+import com.kubo.model.network.FirewallRule;
+import com.kubo.model.network.Kin;
+import com.kubo.model.network.Naming;
 import com.kubo.model.network.NetworkMap;
+import com.kubo.model.network.Program;
+import com.kubo.model.network.Programs;
 import com.kubo.model.network.Risk;
-import com.kubo.model.network.ServiceOwner;
-import com.kubo.ui.LiveTimer;
-import javafx.geometry.VPos;
-import javafx.scene.Cursor;
-import javafx.scene.canvas.Canvas;
+import com.kubo.model.network.Way;
+import com.kubo.ui.ClickMap;
+import com.kubo.ui.Earth;
+import com.kubo.ui.MapSigns;
+import com.kubo.ui.network.ServerGrid.Lane;
+import com.kubo.ui.network.ServerLines.Kind;
+import com.kubo.ui.network.ServerLines.Line;
+import com.kubo.ui.network.ServerLines.Link;
+import com.kubo.ui.network.ServerLines.Mark;
+import com.kubo.ui.network.ServerLines.Out;
+import com.kubo.ui.network.ServerLines.Place;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
-import javafx.scene.input.ScrollEvent;
-import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
-import javafx.scene.paint.CycleMethod;
-import javafx.scene.paint.LinearGradient;
-import javafx.scene.paint.RadialGradient;
-import javafx.scene.paint.Stop;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.Text;
-import javafx.scene.text.TextAlignment;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
- * The way in, as a map you can move around: the internet a globe of hosts on the left, the firewall a shield
- * the traffic has to pass, then the kinds of reach a port can have, the ports themselves, and the server, a
- * cabinet every port lands on at its own height.
+ * The whole network of a server at once. A horizon crosses the picture, with the server's name on it: over it is what
+ * is outside, under it all the server runs. The firewall stands on that line. From it one line goes down to each kind
+ * of ports, dashed and crossed when it turns people back, and what goes round it opens beside it: a tunnel, a private
+ * network. A program that calls another has a line to the port that answers, always to the right and with an arrow at
+ * its end; light runs along it while they are connected. What is called outside is over the horizon.
  *
- * <p>A branch the firewall lets through leaves the shield and carries light to its ports; a branch it stops
- * is crossed out at the shield and goes on only as a dashed line; a branch that only exists inside the
- * machine never touches the internet at all.
- *
- * <p>Drag to move, the wheel zooms where the pointer is, a double click puts the whole map back in the frame.
- * The picture draws itself once when the first answer lands; after that it changes only when the answer does.
+ * <p>Words keep one size. A heading folds what talks to nobody with a click; what does not fit scrolls.
  */
-final class NetworkTree extends Pane {
+final class NetworkTree extends ServerMap {
 
     /** A right-click on a port, in screen coordinates. */
     record MenuRequest(Endpoint endpoint, double screenX, double screenY) {
@@ -55,162 +60,128 @@ final class NetworkTree extends Pane {
     record SpaceMenu(double screenX, double screenY) {
     }
 
-    /** The kinds of reach, which are the first branching of the tree. */
-    private enum Band {
-        EXPOSED("exposed"),
-        OPEN("open"),
-        UNREAD("needs root"),
-        TRUSTED("trusted"),
-        SHIELDED("shielded"),
-        PRIVATE("private"),
-        LOCAL("local");
+    /**
+     * One line of the server.
+     *
+     * @param name what it is called
+     * @param note what is said beside it, or under it when there is no room for both
+     */
+    private record Row(Line line, List<Mark> marks, String name, Color ink, String note, Color noteInk) {
+    }
 
-        final String title;
+    /**
+     * The lines gathered under one heading.
+     *
+     * @param of    the tunnel or the private network it is, null for ports
+     * @param said  what stands beside the heading: how many there are, or why nothing comes
+     * @param quiet how many of them talk to nobody: those are put away with a click
+     */
+    private record Block(Kind kind, Object of, String title, Color colour, String said, Color saidInk, int quiet,
+                         boolean open, List<Row> rows) {
 
-        Band(String title) {
-            this.title = title;
+        /** What its fold is remembered by. */
+        String key() {
+            return keyOf(kind, of);
         }
     }
 
-    private static final Color TEXT = Color.web("#eaeaf2");
-    private static final Color DIM = Color.web("#a9a9bb");
-    private static final Color MUTED = Color.web("#6b6b80");
-    private static final Color DARK = Color.web("#08080d");
+    /**
+     * Everything laid out for one size of the tile.
+     *
+     * @param bundles the calls that share a piece of their way, drawn together
+     */
+    private record Look(double w, double h, List<Block> blocks, ServerGrid grid, NetworkPlan plan,
+                        List<List<Integer>> bundles) {
+    }
 
-    static final Color ALERT = Color.web("#ff2d55");
-    static final Color AMBER = Color.web("#ffb347");
-    static final Color CYAN = Color.web("#35e8ff");
-    static final Color VIOLET = Color.web("#9a6bff");
+    /** Where a port was drawn last, for the right click. */
+    private record Placed(Endpoint endpoint, double x0, double y0, double x1, double y1) {
+    }
+
+    /**
+     * What has to do with what is looked at.
+     *
+     * @param links the calls
+     * @param lines the lines they go from and to
+     * @param outs  what is outside
+     */
+    private record Focus(Set<Integer> links, Set<Place> lines, Set<Integer> outs) {
+    }
+
+    private static final Color DIM = MapSigns.DIM;
+    static final Color MUTED = MapSigns.MUTED;
+
+    static final Color ALERT = MapSigns.ALERT;
+    static final Color AMBER = MapSigns.AMBER;
+    static final Color CYAN = MapSigns.CYAN;
+    static final Color VIOLET = MapSigns.VIOLET;
     /** The ports the firewall lets in for named addresses only. */
-    static final Color SAPPHIRE = Color.web("#5b8cff");
-    static final Color GREEN = Color.web("#35e0a1");
-    private static final Color MAGENTA = Color.web("#ff3fd8");
-    private static final Color PINK = Color.web("#ffc2f4");
+    static final Color SAPPHIRE = MapSigns.SAPPHIRE;
+    static final Color GREEN = MapSigns.GREEN;
+    static final Color HOUSE = MapSigns.HOUSE;
+    static final Color TUNNEL = Color.web("#ff8fdc");
+    private static final Color MAGENTA = MapSigns.MAGENTA;
 
-    // The world, left to right, in map units. One unit is one pixel at 100 %.
-    private static final double GLOBE_R = 118;
-    private static final double SHIELD_X = 430;
-    private static final double SHIELD_W = 92;
-    private static final double SHIELD_H = 112;
-    private static final double BAND_X = 800;
-    private static final double PORT_X = 1010;
-    private static final double RACK_X = 1560;
-    private static final double RACK_W = 96;
+    /** How long the picture takes to draw itself when the first answer lands, in seconds. */
+    private static final double REVEAL_SECONDS = 1.6;
+    private static final double FAR = MapSigns.FAR;
+    /** Narrower than this, headings are said in a word. */
+    private static final double NARROW = 520;
+    /** How much of its colour a line has: plain, behind what is looked at, and a line nothing goes through. */
+    private static final double PLAIN = 0.52;
+    private static final double BEHIND = 0.15;
+    private static final double HELD = 0.44;
 
-    private static final double PORT_ROW = 56;
-    private static final double BAND_MIN = 72;
-    private static final double BAND_GAP = 60;
-
-    private static final double MIN_ZOOM = 0.2;
-    private static final double MAX_ZOOM = 2.2;
-    private static final double FRICTION = 4.2;
-
-    /** How long the map takes to draw itself when the first answer lands, in seconds. */
-    private static final double REVEAL_SECONDS = 1.3;
-
-    /** The globe's hosts: evenly spread on a sphere, the way a Fibonacci lattice spreads them. */
-    private static final double[][] SPHERE = sphere(420);
-    /** Which hosts are linked by an arc above the surface. */
-    private static final int[][] ARCS = {{24, 188}, {61, 297}, {113, 246}, {151, 389}, {212, 344},
-            {268, 92}, {329, 41}, {175, 401}};
-
-    /** One branch of the tree: a kind of reach, its ports, and where it was drawn last. */
-    private static final class Branch {
-        final Band band;
-        final List<Endpoint> ports = new ArrayList<>();
-        boolean open = true;
-        double openness = 1;
-        double glow;
-        double y;
-        double height;
-
-        Branch(Band band) {
-            this.band = band;
-        }
-    }
-
-    /** Where a port was drawn last, in screen coordinates, for the pointer. */
-    private record Placed(Endpoint endpoint, double x, double y, double right, double half) {
-    }
-
-    private final Canvas canvas = new Canvas();
-    private final LiveTimer timer;
-    private final Map<Band, Branch> branches = new EnumMap<>(Band.class);
-    private List<Branch> shown = List.of();
+    private final Map<String, Boolean> folds = new LinkedHashMap<>();
     private final List<Placed> placed = new ArrayList<>();
-
     private NetworkMap map = NetworkMap.empty();
+    private ServerLines lines = ServerLines.of(NetworkMap.empty());
+    private Programs programs = new Programs(List.of(), new Kin(Map.of(), List.of()));
+    /** The ports somebody from outside is on now, by the program that answers. */
+    private Set<List<Object>> visited = Set.of();
     private boolean read;
-    private String hostname = "server";
+    private String hostname = t("server");
     private Endpoint selected;
-    private Endpoint hovered;
-    private Band hoveredBand;
-
-    private double camX = (RACK_X - GLOBE_R) / 2;
-    private double camY;
-    private double zoom = 0.4;
-    private double targetX = camX;
-    private double targetY;
-    private double targetZoom = 0.4;
-    private double velocityX;
-    private double velocityY;
-    private boolean dragging;
-    private boolean movedByHand;
-    private double pressX;
-    private double pressY;
-    private double lastX;
-    private double lastY;
-    private long lastNanos;
-
-    /** 0 to 1 while the map draws itself after the first answer. */
-    private double reveal = 1;
-    /** 0 while nothing is chosen, 1 once a port has the stage to itself. */
-    private double focus;
-    private double clock;
-    private double lastTime = -1;
-    private boolean live = true;
-
-    // The type follows the zoom within bounds, so it never outgrows a row nor shrinks out of reach.
-    private double textScale = 1;
-    private Font titleFont;
-    private Font bandFont;
-    private Font portFont;
-    private Font nameFont;
-    private Font smallFont;
+    private Object chosen;
+    private Look look;
+    /** When the first answer landed, on the clock the picture is drawn with; negative before. */
+    private double since = -1;
+    /** What is to be brought in sight at the next drawing. */
+    private Endpoint wanted;
+    /** The group just unfolded, to be brought in sight. */
+    private String unfolded;
+    private Focus focus;
+    /** True while the small picture of the whole map is drawn: nothing on it is clicked, and no light runs. */
+    private boolean small;
+    /** What was on screen the last time somebody was told: the map as it is laid out, and how far it is scrolled. */
+    private List<Object> seen = List.of();
+    private Runnable onMoved = () -> {
+    };
+    private Runnable onFirewall = () -> {
+    };
 
     private Consumer<Endpoint> onSelect = endpoint -> {
+    };
+    private Consumer<Object> onWay = way -> {
     };
     private Consumer<MenuRequest> onMenu = request -> {
     };
     private Consumer<SpaceMenu> onSpaceMenu = request -> {
     };
 
-    NetworkTree() {
-        canvas.setManaged(false);
-        getChildren().add(canvas);
-        setMinSize(0, 0);
-        for (Band band : Band.values()) {
-            branches.put(band, new Branch(band));
-        }
-        setOnMouseMoved(this::handleMove);
-        setOnMouseExited(event -> {
-            hovered = null;
-            hoveredBand = null;
-        });
-        setOnMousePressed(this::handlePress);
-        setOnMouseDragged(this::handleDrag);
-        setOnMouseReleased(this::handleRelease);
-        setOnMouseClicked(this::handleClick);
-        setOnScroll(this::handleScroll);
-        scaleType();
-        timer = new LiveTimer(this, () -> moving() ? LiveTimer.EVERY_PULSE : LiveTimer.AMBIENT, this::render);
-        timer.start();
-    }
-
     // Wiring
 
     void setOnSelect(Consumer<Endpoint> onSelect) {
         this.onSelect = onSelect;
+    }
+
+    /**
+     * Told what was clicked that is not a port: the {@link Edge} itself for the router, a private network, a tunnel
+     * or a name it publishes, a {@link Program} that listens on nothing, a {@link ServerLines.Within}, what is
+     * called outside as an {@link Out}.
+     */
+    void setOnWay(Consumer<Object> onWay) {
+        this.onWay = onWay;
     }
 
     void setOnMenu(Consumer<MenuRequest> onMenu) {
@@ -221,1015 +192,1154 @@ final class NetworkTree extends Pane {
         this.onSpaceMenu = onSpaceMenu;
     }
 
+    /** Told when the firewall itself is clicked. */
+    void setOnFirewall(Runnable onFirewall) {
+        this.onFirewall = onFirewall;
+    }
+
+    /** Told when what is on screen is another part of the map, or another map. */
+    void setOnMoved(Runnable onMoved) {
+        this.onMoved = onMoved;
+    }
+
     void setHostname(String hostname) {
-        this.hostname = hostname == null || hostname.isBlank() ? "server" : hostname;
+        this.hostname = hostname == null || hostname.isBlank() ? t("server") : hostname;
+        look = null;
+    }
+
+    String hostname() {
+        return hostname;
     }
 
     void setMap(NetworkMap map) {
-        boolean first = !read;
         this.map = map == null ? NetworkMap.empty() : map;
-        this.read = true;
-        rebuild();
+        this.lines = ServerLines.of(this.map);
+        this.programs = new Programs(this.map.endpoints(), new Kin(Map.of(), List.of()));
+        Set<List<Object>> visits = new HashSet<>();
+        this.map.talks().visits().forEach(visit -> visits.add(List.of(visit.to(), visit.port())));
+        this.visited = visits;
+        if (!read) {
+            since = System.nanoTime() / 1e9;
+        }
+        read = true;
+        look = null;
         if (selected != null) {
-            selected = allPorts().stream().filter(port -> same(port, selected)).findFirst().orElse(null);
+            selected = this.map.listening().stream().filter(port -> same(port, selected)).findFirst().orElse(null);
         }
-        if (first) {
-            fit();
-            snap();
-            if (live && !shown.isEmpty()) {
-                reveal = 0;
-            }
-        }
-        if (!live) {
-            paint();
-        }
-    }
-
-    void select(Endpoint endpoint) {
-        selected = endpoint;
-        if (endpoint != null) {
-            branches.get(bandOf(endpoint)).open = true;
-        }
-    }
-
-    void stop() {
-        timer.stop();
-    }
-
-    /** Stops the clock at one moment and draws it, for a still picture. */
-    void freeze(double time) {
-        timer.stop();
-        live = false;
-        clock = time;
-        reveal = 1;
-        focus = selected == null ? 0 : 1;
-        for (Branch branch : shown) {
-            branch.openness = branch.open ? 1 : 0;
-        }
-        snap();
+        chosen = found(chosen);
         paint();
     }
 
-    void zoomIn() {
-        movedByHand = true;
-        targetZoom = clamp(targetZoom * 1.25, MIN_ZOOM, MAX_ZOOM);
+    /** The lines of the server and the calls between them, as they are drawn. */
+    ServerLines lines() {
+        return lines;
     }
 
-    void zoomOut() {
-        movedByHand = true;
-        targetZoom = clamp(targetZoom / 1.25, MIN_ZOOM, MAX_ZOOM);
-    }
-
-    /** Puts the whole map in the frame, and lets it follow the frame's size again. */
-    void fit() {
-        movedByHand = false;
-        double w = getWidth() < 1 ? 700 : getWidth();
-        double h = getHeight() < 1 ? 620 : getHeight();
-        placeBranches();
-        double half = Math.max(totalHeight() / 2, GLOBE_R + 40);
-        double left = -GLOBE_R - 40;
-        double right = RACK_X + RACK_W + 40;
-        double top = -half - 90;
-        double bottom = half + 70;
-        targetZoom = clamp(Math.min(w / (right - left), h / (bottom - top)), MIN_ZOOM, 1.1);
-        targetX = (left + right) / 2;
-        targetY = (top + bottom) / 2;
-        velocityX = 0;
-        velocityY = 0;
-        if (!live) {
-            snap();
-            paint();
+    /** The same thing in the last reading: what it is stays, what is said of it may not. Null once it is gone. */
+    Object found(Object way) {
+        if (way instanceof Edge) {
+            return edge().behind() ? edge() : null;
         }
-    }
-
-    private void snap() {
-        camX = targetX;
-        camY = targetY;
-        zoom = targetZoom;
-        scaleType();
-    }
-
-    /** True while the view is dragged, gliding or easing, or the map is drawing itself. */
-    private boolean moving() {
-        return dragging || reveal < 1
-                || Math.abs(velocityX) > 2 || Math.abs(velocityY) > 2
-                || Math.abs(targetX - camX) > 0.5 || Math.abs(targetY - camY) > 0.5
-                || Math.abs(targetZoom - zoom) > 0.001;
-    }
-
-    // The tree
-
-    private void rebuild() {
-        branches.values().forEach(branch -> branch.ports.clear());
-        // The same port, protocol and process on IPv4 and IPv6 is one way in, drawn once: counted the way the
-        // status bar counts it, so the two numbers are the same number.
-        for (Endpoint endpoint : map.listening()) {
-            branches.get(bandOf(endpoint)).ports.add(endpoint);
+        if (way instanceof Edge.Private network) {
+            return edge().privates().stream().filter(one -> one.link().equals(network.link())).findFirst().orElse(null);
         }
-        List<Branch> kept = new ArrayList<>();
-        for (Band band : Band.values()) {
-            Branch branch = branches.get(band);
-            if (!branch.ports.isEmpty()) {
-                branch.ports.sort(java.util.Comparator.comparingInt(Endpoint::port));
-                kept.add(branch);
+        if (way instanceof Edge.Tunnel tunnel) {
+            return edge().tunnels().stream().filter(one -> one.by().equals(tunnel.by())).findFirst().orElse(null);
+        }
+        if (way instanceof Edge.Passage passage) {
+            return Stream.concat(edge().tunnels().stream().map(Edge.Tunnel::passages), edge()
+                    .privates().stream().map(Edge.Private::serves)).flatMap(List::stream)
+                    .filter(passage::equals).findFirst().orElse(null);
+        }
+        if (way instanceof Out out) {
+            return lines.outs().stream().filter(one -> one.where() == out.where() && one.port() == out.port())
+                    .findFirst().orElse(null);
+        }
+        if (way instanceof Program || way instanceof ServerLines.Within || way instanceof ServerLines.Several) {
+            return lines.groups().stream().flatMap(group -> group.lines().stream()).map(Line::what)
+                    .filter(one -> one.equals(way) || one instanceof ServerLines.Several
+                            && way instanceof ServerLines.Several).findFirst().orElse(null);
+        }
+        return way;
+    }
+
+    void select(Endpoint endpoint) {
+        if (endpoint != null) {
+            chosen = null;
+            if (!same(endpoint, selected)) {
+                wanted = endpoint;
+                folds.put(keyOf(ServerLines.kindOf(endpoint), null), true);
+                look = null;
             }
         }
-        shown = List.copyOf(kept);
-        placeBranches();
+        selected = endpoint;
+        paint();
     }
 
-    private List<Endpoint> allPorts() {
-        List<Endpoint> ports = new ArrayList<>();
-        shown.forEach(branch -> ports.addAll(branch.ports));
-        return ports;
-    }
-
-    /** Stacks the branches, each as tall as the ports it shows, centred on the line from the internet. */
-    private void placeBranches() {
-        double y = 0;
-        for (Branch branch : shown) {
-            branch.height = Math.max(BAND_MIN, branch.ports.size() * PORT_ROW * branch.openness + 16);
-            branch.y = y + branch.height / 2;
-            y += branch.height + BAND_GAP;
-        }
-        double total = Math.max(0, y - BAND_GAP);
-        for (Branch branch : shown) {
-            branch.y -= total / 2;
-        }
-    }
-
-    private double totalHeight() {
-        double total = 0;
-        for (Branch branch : shown) {
-            total += branch.height + BAND_GAP;
-        }
-        return Math.max(0, total - BAND_GAP);
-    }
-
-    private static double portY(Branch branch, int index) {
-        double spread = branch.ports.size() * PORT_ROW * branch.openness;
-        return branch.y - spread / 2 + PORT_ROW * branch.openness * (index + 0.5);
-    }
-
-    // Geometry
-
-    private double sx(double worldX) {
-        return getWidth() / 2 + (worldX - camX) * zoom;
-    }
-
-    private double sy(double worldY) {
-        return getHeight() / 2 + (worldY - camY) * zoom;
-    }
-
-    private double worldX(double screenX) {
-        return (screenX - getWidth() / 2) / zoom + camX;
-    }
-
-    private double worldY(double screenY) {
-        return (screenY - getHeight() / 2) / zoom + camY;
+    /** Something chosen somewhere else than here: a name of a tunnel, a private network, the router, a program. */
+    void choose(Object way) {
+        selected = null;
+        chosen = way;
+        paint();
     }
 
     @Override
-    protected void layoutChildren() {
-        boolean resized = Math.abs(canvas.getWidth() - getWidth()) > 0.5
-                || Math.abs(canvas.getHeight() - getHeight()) > 0.5;
-        canvas.setWidth(getWidth());
-        canvas.setHeight(getHeight());
-        // Until somebody has moved the map, it follows the frame: the log opening under it, the window resized.
-        if (resized && !movedByHand && read) {
-            fit();
-            if (!live) {
-                snap();
-            }
-        }
-        if (resized && !live) {
-            paint();
-        }
-    }
-
-    // Input
-
-    private void handleMove(MouseEvent event) {
-        hovered = portAt(event.getX(), event.getY());
-        hoveredBand = hovered != null ? null : bandAt(event.getX(), event.getY());
-        setCursor(hovered != null || hoveredBand != null ? Cursor.HAND : Cursor.DEFAULT);
-    }
-
-    private void handlePress(MouseEvent event) {
-        pressX = event.getX();
-        pressY = event.getY();
-        lastX = event.getX();
-        lastY = event.getY();
-        lastNanos = System.nanoTime();
-        velocityX = 0;
-        velocityY = 0;
-        dragging = false;
-    }
-
-    private void handleDrag(MouseEvent event) {
-        if (event.getButton() != MouseButton.PRIMARY) {
-            return;
-        }
-        dragging = true;
-        movedByHand = true;
-        targetX -= (event.getX() - lastX) / zoom;
-        targetY -= (event.getY() - lastY) / zoom;
-        camX = targetX;
-        camY = targetY;
-        long now = System.nanoTime();
-        double seconds = (now - lastNanos) / 1e9;
-        if (seconds > 0.004) {
-            velocityX = clamp(-(event.getX() - lastX) / seconds / zoom, -5000, 5000);
-            velocityY = clamp(-(event.getY() - lastY) / seconds / zoom, -5000, 5000);
-            lastNanos = now;
-        }
-        lastX = event.getX();
-        lastY = event.getY();
-        setCursor(Cursor.CLOSED_HAND);
-    }
-
-    private void handleRelease(MouseEvent event) {
-        if (dragging && (System.nanoTime() - lastNanos) / 1e9 > 0.08) {
-            velocityX = 0;
-            velocityY = 0;
-        }
-        dragging = false;
-        handleMove(event);
-    }
-
-    private void handleClick(MouseEvent event) {
-        if (Math.hypot(event.getX() - pressX, event.getY() - pressY) > 4) {
-            return;
-        }
-        boolean secondary = event.getButton() == MouseButton.SECONDARY;
-        Endpoint port = portAt(event.getX(), event.getY());
-        if (port != null) {
-            selected = same(port, selected) && !secondary ? null : port;
-            onSelect.accept(selected);
-            if (secondary) {
-                onMenu.accept(new MenuRequest(port, event.getScreenX(), event.getScreenY()));
-            }
-            return;
-        }
-        if (secondary) {
-            onSpaceMenu.accept(new SpaceMenu(event.getScreenX(), event.getScreenY()));
-            return;
-        }
-        Band band = bandAt(event.getX(), event.getY());
-        if (band != null) {
-            Branch branch = branches.get(band);
-            branch.open = !branch.open;
-            return;
-        }
-        if (event.getClickCount() == 2) {
-            fit();
-            return;
-        }
-        if (selected != null) {
-            selected = null;
-            onSelect.accept(null);
-        }
-    }
-
-    /** The wheel zooms where the pointer is, the way every map does. */
-    private void handleScroll(ScrollEvent event) {
-        if (event.getDeltaY() == 0) {
-            return;
-        }
-        movedByHand = true;
-        double before = targetZoom;
-        targetZoom = clamp(targetZoom * (event.getDeltaY() > 0 ? 1.12 : 1 / 1.12), MIN_ZOOM, MAX_ZOOM);
-        double wx = worldX(event.getX());
-        double wy = worldY(event.getY());
-        double factor = 1 - before / targetZoom;
-        targetX += (wx - targetX) * factor;
-        targetY += (wy - targetY) * factor;
-        event.consume();
-    }
-
-    private Endpoint portAt(double x, double y) {
+    protected boolean menu(MouseEvent event) {
         for (Placed port : placed) {
-            if (x > port.x() - 6 && x < port.right() && Math.abs(y - port.y()) < port.half()) {
-                return port.endpoint();
+            if (event.getX() >= port.x0() && event.getX() <= port.x1() && event.getY() >= port.y0()
+                    && event.getY() <= port.y1()) {
+                select(port.endpoint());
+                onSelect.accept(port.endpoint());
+                onMenu.accept(new MenuRequest(port.endpoint(), event.getScreenX(), event.getScreenY()));
+                return true;
             }
         }
-        return null;
+        onSpaceMenu.accept(new SpaceMenu(event.getScreenX(), event.getScreenY()));
+        return true;
     }
 
-    private Band bandAt(double x, double y) {
-        double bx = sx(BAND_X);
-        for (Branch branch : shown) {
-            double by = sy(branch.y);
-            if (x > bx - 120 * textScale && x < bx + 16 * textScale && Math.abs(y - by) < 22 * textScale) {
-                return branch.band;
+    private void pick(Endpoint port) {
+        chosen = null;
+        selected = same(port, selected) ? null : port;
+        onSelect.accept(selected);
+        paint();
+    }
+
+    private void pick(Object way) {
+        selected = null;
+        chosen = way;
+        onWay.accept(way);
+        paint();
+    }
+
+    private void nothing() {
+        selected = null;
+        chosen = null;
+        onSelect.accept(null);
+        paint();
+    }
+
+    private void fold(Block block) {
+        folds.put(block.key(), !block.open());
+        look = null;
+        if (!block.open()) {
+            unfolded = block.key();
+            if (somethingPicked()) {
+                // What was picked would leave the lines just asked for in the dark.
+                nothing();
+                return;
             }
         }
-        return null;
+        paint();
+    }
+
+    // What there is to say
+
+    private Edge edge() {
+        return map.edge();
+    }
+
+    private static String keyOf(Kind kind, Object of) {
+        return kind + (of instanceof Edge.Tunnel tunnel ? tunnel.by() : of instanceof Edge.Private network
+                ? network.link() : "");
+    }
+
+    private boolean open(ServerLines.Group group) {
+        return folds.getOrDefault(keyOf(group.kind(), group.of()), true);
+    }
+
+    private Look look(double w, double h) {
+        if (look != null && look.w() == w && look.h() == h) {
+            return look;
+        }
+        List<Color> hues = lines.links().stream().map(this::hue).toList();
+        ServerGrid grid = new ServerGrid(lines, hues, group -> !open(lines.groups().get(group)));
+        List<Block> blocks = new ArrayList<>();
+        for (int i = 0; i < lines.groups().size(); i++) {
+            blocks.add(block(grid, i, w < NARROW));
+        }
+        // Ports are all as wide as the widest number, for the names to be under one another.
+        double wide = Stream.concat(blocks.stream().flatMap(block -> block.rows().stream()).flatMap(row -> row.marks()
+                .stream()).filter(mark -> mark.from() == mark.to()).map(Mark::words), lines.outs().stream()
+                .map(out -> String.valueOf(out.port()))).mapToDouble(MapSigns::port).max().orElse(0);
+        List<List<NetworkPlan.Ask>> asked = blocks.stream().map(block -> block.rows().stream().map(row ->
+                new NetworkPlan.Ask(row.marks().stream().map(mark -> Math.max(wide, MapSigns.port(mark.words()))).toList(),
+                        width(row.name(), LABEL), width(row.note(), SMALL))).toList()).toList();
+        List<NetworkPlan.Ask> outs = lines.outs().stream().map(out -> new NetworkPlan.Ask(out.port() == 0 ? List.of()
+                : List.of(wide), width(calledAs(out), LABEL), width(many(out), SMALL))).toList();
+        NetworkPlan plan = new NetworkPlan(lines, grid, new NetworkPlan.Asked(asked, blocks.stream().map(block ->
+                width(block.title(), HEADING) + (block.said().isEmpty() ? 0 : 9 + width(block.said(), SMALL))
+                        + (block.quiet() > 0 ? 16 : 0)).toList(), outs, signs()), w, h);
+        look = new Look(w, h, blocks, grid, plan, bundles(plan));
+        return look;
+    }
+
+    private NetworkPlan.Signs signs() {
+        double wall = width(ServerMap.calledAs(map.firewall()), HEADING) + 8 + width(wallState(), SMALL) + 6;
+        double router = !edge().behind() ? -1 : Math.max(width(t("local network"), HEADING), width(edge().lan(), SMALL));
+        List<Double> doors = lines.groups().stream().filter(group -> group.of() != null).map(group -> group.of()
+                instanceof Edge.Private network ? width(makerOf(network), HEADING) : 0).toList();
+        return new NetworkPlan.Signs(Math.max(width(t("internet"), HEADING), width(waysIn(), SMALL)), router, wall,
+                width(hostname, NAME), width(listening(), SMALL), doors);
+    }
+
+    /** The calls that share a piece of their way: they are one line there, whatever goes over the others. */
+    private static List<List<Integer>> bundles(NetworkPlan plan) {
+        List<List<Integer>> all = new ArrayList<>();
+        List<Set<Lane>> lanes = new ArrayList<>();
+        for (int i = 0; i < plan.wires().size(); i++) {
+            List<Integer> bundle = new ArrayList<>();
+            Set<Lane> its = new HashSet<>(plan.wires().get(i).route().lanes());
+            for (int j = all.size() - 1; j >= 0; j--) {
+                if (lanes.get(j).stream().anyMatch(its::contains)) {
+                    bundle.addAll(all.remove(j));
+                    its.addAll(lanes.remove(j));
+                }
+            }
+            bundle.add(i);
+            all.add(bundle);
+            lanes.add(its);
+        }
+        return all;
+    }
+
+    private Block block(ServerGrid grid, int index, boolean narrow) {
+        ServerLines.Group group = lines.groups().get(index);
+        List<Row> rows = new ArrayList<>();
+        int quiet = 0;
+        for (int i = 0; i < group.lines().size(); i++) {
+            Line line = group.lines().get(i);
+            boolean talks = grid.talks(new Place(index, i));
+            quiet += talks || group.of() != null ? 0 : 1;
+            Said said = said(group, line);
+            Color ink = inkOf(group, line);
+            boolean away = !talks && (group.kind().inside() || group.kind() == Kind.SHIELDED);
+            rows.add(new Row(line, line.marks(), nameOf(group, line), away && ink == DIM ? ClickMap.MUTED : ink,
+                    said.words(), said.ink()));
+        }
+        Color colour = colourOf(group.kind());
+        String said = "";
+        Color ink = ClickMap.MUTED;
+        if (group.of() instanceof Edge.Tunnel tunnel) {
+            colour = tunnel.cut() ? MUTED : TUNNEL;
+            said = tunnel.cut() ? t("not connected") : !tunnel.told() ? t("names not read") : "";
+            ink = tunnel.cut() ? AMBER : MUTED;
+        } else if (group.kind().ported()) {
+            said = String.valueOf(group.lines().stream().mapToInt(line -> 1 + line.others().size()).sum());
+        } else if (quiet > 0 && !open(group)) {
+            said = String.valueOf(quiet);
+        }
+        String title = title(group);
+        return new Block(group.kind(), group.of(), narrow ? inShort(group.kind(), group.of(), title) : title, colour,
+                said, ink, quiet, open(group), rows);
+    }
+
+    /** What stands beside the program of a port. */
+    private record Said(String words, Color ink) {
+    }
+
+    private Said said(ServerLines.Group group, Line line) {
+        if (line.what() instanceof Edge.Private network) {
+            return new Said(network.name(), MUTED);
+        }
+        if (line.what() instanceof Edge.Passage passage) {
+            // Where it leads is said by its line, when that is on the picture.
+            boolean drawn = lines.links().stream().anyMatch(link -> lines.at(link.from()) == line);
+            return new Said(drawn ? "" : passage.to(), MUTED);
+        }
+        if (line.endpoint() == null) {
+            return new Said("", MUTED);
+        }
+        if (group.kind().ported()) {
+            return said(line.endpoint());
+        }
+        // The names people type to get there, through the proxy that answers for it.
+        List<Endpoint> ports = new ArrayList<>(List.of(line.endpoint()));
+        ports.addAll(line.others());
+        return new Said(hosts(ports.stream().flatMap(port -> map.waysTo(port).stream()).map(Way::host).distinct()
+                .toList()), CYAN);
+    }
+
+    private static String hosts(List<String> hosts) {
+        return hosts.isEmpty() ? "" : hosts.get(0) + (hosts.size() > 1 ? " +" + (hosts.size() - 1) : "");
+    }
+
+    /** The name people type to get there, how many a proxy answers to, or who is let in. */
+    private Said said(Endpoint port) {
+        int through = map.waysThrough(port).size();
+        if (through > 0) {
+            return new Said(through == 1 ? t("1 name") : t("{0} names", through), CYAN);
+        }
+        List<Way> to = map.waysTo(port);
+        if (!to.isEmpty()) {
+            return new Said(hosts(to.stream().map(Way::host).toList()), CYAN);
+        }
+        if (port.reach() == Endpoint.Reach.TRUSTED) {
+            Set<String> who = new LinkedHashSet<>();
+            map.firewall().trusted(port.port()).stream().map(FirewallRule::source).forEach(who::add);
+            return new Said(who.size() == 1 ? who.iterator().next() : t("{0} addresses", who.size()), SAPPHIRE);
+        }
+        return new Said(port.socket().protocol() == com.kubo.model.server.ListeningPort.Protocol.UDP ? "udp" : "", MUTED);
+    }
+
+    private String nameOf(ServerLines.Group group, Line line) {
+        if (line.endpoint() != null) {
+            return name(line.endpoint());
+        }
+        if (line.what() instanceof ServerLines.Several several) {
+            return t("{0} more", several.programs().size());
+        }
+        if (line.what() instanceof Edge.Tunnel tunnel) {
+            return t("{0} more", tunnel.passages().size() - group.lines().size() + 1);
+        }
+        return line.what() instanceof Edge.Passage passage ? passage.host() : line.what() instanceof Edge.Private
+                network ? network.address() : name(line.program(), map.naming());
+    }
+
+    private static Color inkOf(ServerLines.Group group, Line line) {
+        if (line.what() instanceof Edge.Passage) {
+            return group.of() instanceof Edge.Private ? DIM : ((Edge.Tunnel) group.of()).cut() ? MUTED
+                    : TUNNEL.interpolate(TEXT, 0.6);
+        }
+        if (line.what() instanceof Edge.Private) {
+            return SAPPHIRE.interpolate(TEXT, 0.5);
+        }
+        return line.program() != null && line.program().known() ? DIM : MUTED;
+    }
+
+    private String name(Endpoint endpoint) {
+        return name(programs.of(endpoint), map.naming());
+    }
+
+    /** What a program is called on the picture. */
+    static String name(Program program, Naming naming) {
+        return switch (program.kind()) {
+            case UNKNOWN -> t("unknown");
+            case DOCKER -> naming.called(program.name());
+            case PM2, SYSTEM -> program.name();
+        };
+    }
+
+    private static String title(ServerLines.Group group) {
+        return switch (group.kind()) {
+            case TUNNEL -> t("{0} tunnel", ((Edge.Tunnel) group.of()).by());
+            case MEMBERS -> t("members only");
+            default -> title(group.kind());
+        };
+    }
+
+    private static String title(Kind kind) {
+        return switch (kind) {
+            case EXPOSED -> t("exposed to the internet");
+            case OPEN -> t("open to the internet");
+            case LAN -> t("open to the local network");
+            case TRUSTED -> t("trusted only");
+            case UNREAD -> t("needs root");
+            case SHIELDED -> t("behind the firewall");
+            case CALLERS -> t("no port");
+            case PRIVATE -> t("private network");
+            case LOCAL -> t("this machine only");
+            case DOCKER -> t("docker network");
+            case TUNNEL, MEMBERS -> "";
+        };
+    }
+
+    /** The same in one word or two, for a narrow window. */
+    private static String inShort(Kind kind, Object of, String title) {
+        return switch (kind) {
+            case EXPOSED -> Words.context("ports", "exposed");
+            case OPEN -> Words.context("ports", "open");
+            case LAN -> t("local network");
+            case TRUSTED -> Words.context("ports", "trusted");
+            case SHIELDED -> Words.context("ports", "shielded");
+            case PRIVATE -> Words.context("ports", "private");
+            case LOCAL -> Words.context("ports", "local");
+            case TUNNEL -> of instanceof Edge.Tunnel tunnel ? tunnel.by() : title;
+            case UNREAD, MEMBERS, CALLERS, DOCKER -> title;
+        };
     }
 
     // Drawing
 
-    private void render(double time) {
-        double dt = lastTime < 0 ? 0 : Math.min(0.1, time - lastTime);
-        lastTime = time;
-        clock = time;
-        if (!dragging && (Math.abs(velocityX) > 2 || Math.abs(velocityY) > 2)) {
-            targetX += velocityX * dt;
-            targetY += velocityY * dt;
-            double decay = Math.exp(-dt * FRICTION);
-            velocityX *= decay;
-            velocityY *= decay;
+    @Override
+    protected double content(double width) {
+        return read ? look(width, getHeight()).plan().tall() * look.plan().scale() : 0;
+    }
+
+    @Override
+    protected double across(double width) {
+        return read ? look(width, getHeight()).plan().wide() * look.plan().scale() : 0;
+    }
+
+    @Override
+    protected void draw(GraphicsContext gc, double w, double h, double t) {
+        placed.clear();
+        if (!read) {
+            return;
         }
-        camX += (targetX - camX) * Math.min(1, dt * 9);
-        camY += (targetY - camY) * Math.min(1, dt * 9);
-        zoom += (targetZoom - zoom) * Math.min(1, dt * 9);
-        if (reveal < 1) {
-            reveal = Math.min(1, reveal + dt / REVEAL_SECONDS);
+        gc.setLineCap(StrokeLineCap.BUTT);
+        gc.setLineJoin(StrokeLineJoin.ROUND);
+        Look now = look(w, h);
+        reach(now);
+        if (selected != null || chosen != null) {
+            hit(0, 0, w, h, this::nothing);
         }
-        focus += ((selected == null ? 0 : 1) - focus) * Math.min(1, dt * 6);
-        for (Branch branch : shown) {
-            branch.openness += ((branch.open ? 1 : 0) - branch.openness) * Math.min(1, dt * 7);
-            double wanted = branch.band == hoveredBand ? 1 : 0;
-            branch.glow += (wanted - branch.glow) * Math.min(1, dt * 8);
+        double done = since < 0 || t < since ? 1 : Math.min(1, (t - since) / REVEAL_SECONDS);
+        focus = somethingPicked() ? focused() : null;
+        gc.save();
+        gc.translate(-slide(), -offset());
+        picture(gc, now, t, done);
+        gc.restore();
+        List<Object> sees = List.of(now, offset(), slide());
+        if (seen.isEmpty() || seen.get(0) != now || !seen.equals(sees)) {
+            seen = sees;
+            onMoved.run();
         }
-        placeBranches();
-        scaleType();
+    }
+
+    private void picture(GraphicsContext gc, Look now, double t, double done) {
+        gc.save();
+        gc.scale(now.plan().scale(), now.plan().scale());
+        horizon(gc, now.plan(), done);
+        sky(gc, now, t, done);
+        ways(gc, now, t, done);
+        calls(gc, now, t, done);
+        for (int i = 0; i < now.blocks().size(); i++) {
+            block(gc, now, i, MapSigns.share(done, 0.35, 0.8, i, now.blocks().size(), 0.25));
+        }
+        outside(gc, now, MapSigns.share(done, 0.5, 0.8, 0, 1, 0.3));
+        doors(gc, now, done);
+        gc.restore();
+    }
+
+    // Larger than its tile
+
+    /** Whether so much of the map is off screen that nobody sees it as a whole. */
+    boolean vast() {
+        return read && WholeMap.Fit.vast(across(getWidth()), content(getWidth()), getWidth(), getHeight());
+    }
+
+    /** How all of it goes in this room, and where what is on screen is on it. */
+    WholeMap.Fit fit(double w, double h) {
+        return WholeMap.Fit.of(w, h, across(getWidth()), content(getWidth()), slide(), offset(), getWidth(), getHeight());
+    }
+
+    /** All of it, wherever it is scrolled to, for a second picture. */
+    void whole(GraphicsContext gc) {
+        if (!read) {
+            return;
+        }
+        gc.setLineCap(StrokeLineCap.BUTT);
+        gc.setLineJoin(StrokeLineJoin.ROUND);
+        small = true;
+        try {
+            picture(gc, look(getWidth(), getHeight()), 0, 1);
+        } finally {
+            small = false;
+        }
+    }
+
+    void moveTo(double slide, double offset) {
+        slideTo(slide);
+        scrollTo(offset);
         paint();
     }
 
-    private void scaleType() {
-        textScale = clamp(zoom * 1.6, 0.82, 1.3);
-        titleFont = Font.font("Consolas", FontWeight.BOLD, 13 * textScale);
-        bandFont = Font.font("Consolas", FontWeight.BOLD, 13 * textScale);
-        portFont = Font.font("Consolas", FontWeight.BOLD, 12 * textScale);
-        nameFont = Font.font("Consolas", 11.5 * textScale);
-        smallFont = Font.font("Consolas", 10.5 * textScale);
+    void moveBy(double aside, double down) {
+        moveTo(slide() + aside, offset() + down);
     }
 
-    private void paint() {
-        double w = canvas.getWidth();
-        double h = canvas.getHeight();
-        if (w < 1 || h < 1) {
-            return;
-        }
-        GraphicsContext gc = canvas.getGraphicsContext2D();
-        gc.setGlobalAlpha(1);
-        gc.setLineDashes((double[]) null);
-        gc.setLineCap(StrokeLineCap.ROUND);
-        gc.setLineJoin(StrokeLineJoin.ROUND);
-        gc.clearRect(0, 0, w, h);
-        placed.clear();
-
-        if (shown.isEmpty()) {
-            if (read) {
-                gc.setFont(nameFont);
-                gc.setFill(MUTED);
-                gc.setTextAlign(TextAlignment.CENTER);
-                gc.setTextBaseline(VPos.CENTER);
-                gc.fillText("nothing is listening", w / 2, h / 2);
-            }
-            return;
-        }
-
-        // The lines first, under everything they join.
-        drawTrunk(gc);
-        for (int i = 0; i < shown.size(); i++) {
-            drawBranchLines(gc, shown.get(i), i);
-        }
-        drawRack(gc);
-        drawShield(gc);
-        drawGlobe(gc);
-        for (int i = 0; i < shown.size(); i++) {
-            drawBranchNodes(gc, shown.get(i), i);
+    /** Light on a line, which the small picture has none of. */
+    private void runs(GraphicsContext gc, Strand strand, Color colour, int count, double t, double offset) {
+        if (!small) {
+            light(gc, strand, colour, count, t, offset);
         }
     }
 
-    /** The share of the reveal this element has had, eased, with its own start and length. */
-    private double phase(double start, double length) {
-        double t = clamp((reveal - start) / length, 0, 1);
-        return t * t * (3 - 2 * t);
+    /** What a click does on a piece of the picture, wherever it was moved to. True when the pointer is on it. */
+    private boolean at(double x, double y, double wide, double tall, Runnable act) {
+        double scale = look.plan().scale();
+        return !small && hit(x * scale - slide(), y * scale - offset(), wide * scale, tall * scale, act);
     }
 
-    // The internet
+    private boolean under(double x, double y, double wide, double tall) {
+        double scale = look.plan().scale();
+        return !small && over(x * scale - slide(), y * scale - offset(), wide * scale, tall * scale);
+    }
 
-    private void drawGlobe(GraphicsContext gc) {
-        double appear = phase(0, 0.22);
-        if (appear < 0.01) {
-            return;
+    /** Remembers where a port is drawn, for a right click. */
+    private void place(Endpoint port, double x, double y, double wide, double tall) {
+        double scale = look.plan().scale();
+        double left = x * scale - slide();
+        double top = y * scale - offset();
+        if (!small) {
+            placed.add(new Placed(port, left, top, left + wide * scale, top + tall * scale));
         }
-        double cx = sx(0);
-        double cy = sy(0);
-        double r = GLOBE_R * zoom;
-        double spin = live ? clock * 0.14 : 0.9;
-        double tilt = 0.38;
+    }
 
-        // The air round it.
-        gc.setGlobalAlpha(appear);
-        gc.setFill(new RadialGradient(0, 0, cx, cy, r * 1.4, false, CycleMethod.NO_CYCLE,
-                new Stop(0.66, MAGENTA.deriveColor(0, 1, 1, 0)),
-                new Stop(0.72, MAGENTA.deriveColor(0, 1, 1, 0.16)),
-                new Stop(1, MAGENTA.deriveColor(0, 1, 1, 0))));
-        gc.fillOval(cx - r * 1.4, cy - r * 1.4, r * 2.8, r * 2.8);
-        // The body, lit from the upper left.
-        gc.setFill(DARK);
-        gc.fillOval(cx - r, cy - r, r * 2, r * 2);
-        gc.setFill(new RadialGradient(0, 0, cx - r * 0.35, cy - r * 0.4, r * 1.35, false, CycleMethod.NO_CYCLE,
-                new Stop(0, MAGENTA.deriveColor(0, 1, 1, 0.16)),
-                new Stop(1, MAGENTA.deriveColor(0, 1, 1, 0))));
-        gc.fillOval(cx - r, cy - r, r * 2, r * 2);
-
-        double cosS = Math.cos(spin);
-        double sinS = Math.sin(spin);
-        double cosT = Math.cos(tilt);
-        double sinT = Math.sin(tilt);
-        double dot = clamp(r / 110, 0.55, 1.5);
-        // The hosts: the far side faint and small, the near side bright, so it reads as a ball.
-        for (int pass = 0; pass < 2; pass++) {
-            for (double[] p : SPHERE) {
-                double x = p[0] * cosS + p[2] * sinS;
-                double z = -p[0] * sinS + p[2] * cosS;
-                double y = p[1] * cosT - z * sinT;
-                double depth = p[1] * sinT + z * cosT;
-                if ((pass == 0) != (depth < 0)) {
-                    continue;
-                }
-                double near = (depth + 1) / 2;
-                gc.setGlobalAlpha(appear * (0.06 + 0.86 * Math.pow(near, 1.7)));
-                gc.setFill(MAGENTA.interpolate(PINK, near * near * 0.6));
-                double size = (0.7 + 1.9 * near) * dot;
-                gc.fillOval(cx + x * r - size / 2, cy + y * r - size / 2, size, size);
+    /** Scrolls to the group just unfolded, or to the port chosen somewhere else, once its place is known. */
+    private void reach(Look now) {
+        double scale = now.plan().scale();
+        String shown = unfolded;
+        unfolded = null;
+        for (int i = 0; shown != null && i < now.blocks().size(); i++) {
+            if (now.blocks().get(i).key().equals(shown) && now.plan().heads().containsKey(i)) {
+                int index = i;
+                double top = now.plan().heads().get(i).y() - 20;
+                double bottom = now.plan().nodes().entrySet().stream().filter(one -> one.getKey().group() == index)
+                        .mapToDouble(one -> one.getValue().bottom()).max().orElse(top + 40);
+                reveal(top * scale, Math.min((bottom + 16) * scale, top * scale + getHeight()));
             }
         }
-
-        // Arcs between hosts, lifted off the surface, with a light running along each.
-        gc.setLineWidth(Math.max(0.8, 1.2 * dot));
-        for (int k = 0; k < ARCS.length; k++) {
-            double[] a = SPHERE[ARCS[k][0]];
-            double[] b = SPHERE[ARCS[k][1]];
-            double dotAB = clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -0.999, 0.999);
-            double omega = Math.acos(dotAB);
-            int steps = 26;
-            double[] xs = new double[steps + 1];
-            double[] ys = new double[steps + 1];
-            double depthSum = 0;
-            for (int i = 0; i <= steps; i++) {
-                double t = (double) i / steps;
-                double fa = Math.sin((1 - t) * omega) / Math.sin(omega);
-                double fb = Math.sin(t * omega) / Math.sin(omega);
-                double lift = 1 + 0.24 * Math.sin(Math.PI * t);
-                double px = (fa * a[0] + fb * b[0]) * lift;
-                double py = (fa * a[1] + fb * b[1]) * lift;
-                double pz = (fa * a[2] + fb * b[2]) * lift;
-                double x = px * cosS + pz * sinS;
-                double z = -px * sinS + pz * cosS;
-                double y = py * cosT - z * sinT;
-                depthSum += py * sinT + z * cosT;
-                xs[i] = cx + x * r;
-                ys[i] = cy + y * r;
-            }
-            double depth = depthSum / (steps + 1);
-            if (depth < -0.05) {
-                continue;
-            }
-            double strength = appear * Math.min(1, depth * 2.5 + 0.2);
-            gc.setStroke(MAGENTA);
-            gc.setGlobalAlpha(strength * 0.55);
-            gc.strokePolyline(xs, ys, steps + 1);
-            double t = fract((live ? clock : 1.3) * 0.32 + k * 0.17);
-            int at = (int) Math.round(t * steps);
-            gc.setFill(PINK);
-            gc.setGlobalAlpha(strength * Math.sin(Math.PI * t));
-            double size = 3.2 * dot;
-            gc.fillOval(xs[at] - size / 2, ys[at] - size / 2, size, size);
-        }
-        gc.setGlobalAlpha(appear * 0.5);
-        gc.setStroke(MAGENTA);
-        gc.setLineWidth(1);
-        gc.strokeOval(cx - r, cy - r, r * 2, r * 2);
-
-        long reachable = shown.stream().filter(branch -> branch.band == Band.EXPOSED || branch.band == Band.OPEN)
-                .mapToLong(branch -> branch.ports.size()).sum();
-        gc.setGlobalAlpha(appear);
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.setTextBaseline(VPos.CENTER);
-        gc.setFont(titleFont);
-        gc.setFill(MAGENTA);
-        gc.fillText("internet", cx, cy + r * 1.18 + 14 * textScale);
-        gc.setFont(smallFont);
-        gc.setFill(MUTED);
-        long unread = shown.stream().filter(branch -> branch.band == Band.UNREAD)
-                .mapToLong(branch -> branch.ports.size()).sum();
-        gc.fillText(reachable + (reachable == 1 ? " way in" : " ways in") + (unread == 0 ? "" : " · " + unread
-                + " unknown"), cx, cy + r * 1.18 + 30 * textScale);
-        gc.setGlobalAlpha(1);
-    }
-
-    /** The single line from the internet to the firewall: everything comes in this way. */
-    private void drawTrunk(GraphicsContext gc) {
-        double drawn = phase(0.1, 0.22);
-        double x1 = sx(GLOBE_R);
-        double x2 = sx(SHIELD_X - SHIELD_W / 2);
-        double y = sy(0);
-        if (drawn < 0.01) {
+        if (wanted == null) {
             return;
         }
-        double end = x1 + (x2 - x1) * drawn;
-        Color wall = colourOfFirewall(map.firewall());
-        gc.setStroke(new LinearGradient(x1, 0, x2, 0, false, CycleMethod.NO_CYCLE,
-                new Stop(0, MAGENTA), new Stop(1, wall)));
-        gc.setGlobalAlpha(0.7);
-        gc.setLineWidth(Math.max(1.4, 2.4 * zoom));
-        gc.strokeLine(x1, y, end, y);
-        flow(gc, x1, y, x2, y, MAGENTA, 0.9, 4, 0, drawn);
-        gc.setGlobalAlpha(1);
-    }
-
-    // The firewall
-
-    private void drawShield(GraphicsContext gc) {
-        double appear = phase(0.18, 0.22);
-        if (appear < 0.01) {
-            return;
-        }
-        Firewall firewall = map.firewall();
-        boolean enforcing = firewall.isEnforcing();
-        boolean known = firewall.isKnown();
-        Color colour = enforcing ? GREEN : known ? ALERT : AMBER;
-        double cx = sx(SHIELD_X);
-        double cy = sy(0);
-        double w = SHIELD_W * zoom * (0.85 + 0.15 * appear);
-        double h = SHIELD_H * zoom * (0.85 + 0.15 * appear);
-        double top = cy - h / 2;
-
-        gc.setGlobalAlpha(appear);
-        gc.setFill(new RadialGradient(0, 0, cx, cy, Math.max(w, h) * 0.95, false, CycleMethod.NO_CYCLE,
-                new Stop(0, colour.deriveColor(0, 1, 1, enforcing ? 0.16 : 0.08)),
-                new Stop(1, colour.deriveColor(0, 1, 1, 0))));
-        gc.fillOval(cx - w * 0.95, cy - h * 0.95, w * 1.9, h * 1.9);
-
-        shieldPath(gc, cx, top, w, h);
-        gc.setFill(DARK);
-        gc.fill();
-        gc.setFill(colour.deriveColor(0, 1, 1, 0.10));
-        gc.fill();
-        if (enforcing) {
-            // A light passing down the face, which is what makes it read as a surface rather than an outline.
-            gc.save();
-            shieldPath(gc, cx, top, w, h);
-            gc.clip();
-            double travel = live ? fract(clock * 0.2) * 1.6 - 0.3 : 0.4;
-            double band = h * 0.35;
-            double y = top + travel * h;
-            gc.setFill(new LinearGradient(0, y - band / 2, 0, y + band / 2, false, CycleMethod.NO_CYCLE,
-                    new Stop(0, colour.deriveColor(0, 1, 1, 0)),
-                    new Stop(0.5, colour.deriveColor(0, 1, 1, 0.22)),
-                    new Stop(1, colour.deriveColor(0, 1, 1, 0))));
-            gc.fillRect(cx - w, y - band / 2, w * 2, band);
-            gc.restore();
-        }
-        gc.setStroke(colour);
-        gc.setLineWidth(Math.max(1.2, 2.2 * zoom));
-        if (!enforcing) {
-            gc.setLineDashes(known ? new double[]{8 * zoom, 6 * zoom} : new double[]{2, 5 * zoom});
-        }
-        shieldPath(gc, cx, top, w, h);
-        gc.stroke();
-        gc.setLineDashes((double[]) null);
-        gc.setGlobalAlpha(appear * 0.35);
-        gc.setLineWidth(1);
-        shieldPath(gc, cx, top + h * 0.1, w * 0.76, h * 0.8);
-        gc.stroke();
-
-        // What state it is in, in the middle of it.
-        gc.setGlobalAlpha(appear);
-        gc.setStroke(colour);
-        gc.setLineWidth(Math.max(1.6, 3.2 * zoom));
-        if (enforcing) {
-            gc.strokePolyline(new double[]{cx - w * 0.17, cx - w * 0.04, cx + w * 0.2},
-                    new double[]{cy + h * 0.0, cy + h * 0.12, cy - h * 0.13}, 3);
-        } else if (known) {
-            gc.strokeLine(cx - w * 0.16, cy - h * 0.14, cx + w * 0.16, cy + h * 0.14);
-            gc.strokeLine(cx - w * 0.16, cy + h * 0.14, cx + w * 0.16, cy - h * 0.14);
-        } else {
-            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 30 * zoom));
-            gc.setFill(colour);
-            gc.setTextAlign(TextAlignment.CENTER);
-            gc.setTextBaseline(VPos.CENTER);
-            gc.fillText("?", cx, cy + h * 0.02);
-        }
-
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.setTextBaseline(VPos.CENTER);
-        gc.setFont(titleFont);
-        gc.setFill(colour);
-        gc.fillText(firewall.title().toLowerCase(Locale.ROOT), cx, top + h + 16 * textScale);
-        gc.setFont(smallFont);
-        gc.setFill(enforcing ? MUTED : colour);
-        gc.fillText(switch (firewall.state()) {
-            case ACTIVE -> "on · " + map.openPorts().size() + " allowed";
-            case INACTIVE -> "off, lets everything in";
-            case ABSENT -> "none";
-            case UNREADABLE, UNRECOGNISED -> "rules need root";
-            case UNCHECKED -> "not checked";
-        }, cx, top + h + 32 * textScale);
-        gc.setGlobalAlpha(1);
-    }
-
-    /** The outline of a shield: a flat top with rounded shoulders, coming to a point. */
-    private static void shieldPath(GraphicsContext gc, double cx, double top, double w, double h) {
-        gc.beginPath();
-        gc.moveTo(cx, top);
-        gc.quadraticCurveTo(cx + w * 0.26, top + h * 0.09, cx + w / 2, top + h * 0.12);
-        gc.lineTo(cx + w / 2, top + h * 0.48);
-        gc.bezierCurveTo(cx + w / 2, top + h * 0.78, cx + w * 0.22, top + h * 0.92, cx, top + h);
-        gc.bezierCurveTo(cx - w * 0.22, top + h * 0.92, cx - w / 2, top + h * 0.78, cx - w / 2, top + h * 0.48);
-        gc.lineTo(cx - w / 2, top + h * 0.12);
-        gc.quadraticCurveTo(cx - w * 0.26, top + h * 0.09, cx, top);
-        gc.closePath();
-    }
-
-    // The server
-
-    private void drawRack(GraphicsContext gc) {
-        double appear = phase(0.55, 0.3);
-        if (appear < 0.01) {
-            return;
-        }
-        double low = Double.MAX_VALUE;
-        double high = -Double.MAX_VALUE;
-        for (Branch branch : shown) {
-            low = Math.min(low, branch.y - branch.height / 2);
-            high = Math.max(high, branch.y + branch.height / 2);
-        }
-        low = Math.min(low - 30, -110);
-        high = Math.max(high + 30, 110);
-        double x = sx(RACK_X);
-        double top = sy(low);
-        double bottom = sy(high);
-        double w = RACK_W * zoom;
-        double height = bottom - top;
-        double radius = 10 * zoom;
-
-        gc.setGlobalAlpha(appear);
-        gc.setFill(DARK);
-        gc.fillRoundRect(x, top, w, height, radius, radius);
-        gc.setFill(new LinearGradient(x, 0, x + w, 0, false, CycleMethod.NO_CYCLE,
-                new Stop(0, CYAN.deriveColor(0, 1, 1, 0.10)), new Stop(1, CYAN.deriveColor(0, 1, 1, 0.03))));
-        gc.fillRoundRect(x, top, w, height, radius, radius);
-        gc.setStroke(CYAN);
-        gc.setGlobalAlpha(appear * 0.8);
-        gc.setLineWidth(Math.max(1, 1.6 * zoom));
-        gc.strokeRoundRect(x, top, w, height, radius, radius);
-        // Its units, one ruled line each, and a few lights.
-        double unit = 22 * zoom;
-        int index = 0;
-        for (double y = top + unit; y < bottom - unit * 0.6; y += unit, index++) {
-            gc.setGlobalAlpha(appear * 0.14);
-            gc.setLineWidth(1);
-            gc.strokeLine(x + 8 * zoom, y, x + w - 8 * zoom, y);
-            if (index % 3 == 1) {
-                double blink = live ? 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(clock * 1.3 + index * 1.7)) : 0.8;
-                gc.setGlobalAlpha(appear * blink);
-                gc.setFill(GREEN);
-                double led = Math.max(2, 4 * zoom);
-                gc.fillOval(x + w - 16 * zoom, y - unit / 2 - led / 2, led, led);
+        Endpoint port = wanted;
+        wanted = null;
+        now.plan().nodes().forEach((place, node) -> {
+            if (holds(lines.at(place), port)) {
+                reveal((node.top() - 20) * scale, (node.bottom() + 20) * scale);
+                revealAcross((node.x() - 20) * scale, (node.right() + 20) * scale);
             }
-        }
-        gc.setGlobalAlpha(appear);
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.setTextBaseline(VPos.CENTER);
-        gc.setFont(titleFont);
-        gc.setFill(CYAN);
-        gc.fillText(clip(hostname, titleFont, Math.max(w * 2.4, 120)), x + w / 2, top - 30 * textScale);
-        gc.setFont(smallFont);
-        gc.setFill(MUTED);
-        gc.fillText(allPorts().size() + " listening", x + w / 2, top - 14 * textScale);
-        gc.setGlobalAlpha(1);
+        });
     }
 
-    // The branches
-
-    /** Every line of one branch: from the firewall to it, to its ports, and from them to the server. */
-    private void drawBranchLines(GraphicsContext gc, Branch branch, int order) {
-        Color colour = colourOf(branch.band);
-        double bx = sx(BAND_X);
-        double by = sy(branch.y);
-        double dim = dimming(branch);
-        double from = sx(SHIELD_X + SHIELD_W / 2);
-        double cy = sy(0);
-        double delay = order * 0.05;
-        double reach = phase(0.28 + delay, 0.26);
-        double node = 11 * zoom;
-
-        if (branch.band == Band.EXPOSED || branch.band == Band.OPEN) {
-            curve(gc, from, cy, bx - node, by, colour, 0.8 * dim, reach, 1.6);
-            flow(gc, from, cy, bx - node, by, colour, 0.9 * dim, 2, order, reach);
-        } else if (branch.band == Band.TRUSTED) {
-            // Through the shield, for the named addresses only: a finer line, fewer travellers, and a small ring on
-            // it for each address let in.
-            curve(gc, from, cy, bx - node, by, colour, 0.6 * dim, reach, 1.2);
-            flow(gc, from, cy, bx - node, by, colour, 0.8 * dim, 1, order, reach);
-            int gates = Math.min(4, trustedCount(branch));
-            for (int g = 0; g < gates && reach > 0.9; g++) {
-                double k = 0.62 + g * 0.09;
-                double gx = from + (bx - node - from) * k;
-                double gy = cy + (by - cy) * (k * k * (3 - 2 * k));
-                gc.setGlobalAlpha(dim);
-                gc.setFill(DARK);
-                gc.fillOval(gx - 3.5 * zoom, gy - 3.5 * zoom, 7 * zoom, 7 * zoom);
-                gc.setStroke(colour);
-                gc.setLineWidth(Math.max(1, 1.3 * zoom));
-                gc.strokeOval(gx - 3.5 * zoom, gy - 3.5 * zoom, 7 * zoom, 7 * zoom);
-                gc.setGlobalAlpha(1);
-            }
-        } else if (branch.band == Band.UNREAD && reach > 0.01) {
-            // Through a firewall that was not read: a dashed line all the way, with nothing travelling on it.
-            gc.setLineDashes(3 * zoom + 2, 5 * zoom + 2);
-            curve(gc, from, cy, bx - node, by, colour, 0.5 * dim, reach, 1.1);
-            gc.setLineDashes((double[]) null);
-        } else if (branch.band == Band.SHIELDED && reach > 0.01) {
-            // Turned back at the shield: crossed out where it leaves, and only a dashed line after.
-            double cross = from + 18 * zoom;
-            gc.setLineDashes(4 * zoom + 2, 6 * zoom + 2);
-            curve(gc, cross + 10 * zoom, cy, bx - node, by, colour, 0.35 * dim, reach, 1.1);
-            gc.setLineDashes((double[]) null);
-            cross(gc, cross, cy + (by - cy) * 0.08, colour, dim * reach);
-        }
-
-        if (branch.openness < 0.05) {
-            return;
-        }
-        double px = sx(PORT_X);
-        double rack = sx(RACK_X);
-        for (int i = 0; i < branch.ports.size(); i++) {
-            Endpoint endpoint = branch.ports.get(i);
-            double y = sy(portY(branch, i));
-            double related = selected == null ? 1 : isRelated(endpoint) ? 1 : 1 - 0.75 * focus;
-            double drawn = phase(0.4 + delay + i * 0.012, 0.25);
-            Color shade = colourOf(endpoint);
-            curve(gc, bx + node, by, px, y, shade, 0.7 * branch.openness * related, drawn, 1.2);
-            flow(gc, bx + node, by, px, y, shade, 0.6 * branch.openness * related, 1, order * 7 + i, drawn);
-            double start = labelEnd(endpoint, px);
-            double onward = phase(0.58 + delay + i * 0.012, 0.28);
-            curve(gc, start, y, rack, y, CYAN, 0.32 * branch.openness * related, onward, 1);
-            flow(gc, start, y, rack, y, CYAN, 0.35 * branch.openness * related, 1, i * 3 + 1, onward);
-            if (onward > 0.98) {
-                gc.setGlobalAlpha(0.8 * branch.openness * related);
-                gc.setFill(CYAN);
-                double socket = Math.max(2.5, 5 * zoom);
-                gc.fillOval(rack - socket / 2, y - socket / 2, socket, socket);
-                gc.setGlobalAlpha(1);
-            }
-        }
-    }
-
-    /** Where the words after a port end, which is where its line to the server starts. */
-    private double labelEnd(Endpoint endpoint, double px) {
-        String number = String.valueOf(endpoint.port());
-        double jack = Math.max(40 * textScale, width(number, portFont) + 16 * textScale);
-        double end = px + jack;
-        if (PORT_ROW * zoom >= 17) {
-            end += 10 * textScale + width(clip(name(endpoint), nameFont, nameRoom(px, jack)), nameFont);
-        }
-        if (PORT_ROW * zoom >= 26) {
-            String detail = detail(endpoint);
-            end += 10 * textScale + width(detail, smallFont);
-        }
-        return end + 10 * textScale;
-    }
-
-    private double nameRoom(double px, double jack) {
-        return Math.max(40, sx(RACK_X) - 40 * zoom - (px + jack + 10 * textScale) - 30 * textScale);
-    }
-
-    /** The branch's node and its words, then its ports. */
-    private void drawBranchNodes(GraphicsContext gc, Branch branch, int order) {
-        Color colour = colourOf(branch.band);
-        double bx = sx(BAND_X);
-        double by = sy(branch.y);
-        double dim = dimming(branch);
-        double delay = order * 0.05;
-        double appear = phase(0.36 + delay, 0.18) * dim;
-        double node = Math.max(6, 11 * zoom);
-        if (appear > 0.01) {
-            gc.setGlobalAlpha(appear);
-            gc.setFill(colour.deriveColor(0, 1, 1, 0.12 + 0.25 * branch.glow));
-            gc.fillOval(bx - node * 1.8, by - node * 1.8, node * 3.6, node * 3.6);
-            gc.setFill(DARK);
-            gc.fillOval(bx - node, by - node, node * 2, node * 2);
-            gc.setStroke(colour);
-            gc.setLineWidth(Math.max(1.2, 1.8 * zoom));
-            gc.strokeOval(bx - node, by - node, node * 2, node * 2);
-            gc.setFill(colour);
-            gc.fillOval(bx - node * 0.38, by - node * 0.38, node * 0.76, node * 0.76);
-            gc.setTextAlign(TextAlignment.RIGHT);
-            gc.setTextBaseline(VPos.CENTER);
-            gc.setFont(bandFont);
-            gc.fillText(branch.band.title, bx - node - 10 * textScale, by - 7 * textScale);
-            gc.setFont(smallFont);
-            gc.setFill(MUTED);
-            gc.fillText(branch.ports.size() + (branch.ports.size() == 1 ? " port" : " ports")
-                    + (branch.open ? "" : " · folded"), bx - node - 10 * textScale, by + 8 * textScale);
-
-            gc.setGlobalAlpha(1);
-        }
-        if (branch.openness < 0.05) {
-            return;
-        }
-        for (int i = 0; i < branch.ports.size(); i++) {
-            drawPort(gc, branch, order, i);
-        }
-    }
-
-    /** How many addresses a trusted branch lets in, each once. */
-    private int trustedCount(Branch branch) {
-        java.util.Set<String> sources = new java.util.HashSet<>();
-        for (Endpoint endpoint : branch.ports) {
-            for (com.kubo.model.network.FirewallRule rule : map.firewall().trusted(endpoint.port())) {
-                sources.add(rule.source());
-            }
-        }
-        return sources.size();
-    }
-
-    /** One port: its number in a socket, the process behind it, and how it is run. */
-    private void drawPort(GraphicsContext gc, Branch branch, int order, int index) {
-        Endpoint endpoint = branch.ports.get(index);
-        Color colour = colourOf(endpoint);
-        double x = sx(PORT_X);
-        double y = sy(portY(branch, index));
-        boolean isSelected = same(endpoint, selected);
-        boolean isHovered = same(endpoint, hovered);
-        double related = selected == null ? 1 : isRelated(endpoint) ? 1 : 1 - 0.75 * focus;
-        double appear = phase(0.48 + order * 0.05 + index * 0.012, 0.2) * branch.openness * related;
-        if (appear < 0.01) {
-            return;
-        }
-        String number = String.valueOf(endpoint.port());
-        double jack = Math.max(40 * textScale, width(number, portFont) + 16 * textScale);
-        double high = 18 * textScale;
-        gc.setGlobalAlpha(appear);
-        if (isSelected || isHovered) {
-            gc.setFill(colour.deriveColor(0, 1, 1, isSelected ? 0.18 : 0.10));
-            gc.fillRoundRect(x - 6, y - high, jack + 12, high * 2, 10, 10);
-        }
-        gc.setFill(DARK);
-        gc.fillRoundRect(x, y - high / 2, jack, high, 6, 6);
-        gc.setFill(colour.deriveColor(0, 1, 1, isSelected ? 0.3 : 0.1));
-        gc.fillRoundRect(x, y - high / 2, jack, high, 6, 6);
-        gc.setStroke(colour);
-        gc.setLineWidth(isSelected ? 1.8 : 1.1);
-        gc.strokeRoundRect(x + 0.5, y - high / 2 + 0.5, jack - 1, high - 1, 6, 6);
-        gc.setTextAlign(TextAlignment.CENTER);
-        gc.setTextBaseline(VPos.CENTER);
-        gc.setFont(portFont);
-        gc.setFill(isSelected ? TEXT : colour);
-        gc.fillText(number, x + jack / 2, y + 0.5);
-
-        double right = x + jack;
-        if (PORT_ROW * zoom >= 17) {
-            boolean named = endpoint.owner().kind() != ServiceOwner.Kind.UNKNOWN;
-            String name = clip(name(endpoint), nameFont, nameRoom(x, jack));
-            gc.setTextAlign(TextAlignment.LEFT);
-            gc.setFont(nameFont);
-            gc.setFill(isSelected ? TEXT : named ? DIM : MUTED);
-            gc.fillText(name, right + 10 * textScale, y);
-            right += 10 * textScale + width(name, nameFont);
-            if (PORT_ROW * zoom >= 26) {
-                String detail = detail(endpoint);
-                gc.setFont(smallFont);
-                gc.setFill(MUTED);
-                gc.fillText(detail, right + 10 * textScale, y + 0.5);
-                right += 10 * textScale + width(detail, smallFont);
-            }
-        }
-        gc.setGlobalAlpha(1);
-        placed.add(new Placed(endpoint, x, y, right, Math.max(9, PORT_ROW * zoom / 2)));
-    }
-
-    private static String name(Endpoint endpoint) {
-        return endpoint.owner().kind() == ServiceOwner.Kind.UNKNOWN ? "unknown" : endpoint.owner().label();
-    }
-
-    private static String detail(Endpoint endpoint) {
-        String kind = switch (endpoint.owner().kind()) {
-            case PM2 -> "pm2 · ";
-            case DOCKER -> "docker · ";
-            case SYSTEM -> "";
-            case UNKNOWN -> "needs root · ";
-        };
-        return kind + endpoint.socket().protocol().name().toLowerCase(Locale.ROOT);
-    }
-
-    /**
-     * How much of its brightness something keeps while one port has the stage.
-     */
-    private double dimming(Branch branch) {
-        if (focus < 0.02 || selected == null) {
-            return 1;
-        }
-        boolean related = branch.ports.stream().anyMatch(this::isRelated);
-        return related ? 1 : 1 - 0.72 * focus;
-    }
-
-    /**
-     * A port is related to the chosen one when it is the same port, or the same process holds both.
-     */
-    private boolean isRelated(Endpoint endpoint) {
-        if (selected == null) {
-            return false;
-        }
-        if (same(endpoint, selected)) {
-            return true;
-        }
-        ServiceOwner a = endpoint.owner();
-        ServiceOwner b = selected.owner();
-        if (a.kind() == ServiceOwner.Kind.UNKNOWN || b.kind() == ServiceOwner.Kind.UNKNOWN) {
-            return false;
-        }
-        if (!a.handle().isEmpty() && a.handle().equals(b.handle())) {
-            return true;
-        }
-        return endpoint.socket().hasPid() && endpoint.socket().pid() == selected.socket().pid();
+    private static boolean holds(Line line, Endpoint port) {
+        return line.endpoint() != null && same(line.endpoint(), port)
+                || line.others().stream().anyMatch(one -> same(one, port));
     }
 
     // Lines
 
-    /** A curve between two points, flat at both ends, drawn up to {@code drawn} of its length. */
-    private void curve(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
-                       double strength, double drawn, double width) {
-        if (strength <= 0.01 || drawn <= 0.001 || x2 <= x1) {
+    /** A line in a colour of its own, not a clear one: where many go together, it is the same line. */
+    private static Color mixed(Color colour, double strength) {
+        return WELL.interpolate(colour, strength);
+    }
+
+    private void sheath(GraphicsContext gc, Strand strand, Color colour, double strength) {
+        if (small) {
             return;
         }
-        gc.setStroke(colour);
-        gc.setLineWidth(Math.max(0.8, width * Math.max(0.7, zoom)));
-        gc.setGlobalAlpha(Math.min(1, strength * 0.6));
-        if (drawn >= 1) {
-            double middle = (x1 + x2) / 2;
-            gc.beginPath();
-            gc.moveTo(x1, y1);
-            gc.bezierCurveTo(middle, y1, middle, y2, x2, y2);
-            gc.stroke();
-        } else {
-            int steps = 28;
-            double[] xs = new double[steps + 1];
-            double[] ys = new double[steps + 1];
-            for (int i = 0; i <= steps; i++) {
-                double[] point = bezier(x1, y1, x2, y2, drawn * i / steps);
-                xs[i] = point[0];
-                ys[i] = point[1];
+        gc.setLineDashes();
+        gc.setStroke(mixed(colour, strength * 0.2));
+        gc.setLineWidth(3.4);
+        strand.stroke(gc);
+    }
+
+    private void core(GraphicsContext gc, Strand strand, Color colour, double strength, boolean dashed) {
+        gc.setStroke(mixed(colour, strength));
+        gc.setLineWidth(small ? 2 : strength >= 1 ? 1.4 : 1);
+        if (dashed) {
+            gc.setLineDashes(3, 5);
+        }
+        strand.stroke(gc);
+        gc.setLineDashes();
+    }
+
+    private static double strength(Shown how) {
+        return switch (how) {
+            case LIT -> 1;
+            case PLAIN -> PLAIN;
+            case FAR -> BEHIND;
+        };
+    }
+
+    // The horizon, and what is over it
+
+    private void horizon(GraphicsContext gc, NetworkPlan plan, double done) {
+        double shown = MapSigns.share(done, 0, 0.35, 0, 1, 0.35);
+        double y = plan.horizon();
+        double left = 14;
+        double right = plan.wide() - 14;
+        line(gc, left, y, left + (right - left) * shown, y, mixed(CYAN, 0.42));
+        gc.setGlobalAlpha(MapSigns.share(done, 0.15, 0.45, 0, 1, 0.3));
+        double wall = plan.wall();
+        Color colour = colourOfFirewall(map.firewall());
+        double name = width(ServerMap.calledAs(map.firewall()), HEADING);
+        boolean hot = at(wall - 6, y - 10, name + 14 + width(wallState(), SMALL) + 6, 20, onFirewall);
+        MapSigns.onEdge(gc, ServerMap.calledAs(map.firewall()) + " ", wall, y, hot ? colour.interpolate(TEXT, 0.4) : colour, HEADING);
+        MapSigns.onEdge(gc, wallState(), wall + name + 8, y, hot ? TEXT : ClickMap.MUTED, SMALL);
+        MapSigns.onEdge(gc, cut(hostname, NAME, plan.hostRoom()), plan.hostX(), y, CYAN, NAME);
+        if (plan.countX() >= 0) {
+            MapSigns.onEdge(gc, listening(), plan.countX(), y, ClickMap.MUTED, SMALL);
+        }
+        if (lines.groups().isEmpty()) {
+            write(gc, t("nothing is listening"), plan.ring(), y + 44, ClickMap.MUTED, SMALL);
+        }
+        gc.setGlobalAlpha(1);
+    }
+
+    private String listening() {
+        return t("{0} listening", map.listening().size());
+    }
+
+    /** Where people come from: the internet, the router of the house, the sign of each private network. */
+    private void sky(GraphicsContext gc, Look now, double t, double done) {
+        NetworkPlan plan = now.plan();
+        double x = plan.axis();
+        double r = plan.earth();
+        double y = plan.earthY();
+        double shown = MapSigns.share(done, 0, 0.2, 0, 1, 0.2);
+        double line = MapSigns.share(done, 0.12, 0.34, 0, 1, 0.22);
+        boolean came = !visited.isEmpty();
+        for (int i = 0; i < now.blocks().size(); i++) {
+            if (plan.door(i) >= 0) {
+                door(gc, plan, now.blocks().get(i), i, t, line);
             }
-            gc.strokePolyline(xs, ys, steps + 1);
-            gc.setFill(colour);
-            gc.setGlobalAlpha(Math.min(1, strength * 1.4));
-            gc.fillOval(xs[steps] - 2, ys[steps] - 2, 4, 4);
         }
+        double wall = plan.horizon() - NetworkPlan.SHIELD_TALL / 2;
+        if (edge().behind()) {
+            double top = plan.routerY() - MapSigns.ROUTER_TALL / 2;
+            MapSigns.down(gc, x, y + r, top, edge().seen(), line, t);
+            way(gc, Strand.line(x, plan.routerY() + MapSigns.ROUTER_TALL / 2, x, wall), HOUSE, line, came, t);
+            router(gc, x, plan.routerY(), plan.router(), line);
+        } else {
+            way(gc, Strand.line(x, y + r, x, wall), MAGENTA, line, came, t);
+        }
+        Earth.draw(gc, x, y, r * (0.7 + 0.3 * shown), t, faded(MAGENTA, shown));
+        gc.setGlobalAlpha(shown);
+        write(gc, t("internet"), x + r + 12, y - 10, MAGENTA, HEADING);
+        write(gc, waysIn(), x + r + 12, y + 5, ClickMap.MUTED, SMALL);
         gc.setGlobalAlpha(1);
     }
 
-    /** A few lights running along a line, in the direction a request travels. */
-    private void flow(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
-                      double strength, int count, int seed, double drawn) {
-        if (!live || strength <= 0.01 || drawn < 1 || x2 <= x1) {
+    /** A line of the sky, with light on it while somebody is there. */
+    private void way(GraphicsContext gc, Strand whole, Color colour, double drawn, boolean lit, double t) {
+        Strand strand = whole.upTo(drawn);
+        sheath(gc, strand, colour, 0.6);
+        core(gc, strand, colour, 0.6, false);
+        if (lit && drawn >= 1) {
+            runs(gc, whole, colour, 1, t, 0);
+        }
+    }
+
+    /** What goes round the firewall: from the Earth through a tunnel, or from the sign of a private network. */
+    private void door(GraphicsContext gc, NetworkPlan plan, Block block, int group, double t, double drawn) {
+        int door = plan.door(group);
+        Shown how = shown(group);
+        Strand whole = Strand.bent(NetworkPlan.ROUND, plan.way(door));
+        if (block.of() instanceof Edge.Tunnel tunnel) {
+            core(gc, whole.upTo(drawn), block.colour(), tunnel.cut() ? Math.min(HELD, strength(how)) : strength(how),
+                    tunnel.cut());
+            if (tunnel.cut() && drawn >= 1) {
+                double[] middle = whole.at(whole.length() - (plan.horizon() - plan.earthY()) * 0.4);
+                stop(gc, middle[0], middle[1], how == Shown.FAR ? mixed(AMBER, FAR) : AMBER);
+            } else if (drawn >= 1 && how != Shown.FAR && talking(tunnel)) {
+                runs(gc, whole, block.colour(), 1, t, 0.4);
+            }
             return;
         }
-        double c = (x1 + x2) / 2;
-        com.kubo.ui.Flow.Strand strand = com.kubo.ui.Flow.Strand.cubic(x1, y1, c, y1, c, y2, x2, y2);
-        // Pulses of light, as along every line of Kubo: the same speed on a long line as on a short one.
-        double speed = 220 * 0.35 / com.kubo.ui.Flow.LIGHT_SPEED;
-        gc.setGlobalAlpha(Math.min(1, strength));
-        com.kubo.ui.Flow.light(gc, strand, colour, count, clock * speed, (seed % 11) * 0.083);
+        core(gc, whole.upTo(drawn), block.colour(), strength(how), false);
+        double[] sign = plan.sign(door);
+        double wide = NetworkPlan.SIGN_WIDE;
+        Edge.Private network = (Edge.Private) block.of();
+        double words = width(makerOf(network), HEADING);
+        boolean hot = at(sign[0] - wide / 2 - 4, sign[1] - 10, wide + 14 + words, 20, () -> pick(network));
+        gc.setGlobalAlpha(drawn * (how == Shown.FAR ? FAR : 1));
+        MapSigns.mesh(gc, sign[0], sign[1], wide, network.equals(chosen), hot);
+        write(gc, makerOf(network), sign[0] + wide / 2 + 8, sign[1], SAPPHIRE, HEADING);
         gc.setGlobalAlpha(1);
     }
 
-    /** The mark where a line is turned back. */
-    private void cross(GraphicsContext gc, double x, double y, Color colour, double alpha) {
-        double arm = Math.max(4, 7 * zoom);
-        gc.setGlobalAlpha(alpha * 0.2);
-        gc.setFill(colour);
-        gc.fillOval(x - arm * 2, y - arm * 2, arm * 4, arm * 4);
-        gc.setStroke(colour);
-        gc.setLineWidth(Math.max(1.6, 2.4 * zoom));
+    /** Whether somebody comes through a tunnel now: what it leads to is connected. */
+    private boolean talking(Object way) {
+        return lines.links().stream().anyMatch(link -> link.count() > 0
+                && way.equals(lines.groups().get(link.from().group()).of()));
+    }
+
+    /** How many ports the internet reaches, or that nobody can tell. */
+    private String waysIn() {
+        List<Kind> kinds = map.listening().stream().map(ServerLines::kindOf).toList();
+        long reachable = kinds.stream().filter(kind -> kind == Kind.EXPOSED || kind == Kind.OPEN).count();
+        long unread = kinds.stream().filter(kind -> kind == Kind.UNREAD).count();
+        if (reachable == 0 && (unread > 0 || edge().behind())) {
+            return edge().behind() ? t("router not read") : t("{0} unknown", unread);
+        }
+        return (reachable == 1 ? t("1 way in") : t("{0} ways in", reachable))
+                + (unread == 0 ? "" : " · " + t("{0} unknown", unread));
+    }
+
+    /** The box between the internet and the house: what it lets in is not known from here, only what was seen. */
+    private void router(GraphicsContext gc, double x, double y, double words, double shown) {
+        double wide = MapSigns.ROUTER_WIDE;
+        double tall = MapSigns.ROUTER_TALL;
+        boolean on = chosen instanceof Edge;
+        double reach = Math.max(width(t("local network"), HEADING), width(edge().lan(), SMALL));
+        boolean hot = at(x - wide / 2 - 4, y - tall / 2 - 4, words - x + wide / 2 + reach + 10, tall + 8,
+                () -> pick(edge()));
+        gc.setGlobalAlpha(shown);
+        MapSigns.router(gc, x, y, on, hot);
+        write(gc, t("local network"), words, edge().lan().isEmpty() ? y : y - 7, HOUSE, HEADING);
+        write(gc, edge().lan(), words, y + 8, ClickMap.MUTED, SMALL);
+        gc.setGlobalAlpha(1);
+    }
+
+    /** Its maker, and the interface when several of one kind can be there. */
+    static String makerOf(Edge.Private network) {
+        return switch (network.maker()) {
+            case TAILSCALE -> "tailscale";
+            case NETBIRD -> "netbird";
+            case ZEROTIER -> "zerotier";
+            case WIREGUARD -> "wireguard " + network.link();
+        };
+    }
+
+    private String wallState() {
+        return switch (map.firewall().state()) {
+            case ACTIVE -> t("on · {0} allowed", map.openPorts().size());
+            case INACTIVE -> t("off, lets everything in");
+            case ABSENT -> t("none");
+            case UNREADABLE, UNRECOGNISED -> t("rules need root");
+            case UNCHECKED -> t("not checked");
+        };
+    }
+
+    // The ways in
+
+    private static boolean dashed(Block block) {
+        return block.kind() == Kind.SHIELDED || block.kind() == Kind.UNREAD
+                || block.of() instanceof Edge.Tunnel tunnel && tunnel.cut();
+    }
+
+    /** From the horizon to each heading, and from there to each of its ports. */
+    private void ways(GraphicsContext gc, Look now, double t, double done) {
+        NetworkPlan plan = now.plan();
+        int count = now.blocks().size();
+        for (Shown pass : Shown.values()) {
+            for (int step = 0; step < 2; step++) {
+                boolean under = step == 0;
+                plan.drops().forEach((group, points) -> {
+                    Block block = now.blocks().get(group);
+                    if (shown(group) == pass) {
+                        one(gc, Strand.bent(NetworkPlan.ROUND, points).upTo(MapSigns.share(done, 0.2, 0.55, group, count,
+                                0.25)), block.colour(), pass, dashed(block), under);
+                    }
+                });
+                plan.teeth().forEach((place, points) -> {
+                    Block block = now.blocks().get(place.group());
+                    if (shown(place) == pass) {
+                        one(gc, Strand.bent(NetworkPlan.ROUND, points).upTo(MapSigns.share(done, 0.35, 0.8, place.group(),
+                                count, 0.25)), block.colour(), pass, dashed(block), under);
+                    }
+                });
+            }
+        }
+        if (done < 1) {
+            return;
+        }
+        plan.teeth().forEach((place, points) -> {
+            Line line = lines.at(place);
+            boolean on = line.marks().stream().flatMap(mark -> mark.ports().stream()).anyMatch(port -> visited.contains(
+                    List.of(programs.of(port), port.port())));
+            if (on && shown(place) != Shown.FAR) {
+                double[] down = plan.drops().get(place.group());
+                double[] all = new double[down.length + points.length - 2];
+                System.arraycopy(down, 0, all, 0, down.length);
+                System.arraycopy(points, 2, all, down.length, points.length - 2);
+                runs(gc, Strand.bent(NetworkPlan.ROUND, all), now.blocks().get(place.group()).colour(), 1, t,
+                        place.line() * 0.37 % 1);
+            }
+        });
+    }
+
+    private void one(GraphicsContext gc, Strand strand, Color colour, Shown how, boolean dashed, boolean under) {
+        double strength = dashed && how == Shown.PLAIN ? HELD : strength(how);
+        if (!under) {
+            core(gc, strand, colour, strength, dashed);
+        } else if (!dashed) {
+            sheath(gc, strand, colour, strength);
+        }
+    }
+
+    /** The firewall on the horizon, what it does to each kind of port, and what opens beside it. */
+    private void doors(GraphicsContext gc, Look now, double done) {
+        NetworkPlan plan = now.plan();
+        double y = plan.horizon();
+        double shown = MapSigns.share(done, 0.1, 0.4, 0, 1, 0.3);
+        plan.drops().forEach((group, points) -> {
+            Block block = now.blocks().get(group);
+            double x = points[0];
+            gc.setGlobalAlpha(shown * (shown(group) == Shown.FAR ? FAR : 1));
+            if (plan.door(group) >= 0) {
+                MapSigns.mouth(gc, x, y, block.colour(), block.of().equals(chosen));
+            } else if (done >= 0.6) {
+                mark(gc, block.kind(), x, plan.mark(group), block.colour());
+            }
+            gc.setGlobalAlpha(1);
+        });
+        Firewall firewall = map.firewall();
+        Color colour = colourOfFirewall(firewall);
+        double wide = NetworkPlan.SHIELD;
+        double tall = NetworkPlan.SHIELD_TALL;
+        boolean hot = at(plan.axis() - wide / 2 - 2, y - tall / 2, wide + 4, tall, onFirewall);
+        gc.setGlobalAlpha(shown);
+        MapSigns.shield(gc, plan.axis(), y, wide, tall, hot ? colour.interpolate(TEXT, 0.3) : colour,
+                firewall.isEnforcing(), firewall.isKnown());
+        gc.setGlobalAlpha(1);
+    }
+
+    /** A cross on what is turned back, a ring on what a few get through, a question on what nobody could read. */
+    private static void mark(GraphicsContext gc, Kind kind, double x, double y, Color colour) {
+        if (kind == Kind.SHIELDED) {
+            gc.setFill(WELL);
+            gc.fillRect(x - 5, y - 7, 10, 14);
+            stop(gc, x, y, colour);
+        } else if (kind == Kind.TRUSTED) {
+            forSome(gc, x, y, colour);
+        } else if (kind == Kind.UNREAD) {
+            gc.setFill(WELL);
+            gc.fillRect(x - 5, y - 8, 10, 16);
+            write(gc, "?", x - width("?", HEADING) / 2, y, colour, HEADING);
+        }
+    }
+
+    // Who calls whom
+
+    private Color hue(Link link) {
+        if (link.out() >= 0) {
+            return colourOf(lines.outs().get(link.out()).where());
+        }
+        Line to = lines.at(link.to());
+        return to.endpoint() != null ? colourOf(to.endpoint()) : colourOf(lines.groups().get(link.to().group()).kind());
+    }
+
+    /** What is outside: the internet, or a network nobody else is on. */
+    static Color colourOf(Naming.Place where) {
+        return where == Naming.Place.INTERNET ? MAGENTA : HOUSE;
+    }
+
+    /** Each call from who makes it to what answers. Those that go together are one line, and pass over the others. */
+    private void calls(GraphicsContext gc, Look now, double t, double done) {
+        List<NetworkPlan.Wire> wires = now.plan().wires();
+        Focus on = focus != null ? focus : pointed(now);
+        for (Shown pass : new Shown[]{Shown.FAR, Shown.PLAIN, Shown.LIT}) {
+            for (List<Integer> bundle : now.bundles()) {
+                List<Integer> mine = bundle.stream().filter(wire -> shown(wires.get(wire), on) == pass).toList();
+                Map<Integer, Strand> strands = new LinkedHashMap<>();
+                for (int wire : mine) {
+                    double drawn = MapSigns.share(done, 0.6, 1, wire, wires.size(), 0.3);
+                    if (drawn > 0) {
+                        strands.put(wire, Strand.bent(NetworkPlan.ROUND, wires.get(wire).points()).upTo(drawn));
+                    }
+                }
+                gc.setStroke(WELL);
+                gc.setLineWidth(5);
+                strands.values().forEach(strand -> strand.between(Math.min(1, 6 / Math.max(1, strand.length())), 1)
+                        .stroke(gc));
+                strands.forEach((wire, strand) -> sheath(gc, strand, hue(wires.get(wire)), strength(pass)));
+                strands.forEach((wire, strand) -> core(gc, strand, hue(wires.get(wire)), strength(pass), false));
+                if (done >= 1) {
+                    mine.forEach(wire -> ends(gc, wires.get(wire), strands.get(wire), pass, wire, t));
+                }
+            }
+        }
+    }
+
+    private Color hue(NetworkPlan.Wire wire) {
+        return hue(lines.links().get(wire.route().link()));
+    }
+
+    /** Where a call starts and where it arrives, and the light on it while the two are connected. */
+    private void ends(GraphicsContext gc, NetworkPlan.Wire wire, Strand strand, Shown how, int index, double t) {
+        Color colour = hue(wire);
+        double alpha = how == Shown.FAR ? FAR : 1;
+        int back = wire.route().back();
+        int count = lines.links().get(wire.route().link()).count() + (back < 0 ? 0 : lines.links().get(back).count());
+        if (count > 0 && how != Shown.FAR) {
+            runs(gc, strand, colour, (int) Math.max(1, Math.min(3, Math.round(strand.length() / 180))), t,
+                    index * 0.31 % 1);
+        }
+        double[] points = wire.points();
         gc.setGlobalAlpha(alpha);
-        gc.strokeLine(x - arm, y - arm, x + arm, y + arm);
-        gc.strokeLine(x - arm, y + arm, x + arm, y - arm);
+        MapSigns.arrow(gc, points[points.length - 2], points[points.length - 1], 1, colour);
+        if (back >= 0) {
+            MapSigns.arrow(gc, points[0] - 5, points[1], -1, hue(lines.links().get(back)));
+        } else {
+            gc.setFill(TEXT);
+            gc.fillOval(points[0] - 2.3, points[1] - 2.3, 4.6, 4.6);
+        }
         gc.setGlobalAlpha(1);
     }
 
-    // Helpers
+    private static Shown shown(NetworkPlan.Wire wire, Focus on) {
+        return on == null ? Shown.PLAIN : on.links().contains(wire.route().link()) || wire.route().back() >= 0
+                && on.links().contains(wire.route().back()) ? Shown.LIT : Shown.FAR;
+    }
+
+    /** What is called outside: its port, what it usually is, and how many addresses answer. */
+    private void outside(GraphicsContext gc, Look now, double shown) {
+        for (int i = 0; i < lines.outs().size(); i++) {
+            Out out = lines.outs().get(i);
+            NetworkPlan.Node node = now.plan().outs().get(i);
+            boolean on = same(out, chosen);
+            boolean hot = ground(gc, node, on, () -> pick((Object) (on ? null : out)));
+            gc.setGlobalAlpha(shown * (focus == null || focus.outs().contains(i) ? 1 : FAR));
+            for (NetworkPlan.Chip chip : node.chips()) {
+                MapSigns.port(gc, String.valueOf(out.port()), chip.x(), chip.y(), chip.wide(), colourOf(out.where()), false,
+                        on, hot);
+            }
+            write(gc, calledAs(out), node.nameX(), node.nameY(), on || hot ? TEXT : DIM, LABEL);
+            if (node.noted()) {
+                write(gc, many(out), node.noteX(), node.noteY(), ClickMap.MUTED, SMALL);
+            }
+            gc.setGlobalAlpha(1);
+        }
+    }
+
+    // What runs on it
+
+    private void block(GraphicsContext gc, Look now, int index, double shown) {
+        Block block = now.blocks().get(index);
+        NetworkPlan plan = now.plan();
+        NetworkPlan.Head head = plan.heads().get(index);
+        if (head != null) {
+            heading(gc, plan, block, index, head, shown);
+        }
+        for (int i = 0; i < block.rows().size(); i++) {
+            Place place = new Place(index, i);
+            NetworkPlan.Node node = plan.nodes().get(place);
+            if (node != null && (small || node.bottom() * plan.scale() - offset() > -20
+                    && node.top() * plan.scale() - offset() < getHeight() + 20)) {
+                row(gc, now, block, block.rows().get(i), place, node, shown);
+            }
+        }
+    }
+
+    private void heading(GraphicsContext gc, NetworkPlan plan, Block block, int index, NetworkPlan.Head head,
+                         double shown) {
+        boolean way = block.of() != null;
+        boolean folds = block.quiet() > 0;
+        boolean hot = (way || folds) && at(head.x() - 24, head.y() - 11, head.right() - head.x() + 28, 22, way
+                ? () -> pick(block.of()) : () -> fold(block));
+        gc.setGlobalAlpha(shown * (shown(index) == Shown.FAR ? 0.5 : 1));
+        if (plan.drops().containsKey(index)) {
+            ring(gc, plan.ring(), head.y(), block.colour(), way && block.of().equals(chosen) || hot);
+        }
+        double x = head.x() + write(gc, block.title(), head.x(), head.y(), hot ? block.colour().interpolate(TEXT, 0.4)
+                : block.colour(), HEADING) + 9;
+        x += block.said().isEmpty() ? 0 : write(gc, block.said(), x, head.y(), block.saidInk(), SMALL) + 9;
+        if (folds && (hot || !block.open())) {
+            chevron(gc, x + 2, head.y(), block.open(), hot ? TEXT : MUTED);
+        }
+        gc.setGlobalAlpha(1);
+    }
+
+    /** Where the lines of a heading part from one another. */
+    private static void ring(GraphicsContext gc, double x, double y, Color colour, boolean lit) {
+        gc.setFill(WELL);
+        gc.fillOval(x - 5.5, y - 5.5, 11, 11);
+        gc.setFill(faded(colour, lit ? 0.4 : 0.12));
+        gc.fillOval(x - 5.5, y - 5.5, 11, 11);
+        gc.setStroke(colour);
+        gc.setLineWidth(1.2);
+        gc.strokeOval(x - 5.5, y - 5.5, 11, 11);
+        gc.setFill(colour);
+        gc.fillOval(x - 1.8, y - 1.8, 3.6, 3.6);
+    }
+
+    private static void chevron(GraphicsContext gc, double x, double y, boolean open, Color colour) {
+        gc.setStroke(colour);
+        gc.setLineWidth(1.2);
+        if (open) {
+            gc.strokePolyline(new double[]{x - 4, x, x + 4}, new double[]{y - 2, y + 2, y - 2}, 3);
+        } else {
+            gc.strokePolyline(new double[]{x - 2, x + 2, x - 2}, new double[]{y - 4, y, y + 4}, 3);
+        }
+    }
+
+    /** What a line stands on, lit when it is chosen or under the pointer, which it tells. */
+    private boolean ground(GraphicsContext gc, NetworkPlan.Node node, boolean on, Runnable act) {
+        double left = node.x() - 4;
+        double top = node.top() - 2;
+        double wide = node.right() + 4 - left;
+        double tall = node.bottom() + 2 - top;
+        boolean hot = at(left, top, wide, tall, act);
+        if (on || hot) {
+            gc.setFill(on ? PICKED : HOVER);
+            gc.fillRoundRect(left, top, wide, tall, 6, 6);
+        }
+        return hot;
+    }
+
+    /** One line: its ports, who answers on them, and what is said of it. */
+    private void row(GraphicsContext gc, Look now, Block block, Row row, Place place, NetworkPlan.Node node,
+                     double shown) {
+        Line line = row.line();
+        boolean on = line.endpoint() != null ? selected != null && holds(line, selected) : line.what().equals(chosen);
+        boolean hot = ground(gc, node, on, line.endpoint() != null ? () -> pick(line.endpoint())
+                : () -> pick(on ? null : line.what()));
+        gc.setGlobalAlpha(shown * (shown(place) == Shown.FAR ? FAR : 1));
+        boolean quiet = !now.grid().talks(place) && block.kind().inside();
+        for (int i = 0; i < node.chips().size(); i++) {
+            NetworkPlan.Chip chip = node.chips().get(i);
+            Mark mark = row.marks().get(i);
+            boolean its = selected != null && mark.ports().stream().anyMatch(port -> same(port, selected));
+            boolean lit = hot;
+            if (!mark.ports().isEmpty()) {
+                Endpoint port = its ? selected : mark.ports().get(0);
+                double top = chip.y() - MapSigns.PORT / 2;
+                lit = at(chip.x(), top, chip.wide(), MapSigns.PORT, () -> pick(port)) || hot && i == 0 && !others(node);
+                place(port, chip.x(), top, chip.wide(), MapSigns.PORT);
+            }
+            MapSigns.port(gc, mark.words(), chip.x(), chip.y(), chip.wide(), line.endpoint() == null ? block.colour()
+                    : colourOf(mark.ports().get(0)), quiet, its || on && line.endpoint() == null, lit);
+        }
+        if (line.endpoint() != null) {
+            place(line.endpoint(), node.x(), node.top(), node.right() - node.x(), node.bottom() - node.top());
+        }
+        write(gc, cut(row.name(), LABEL, node.room()), node.nameX(), node.nameY(), on || hot ? TEXT : row.ink(), LABEL);
+        if (node.noted()) {
+            write(gc, row.note(), node.noteX(), node.noteY(), row.noteInk(), SMALL);
+        }
+        gc.setGlobalAlpha(1);
+    }
+
+    /** Whether the pointer is on one of the ports of a line rather than on its first one or its name. */
+    private boolean others(NetworkPlan.Node node) {
+        return node.chips().stream().skip(1).anyMatch(chip -> under(chip.x(), chip.y() - MapSigns.PORT / 2, chip.wide(),
+                MapSigns.PORT));
+    }
+
+    // What belongs together
+
+    private boolean somethingPicked() {
+        return selected != null || chosen != null && !(chosen instanceof Edge);
+    }
+
+    private Shown shown(Place place) {
+        return focus == null ? Shown.PLAIN : focus.lines().contains(place) ? Shown.LIT : Shown.FAR;
+    }
+
+    /** A group is near as soon as one of its lines is, or when it is what was chosen. */
+    private Shown shown(int group) {
+        return focus == null ? Shown.PLAIN : focus.lines().stream().anyMatch(place -> place.group() == group)
+                ? Shown.LIT : Shown.FAR;
+    }
+
+    /** What has to do with the port or the thing that was clicked. */
+    private Focus focused() {
+        if (selected != null) {
+            Program program = programs.of(selected);
+            return of(line -> holds(line, selected) || program.known() && program.equals(line.program()),
+                    link -> link.to() != null && holds(lines.at(link.to()), selected), null, selected);
+        }
+        if (chosen instanceof Out out) {
+            return of(line -> false, link -> link.out() >= 0 && same(lines.outs().get(link.out()), out), out, null);
+        }
+        List<Edge.Passage> passages = ServerLines.passagesOf(chosen);
+        return of(line -> line.what().equals(chosen) || line.what() instanceof Edge.Passage passage
+                && passages.contains(passage), link -> lines.at(link.from()) == null
+                && chosen.equals(lines.groups().get(link.from().group()).of())
+                || link.to() != null && lines.at(link.to()).what().equals(chosen), null, null);
+    }
+
+    /** The same for what is under the pointer: null when it talks to nobody. */
+    private Focus pointed(Look now) {
+        for (Map.Entry<Place, NetworkPlan.Node> one : now.plan().nodes().entrySet()) {
+            if (pointed(one.getValue())) {
+                Line on = lines.at(one.getKey());
+                Focus found = of(line -> line == on || on.program() != null && on.program().known()
+                        && on.program().equals(line.program()), link -> link.to() != null && lines.at(link.to()) == on,
+                        null, null);
+                return found.links().isEmpty() ? null : found;
+            }
+        }
+        for (int i = 0; i < lines.outs().size(); i++) {
+            if (pointed(now.plan().outs().get(i))) {
+                int out = i;
+                return of(line -> false, link -> link.out() == out, lines.outs().get(out), null);
+            }
+        }
+        return null;
+    }
+
+    private boolean pointed(NetworkPlan.Node node) {
+        return under(node.x() - 4, node.top() - 2, node.right() - node.x() + 8, node.bottom() - node.top() + 4);
+    }
+
+    /**
+     * Everything that has to do with some lines: those they call, and those who call them.
+     *
+     * @param own  the lines it is about: whatever they call counts
+     * @param also the calls that count besides
+     * @param out  what is outside it is about, or null
+     * @param port the port it is about, or null: a proxy that leads to it counts too
+     */
+    private Focus of(java.util.function.Predicate<Line> own, java.util.function.Predicate<Link> also, Out out,
+                     Endpoint port) {
+        Set<Place> near = new HashSet<>();
+        Set<Integer> links = new HashSet<>();
+        Set<Integer> outs = new HashSet<>();
+        for (int i = 0; i < lines.groups().size(); i++) {
+            ServerLines.Group group = lines.groups().get(i);
+            for (int j = 0; j < group.lines().size(); j++) {
+                Line line = group.lines().get(j);
+                boolean leads = port != null && (line.what() instanceof Edge.Passage passage && leads(passage, port)
+                        || line.endpoint() != null && (map.leads(line.endpoint(), port) || map.leads(port, line.endpoint())));
+                if (own.test(line) || leads) {
+                    near.add(new Place(i, j));
+                }
+            }
+            if (group.of() != null && group.of().equals(chosen)) {
+                near.add(new Place(i, -1));
+            }
+        }
+        for (int i = 0; i < lines.links().size(); i++) {
+            Link link = lines.links().get(i);
+            Line from = lines.at(link.from());
+            if (also.test(link) || from != null && own.test(from)) {
+                links.add(i);
+                near.add(link.from());
+                if (link.to() != null) {
+                    near.add(link.to());
+                }
+                if (link.out() >= 0) {
+                    outs.add(link.out());
+                }
+            }
+        }
+        for (int i = 0; out != null && i < lines.outs().size(); i++) {
+            if (same(lines.outs().get(i), out)) {
+                outs.add(i);
+            }
+        }
+        // The lines of one program call as one.
+        for (Place place : List.copyOf(near)) {
+            Line line = lines.at(place);
+            if (line != null && line.program() != null && line.program().known()) {
+                List<Line> group = lines.groups().get(place.group()).lines();
+                for (int j = 0; j < group.size(); j++) {
+                    if (line.program().equals(group.get(j).program()) && links.stream().map(lines.links()::get)
+                            .anyMatch(link -> link.from().equals(place))) {
+                        near.add(new Place(place.group(), j));
+                    }
+                }
+            }
+        }
+        return new Focus(links, near, outs);
+    }
+
+    private static boolean leads(Edge.Passage passage, Endpoint port) {
+        return passage.target().isEmpty() && passage.port() == port.port();
+    }
+
+    // Colours
 
     static Color colourOf(Endpoint endpoint) {
-        return colourOf(bandOf(endpoint));
+        return endpoint.reach() == Endpoint.Reach.LAN && Risk.alarming(endpoint) ? AMBER
+                : colourOf(ServerLines.kindOf(endpoint));
     }
 
-    private static Color colourOf(Band band) {
-        return switch (band) {
+    static Color colourOf(Kind kind) {
+        return switch (kind) {
+            case TUNNEL -> TUNNEL;
             case EXPOSED -> ALERT;
             case OPEN -> AMBER;
-            case UNREAD -> MUTED;
-            case TRUSTED -> SAPPHIRE;
+            case LAN -> HOUSE;
+            case UNREAD, CALLERS -> ClickMap.MUTED;
+            case TRUSTED, MEMBERS -> SAPPHIRE;
             case SHIELDED -> CYAN;
-            case PRIVATE -> VIOLET;
+            case PRIVATE, DOCKER -> VIOLET;
             case LOCAL -> GREEN;
         };
     }
@@ -1242,73 +1352,10 @@ final class NetworkTree extends Pane {
         };
     }
 
-    private static Band bandOf(Endpoint endpoint) {
-        if (endpoint.isOpenToTheWorld()) {
-            return Risk.alarming(endpoint) ? Band.EXPOSED : Band.OPEN;
-        }
-        return switch (endpoint.reach()) {
-            case TRUSTED -> Band.TRUSTED;
-            case SHIELDED -> Band.SHIELDED;
-            case UNKNOWN -> Band.UNREAD;
-            case PRIVATE -> Band.PRIVATE;
-            case ISOLATED, OPEN -> Band.LOCAL;
-        };
-    }
-
-    /** Points spread evenly over a unit sphere. */
-    private static double[][] sphere(int count) {
-        double[][] points = new double[count][];
-        double golden = Math.PI * (3 - Math.sqrt(5));
-        for (int i = 0; i < count; i++) {
-            double y = 1 - (i / (double) (count - 1)) * 2;
-            double ring = Math.sqrt(1 - y * y);
-            double theta = golden * i;
-            points[i] = new double[]{Math.cos(theta) * ring, y, Math.sin(theta) * ring};
-        }
-        return points;
-    }
-
-    /** A point along the curve {@link #curve} draws. */
-    private static double[] bezier(double x1, double y1, double x2, double y2, double t) {
-        double c = (x1 + x2) / 2;
-        double u = 1 - t;
-        double x = u * u * u * x1 + 3 * u * u * t * c + 3 * u * t * t * c + t * t * t * x2;
-        double y = u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2;
-        return new double[]{x, y};
-    }
-
-    private static double fract(double value) {
-        return value - Math.floor(value);
-    }
-
     private static boolean same(Endpoint a, Endpoint b) {
         return a != null && b != null && a.port() == b.port()
                 && a.socket().bindAddress().equals(b.socket().bindAddress())
                 && a.socket().protocol() == b.socket().protocol();
-    }
-
-    private static double width(String text, Font font) {
-        Text measure = new Text(text);
-        measure.setFont(font);
-        return measure.getLayoutBounds().getWidth();
-    }
-
-    private static String clip(String text, Font font, double room) {
-        if (room <= 14) {
-            return "";
-        }
-        if (width(text, font) <= room) {
-            return text;
-        }
-        String cut = text;
-        while (cut.length() > 1 && width(cut + "…", font) > room) {
-            cut = cut.substring(0, cut.length() - 1);
-        }
-        return cut + "…";
-    }
-
-    private static double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
     }
 
     static String web(Color color) {

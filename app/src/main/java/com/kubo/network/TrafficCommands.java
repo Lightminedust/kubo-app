@@ -20,8 +20,14 @@ public final class TrafficCommands {
      *
      * <p>Only established ones: the listening sockets are already read elsewhere, and the half-open states are
      * noise on a screen meant to answer "who is on this machine right now".
+     *
+     * <p>With the service each one is part of, which any account may read, and without the rest of what comes with it
+     * nor the columns of spaces: a busy server has thousands of these lines. What {@code ss} ended with is kept in
+     * {@code $said}, since a pipe only says how its last command did.
      */
-    public static final String CONNECTIONS = "ss -tunpH state established";
+    public static final String CONNECTIONS = "{ said=$( { { ss -tunpHe state established; echo $? >&3; } | sed -E "
+            + "'s/ (timer:\\([^)]*\\)|uid:[0-9]+|ino:[0-9]+|sk:[0-9a-f]+|v6only:[01]|<->|-->|<--|---)//g; "
+            + "s/[[:space:]]+/ /g' >&4; } 3>&1 ); } 4>&1";
 
     /** The kernel's per-interface byte counters. One reading is a number; two are a rate. */
     public static final String COUNTERS = "cat /proc/net/dev";
@@ -30,10 +36,10 @@ public final class TrafficCommands {
     }
 
     /**
-     * Connections from {@code ss -tunpH state established}.
+     * Connections from {@link #CONNECTIONS}.
      *
      * <p>A line looks like this, with the columns separated by runs of spaces:
-     * <pre>tcp  ESTAB 0 0  10.0.0.5:22  86.15.2.9:51234  users:(("sshd",pid=8213,fd=5))</pre>
+     * <pre>tcp  ESTAB 0 0  10.0.0.5:22  86.15.2.9:51234  users:(("sshd",pid=8213,fd=5)) cgroup:/system.slice/ssh.service</pre>
      *
      * <p>The State column is not always there. Asking for one state with {@code state established} makes some
      * versions of ss drop it, since every row would say the same word. So the two addresses are found by their
@@ -80,7 +86,7 @@ public final class TrafficCommands {
             boolean inbound = listening != null && listening.contains(localPort) && !listening.contains(remotePort);
             try {
                 connections.add(new Connection(protocol, here[0], localPort, there[0], remotePort,
-                        process, pid, inbound));
+                        process, pid, NetworkCommands.unitOf(text), inbound));
             } catch (IllegalArgumentException ignored) {
                 // A line in a shape this does not read, such as a kernel socket with no port.
             }
@@ -108,7 +114,7 @@ public final class TrafficCommands {
      *
      * @return two elements, or null when the text is not an address and a port
      */
-    private static String[] splitAddress(String text) {
+    static String[] splitAddress(String text) {
         int colon = text.lastIndexOf(':');
         if (colon <= 0 || colon == text.length() - 1) {
             return null;
@@ -120,6 +126,10 @@ public final class TrafficCommands {
         int scope = address.indexOf('%');
         if (scope >= 0) {
             address = address.substring(0, scope);
+        }
+        // An IPv4 address on a socket that takes both kinds: the address is the one everything else says.
+        if (address.startsWith("::ffff:") && address.indexOf('.') > 0) {
+            address = address.substring("::ffff:".length());
         }
         return new String[]{address, text.substring(colon + 1)};
     }

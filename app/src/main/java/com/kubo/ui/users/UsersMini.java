@@ -7,36 +7,31 @@ import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.UsersReport;
 import com.kubo.privilege.RootSession;
-import com.kubo.ui.Glyph;
-import com.kubo.ui.KuboCard;
+import com.kubo.ui.Parts;
 import com.kubo.ui.Pulse;
+import com.kubo.ui.Sheet;
+import com.kubo.users.KnownAccounts;
 import com.kubo.users.UserService;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.control.Button;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
+import javafx.scene.layout.StackPane;
 import javafx.util.Duration;
 
-import java.time.Instant;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
-/**
- * The users screen as a card any other screen can put over itself: the SSH door drawn, with who tried, how keys and
- * passwords get through, and every account behind it; under it, the keys of the account picked and what to do.
- *
- * <p>It is the short version on purpose. Adding a key, locking a password, sudo, the end of an account and the SSH
- * settings are in the full screen, which the card opens on the account that is picked.
- */
-public final class UsersMini extends KuboCard {
+/** The map of who comes in, as a window any other screen can put over itself; a click shows that one in the full screen. */
+public final class UsersMini extends Sheet {
 
     private static final System.Logger LOG = System.getLogger(UsersMini.class.getName());
+    private static final double LEAST = 240;
+    private static final double MOST = 640;
+    /** What the frame, the button and some room around take of a window. */
+    private static final double AROUND = 150;
+    private static final Insets PADDING = new Insets(22, 20, 12, 20);
 
     private final UserService service;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -46,57 +41,46 @@ public final class UsersMini extends KuboCard {
     });
     // Held back while another Kubo window is in front, like every other screen's reads: one connection.
     private final Timeline poll = new Timeline(new KeyFrame(Duration.seconds(60), event -> {
-        if (com.kubo.ui.Attentive.inFront(this)) {
+        if (com.kubo.ui.Attentive.inFront(this) && this.pace.rested()) {
             refresh();
         }
     }));
-    private final SignInMap door = new SignInMap();
-    private final AccountReach reach = new AccountReach();
-    private final VBox rows = new VBox(8);
-    /** Opens the full screen on an account, with the add key card on it when the second value says so. */
-    private final BiConsumer<String, Boolean> onOpenFull;
+    private final PeopleMap people = new PeopleMap();
+    private final StackPane around = new StackPane();
+    /** Opens the full screen on an account, or on everybody for null. */
+    private final Consumer<String> onOpenFull;
 
-    private UsersReport report = UsersReport.EMPTY;
-    private String chosen;
     private boolean reading;
+    private final com.kubo.command.Pace pace = com.kubo.ui.Attentive.pace(this);
     private boolean everRead;
     private boolean closed;
 
     /**
-     * The card for this server, reading through its own connection.
+     * The window for this server, reading through its own connection.
      *
-     * @param focus   the account to open on, or null for the one signed in
-     * @param onClose puts the card away
+     * @param onClose puts it away
      */
-    public static UsersMini open(SshConnection connection, CommandService commands, RootSession root, String focus,
-                                 Runnable onClose) {
+    public static UsersMini open(SshConnection connection, CommandService commands, RootSession root, Runnable onClose) {
         UserService service = new UserService(connection, commands, root == null ? null : root.privilege());
-        return new UsersMini(service, focus, (account, addKey) -> {
+        return new UsersMini(service, account -> {
             onClose.run();
-            UsersWindow.open(connection, commands, root, account, addKey);
+            UsersWindow.open(connection, commands, root, account, false);
         }, onClose);
     }
 
-    UsersMini(UserService service, String focus, BiConsumer<String, Boolean> onOpenFull, Runnable onClose) {
-        super(Glyph.Kind.PEOPLE, CYAN, t("who can sign in"), "", onClose);
+    UsersMini(UserService service, Consumer<String> onOpenFull, Runnable onClose) {
+        super(t("users"), onClose);
         this.service = service;
-        this.chosen = focus;
         this.onOpenFull = onOpenFull;
-        setPrefWidth(640);
-
-        door.setOnPick(name -> {
-            chosen = name;
-            drawDoor();
-            drawRows();
-        });
-        pin(door);
-
-        Pulse first = new Pulse();
-        first.setText(t("reading"));
-        first.setRunning(service != null);
-        rows.getChildren().add(first);
-        add(rows);
-        primary(t("full screen"), () -> onOpenFull.accept(chosen, false));
+        setPrefWidth(900);
+        people.setHands(hands());
+        people.withoutPrograms();
+        around.setPadding(PADDING);
+        around.setMinHeight(LEAST);
+        around.setPrefHeight(LEAST);
+        around.getChildren().add(Pulse.waiting(t("reading")));
+        pin(around);
+        primary(t("full screen"), () -> onOpenFull.accept(null));
 
         poll.setCycleCount(Timeline.INDEFINITE);
         // It reads while it is on a screen, and stops the moment it is taken off.
@@ -108,6 +92,41 @@ public final class UsersMini extends KuboCard {
                 poll.play();
             }
         });
+    }
+
+    /** All of it is done in the full screen, on the one it is about. */
+    private PeopleMap.Hands hands() {
+        return new PeopleMap.Hands() {
+            @Override
+            public void open(Account account) {
+                onOpenFull.accept(account.name());
+            }
+
+            @Override
+            public void menu(Account account, double[] at) {
+                onOpenFull.accept(account.name());
+            }
+
+            @Override
+            public void door() {
+                onOpenFull.accept(null);
+            }
+
+            @Override
+            public void tries() {
+                onOpenFull.accept(null);
+            }
+
+            @Override
+            public void acts() {
+                onOpenFull.accept(null);
+            }
+
+            @Override
+            public Runnable read() {
+                return null;
+            }
+        };
     }
 
     private void shutdown() {
@@ -123,19 +142,20 @@ public final class UsersMini extends KuboCard {
             return;
         }
         reading = true;
+        pace.begins();
         worker.execute(() -> {
             UsersReport read;
             try {
                 read = service.read();
             } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "Reading the users failed", e);
-                read = new UsersReport(Instant.now(), java.time.ZoneOffset.UTC, "", null, List.of(), null,
-                        List.of(), List.of(), false, "", List.of(e.getMessage() == null ? t("the reading failed")
-                        : e.getMessage()));
+                LOG.log(System.Logger.Level.WARNING, "Reading the users failed", e);
+                Platform.runLater(() -> failed(e.getMessage() == null ? t("the reading failed") : e.getMessage()));
+                return;
             }
             UsersReport answer = read;
             Platform.runLater(() -> {
                 reading = false;
+                pace.ends();
                 if (!closed) {
                     apply(answer);
                 }
@@ -143,75 +163,34 @@ public final class UsersMini extends KuboCard {
         });
     }
 
-    /** Shows a reading. Also the way the previews fill the card without a server. */
-    void apply(UsersReport read) {
-        report = read;
-        everRead = true;
-        if (chosen == null || read.account(chosen) == null) {
-            chosen = read.account(read.login()) != null ? read.login()
-                    : read.accounts().isEmpty() ? null : read.accounts().get(0).name();
+    /** What was read stays in the window, and the line at its bottom says why there is nothing newer. */
+    private void failed(String why) {
+        reading = false;
+        pace.ends();
+        if (closed) {
+            return;
         }
-        drawDoor();
-        drawRows();
-    }
-
-    /** The door, drawn, and at the bottom only what needs doing about it. */
-    private void drawDoor() {
-        door.show(report, chosen);
-        long empty = report.accounts().stream().filter(account -> account.canSignIn()
-                && account.password() == Account.Password.EMPTY).count();
-        long freeSudo = report.accounts().stream().filter(account -> report.standing(account.name()).sudo()
-                == com.kubo.model.users.Standing.Sudo.FREE_ALL).count();
-        List<String> without = report.withoutKeys().stream().map(Account::name).toList();
-        if (empty > 0) {
-            say(Tone.NOTE, empty == 1 ? t("1 account without a password")
-                    : t("{0} accounts without a password", empty));
-        } else if (freeSudo > 0) {
-            say(Tone.NOTE, freeSudo == 1 ? t("1 account is root without a password")
-                    : t("{0} accounts are root without a password", freeSudo));
-        } else if (report.sshd().passwordsAccepted() && !without.isEmpty()) {
-            say(Tone.NOTE, t("no key: {0}", String.join(", ", without)));
-        } else {
-            say(Tone.NOTE, "");
-        }
-    }
-
-    private void drawRows() {
-        rows.getChildren().clear();
         if (!everRead) {
-            return;
+            around.getChildren().setAll(words(t("not read")));
         }
-        List<Account> accounts = report.accounts().stream().filter(Account::canSignIn).toList();
-        if (accounts.isEmpty()) {
-            rows.getChildren().add(line(!report.notes().isEmpty() ? t(report.notes().get(0)) : t("no account signs in")));
-            return;
-        }
-        Account account = report.account(chosen);
-        if (account != null) {
-            rows.getChildren().add(detail(account));
-        }
+        say(Tone.PROBLEM, Parts.lower(why));
+        com.kubo.ui.Missed.in(this, this::refresh);
     }
 
-    /** The picked account, drawn as on the full screen: every way in, the account, every way on. */
-    private VBox detail(Account account) {
-        VBox box = new VBox(8);
-        com.kubo.model.users.Reach walk = com.kubo.model.users.Reach.of(report, account);
-        box.getChildren().add(com.kubo.ui.Parts.head(AccountReach.colourOf(walk.verdict()), account.name()
-                + (account.name().equals(report.login()) ? "  " + t("(you)") : ""), AccountReach.words(walk)));
-        reach.show(report, account, AccountReach.Allowed.NOTHING, null);
-        box.getChildren().add(reach);
-        HBox actions = new HBox(16);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        actions.setPadding(new Insets(4, 0, 0, 0));
-        boolean own = account.name().equals(report.login());
-        if (account.canSignIn() && (own || service == null || service.rootPossible())) {
-            Button add = UsersScope.action(t("add a key"), event -> onOpenFull.accept(account.name(), true));
-            add.getStyleClass().add(account.keysReadable() && account.keys().isEmpty() ? "apps-warn" : "apps-lit");
-            actions.getChildren().add(add);
+    /** Shows a reading. Also the way the previews fill the window without a server. */
+    void apply(UsersReport read) {
+        everRead = true;
+        say(Tone.NOTE, "");
+        if (read.accounts().isEmpty()) {
+            around.getChildren().setAll(words(read.notes().isEmpty() ? t("no account read") : t(read.notes().get(0))));
+            return;
         }
-        actions.getChildren().add(UsersScope.action(t("its sign ins and keys"),
-                event -> onOpenFull.accept(account.name(), false)));
-        box.getChildren().add(actions);
-        return box;
+        people.show(read, KnownAccounts.News.NONE);
+        around.getChildren().setAll(people);
+        // As tall as the map needs, or as the window lets it be: with too many people for that, it scrolls.
+        double wide = (around.getWidth() > 0 ? around.getWidth() : getPrefWidth()) - PADDING.getLeft() - PADDING.getRight();
+        double most = getScene() == null ? LEAST : Math.max(LEAST, Math.min(MOST, getScene().getHeight() - AROUND));
+        double beside = PADDING.getTop() + PADDING.getBottom();
+        around.setPrefHeight(beside + people.tall(wide, most - beside));
     }
 }

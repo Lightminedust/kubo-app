@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
  *
  * <p>Every command is a fixed template. What comes from the operator (a path, a branch, a repository name, an
  * account) is checked against a strict pattern first and then quoted, so the worst a bad value can do is be refused.
- * Nothing here merges, rewrites history or throws work away: a pull only fast-forwards, and changes are put aside
- * in a stash, never discarded.
+ * Nothing here merges, forces or throws work away: a pull only fast-forwards, a push never overwrites, changes are put
+ * aside in a stash, and taking a commit back leaves what was in it where it was.
  */
 public final class GitCommands {
 
@@ -123,6 +123,9 @@ public final class GitCommands {
                 + "echo '@@owner'; stat -c %U " + quoted + " 2>/dev/null; "
                 + "echo '@@fetched'; stat -c %Y " + quoted + "/.git/FETCH_HEAD 2>/dev/null; "
                 + "echo '@@key'; " + git + "config --get core.sshCommand 2>/dev/null; "
+                + "echo '@@name'; " + git + "config --get user.name 2>/dev/null; "
+                + "echo '@@email'; " + git + "config --get user.email 2>/dev/null; "
+                + "echo '@@merging'; " + git + "rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && echo yes; "
                 + "echo '@@end'; true";
     }
 
@@ -176,6 +179,63 @@ public final class GitCommands {
         return hash;
     }
 
+    /** Finds the repository around a file, going up from its folder: {@code $d} is its folder, {@code $n} the file from there. */
+    private static String around(String file) {
+        return "f=" + ShellQuote.quote(path(file))
+                + "; d=$(dirname \"$f\"); while [ \"$d\" != / ] && [ ! -e \"$d/.git\" ]; do d=$(dirname \"$d\"); done; "
+                + "n=\"${f#\"${d%/}\"/}\"; ";
+    }
+
+    /** Whose repository a file is in, for root to work as that account; nothing when it is in none. */
+    static String owner(String file) {
+        return around(file) + "[ -e \"$d/.git\" ] && stat -c %U \"$d/.git\"; true";
+    }
+
+    /** Which of the files that are about git and GitHub themselves a repository has. */
+    static String files(String repository) {
+        return "cd " + ShellQuote.quote(path(repository)) + " && for f in .gitignore .gitattributes .gitmodules .git/config CODEOWNERS "
+                + ".github/CODEOWNERS docs/CODEOWNERS .github/dependabot.yml .github/dependabot.yaml .github/workflows/*.yml "
+                + ".github/workflows/*.yaml; do [ -f \"$f\" ] && printf '%s\\n' \"$f\"; done; [ -w . ] && echo '@@open'; true";
+    }
+
+    /** The folder a new one goes into. */
+    static String folder(String repository, String file) {
+        String all = path(repository).replaceFirst("/$", "") + "/" + file;
+        return "mkdir -p " + ShellQuote.quote(all.substring(0, all.lastIndexOf('/')));
+    }
+
+    /** What git knows of one file: the repository around it, where the file stands, and the commits that changed it. */
+    static String about(String file) {
+        String git = "LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 git --no-pager -c safe.directory=\"$d\" -C \"$d\" ";
+        return around(file) + "if [ -e \"$d/.git\" ] && " + git + "rev-parse --git-dir >/dev/null 2>&1; then "
+                + "echo '@@root'; printf '%s\\n' \"$d\"; echo '@@file'; printf '%s\\n' \"$n\"; "
+                + "echo '@@owner'; stat -c %U \"$d/.git\" 2>/dev/null; "
+                + "echo '@@branch'; " + git + "symbolic-ref --short -q HEAD; "
+                + "echo '@@origin'; " + git + "config --get remote.origin.url; "
+                + "echo '@@name'; " + git + "config --get user.name; echo '@@email'; " + git + "config --get user.email; "
+                + "echo '@@merging'; " + git + "rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && echo yes; "
+                + "echo '@@state'; " + git + "status --porcelain=v1 --ignored -- \"$n\" 2>/dev/null | head -n 1 | cut -c1-2; "
+                + "echo '@@ahead'; " + git + "rev-list --count '@{upstream}..HEAD' 2>/dev/null; "
+                + "echo '@@log'; " + git + "log --follow -n 40 --name-only --format='%x1e%h%x1f%an%x1f%ct%x1f%s' -- \"$n\" 2>/dev/null; "
+                + "echo '@@end'; fi; true";
+    }
+
+    /** One file as it was in a commit, or in the last one with "HEAD". */
+    static String version(String path, String commit, String file) {
+        return git(path) + "show --no-textconv " + ShellQuote.quote((commit.equals("HEAD") ? commit : hash(commit)) + ":" + relative(file))
+                + " | head -c " + LONGEST;
+    }
+
+    /** Who last wrote each line of a file, as it was committed. */
+    static String written(String path, String file) {
+        return git(path) + "blame --incremental HEAD -- " + ShellQuote.quote(relative(file)) + " 2>/dev/null | head -c " + LONGEST;
+    }
+
+    private static final int LONGEST = 4_000_000;
+
+    /** Before the names of the files whose same lines changed on both sides. */
+    public static final String BOTH = "@@both ";
+
     /** The new commits from every remote, and the branches gone from them forgotten. */
     public static String fetch(String path) {
         return git(path) + "fetch --all --prune 2>&1";
@@ -186,9 +246,98 @@ public final class GitCommands {
         return git(path) + "pull --ff-only 2>&1";
     }
 
+    /**
+     * Brings both sides together when each has commits the other has not: a merge, that rewrites none of them. When the same lines
+     * changed on both sides nothing is kept of it, and the files are named.
+     *
+     * @param known whether git knows who commits here; if not, the merge is from whoever made the last commit
+     */
+    public static String join(String path, boolean known) {
+        String git = git(path);
+        String as = known ? "" : "-c user.name=\"$(" + git + "log -1 --format=%an)\" -c user.email=\"$(" + git + "log -1 --format=%ae)\" ";
+        String merging = git + "rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1";
+        return "if " + merging + "; then echo 'partial commit during a merge'; false; elif ! " + git
+                + "diff --quiet HEAD --; then echo 'commit your changes or stash them'; false; elif " + git + as
+                + "pull --no-rebase --ff --no-edit 2>&1; then true; else both=$(" + git
+                + "diff --name-only --diff-filter=U | head -n 3 | paste -sd ' '); "
+                + "if " + merging + "; then " + git + "merge --abort; fi; [ -n \"$both\" ] && echo \"" + BOTH + "$both\"; false; fi";
+    }
+
     /** Moves the working copy to another branch; git itself refuses when that would lose a change. */
     public static String switchTo(String path, String branch) {
         return git(path) + "switch " + ShellQuote.quote(branch(branch)) + " 2>&1";
+    }
+
+    /** The longest list of files given one by one: the server takes no longer command. */
+    private static final int MOST_NAMED = 90_000;
+
+    /**
+     * Commits what changed, its message read from standard input.
+     *
+     * @param changes the files that go in, or null for all of them
+     */
+    public static String commit(String path, java.util.List<Git.Change> changes) {
+        String git = "GIT_LITERAL_PATHSPECS=1 " + git(path).replace("GIT_OPTIONAL_LOCKS=0 ", "");
+        if (changes == null) {
+            return git + "add -A 2>&1 && " + git + "commit -F - 2>&1";
+        }
+        if (changes.isEmpty()) {
+            throw new IllegalArgumentException("Nothing to commit.");
+        }
+        StringBuilder names = new StringBuilder();
+        StringBuilder fresh = new StringBuilder();
+        for (Git.Change change : changes) {
+            String name = " " + ShellQuote.quote(relative(change.file()));
+            names.append(name);
+            if (change.kind() == Git.Kind.UNTRACKED) {
+                fresh.append(name);
+            }
+            if (!change.from().isEmpty()) {
+                names.append(' ').append(ShellQuote.quote(relative(change.from())));
+            }
+        }
+        if (names.length() + fresh.length() > MOST_NAMED) {
+            throw new IllegalArgumentException(com.kubo.i18n.Words.t("too many files one by one: take them all"));
+        }
+        // Git only knows a new file by name once it was told of it; what was made ready of the others stays as it was.
+        return (fresh.isEmpty() ? "" : git + "add --intent-to-add --" + fresh + " 2>&1 && ") + git + "commit --only -F - --" + names + " 2>&1";
+    }
+
+    /** Takes back the last commit, what was in it left as changes. */
+    public static String uncommit(String path) {
+        return git(path) + "reset --soft HEAD~1 2>&1";
+    }
+
+    /** Sends the commits of the branch to GitHub, which then follows it there. Never forced. */
+    public static String push(String path, String branch) {
+        return git(path) + "push --set-upstream origin " + ShellQuote.quote("refs/heads/" + branch(branch) + ":refs/heads/" + branch)
+                + " 2>&1";
+    }
+
+    /** Makes a branch from where the working copy is, and moves to it with the changes. */
+    public static String newBranch(String path, String branch) {
+        return git(path) + "switch -c " + ShellQuote.quote(branch(branch)) + " 2>&1";
+    }
+
+    /** Who the commits made in this repository are from. */
+    public static String author(String path, String name, String email) {
+        for (String value : new String[]{name, email}) {
+            if (value == null || value.isBlank() || value.length() > 200 || value.chars().anyMatch(Character::isISOControl)) {
+                throw new IllegalArgumentException("A name and an address.");
+            }
+        }
+        if (!email.matches("[^\\s<>@]+@[^\\s<>@]+")) {
+            throw new IllegalArgumentException(com.kubo.i18n.Words.t("not an address"));
+        }
+        return git(path) + "config user.name " + ShellQuote.quote(name.strip()) + " && " + git(path) + "config user.email "
+                + ShellQuote.quote(email);
+    }
+
+    /** Has a repository go through the GitHub account signed in on the server, over https. */
+    public static String useAccount(String path, String repository) {
+        GitHubCommands.requireRepository(repository);
+        return git(path) + "remote set-url origin " + ShellQuote.quote("https://github.com/" + repository + ".git") + " && { "
+                + git(path) + "config --unset core.sshCommand; true; }";
     }
 
     /** Puts every change aside, new files included, so a pull can go ahead. They can be brought back. */
@@ -285,7 +434,7 @@ public final class GitCommands {
     }
 
     /** Adds GitHub's host key to known_hosts unless the account already knows GitHub. */
-    private static String knownGitHub() {
+    public static String knownGitHub() {
         return "{ mkdir -p \"$HOME/.ssh\" && chmod 700 \"$HOME/.ssh\"; ssh-keygen -F github.com >/dev/null 2>&1 || "
                 + "printf '%s\\n' " + ShellQuote.quote(GITHUB_HOST_KEY) + " >> \"$HOME/.ssh/known_hosts\"; }";
     }

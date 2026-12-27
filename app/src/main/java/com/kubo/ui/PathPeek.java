@@ -54,6 +54,7 @@ public final class PathPeek extends VBox {
     private final Label where = new Label();
     private final Button up = ghost(t("up one folder"));
     private final Button editButton = ghost(t("edit"));
+    private final HBox top = new HBox(12);
     private final StackPane body = new StackPane();
     private final Pulse pulse = new Pulse();
     private String path = "";
@@ -84,12 +85,19 @@ public final class PathPeek extends VBox {
                 this.edit.accept(path);
             }
         });
-        HBox top = new HBox(12, up, where, editButton);
+        top.getChildren().addAll(up, where, editButton);
         top.setAlignment(Pos.CENTER_LEFT);
         body.setMinHeight(0);
         VBox.setVgrow(body, Priority.ALWAYS);
         getChildren().addAll(top, body);
         empty("");
+    }
+
+    /** A way back to what the look took the place of, at the end of its line. */
+    public void leaving(String words, Runnable leave) {
+        Button back = ghost(words);
+        back.setOnAction(event -> leave.run());
+        top.getChildren().add(back);
     }
 
     /** Looks at a path: its text when it is a file, its entries when it is a folder. */
@@ -181,6 +189,9 @@ public final class PathPeek extends VBox {
         if (listing.failed()) {
             empty(listing.error() == null || listing.error().isBlank() ? t("unreadable")
                     : listing.error().strip().lines().findFirst().orElse(""));
+            if (!listing.answered()) {
+                Missed.in(this, () -> show(path, lastWasFolder));
+            }
             return;
         }
         List<RemoteEntry> entries = new ArrayList<>(listing.entries());

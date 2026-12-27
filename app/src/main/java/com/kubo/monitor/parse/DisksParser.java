@@ -2,7 +2,9 @@ package com.kubo.monitor.parse;
 
 import com.kubo.model.server.DiskPartition;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -10,19 +12,19 @@ import java.util.Objects;
  */
 public final class DisksParser {
 
-    public static final String COMMAND = "df -P -B1 -l -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs";
+    /** The root first and whatever it is on: in a container, or on a system started from a layer, it is one of those left out. */
+    public static final String COMMAND = "df -P -B1 / 2>/dev/null | tail -n 1; df -P -B1 -l -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs";
 
     private DisksParser() {
     }
 
     /**
-     * Lines that cannot be read are skipped rather than failing the whole list.
+     * Lines that cannot be read are skipped rather than failing the whole list, and one that is read twice counts once.
      */
     public static List<DiskPartition> parse(String output) {
-        return output.lines()
-                .map(DisksParser::parseLine)
-                .filter(Objects::nonNull)
-                .toList();
+        Map<String, DiskPartition> all = new LinkedHashMap<>();
+        output.lines().map(DisksParser::parseLine).filter(Objects::nonNull).forEach(one -> all.putIfAbsent(one.mountPoint(), one));
+        return List.copyOf(all.values());
     }
 
     /**

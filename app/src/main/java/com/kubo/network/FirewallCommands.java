@@ -420,9 +420,55 @@ public final class FirewallCommands {
             // An input chain that accepts by default filters nothing unless it drops explicitly, and working that
             // out from a ruleset in general is beyond what Kubo reads.
             return Firewall.of(Firewall.Kind.NFTABLES,
-                    text.contains("drop") ? Firewall.State.UNRECOGNISED : Firewall.State.INACTIVE);
+                    dropsWhatComesIn(text) ? Firewall.State.UNRECOGNISED : Firewall.State.INACTIVE);
         }
         return new Firewall(Firewall.Kind.NFTABLES, Firewall.State.ACTIVE, rules);
+    }
+
+    /** What Docker and Kubernetes put in for their own traffic: it filters no port of the server. */
+    private static final Pattern NFT_PLUMBING = Pattern.compile("(DOCKER|KUBE|CNI|FLANNEL|cali)[-_].*|DOCKER");
+    private static final Pattern NFT_JUMP = Pattern.compile("\\b(?:jump|goto)\\s+(\\S+)");
+
+    /**
+     * Whether something that comes in may be dropped: by the input hook itself, or by a chain it goes through. What
+     * is dropped on the way from one container to another says nothing of the ports of the server.
+     */
+    private static boolean dropsWhatComesIn(String text) {
+        java.util.Map<String, List<String>> chains = new java.util.HashMap<>();
+        java.util.ArrayDeque<String> toRead = new java.util.ArrayDeque<>();
+        String table = "";
+        String chain = "";
+        for (String raw : text.lines().toList()) {
+            String line = raw.strip();
+            if (line.startsWith("table ")) {
+                table = line.substring(6).replace("{", "").strip();
+            } else if (line.startsWith("chain ")) {
+                chain = table + " " + line.substring(6).replace("{", "").strip();
+            } else {
+                chains.computeIfAbsent(chain, any -> new ArrayList<>()).add(line);
+                if (line.contains("hook input")) {
+                    toRead.add(chain);
+                }
+            }
+        }
+        java.util.Set<String> read = new java.util.HashSet<>();
+        while (!toRead.isEmpty()) {
+            String name = toRead.poll();
+            if (!read.add(name)) {
+                continue;
+            }
+            String home = name.substring(0, name.lastIndexOf(' '));
+            for (String line : chains.getOrDefault(name, List.of())) {
+                if (line.matches(".*\\bdrop\\b.*")) {
+                    return true;
+                }
+                Matcher jump = NFT_JUMP.matcher(line);
+                if (jump.find() && !NFT_PLUMBING.matcher(jump.group(1)).matches()) {
+                    toRead.add(home + " " + jump.group(1));
+                }
+            }
+        }
+        return false;
     }
 
     // Small shared readings

@@ -3,6 +3,7 @@ package com.kubo.ui.files;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.connection.ssh.SshConnection;
 import com.kubo.files.ArchiveCommands;
 import com.kubo.files.ArchiveFormat;
 import com.kubo.files.ArchiveSource;
@@ -34,7 +35,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,7 +69,12 @@ final class TransferPanel extends VBox {
         thread.setDaemon(true);
         return thread;
     });
+    /** One the line breaks under this often is left to whoever started it. */
+    private static final int AGAIN = 3;
+
     private final Map<Transfer, TransferRow> transfers = new LinkedHashMap<>();
+    /** The lines looked at because something broke with them, and what ends it. */
+    private final Map<SshConnection, Runnable> watched = new HashMap<>();
     private final VBox rows = new VBox(2);
     private final ScrollPane scroll = new ScrollPane(rows);
     private final Label summary = label("", "metric-label");
@@ -102,6 +110,8 @@ final class TransferPanel extends VBox {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.setMaxHeight(360);
+        // The pane measures its rows as if no line was wrapped, and would hide the end of the last one.
+        rows.heightProperty().addListener((observable, before, now) -> scroll.setPrefViewportHeight(now.doubleValue()));
         rows.setPadding(new Insets(4, 0, 0, 0));
         getChildren().addAll(header, scroll);
         setSpacing(8);
@@ -366,6 +376,7 @@ final class TransferPanel extends VBox {
 
     void shutdown() {
         transfers.keySet().forEach(transfer -> transfer.cancelled = true);
+        watched.values().forEach(Runnable::run);
         timer.stop();
         worker.shutdownNow();
         jobs.shutdownNow();
@@ -430,6 +441,8 @@ final class TransferPanel extends VBox {
     private void submit(Transfer transfer) {
         transfer.state = State.WAITING;
         transfer.cancelled = false;
+        transfer.cut = false;
+        transfer.started = Instant.now();
         transfers.get(transfer).hideActions();
         FileBrowser browser = transfer.outgoing() ? transfer.to : view.browser();
         if (browser == null) {
@@ -465,7 +478,7 @@ final class TransferPanel extends VBox {
                 transfer.total = FileBrowser.uploadBytes(transfer.scan);
             }
         } catch (IOException e) {
-            Platform.runLater(() -> finish(transfer, State.FAILED, t("cannot read it here: ") + e.getMessage()));
+            Platform.runLater(() -> stopped(transfer, t("cannot read it here: ") + e.getMessage()));
             return;
         }
         if (transfer.cancelled) {
@@ -486,8 +499,7 @@ final class TransferPanel extends VBox {
             } else {
                 OptionalLong size = transfer.from.sizeOf(transfer.source.path());
                 if (size.isEmpty()) {
-                    Platform.runLater(() -> finish(transfer, State.FAILED,
-                            t("{0} could not read it", transfer.fromName)));
+                    Platform.runLater(() -> failed(transfer, t("{0} could not read it", transfer.fromName)));
                     return;
                 }
                 transfer.total = size.getAsLong();
@@ -537,7 +549,7 @@ final class TransferPanel extends VBox {
                     : t("{0} exists in {1}", transfer.name, transfer.remote.path());
             conflict(transfer, folderInTheWay);
         } else {
-            finish(transfer, State.FAILED, FileCommands.problem(result));
+            failed(transfer, FileCommands.problem(result));
         }
         refresh();
     }
@@ -584,7 +596,7 @@ final class TransferPanel extends VBox {
                     : t("{0} exists in {1}", transfer.name, transfer.remote.path());
             conflict(transfer, folderInTheWay);
         } else {
-            finish(transfer, State.FAILED, FileCommands.problem(result));
+            failed(transfer, FileCommands.problem(result));
         }
         refresh();
     }
@@ -609,9 +621,60 @@ final class TransferPanel extends VBox {
                 && transfer.conflict != Conflict.REPLACE) {
             conflict(transfer, false);
         } else {
-            finish(transfer, State.FAILED, result.problem().lines().findFirst().orElse(""));
+            failed(transfer, result.problem().lines().findFirst().orElse(""));
         }
         refresh();
+    }
+
+    /**
+     * Nothing of it landed: what is sent is written aside and takes its name once it is whole. Broken with the line, it
+     * starts again by itself when that one is back; otherwise it says why, with the button to try again.
+     */
+    private void failed(Transfer transfer, String why) {
+        // One more under a free name could be a second copy of what landed as the line broke.
+        boolean safe = transfer.download || transfer.conflict != Conflict.KEEP_BOTH;
+        if (safe && transfer.again < AGAIN && lines(transfer).stream().anyMatch(line -> line.brokeSince(transfer.started))) {
+            transfer.again++;
+            transfer.cut = true;
+            transfer.state = State.WAITING;
+            for (SshConnection line : lines(transfer)) {
+                watched.computeIfAbsent(line, one -> one.onState(now -> Platform.runLater(this::startAgain)));
+            }
+            startAgain();
+            return;
+        }
+        stopped(transfer, why);
+    }
+
+    /** It says why, with the button to try again. */
+    private void stopped(Transfer transfer, String why) {
+        finish(transfer, State.FAILED, why);
+        transfers.get(transfer).showActions(List.of(button(t("try again"), "ghost-button", () -> {
+            transfer.again = 0;
+            transfer.forget();
+            retry(transfer, transfer.conflict);
+        })));
+    }
+
+    /** What broke with a line starts again once every line it goes through is back. */
+    private void startAgain() {
+        for (Transfer transfer : List.copyOf(transfers.keySet())) {
+            if (transfer.cut && !transfer.cancelled && lines(transfer).stream().allMatch(line -> line.state().up())) {
+                transfer.forget();
+                submit(transfer);
+            }
+        }
+    }
+
+    /** The lines a transfer goes through: this server's, and the other one's for a copy between the two. */
+    private List<SshConnection> lines(Transfer transfer) {
+        List<SshConnection> all = new ArrayList<>();
+        for (FileBrowser end : new FileBrowser[]{transfer.outgoing() ? transfer.to : view.browser(), transfer.from}) {
+            if (end != null && end.connection() != null) {
+                all.add(end.connection());
+            }
+        }
+        return all;
     }
 
     /**
@@ -681,6 +744,7 @@ final class TransferPanel extends VBox {
 
     private void finish(Transfer transfer, State state, String message) {
         transfer.state = state;
+        transfer.cut = false;
         transfer.message = message;
         transfer.finishedAt = clock;
         transfers.get(transfer).hideActions();
@@ -691,7 +755,7 @@ final class TransferPanel extends VBox {
         if (transfer.running()) {
             transfer.cancelled = true;
             if (transfer.state != State.SENDING) {
-                finish(transfer, State.CANCELLED, t("cancelled before starting"));
+                finish(transfer, State.CANCELLED, transfer.cut ? t("cancelled") : t("cancelled before starting"));
             }
             return;
         }

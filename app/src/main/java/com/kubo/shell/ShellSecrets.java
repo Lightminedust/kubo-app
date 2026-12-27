@@ -33,12 +33,15 @@ public final class ShellSecrets {
             new Rule("bearer token", Pattern.compile("\\bBearer\\s+([A-Za-z0-9._~+/=-]{16,})"), 1),
             new Rule("password in an address",
                     Pattern.compile("\\b[a-z][a-z0-9+.-]*://[^/\\s:@'\"]+:([^@\\s'\"/$][^@\\s'\"/]*)@"), 1),
-            new Rule("password", Pattern.compile("(?i)\\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY)"
+            new Rule("password", Pattern.compile("(?i)\\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|API_?KEY|_PWD(?==)|_PASS(?==))"
                     + "[A-Z0-9_]*=(?:\"([^\"$\\s][^\"]*)\"|'([^']+)'|([^\\s\"'$;&|][^\\s;&|]*))"), -1),
             new Rule("password", Pattern.compile("--password[= ](?:\"([^\"$][^\"]*)\"|'([^']+)'|([^\\s\"'$-][^\\s]*))"),
                     -1),
             new Rule("password", Pattern.compile("\\bsshpass\\s+-p\\s*(?:\"([^\"$][^\"]*)\"|'([^']+)'|([^\\s\"'$-]\\S*))"),
                     -1),
+            // mysql takes it stuck to the letter.
+            new Rule("password", Pattern.compile("\\b(?:mysql|mariadb)[a-z-]*\\b[^|;&\\n]*?\\s-p(?:\"([^\"$][^\"]*)\"|'([^']+)'"
+                    + "|([^\\s\"'$-]\\S*))"), -1),
             new Rule("private key", Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----([\\s\\S]*?)-----END [A-Z ]*"
                     + "PRIVATE KEY-----"), 1));
 

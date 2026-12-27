@@ -94,6 +94,20 @@ public final class BranchCamera {
     }
 
     /**
+     * Advances by the time since the last frame. After a hitch the view goes on from where it was rather than jumping;
+     * after a longer rest, behind another window, it is where it was going.
+     */
+    public void follow(double seconds) {
+        if (seconds > 1) {
+            for (int i = 0; i < 20; i++) {
+                step(0.1);
+            }
+        } else {
+            step(Math.min(0.1, seconds));
+        }
+    }
+
+    /**
      * Advances by {@code dt} seconds: a throw glides and slows down, then everything eases toward its target.
      */
     public void step(double dt) {
@@ -150,6 +164,22 @@ public final class BranchCamera {
         if (x < 20 || x > width - 180) {
             stopInertia();
             targetCamX = standX(columnX, width, 0.45);
+        }
+    }
+
+    /**
+     * Pans just enough to bring the right end of a column on screen, its beginning staying there: nothing when the
+     * view is on its way to somewhere the column is not.
+     */
+    public void revealRight(double left, double right, double width) {
+        double start = (left - targetCamX) * targetZoom;
+        if (start <= 0 || start >= width) {
+            return;
+        }
+        double missing = Math.min(right - targetCamX - (width - 24) / targetZoom, (start - 24) / targetZoom);
+        if (missing > 0) {
+            stopInertia();
+            targetCamX += missing;
         }
     }
 

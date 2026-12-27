@@ -1,7 +1,10 @@
 package com.kubo.network;
 
 import com.kubo.model.network.Conversation;
-import com.kubo.model.network.Naming;
+import com.kubo.model.network.Naming.Place;
+import com.kubo.model.network.Program;
+import com.kubo.model.network.ServiceOwner.Kind;
+import com.kubo.model.network.Talks;
 import com.kubo.model.network.Traffic;
 import org.junit.jupiter.api.Test;
 
@@ -13,88 +16,85 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TrafficTest {
 
-    private static Conversation from(String address, Naming.Place where, int port, String service,
-                                     String process, boolean inbound, boolean internet, int count) {
-        return new Conversation(address, "", where, port, service, process, inbound, internet, count);
+    private static final Program NGINX = new Program(Kind.SYSTEM, "nginx", 0);
+    private static final Program SSHD = new Program(Kind.SYSTEM, "sshd", 0);
+    private static final Program POSTGRES = new Program(Kind.SYSTEM, "postgres", 0);
+    private static final Program API = new Program(Kind.PM2, "shop-api", 0);
+    private static final Program REDIS = Program.container("shop-redis");
+
+    private static Conversation visit(String address, Place where, Program to, int port, int count) {
+        return new Conversation(null, to, address, "", where, port, false, count);
+    }
+
+    private static Conversation call(Program from, Program to, int port, int count) {
+        return new Conversation(from, to, "", "", Place.THIS_SERVER, port, false, count);
+    }
+
+    private static Conversation away(Program from, String address, Place where, int port, int count) {
+        return new Conversation(from, null, address, "", where, port, false, count);
     }
 
     @Test
-    void addressesOnTheSameServiceBecomeOneEntry() {
+    void everybodyOnOnePortIsOneEntryAndTheBusiestIsFirst() {
         List<Traffic> traffic = Traffic.group(List.of(
-                from("45.135.232.17", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 2),
-                from("86.15.2.9", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 5),
-                from("91.0.0.4", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 1)));
+                visit("192.0.2.17", Place.INTERNET, NGINX, 443, 2),
+                visit("198.51.100.9", Place.INTERNET, NGINX, 443, 5),
+                visit("203.0.113.4", Place.INTERNET, NGINX, 443, 1)));
 
         assertEquals(1, traffic.size());
         Traffic https = traffic.get(0);
-        assertEquals("443 HTTPS", https.service());
-        assertEquals(3, https.parties().size());
-        assertEquals(8, https.sockets());
+        assertEquals(443, https.port());
+        assertEquals(NGINX, https.answers());
+        assertEquals(List.of("198.51.100.9", "192.0.2.17", "203.0.113.4"),
+                https.parties().stream().map(Conversation::address).toList());
+        assertEquals(8, https.connections());
+        assertEquals(3, https.addresses());
+        assertTrue(https.visited() && https.fromTheInternet());
+        assertEquals(List.of(), https.callers());
     }
 
     @Test
-    void thePartiesAreSortedBusiestFirst() {
-        List<Traffic> traffic = Traffic.group(List.of(
-                from("45.135.232.17", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 2),
-                from("86.15.2.9", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 5)));
+    void whoComesFromOutsideIsBeforeTheProgramsOfTheServer() {
+        Traffic redis = Traffic.group(List.of(call(API, REDIS, 6379, 25),
+                visit("192.0.2.17", Place.INTERNET, REDIS, 6379, 1))).get(0);
 
-        assertEquals("86.15.2.9", traffic.get(0).parties().get(0).remoteAddress());
+        assertTrue(redis.parties().get(0).comes(), "who got in is the question, however little they do");
+        assertEquals(List.of(API), redis.callers());
+        assertEquals(1, redis.addresses());
+        assertEquals(26, redis.connections());
     }
 
     @Test
-    void thesameportInBothDirectionsIsTwoEntries() {
-        List<Traffic> traffic = Traffic.group(List.of(
-                from("10.0.0.7", Naming.Place.PRIVATE, 5432, "PostgreSQL", "postgres", true, false, 1),
-                from("10.0.0.8", Naming.Place.PRIVATE, 5432, "PostgreSQL", "node", false, false, 3)));
+    void onePortHereAndTheSameOneOutsideAreTwoEntries() {
+        List<Traffic> traffic = Traffic.group(List.of(call(API, POSTGRES, 5432, 1),
+                away(API, "10.0.0.8", Place.PRIVATE, 5432, 3)));
 
         assertEquals(2, traffic.size());
+        assertFalse(traffic.get(0).leaves());
+        assertTrue(traffic.get(1).leaves(), "what is outside is last");
+        assertEquals(Place.PRIVATE, traffic.get(1).where());
+    }
+
+    @Test
+    void thePortsOfTwoContainersAreTwoEntriesThoughTheyHaveOneNumber() {
+        assertEquals(2, Traffic.group(List.of(
+                new Conversation(API, REDIS, "", "", Place.THIS_SERVER, 6379, true, 1),
+                new Conversation(API, Program.container("blog-redis"), "", "", Place.THIS_SERVER, 6379, true, 1)))
+                .size());
     }
 
     @Test
     void whatCameOffTheInternetComesFirstHoweverQuietItIs() {
         List<Traffic> traffic = Traffic.group(List.of(
-                from("172.19.0.2", Naming.Place.DOCKER, 6379, "Redis", "node", false, false, 25),
-                from("86.15.2.9", Naming.Place.INTERNET, 22, "SSH", "sshd", true, true, 1)));
+                away(API, "192.0.2.80", Place.INTERNET, 443, 40),
+                call(API, REDIS, 6379, 25),
+                visit("192.168.1.7", Place.PRIVATE, POSTGRES, 5432, 12),
+                visit("192.0.2.17", Place.INTERNET, SSHD, 22, 1)));
 
-        assertEquals(22, traffic.get(0).servicePort());
+        assertEquals(List.of(22, 5432, 6379, 443), traffic.stream().map(Traffic::port).toList());
         assertTrue(traffic.get(0).fromTheInternet());
-        assertFalse(traffic.get(1).fromTheInternet());
-    }
-
-    @Test
-    void theSentenceCountsSocketsAndPlaces() {
-        Traffic one = Traffic.group(List.of(
-                from("45.135.232.17", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 2),
-                from("86.15.2.9", Naming.Place.INTERNET, 443, "HTTPS", "nginx", true, true, 5))).get(0);
-        assertEquals("7 connections from 2 places", one.sentence());
-
-        Traffic out = Traffic.group(List.of(
-                new Conversation("172.19.0.2", "Docker app_default", Naming.Place.DOCKER, 6379, "Redis",
-                        "node", false, false, 14))).get(0);
-        assertEquals("14 connections out to Docker app_default", out.sentence(),
-                "one other end is named, rather than making the reader open the row to find out which");
-
-        Traffic unplaced = Traffic.group(List.of(
-                from("86.15.2.9", Naming.Place.INTERNET, 22, "SSH", "sshd", true, true, 1))).get(0);
-        assertEquals("1 connection from 86.15.2.9", unplaced.sentence(),
-                "an address nothing is known about is still better than the word place");
-    }
-
-    @Test
-    void aServiceWithNoNamedProgramSaysSo() {
-        Traffic traffic = Traffic.group(List.of(
-                from("172.19.0.2", Naming.Place.DOCKER, 6379, "Redis", "", false, false, 3))).get(0);
-
-        assertFalse(traffic.named());
-        assertEquals("6379 Redis", traffic.service());
-    }
-
-    @Test
-    void aPortKuboHasNoNameForIsTheNumberAlone() {
-        Traffic traffic = Traffic.group(List.of(
-                from("10.0.0.5", Naming.Place.PRIVATE, 47311, "", "node", false, false, 1))).get(0);
-
-        assertEquals("47311", traffic.service());
+        assertFalse(traffic.get(1).fromTheInternet(), "from the house");
+        assertFalse(traffic.get(3).fromTheInternet(), "nobody came: the server went there");
     }
 
     @Test
@@ -103,25 +103,33 @@ class TrafficTest {
     }
 
     @Test
-    void theFilterLooksAtTheAddressThePortTheServiceAndTheProgram() {
-        Conversation conversation = new Conversation("172.19.0.2", "Docker app_default", Naming.Place.DOCKER,
-                6379, "Redis", "node", false, false, 3);
+    void onlyWhoIsConnectedNowIsAConversation() {
+        Talks talks = new Talks(List.of(new Talks.Visit("192.0.2.17", "", Place.INTERNET, NGINX, 443, 2)),
+                List.of(new Talks.Call(NGINX, API, 3000, false, 0), new Talks.Call(API, REDIS, 6379, true, 4)),
+                List.of(new Talks.Away(API, 443, Place.INTERNET, List.of(new Talks.Spot("192.0.2.80", "", 1),
+                        new Talks.Spot("192.0.2.81", "", 0)))));
 
-        assertTrue(conversation.matches(""));
-        assertTrue(conversation.matches("172.19"));
-        assertTrue(conversation.matches("app_default"));
-        assertTrue(conversation.matches("redis"));
-        assertTrue(conversation.matches("node"));
-        assertTrue(conversation.matches("6379"));
-        assertFalse(conversation.matches("nginx"));
+        List<Conversation> all = Conversation.of(talks);
+
+        assertEquals(3, all.size(), "neither what nginx is told to do nor what was seen earlier");
+        assertTrue(all.get(0).comes() && all.get(0).far());
+        assertTrue(all.get(1).inside() && all.get(1).within() && all.get(1).contained());
+        assertFalse(all.get(1).far());
+        assertTrue(all.get(2).leaves() && all.get(2).far());
+        assertEquals("192.0.2.80", all.get(2).address());
     }
 
     @Test
-    void theMarkNamesThePlaceInOneWord() {
-        assertEquals("INTERNET", from("1.1.1.1", Naming.Place.INTERNET, 53, "DNS", "", false, false, 1).mark());
-        assertEquals("DOCKER", from("172.19.0.2", Naming.Place.DOCKER, 6379, "Redis", "", false, false, 1).mark());
-        assertEquals("THIS SERVER",
-                from("127.0.0.1", Naming.Place.LOOPBACK, 6379, "Redis", "", false, false, 1).mark());
-        assertEquals("PRIVATE", from("10.0.0.7", Naming.Place.PRIVATE, 5432, "", "", false, false, 1).mark());
+    void theFilterLooksAtBothProgramsTheAddressItsPlaceAndThePort() {
+        Conversation inside = call(API, REDIS, 6379, 3);
+        for (String wanted : List.of("", "shop-api", "REDIS", "shop-redis", "6379")) {
+            assertTrue(inside.matches(wanted), wanted);
+        }
+        assertFalse(inside.matches("nginx"));
+        Conversation outside = new Conversation(null, NGINX, "172.19.0.2", "Docker shop_default", Place.DOCKER, 443,
+                false, 1);
+        for (String wanted : List.of("172.19", " shop_default ", "https", "nginx")) {
+            assertTrue(outside.matches(wanted), wanted);
+        }
     }
 }

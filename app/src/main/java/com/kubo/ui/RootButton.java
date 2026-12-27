@@ -51,7 +51,11 @@ public final class RootButton extends Button {
     private void update() {
         boolean elevated = session != null && session.isElevated();
         boolean possible = session != null && session.isPossible();
-        setText(elevated ? "● " + t("root on") : possible ? "◌ " + t("become root") : "◌ " + t("no root"));
+        boolean unread = session != null && session.access() == com.kubo.privilege.RootAccess.UNKNOWN;
+        setText(elevated ? t("root on") : possible ? t("become root") : unread ? t("{0} not read", "root") : t("no root"));
+        setGraphic(Glyph.of(elevated ? Glyph.Kind.SHIELD_CHECK : Glyph.Kind.SHIELD, 13, elevated ? javafx.scene.paint.Color.web("#08080d")
+                : possible ? MapSigns.DIM : MapSigns.MUTED));
+        setGraphicTextGap(7);
         getStyleClass().remove("root-button-active");
         if (elevated) {
             getStyleClass().add("root-button-active");
@@ -60,6 +64,7 @@ public final class RootButton extends Button {
         setTooltip(new javafx.scene.control.Tooltip(session == null ? ""
                 : elevated ? t("leave root")
                 : session.isPossible() ? t("become root")
+                : unread ? session.unavailableReason()
                 : t("this account cannot become root")));
     }
 
@@ -69,7 +74,8 @@ public final class RootButton extends Button {
         }
         if (!session.isPossible()) {
             // Why there is no root, rather than a button that does nothing.
-            showCard.accept(note(t("no root"), session.unavailableReason()));
+            showCard.accept(note(session.access() == com.kubo.privilege.RootAccess.UNKNOWN ? t("not read")
+                    : t("no root"), session.unavailableReason()));
             return;
         }
         if (session.isElevated()) {
@@ -128,23 +134,6 @@ public final class RootButton extends Button {
     private static Label label(String text, String styleClass) {
         Label label = new Label(text);
         label.getStyleClass().add(styleClass);
-        return label;
-    }
-
-    /**
-     * A wordmark that shows Kubo's name and marks it when root is in force.
-     */
-    public static Label wordmark() {
-        Label label = new Label("Kubo_");
-        label.getStyleClass().add("wordmark");
-        // The root of the server this bar's window belongs to: another server's root is not this one's.
-        RootWatch.follow(label, on -> {
-            label.setText(on ? "Kubo_root" : "Kubo_");
-            label.getStyleClass().remove("wordmark-root");
-            if (on) {
-                label.getStyleClass().add("wordmark-root");
-            }
-        });
         return label;
     }
 

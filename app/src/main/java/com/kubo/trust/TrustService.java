@@ -1,6 +1,7 @@
 package com.kubo.trust;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.command.OnlyReading;
 import com.kubo.command.RemoteRunner;
 import com.kubo.files.ShellQuote;
 import com.kubo.model.users.AuthorizedKey;
@@ -13,6 +14,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+
+import static com.kubo.i18n.Words.t;
 
 /**
  * Reads a server's keys and doors, and changes the two things the trust map acts on: a door taken out of its file,
@@ -35,11 +38,12 @@ public final class TrustService {
 
     /** Reads every account as root when root is on, the signed in account alone otherwise. */
     public ServerTrust read() {
-        CommandEntry entry = runner.reading(MARK, SCRIPT + "\nkubo_trust\n", runner.elevated(), READ);
-        if (!entry.ran()) {
-            throw new IllegalStateException(problem(entry, "the server did not answer"));
-        }
-        return ServerTrust.parse(entry.output());
+        return OnlyReading.of(() -> readNow());
+    }
+
+    private ServerTrust readNow() {
+        return ServerTrust.parse(runner.reading(MARK, SCRIPT + "\nkubo_trust\n", runner.elevated(), READ).answered()
+                .output());
     }
 
     /**
@@ -53,7 +57,7 @@ public final class TrustService {
         String read = "cat -- " + ShellQuote.quote(path);
         CommandEntry now = own ? runner.run(read, ACT) : runner.asRoot(read, ACT);
         if (!now.success()) {
-            throw new IllegalStateException(problem(now, "the file could not be read"));
+            throw new IllegalStateException(problem(now, t("the file could not be read")));
         }
         String without = without(now.output(), door);
         String write = "umask 077; f=" + ShellQuote.quote(path) + "; cat > \"$f.kubo\""
@@ -61,7 +65,7 @@ public final class TrustService {
                 + " && mv -f \"$f.kubo\" \"$f\"";
         CommandEntry done = runner.reading(write, without, !own, ACT);
         if (!done.success()) {
-            throw new IllegalStateException(problem(done, "the file could not be written"));
+            throw new IllegalStateException(problem(done, t("the file could not be written")));
         }
     }
 
@@ -70,7 +74,7 @@ public final class TrustService {
         String command = "chmod go-rwx -- " + ShellQuote.quote(checkedPath(key.file()));
         CommandEntry done = own ? runner.run(command, ACT) : runner.asRoot(command, ACT);
         if (!done.success()) {
-            throw new IllegalStateException(problem(done, "the server did not answer"));
+            throw new IllegalStateException(problem(done, t("the rights could not be changed")));
         }
     }
 
@@ -89,11 +93,11 @@ public final class TrustService {
             }
         }
         if (same.isEmpty()) {
-            throw new IllegalStateException("that door is not in the file any more");
+            throw new IllegalStateException(t("that door is not in the file any more"));
         }
         int index = same.size() == 1 ? same.get(0) : same.contains(door.key().line()) ? door.key().line() : -1;
         if (index < 0) {
-            throw new IllegalStateException("the file changed: read it again");
+            throw new IllegalStateException(t("the file changed: read it again"));
         }
         List<String> kept = new ArrayList<>(List.of(lines));
         kept.remove(index);

@@ -14,9 +14,10 @@ import java.util.Objects;
  * @param inbound true when the local end is the listening side, so the remote end is the one that called
  * @param process empty when {@code ss} could not name it, which happens for other users without root
  * @param pid     {@link #UNKNOWN_PID} when unknown
+ * @param unit    the service or the socket systemd counts it in, empty when it is in none or was not said
  */
 public record Connection(ListeningPort.Protocol protocol, String localAddress, int localPort,
-                         String remoteAddress, int remotePort, String process, int pid, boolean inbound) {
+                         String remoteAddress, int remotePort, String process, int pid, String unit, boolean inbound) {
 
     public static final int UNKNOWN_PID = -1;
 
@@ -25,9 +26,15 @@ public record Connection(ListeningPort.Protocol protocol, String localAddress, i
         localAddress = localAddress == null ? "" : localAddress;
         remoteAddress = remoteAddress == null ? "" : remoteAddress;
         process = process == null ? "" : process;
+        unit = unit == null ? "" : unit;
         if (localPort <= 0 || localPort > 65535 || remotePort <= 0 || remotePort > 65535) {
             throw new IllegalArgumentException("ports must be between 1 and 65535");
         }
+    }
+
+    public Connection(ListeningPort.Protocol protocol, String localAddress, int localPort, String remoteAddress,
+                      int remotePort, String process, int pid, boolean inbound) {
+        this(protocol, localAddress, localPort, remoteAddress, remotePort, process, pid, "", inbound);
     }
 
     /** The port that identifies the service: the local one for a call coming in, the remote one for a call going out. */

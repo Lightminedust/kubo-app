@@ -100,14 +100,24 @@ public final class FilesWindow {
                             Consumer<String> onSaved) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
-        new EditorWindow(browser, path, onSaved == null ? saved -> { } : onSaved).show();
+        new EditorWindow(browser, path, onSaved == null ? saved -> { } : onSaved)
+                .git(new com.kubo.github.GitService(connection, commands, root)).show();
+    }
+
+    /** The same, at this line: 0 for its beginning. */
+    public static void edit(SshConnection connection, CommandService commands, RootSession root, String path, int line,
+                            Consumer<String> onSaved) {
+        FileBrowser browser = new FileBrowser(connection, commands);
+        browser.setRootSession(root);
+        new EditorWindow(browser, path, onSaved == null ? saved -> { } : onSaved)
+                .git(new com.kubo.github.GitService(connection, commands, root)).at(line).show();
     }
 
     /** Opens one file of the server to read it, shown for what it holds; "edit" in the window changes it. */
     public static void read(SshConnection connection, CommandService commands, RootSession root, String path) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
-        new EditorWindow(browser, path, saved -> { }, true).show();
+        new EditorWindow(browser, path, saved -> { }, true).git(new com.kubo.github.GitService(connection, commands, root)).show();
     }
 
     /**
@@ -209,6 +219,13 @@ public final class FilesWindow {
         Server server = Servers.of(connection);
         Runnable logs = openLogs != null ? openLogs : server != null ? () -> server.openScreen("logs") : () -> { };
         FilesView view = build(connection, commands, root, logs);
+        // What a folder is for is shown where it is run from: its service, its site, its containers.
+        view.setOnScreen(key -> {
+            Server owner = Servers.of(connection);
+            if (owner != null) {
+                owner.openScreen(key);
+            }
+        });
         Instance instance = new Instance(connection, server, view);
         view.setServerName(instance.name());
         instances.put(connection, instance);
@@ -473,6 +490,12 @@ public final class FilesWindow {
         server.stateProperty().addListener(once[0]);
     }
 
+    private static final java.util.concurrent.ExecutorService LINKS = java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "kubo-files-github");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     /** One server's file manager, with what it reaches from a folder: its repository, its compose project. */
     private static FilesView build(SshConnection connection, CommandService commands, RootSession root,
                                    Runnable openLogs) {
@@ -489,6 +512,14 @@ public final class FilesWindow {
                         () -> com.kubo.ui.github.GitHubWindow.openPath(connection, commands, root, path, null), null,
                         view::hideCard)),
                 folder -> com.kubo.ui.github.GitHubWindow.cloneInto(connection, commands, root, folder));
+        com.kubo.ui.github.GitHubScope[] lent = new com.kubo.ui.github.GitHubScope[1];
+        view.setClones(new CloneDesk(view, () -> {
+            lent[0] = new com.kubo.ui.github.GitHubScope(git, new com.kubo.github.GitHubService(connection, commands),
+                    com.kubo.ui.github.GitHubWindow.hands(connection, commands, root, LINKS, () -> lent[0].againWithAccount()),
+                    connection.target().toString());
+            lent[0].setRootSession(root);
+            return lent[0];
+        }, path -> com.kubo.ui.github.GitHubWindow.openGraph(connection, commands, root, path)), git);
         com.kubo.privilege.Privilege privilege = root != null ? root.privilege()
                 : new com.kubo.privilege.Privilege(com.kubo.privilege.RootAccess.NONE);
         view.setCompose(folder -> view.showCard(new com.kubo.ui.docker.ComposeGlance(
@@ -496,7 +527,7 @@ public final class FilesWindow {
                 new com.kubo.ui.docker.ComposeGlance.Hands() {
                     @Override
                     public void openDocker() {
-                        com.kubo.ui.SoftwareCard.openScreen(connection, com.kubo.model.tools.Software.Screen.DOCKER);
+                        com.kubo.ui.containers.ContainersWindow.openStack(connection, commands, root, folder);
                     }
 
                     @Override

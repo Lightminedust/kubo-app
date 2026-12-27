@@ -55,7 +55,7 @@ public final class BridgeMaker {
                 b.offers());
         if (plan == null) {
             progress.step(Step.KEYS, "", false, "no free wg-kubo number");
-            throw new IllegalStateException("no free wg-kubo number on both servers");
+            throw new IllegalStateException(com.kubo.i18n.Words.t("no free wg-kubo number on both servers"));
         }
         String iface = plan.iface();
         try {
@@ -79,7 +79,8 @@ public final class BridgeMaker {
             boolean answers = fromA.answers() && fromB.answers();
             progress.step(Step.ANSWER, "", answers, fromA.answers() ? fromA.ping() + " ms" : "");
             if (!answers) {
-                throw new IllegalStateException("the two servers do not answer each other through the bridge");
+                throw new IllegalStateException(com.kubo.i18n.Words.t(
+                        "the two servers do not answer each other through the bridge"));
             }
             report(Step.PORTS, a.name(), fromA, b.name(), fromB, progress);
             return new Made(plan, fromA, fromB);

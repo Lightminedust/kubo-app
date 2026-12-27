@@ -1,6 +1,8 @@
 package com.kubo.ui.gemmie;
 
 import com.kubo.library.Book;
+import com.kubo.ui.SheetBar;
+import com.kubo.ui.Tile;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
@@ -8,7 +10,6 @@ import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -31,6 +32,8 @@ import static com.kubo.i18n.Words.t;
 final class ThanksSheet extends VBox {
 
     static final int HOLD_SECONDS = 5;
+    /** How wide the message is read. */
+    private static final double LETTER = 520;
 
     private final DoubleProperty spent = new SimpleDoubleProperty(0);
     private final Label left = new Label();
@@ -46,47 +49,21 @@ final class ThanksSheet extends VBox {
      */
     ThanksSheet(String version, boolean hold, Runnable onNews, Runnable onClose) {
         getStyleClass().addAll("kcard", "thanks-sheet");
-        setStyle("-k-accent: #35e0a1; -k-accent-soft: rgba(53, 224, 161, 0.12); "
-                + "-k-accent-line: rgba(53, 224, 161, 0.5); -k-title: #35e0a1;");
-        setPrefWidth(700);
+        setPrefWidth(960);
         setMaxWidth(Region.USE_PREF_SIZE);
-
-        HBox lockup = GemmieMark.lockup(40);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label running = new Label(version == null ? "kubo" : "kubo " + version);
-        running.getStyleClass().add("book-where");
-        HBox head = new HBox(14, lockup, spacer, running);
-        head.setAlignment(Pos.CENTER_LEFT);
-        head.setPadding(new Insets(18, 24, 16, 24));
-        Region rule = new Region();
-        rule.getStyleClass().add("book-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
+        SheetBar bar = new SheetBar("gemmie/", version == null ? "kubo" : "kubo " + version, null);
 
         String language = com.kubo.i18n.Words.language().code();
         Book.Chapter message = Book.load("thanks", language).chapters().stream().findFirst().orElse(null);
         VBox text = new VBox(13);
         text.getStyleClass().addAll("book-page", "thanks-page");
-        text.setPadding(new Insets(22, 30, 24, 30));
+        text.setPadding(new Insets(4, 12, 4, 10));
         if (message != null) {
-            int lastItem = -1;
-            for (int index = 0; index < message.blocks().size(); index++) {
-                if (message.blocks().get(index) instanceof Book.Item) {
-                    lastItem = index;
-                }
-            }
-            for (int index = 0; index < message.blocks().size(); index++) {
-                Node node = Pages.block(message.blocks().get(index), language, text.widthProperty(), image -> { });
+            for (Book.Block block : message.blocks()) {
+                Node node = Pages.block(block, language, text.widthProperty(), image -> { });
                 if (node != null) {
                     text.getChildren().add(node);
                 }
-                if (index == lastItem) {
-                    text.getChildren().add(links());
-                }
-            }
-            if (lastItem < 0) {
-                text.getChildren().add(links());
             }
         }
         // As tall as the message at the width it is read at, so the card is no taller than its words.
@@ -94,14 +71,27 @@ final class ThanksSheet extends VBox {
             @Override
             protected double computePrefHeight(double width) {
                 double inner = getViewportBounds().getWidth() > 0 ? getViewportBounds().getWidth()
-                        : ThanksSheet.this.getPrefWidth() - 2;
+                        : LETTER;
                 return Math.ceil(text.prefHeight(inner)) + 2;
             }
         };
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().addAll("track-scroll", "kcard-scroll");
-        VBox.setVgrow(scroll, Priority.SOMETIMES);
+        scroll.setMinWidth(LETTER);
+        scroll.setPrefWidth(LETTER);
+        HBox.setHgrow(scroll, Priority.ALWAYS);
+        Tile letter = new Tile(t("the message"), scroll).accent("tile-green");
+        HBox.setHgrow(letter, Priority.ALWAYS);
+        Tile ways = new Tile("gemmie", GemmieMap.asks(version)).accent("tile-cyan");
+        ways.getStyleClass().add("tile-drawn");
+        ways.setMinWidth(344);
+        ways.setPrefWidth(344);
+        ways.setMaxWidth(344);
+        HBox both = new HBox(18, letter, ways);
+        both.getStyleClass().add("book-body");
+        both.setMinHeight(0);
+        VBox.setVgrow(both, Priority.SOMETIMES);
 
         // The time left, drawn as a line that fills, and said in seconds beside it.
         Region track = new Region();
@@ -146,7 +136,7 @@ final class ThanksSheet extends VBox {
         footer.setAlignment(Pos.CENTER_RIGHT);
         footer.setPadding(new Insets(14, 22, 18, 24));
 
-        getChildren().addAll(head, rule, scroll, footer);
+        getChildren().addAll(bar, both, footer);
 
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ESCAPE) {
@@ -167,35 +157,6 @@ final class ThanksSheet extends VBox {
         } else {
             release();
         }
-    }
-
-    /** The four things the message asks, as tiles to click. */
-    private Node links() {
-        HBox tiles = new HBox(10,
-                tile("r/Gemmie", "reddit", Gemmie.REDDIT),
-                tile("Gemmie", "youtube", Gemmie.YOUTUBE),
-                tile("★ Kubo", "github", Gemmie.GITHUB),
-                tile(t("write to us"), "mail", "mailto:" + Gemmie.EMAIL));
-        tiles.setPadding(new Insets(4, 0, 6, 0));
-        return tiles;
-    }
-
-    private Node tile(String title, String where, String url) {
-        Label name = new Label(title);
-        name.getStyleClass().add("ktile-title");
-        name.setMnemonicParsing(false);
-        Label line = new Label(where);
-        line.getStyleClass().add("ktile-line");
-        VBox tile = new VBox(3, name, line);
-        tile.getStyleClass().addAll("ktile", "thanks-tile");
-        tile.setPadding(new Insets(9, 12, 9, 12));
-        tile.setCursor(Cursor.HAND);
-        tile.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(tile, Priority.ALWAYS);
-        tile.setOnMouseClicked(event -> Gemmie.open(url));
-        tile.setAccessibleText(title + ", " + Gemmie.shown(url));
-        com.kubo.ui.Tips.later(tile, Gemmie.shown(url));
-        return tile;
     }
 
     private void said(double fraction) {

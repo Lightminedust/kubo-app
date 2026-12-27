@@ -3,9 +3,11 @@ package com.kubo.ui.servers;
 import com.kubo.KuboApp;
 import com.kubo.bridge.BridgeMaker;
 import com.kubo.bridge.BridgeRead;
+import com.kubo.connection.Road;
 import com.kubo.links.Link;
 import com.kubo.links.LinkService;
 import com.kubo.links.Links;
+import com.kubo.monitor.Serving;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
@@ -85,20 +87,41 @@ public final class LinksPreview {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Platform.startup(() -> {
             try {
-                if (!"en".equals(System.getenv("KUBO_PREVIEW_LANG"))) {
+                if (!"en".equals(System.getProperty("kubo.language", System.getenv("KUBO_PREVIEW_LANG")))) {
                     com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.FRENCH);
                 }
+                snap(output, "servers-one", windowed(house(1)), 1365, 735);
+                snap(output, "servers-two", windowed(house(2)), 1365, 735);
+                snap(output, "servers-house", windowed(house(5)), 1365, 735);
+                snap(output, "servers-house-small", windowed(house(5)), 1040, 640);
+                snap(output, "servers-house-wide", windowed(house(5)), 1900, 980);
                 snap(output, "servers-centre", windowed(bridged(null)), 1365, 735);
-                // The beat, a picture every quarter of a second, to see the signal go through the network.
-                ServersScope beating = bridged(null);
-                Parent beatRoot = windowed(beating);
-                Path frames = output.resolve("beat");
-                Files.createDirectories(frames);
-                double length = beating.freezeForPreview(0);
-                for (int i = 0; i * 0.25 < length; i++) {
-                    beating.freezeForPreview(i * 0.25);
-                    snap(frames, String.format("beat-%02d", i), beatRoot, 1365, 735);
-                }
+                snap(output, "servers-fleet", windowed(fleet(null, false)), 1365, 735);
+                snap(output, "servers-fleet-wide", windowed(fleet(null, false)), 1900, 980);
+                snap(output, "servers-fleet-picked", windowed(fleet("mail-01", false)), 1365, 735);
+                snap(output, "servers-fleet-nas", windowed(fleet("nas", false)), 1365, 735);
+                ServersScope asleep = fleet("staging", false);
+                Parent asleepWindow = windowed(asleep);
+                snap(output, "servers-fleet-asleep", asleepWindow, 1365, 735);
+                asleep.drawForPreview(420);
+                snap(output, "servers-fleet-asleep-down", asleepWindow, 1365, 735);
+                snap(output, "servers-fleet-bridge", windowed(fleet("wg-kubo0", false)), 1365, 735);
+                snap(output, "servers-fleet-narrow", windowed(fleet("backup-02", false)), 1040, 640);
+                ServersScope many = fleet(null, true);
+                Parent manyWindow = windowed(many);
+                snap(output, "servers-many", manyWindow, 1365, 735);
+                many.drawForPreview(420);
+                snap(output, "servers-many-down", manyWindow, 1365, 735);
+                snap(output, "servers-pro", windowed(pro(ProServers.EVERYTHING, null)), 1365, 735);
+                snap(output, "servers-pro-unnamed", windowed(pro(ProServers.UNNAMED, null)), 1365, 735);
+                snap(output, "servers-company", windowed(company(16, null)), 1365, 735);
+                snap(output, "servers-company-few", windowed(company(5, null)), 1365, 735);
+                snap(output, "servers-company-wide", windowed(company(16, null)), 1900, 980);
+                snap(output, "servers-sixty", windowed(sixty()), 1365, 735);
+                snap(output, "servers-pro-data", windowed(pro(ProServers.EVERYTHING, "prod-01/DATA")), 1365, 735);
+                snap(output, "servers-company-group", windowed(company(16, "web-01+web-02+web-03")), 1365, 735);
+                snap(output, "servers-company-calls", windowed(company(16, "mon-01>")), 1365, 735);
+                snap(output, "servers-company-one", windowed(company(16, "queue-01")), 1365, 735);
                 snap(output, "servers-port", windowed(bridged("db-01:5432")), 1365, 735);
                 snap(output, "servers-flow", windowed(bridged("flow:5432")), 1365, 735);
                 ServersScope bridged = bridged("wg-kubo0");
@@ -125,7 +148,7 @@ public final class LinksPreview {
                 ServersScope removing = bridged("wg-kubo0");
                 removing.removeBridgeForPreview();
                 snap(output, "servers-bridge-remove", removing, 1365, 735);
-                ServersScope linking = scope(null);
+                ServersScope linking = linked();
                 linking.linkCardForPreview(new LinkService.Look("db-02", "10.0.0.11", true,
                         List.of("10.0.0.13 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPreview"), "free", true, true));
                 snap(output, "servers-link", linking, 1365, 735);
@@ -133,20 +156,20 @@ public final class LinksPreview {
                 ((LinkCard) linking.cardForPreview()).makingForPreview();
                 snap(output, "servers-making", linking, 1365, 735);
                 snap(output, "servers-bar", screenWindow(), 1100, 160);
-                ServersScope trust = scope(null);
+                ServersScope trust = linked();
                 trust.showTrustForPreview(trustGraph(), "s1|root");
                 Parent trustWindow = windowed(trust);
                 snap(output, "servers-trust", trustWindow, 1365, 735);
                 snap(output, "servers-trust-1400", trustWindow, 1400, 760);
-                ServersScope stranger = scope(null);
+                ServersScope stranger = linked();
                 stranger.showTrustForPreview(trustGraph(), "STRANGER||" + com.kubo.model.users.AuthorizedKey
                         .fingerprint(sampleKey(9)));
                 snap(output, "servers-trust-small", windowed(stranger), 1100, 640);
-                ServersScope closing = scope(null);
+                ServersScope closing = linked();
                 closing.showTrustForPreview(trustGraph(), "s1|root");
                 closing.closeCardForPreview();
                 snap(output, "servers-trust-close", closing, 1365, 735);
-                ServersScope closingSmall = scope(null);
+                ServersScope closingSmall = linked();
                 closingSmall.showTrustForPreview(trustGraph(), "s1|root");
                 closingSmall.closeCardForPreview();
                 snap(output, "servers-trust-close-small", closingSmall, 1100, 640);
@@ -263,7 +286,8 @@ public final class LinksPreview {
     /** What reading the bridges printed on db-01: the bridge to web-01, and one to a server not in the session. */
     static final String DB = String.join("\n",
             "NOW\t" + NOW, "ME\tdb-01", "ROOT\tyes", "OS\tDebian GNU/Linux 12 (bookworm)",
-            "KERNEL\t6.1.0-27-amd64", "UPTIME\t3888000", "ROUTE\t10.0.0.1\teth0", "WG\tyes", "NFT\tyes", "MODULE\tyes", "UFW\tactive", "PKG\tapt-get",
+            "KERNEL\t6.1.0-27-amd64", "UPTIME\t3888000", "ROUTE\t10.0.0.1\teth0", "WG\tyes", "NFT\tyes", "MODULE\tyes",
+            "UFW\tactive", "PKG\tapt-get",
             "ADDR4\tlo\t127.0.0.1/8", "ADDR4\teth0\t10.0.0.12/24", "ADDR4\twg-kubo0\t10.200.0.2/30",
             "ADDR4\twg-kubo1\t10.200.1.1/30",
             "NET\tlo", "NET\teth0", "NET\twg-kubo0", "NET\twg-kubo1", "CONF\twg-kubo0", "CONF\twg-kubo1",
@@ -293,9 +317,18 @@ public final class LinksPreview {
 
     /** The screen of web-01 with the bridges read on web-01 and db-01, one thing picked. */
     private static ServersScope bridged(String picked) throws Exception {
-        ServersScope scope = scope(null);
+        ServersScope scope = linked();
         Server web = Servers.all().get(0);
         Server db = Servers.all().stream().filter(one -> one.name().equals("db-01")).findFirst().orElseThrow();
+        Lookout lookout = scope.lookoutForPreview();
+        long gib = 1L << 30;
+        lookout.showForPreview(web, vitals("web-01", "Ubuntu 24.04.1 LTS", 0.34, 4, 1.2, 8 * gib, 4 * gib, "/",
+                160 * gib, 0.47, List.of(), false, 1036800), wave(0.3, 1));
+        lookout.showForPreview(web, serving("nginx 80 443", "shop-api 8081", "redis-server 6380-", "python3 8090-",
+                "ssh 22"), 18);
+        lookout.showForPreview(db, vitals("db-01", "Debian GNU/Linux 12 (bookworm)", 0.12, 8, 0.6, 32 * gib, 9 * gib,
+                "/var", 500 * gib, 0.71, List.of(), true, 3888000), wave(0.12, 2));
+        lookout.showForPreview(db, serving("postgresql 5432", "rsync 873", "redis-server 6379-", "ssh 22"), 19);
         Map<Server, BridgeRead> reads = new java.util.LinkedHashMap<>();
         reads.put(web, BridgeRead.parse(WEB));
         reads.put(db, BridgeRead.parse(DB));
@@ -306,19 +339,247 @@ public final class LinksPreview {
         return scope;
     }
 
+    /** This computer's address at home, and the network it is on. */
+    private static final String ME = "192.168.1.12";
+    private static final String HOUSE = "192.168.1.0/24";
+
+    /** Where each made up server is: what this computer's own networks would say. */
+    private static void roads() {
+        Map<String, Road> roads = new java.util.HashMap<>();
+        for (String host : List.of("203.0.113.10", "203.0.113.20", "203.0.113.31", "203.0.113.44", "198.51.100.20",
+                "192.0.2.77")) {
+            roads.put(host, new Road(Road.Kind.INTERNET, "", "", ME, host));
+        }
+        for (int i = 1; i <= 14; i++) {
+            roads.put("198.51.100." + (100 + i), new Road(Road.Kind.INTERNET, "", "", ME, "198.51.100." + (100 + i)));
+        }
+        for (String host : List.of("192.168.1.10", "192.168.1.20", "192.168.1.21")) {
+            roads.put(host, new Road(Road.Kind.HOUSE, HOUSE, "", ME, host));
+        }
+        roads.put("100.101.4.7", new Road(Road.Kind.MEMBERS, "", "tailscale", "100.90.12.3", "100.101.4.7"));
+        roads.put("172.24.0.5", new Road(Road.Kind.INSIDE, "172.24.0.0/20", "", "172.24.0.1", "172.24.0.5"));
+        Road.pretend(roads);
+    }
+
+    /** What answers on a server: "nginx 80 443", "redis 6379-" for a port only the server itself reaches. */
+    private static Serving serving(String... programs) {
+        List<Serving.Program> all = new java.util.ArrayList<>();
+        for (String one : programs) {
+            String[] words = one.split(" ");
+            all.add(new Serving.Program(words[0], false, java.util.Arrays.stream(words).skip(1).map(port ->
+                    new Serving.Port(Integer.parseInt(port.replace("-", "")), port.endsWith("-"))).toList()));
+        }
+        return new Serving(all);
+    }
+
+    /**
+     * Servers at home and away, no link between them: the machine under the stairs alone, then a server on the
+     * internet with it, then one that sleeps, one of a private network and a virtual machine of this computer.
+     */
+    private static ServersScope house(int count) throws Exception {
+        roads();
+        com.kubo.connection.SavedSession home = session("home", "192.168.1.10", 9);
+        ServersScope scope = scope(Servers.forPreview(home));
+        List<com.kubo.connection.SavedSession> saved = new java.util.ArrayList<>(List.of(home,
+                session("web-01", "203.0.113.10", 8), session("nas", "192.168.1.20", 7),
+                session("cabin", "100.101.4.7", 6), session("lab", "172.24.0.5", 5)).subList(0, count));
+        Servers.saved(saved);
+        Lookout lookout = scope.lookoutForPreview();
+        long gib = 1L << 30;
+        com.kubo.monitor.Vitals read = vitals("home", "Debian GNU/Linux 13 (trixie)", 0.18, 4, 0.7, 16 * gib, 9 * gib,
+                "/", 460 * gib, 0.41, List.of(), false, 5184000);
+        lookout.showForPreview(server("home"), new com.kubo.monitor.Vitals(read.hostname(), read.os(), read.cpu(),
+                read.cores(), read.load(), read.memory(), read.free(), read.disk(), read.failed(), false, -1,
+                read.uptime(), new com.kubo.hardware.Hardware.Sensor("coretemp", "Package id 0",
+                com.kubo.hardware.Hardware.Part.PROCESSOR, "", 47, 100), List.of(), ""), wave(0.2, 5));
+        lookout.showForPreview(server("home"), serving("nginx 80 443", "home-assistant 8123", "jellyfin 8096",
+                "immich 2283", "vaultwarden 8010", "postgresql 5432-", "redis 6379-", "ssh 22"), 0.6);
+        lookout.showForPreview(server("home"), new com.kubo.monitor.Waiting(12, 3, System.currentTimeMillis() / 1000));
+        if (count > 1) {
+            lookout.showForPreview(server("web-01"), vitals("web-01", "Ubuntu 24.04.1 LTS", 0.34, 2, 1.2, 4 * gib,
+                    2 * gib, "/", 80 * gib, 0.9, List.of(), true, 1036800), wave(0.3, 1));
+            lookout.showForPreview(server("web-01"), serving("nginx 80 443", "shop-api 3000-", "redis 6379-",
+                    "ssh 22"), 18);
+        }
+        if (count > 2) {
+            lookout.sleepForPreview(server("nas"), false);
+        }
+        if (count > 3) {
+            lookout.showForPreview(server("cabin"), vitals("cabin", "Raspbian GNU/Linux 12 (bookworm)", 0.08, 4, 0.2,
+                    4 * gib, 3 * gib, "/", 32 * gib, 0.3, List.of(), false, 864000), wave(0.08, 3));
+            lookout.showForPreview(server("cabin"), serving("mosquitto 1883", "zigbee2mqtt 8080", "ssh 22"), 41);
+        }
+        scope.drawForPreview(0);
+        return scope;
+    }
+
+    /**
+     * Everything at once: web-01 and db-01 read, and the servers saved on this computer beside them, two looked at, the
+     * others waiting, asking for something or not answering.
+     */
+    private static ServersScope fleet(String picked, boolean many) throws Exception {
+        ServersScope scope = bridged(null);
+        List<com.kubo.connection.SavedSession> saved = new java.util.ArrayList<>(List.of(
+                session("web-01", "203.0.113.10", 10), session("shop-fr", "203.0.113.20", 9),
+                session("mail-01", "203.0.113.31", 8),
+                session("backup-02", "198.51.100.20", 7), session("", "192.0.2.77", 6),
+                session("staging", "203.0.113.44", 5), session("nas", "192.168.1.20", 4)));
+        for (int i = 1; many && i <= 14; i++) {
+            saved.add(session("edge-" + (i < 10 ? "0" : "") + i, "198.51.100." + (100 + i), 0));
+        }
+        Servers.saved(saved);
+        Lookout lookout = scope.lookoutForPreview();
+        long gib = 1L << 30;
+        lookout.showForPreview(server("web-01"), new com.kubo.monitor.Waiting(0, 0, System.currentTimeMillis() / 1000));
+        lookout.showForPreview(server("db-01"), new com.kubo.monitor.Waiting(38, 9, System.currentTimeMillis() / 1000
+                - 86_400 * 12));
+        lookout.showForPreview(server("shop-fr"), vitals("shop-fr", "Ubuntu 22.04.5 LTS", 0.91, 2, 5.4, 4 * gib,
+                gib / 5, "/", 80 * gib, 0.95, List.of(), false, 8640000), wave(0.8, 3));
+        lookout.showForPreview(server("shop-fr"), serving("nginx 80 443", "php8.1-fpm 9000-", "mariadb 3306-",
+                "ssh 22"), 24);
+        lookout.showForPreview(server("mail-01"), vitals("mail-01", "Debian GNU/Linux 12 (bookworm)", 0.05, 2,
+                0.1, 4 * gib, 2 * gib, "/", 40 * gib, 0.62, List.of("postfix.service", "dovecot.service"), true,
+                432000), wave(0.06, 4));
+        lookout.showForPreview(server("mail-01"), serving("rspamd 11332- 11333- 11334-", "ssh 22"), 31);
+        // A machine at home: it has a heat of its own, and disks it can lose.
+        com.kubo.monitor.Vitals nas = vitals("nas", "Debian GNU/Linux 13 (trixie)", 0.18, 4, 0.7, 16 * gib, 9 * gib,
+                "/srv/media", 8000 * gib, 0.88, List.of(), false, 5184000);
+        lookout.showForPreview(server("nas"), new com.kubo.monitor.Vitals(nas.hostname(), nas.os(), nas.cpu(),
+                nas.cores(), nas.load(), nas.memory(), nas.free(), nas.disk(), nas.failed(), true, -1, nas.uptime(),
+                new com.kubo.hardware.Hardware.Sensor("coretemp", "Package id 0",
+                        com.kubo.hardware.Hardware.Part.PROCESSOR, "", 58, 100), List.of("md0"),
+                "6.12.63+deb13-amd64"), wave(0.2, 5));
+        lookout.showForPreview(server("nas"), new com.kubo.monitor.Waiting(12, 3, System.currentTimeMillis() / 1000));
+        lookout.showForPreview(server("nas"), serving("smbd 139 445", "jellyfin 8096", "immich 2283",
+                "nfs-server 2049", "ssh 22"), 0.6);
+        for (int i = 1; many && i <= 9; i++) {
+            lookout.showForPreview(server("edge-0" + i), vitals("edge-0" + i, "Alpine Linux v3.20", 0.03 * i, 1,
+                    0.1, gib, gib / 2, "/", 10 * gib, 0.1 * i, null, false, 86400L * i), wave(0.03 * i, i));
+            lookout.showForPreview(server("edge-0" + i), serving("caddy 80 443"), 20 + 7 * i);
+        }
+        lookout.failForPreview(server("backup-02"), new com.kubo.ui.connection.Reaching.Failure(
+                com.kubo.ui.connection.Reaching.Why.PASSWORD, com.kubo.i18n.Words.t("password needed")));
+        lookout.sleepForPreview(server("staging"), picked != null && picked.equals("staging"));
+        lookout.failForPreview(server("192.0.2.77"), new com.kubo.ui.connection.Reaching.Failure(
+                com.kubo.ui.connection.Reaching.Why.NO_ANSWER, com.kubo.i18n.Words.t("no answer")));
+        scope.drawForPreview(0);
+        if (picked != null) {
+            scope.pickForPreview(picked);
+        }
+        return scope;
+    }
+
+    /** One server that does everything, and another on a network this computer is not on. */
+    private static ServersScope pro(List<String> programs, String picked) throws Exception {
+        ProServers.One one = ProServers.everything();
+        Map<String, Road> roads = new java.util.HashMap<>(ProServers.roads(List.of(one), false));
+        roads.put("10.97.0.241", new Road(Road.Kind.ELSEWHERE, "", "", "", "10.97.0.241"));
+        Road.pretend(roads);
+        com.kubo.connection.SavedSession own = session(one.name(), one.host(), 9);
+        ServersScope scope = scope(Servers.forPreview(own));
+        Servers.saved(List.of(own, session("", "10.97.0.241", 8)));
+        Lookout lookout = scope.lookoutForPreview();
+        lookout.showForPreview(server(one.name()), one.vitals(), one.busy());
+        lookout.showForPreview(server(one.name()), ProServers.serving(programs), 18);
+        scope.drawForPreview(0);
+        if (picked != null) {
+            scope.pickForPreview(picked);
+        }
+        return scope;
+    }
+
+    /** The servers of a company, behind its private network, all open: who calls whom is known. */
+    private static ServersScope company(int count, String picked) throws Exception {
+        List<ProServers.One> all = ProServers.company().subList(0, count);
+        Road.pretend(ProServers.roads(all, true));
+        List<com.kubo.connection.SavedSession> saved = ProServers.saved(all);
+        ServersScope scope = scope(Servers.forPreview(saved.get(0)));
+        Servers.saved(saved);
+        for (Server one : List.copyOf(Servers.saved())) {
+            Servers.open(one, opened -> { });
+            Servers.opened(one, null);
+        }
+        Lookout lookout = scope.lookoutForPreview();
+        Map<Server, BridgeRead> reads = new java.util.LinkedHashMap<>();
+        for (ProServers.One one : all) {
+            Server here = server(one.name());
+            lookout.showForPreview(here, one.vitals(), one.busy());
+            lookout.showForPreview(here, one.serving(), one.answers());
+            reads.put(here, ProServers.read(one, ProServers.calls().get(one.name())));
+        }
+        scope.showBridgesForPreview(reads);
+        if (picked != null) {
+            scope.pickForPreview(picked);
+        }
+        return scope;
+    }
+
+    /** Sixty servers alike, one open, the others looked at. */
+    private static ServersScope sixty() throws Exception {
+        List<ProServers.One> all = ProServers.many(60);
+        Road.pretend(ProServers.roads(all, false));
+        List<com.kubo.connection.SavedSession> saved = ProServers.saved(all);
+        ServersScope scope = scope(Servers.forPreview(saved.get(0)));
+        Servers.saved(saved);
+        Lookout lookout = scope.lookoutForPreview();
+        for (ProServers.One one : all) {
+            Server here = server(one.name());
+            lookout.showForPreview(here, one.vitals(), one.busy());
+            lookout.showForPreview(here, one.serving(), one.answers());
+        }
+        scope.drawForPreview(0);
+        return scope;
+    }
+
+    private static Server server(String name) {
+        return java.util.stream.Stream.concat(Servers.all().stream(), Servers.saved().stream())
+                .filter(one -> one.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static com.kubo.connection.SavedSession session(String name, String host, long used) {
+        return new com.kubo.connection.SavedSession(host, "deploy", host, 22,
+                com.kubo.connection.SavedSession.Auth.PASSWORD, "", "", used, "", name);
+    }
+
+    private static com.kubo.monitor.Vitals vitals(String name, String os, double cpu, int cores, double load,
+                                                  long memory, long free, String mount, long disk, double used,
+                                                  List<String> failed, boolean reboot, long uptime) {
+        long taken = (long) (disk * used);
+        return new com.kubo.monitor.Vitals(name, os, cpu, cores, load, memory, free,
+                new com.kubo.model.server.DiskPartition(mount, disk, taken, disk - taken), failed, reboot, 12, uptime);
+    }
+
+    /** A processor's last readings around one figure. */
+    private static double[] wave(double around, int seed) {
+        double[] all = new double[Lookout.HISTORY];
+        for (int i = 0; i < all.length; i++) {
+            all[i] = Math.max(0.01, Math.min(1, around * (1 + 0.55 * Math.sin(i * 0.9 + seed) * Math.cos(i * 0.37
+                    + seed * 2))));
+        }
+        return all;
+    }
+
     /** The screen of web-01, with db-01 open, backup-01 known and edge-01 failing. */
-    private static ServersScope scope(String picked) throws Exception {
-        Server here = Servers.forPreview("web-01");
+    private static ServersScope linked() throws Exception {
+        roads();
+        Server here = Servers.forPreview(session("web-01", "203.0.113.10", 10));
         Links read = Links.parse(READ);
         for (Link link : read.out()) {
             Server known = Servers.known(here, link);
             switch (link.name()) {
                 case "db-01" -> Servers.opened(known, null);
-                case "edge-01" -> Servers.failed(known, "connection refused");
+                case "edge-01" -> Servers.failed(known, com.kubo.i18n.Words.t("connection refused"),
+                        Server.Met.REFUSAL);
                 default -> {
                 }
             }
         }
+        ServersScope scope = scope(here);
+        scope.showForPreview(read, null, Map.of("db-01", true, "backup-01", true, "edge-01", false));
+        return scope;
+    }
+
+    private static ServersScope scope(Server here) throws Exception {
         com.kubo.command.CommandService commands = new com.kubo.command.CommandService();
         // Nothing is run: every command answers that it was not.
         com.kubo.command.RemoteRunner runner = new com.kubo.command.RemoteRunner((command, input, timeout) ->
@@ -328,14 +589,13 @@ public final class LinksPreview {
                 com.kubo.command.CommandService.Origin.LINKS);
         ServersScope scope = new ServersScope(here, commands, runner,
                 com.kubo.ui.connection.ConnectionPreview.sampleStore());
-        scope.setWho("deploy@web-01");
-        scope.showForPreview(read, picked, Map.of("db-01", true, "backup-01", true, "edge-01", false));
+        scope.setWho("deploy@" + here.name());
         return scope;
     }
 
     /** A screen's own window, the files of web-01, while db-01 is open too: its bar switches and splits. */
     private static Parent screenWindow() throws Exception {
-        scope(null);
+        linked();
         Stage stage = new Stage();
         com.kubo.ui.files.FilesView files = new com.kubo.ui.files.FilesView(null);
         Parent root = KuboWindow.install(stage, files);
@@ -352,7 +612,13 @@ public final class LinksPreview {
         return root;
     }
 
+    /** Only the pictures whose name holds one of these words, or all of them. */
+    private static final String[] WANTED = System.getProperty("kubo.only", "").split(",");
+
     private static void snap(Path output, String name, Parent root, int width, int height) throws Exception {
+        if (java.util.Arrays.stream(WANTED).noneMatch(name::matches) && !WANTED[0].isEmpty()) {
+            return;
+        }
         Scene scene = root.getScene();
         if (scene == null) {
             scene = new Scene(root, width, height, Color.web("#050508"));

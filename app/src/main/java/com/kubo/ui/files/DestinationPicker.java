@@ -2,6 +2,7 @@ package com.kubo.ui.files;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.command.CommandEntry;
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.RemoteEntry;
@@ -17,6 +18,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -26,7 +28,7 @@ import java.util.Optional;
 final class DestinationPicker extends VBox {
 
     private final FilesView view;
-    private final RemoteEntry source;
+    private final List<RemoteEntry> sources;
     private final RemoteEntry sourceFolder;
     private final boolean move;
     private final Account account;
@@ -42,10 +44,10 @@ final class DestinationPicker extends VBox {
     private RemoteEntry destination;
     private boolean busy;
 
-    DestinationPicker(FilesView view, RemoteEntry source, RemoteEntry sourceFolder, boolean move, String homePath,
+    DestinationPicker(FilesView view, List<RemoteEntry> sources, RemoteEntry sourceFolder, boolean move, String homePath,
                       boolean showHidden) {
         this.view = view;
-        this.source = source;
+        this.sources = List.copyOf(sources);
         this.sourceFolder = sourceFolder;
         this.move = move;
         this.account = view.account();
@@ -53,13 +55,14 @@ final class DestinationPicker extends VBox {
 
         String verb = move ? t("move to…") : t("copy to…");
         Label kicker = label(verb, "series");
-        Label title = label(t("Where should {0} go?", ActionCard.displayName(source)), "files-title");
+        Label title = label(sources.size() == 1 ? t("Where should {0} go?", ActionCard.displayName(sources.get(0)))
+                : t("Where should these {0} entries go?", sources.size()), "files-title");
         VBox heading = new VBox(4, kicker, title);
         HBox.setHgrow(heading, Priority.ALWAYS);
 
-        Button back = ghost(t("← back"), () -> tree.back());
-        Button home = ghost(t("⌂ home"), tree::goHome);
-        Button here = ghost(t("◎ start"), () -> tree.showPath(homePath, sourceFolder.path()));
+        Button back = ghost(t("back"), () -> tree.back());
+        Button home = ghost(t("home"), tree::goHome);
+        Button here = ghost(t("where it is"), () -> tree.showPath(homePath, sourceFolder.path()));
         Button fit = ghost(t("fit"), tree::fit);
         HBox navigation = new HBox(18, here, home, back, fit);
         navigation.setAlignment(Pos.TOP_RIGHT);
@@ -137,15 +140,17 @@ final class DestinationPicker extends VBox {
             return;
         }
         destination = folder;
-        String target = move ? RemoteEntry.join(folder.path(), source.name())
-                : FileCommands.destinationPath(source.path(), folder.path());
+        RemoteEntry first = sources.get(0);
+        String target = move ? RemoteEntry.join(folder.path(), first.name())
+                : FileCommands.destinationPath(first.path(), folder.path());
         destinationLabel.setText(folder.path());
-        resultLabel.setText("→  " + target);
+        resultLabel.setText(sources.size() == 1 ? "→  " + target : "");
 
         // Root mode lifts the user's own permissions: the move or copy will run as root, so a destination they
         // could not write to on their own is still a valid target.
         boolean gated = account != null && !view.elevated();
-        Optional<String> problem = FileCommands.destinationProblem(source.path(), folder.path(), move)
+        Optional<String> problem = sources.stream()
+                .flatMap(source -> FileCommands.destinationProblem(source.path(), folder.path(), move).stream()).findFirst()
                 .or(() -> !view.elevated() && !folder.readable()
                         ? Optional.of(t("no access")) : Optional.empty())
                 .or(() -> gated && !account.canCreateIn(folder)
@@ -165,23 +170,48 @@ final class DestinationPicker extends VBox {
             return;
         }
         RemoteEntry folder = destination;
-        String target = FileCommands.destinationPath(source.path(), folder.path());
         busy = true;
         confirm.setDisable(true);
         cancel.setDisable(true);
         setStatus("", false);
         working.play();
-        view.run(() -> move ? view.browser().move(source.path(), target) : view.browser().copy(source.path(), target),
-                result -> {
+        List<RemoteEntry> done = new java.util.concurrent.CopyOnWriteArrayList<>();
+        view.run(() -> {
+                    // One after the other, and no further than the first that fails.
+                    CommandEntry last = null;
+                    for (RemoteEntry source : sources) {
+                        String target = FileCommands.destinationPath(source.path(), folder.path());
+                        last = move ? view.browser().move(source.path(), target)
+                                : view.browser().copy(source.path(), target);
+                        if (!last.success()) {
+                            break;
+                        }
+                        done.add(source);
+                    }
+                    return last;
+                }, result -> {
                     busy = false;
                     working.stop();
+                    if (move) {
+                        done.forEach(source -> view.forget(source.path()));
+                    }
+                    RemoteEntry first = sources.get(0);
+                    String target = FileCommands.destinationPath(first.path(), folder.path());
+                    if (!done.isEmpty()) {
+                        view.changed(sources.size() == 1 ? target : null, folder.path(),
+                                move ? sourceFolder.path() : null);
+                    }
                     if (result.success()) {
                         view.closePicker();
-                        if (move) {
-                            view.forget(source.path());
-                        }
-                        view.changed(target, folder.path(), move ? sourceFolder.path() : null);
-                        view.notice(move ? t("moved  {0}  →  {1}", source.path(), target) : t("copied  {0}  →  {1}", source.path(), target), false);
+                        view.notice(sources.size() > 1
+                                ? move ? t("{0} entries moved to {1}", done.size(), folder.path())
+                                : t("{0} entries copied to {1}", done.size(), folder.path())
+                                : move ? t("moved  {0}  →  {1}", first.path(), target)
+                                : t("copied  {0}  →  {1}", first.path(), target), false);
+                    } else if (!done.isEmpty()) {
+                        view.closePicker();
+                        view.notice(t("{0} of {1} done", done.size(), sources.size()) + "  ·  "
+                                + com.kubo.ui.Parts.lower(FileCommands.problem(result)), true);
                     } else {
                         setStatus(FileCommands.problem(result), true);
                         confirm.setDisable(false);

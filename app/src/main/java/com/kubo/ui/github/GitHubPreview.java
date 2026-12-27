@@ -3,24 +3,18 @@ package com.kubo.ui.github;
 import com.kubo.KuboApp;
 import com.kubo.github.Git;
 import com.kubo.github.GitHubService;
-import com.kubo.model.tools.PackageManager;
-import com.kubo.model.tools.Software;
 import com.kubo.privilege.Privilege;
-import com.kubo.tools.SoftwareService;
 import com.kubo.ui.PathPicker;
-import com.kubo.ui.SoftwareCard;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.layout.Region;
-import javafx.scene.layout.StackPane;
 
 import javax.imageio.ImageIO;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,6 +34,29 @@ public final class GitHubPreview {
         Platform.startup(() -> {
             try {
                 com.kubo.i18n.Words.use(com.kubo.i18n.Words.Language.FRENCH);
+                com.kubo.github.ServerGitHub.State in = new com.kubo.github.ServerGitHub.State(true, "nadia-acme", false, true);
+                com.kubo.github.ServerGitHub.State out = new com.kubo.github.ServerGitHub.State(true, "", false, false);
+                render(output, "github-map", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", found(), null, "CHANGES", null, null, null);
+                    scope.previewSignedIn(out, false, null);
+                });
+                render(output, "github-crowd", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", crowd(46), null, "CHANGES", null, null, null);
+                    scope.previewSignedIn(in, false, null);
+                });
+                render(output, "github-commit", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", found(), repository(), "CHANGES", null, null, null);
+                    scope.previewSignedIn(in, false, null);
+                    scope.previewMessage("Listen on this server only", "notes-from-server.txt");
+                });
+                render(output, "github-sign-in", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", found(), null, "CHANGES", null, null, null);
+                    scope.previewSignedIn(out, true, "8F2A-51CD");
+                });
+                render(output, "github-signed-in", 1365, 735, scope -> {
+                    scope.previewServer("2.43.0", found(), null, "CHANGES", null, null, null);
+                    scope.previewSignedIn(in, true, null);
+                });
                 render(output, "github-many", 1365, 735, scope -> scope.previewServer("2.43.0", found(), many(),
                         "CHANGES", null, null, null));
                 render(output, "github-small", 1100, 640, scope -> scope.previewServer("2.43.0", found(), many(),
@@ -129,8 +146,6 @@ public final class GitHubPreview {
                     scope.previewClone("acme/billing", "/srv/", null,
                             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk3d9bQ2mF0Wq8rL1cZ7yVtP4sN6eXa2uJ0kR5oG3hD kubo acme/billing");
                 });
-                renderSoftware(output, "software", false, null);
-                renderSoftware(output, "software-root", true, Software.DOCKER);
             } catch (Throwable exception) {
                 failure.set(exception);
             } finally {
@@ -157,10 +172,6 @@ public final class GitHubPreview {
             @Override
             public void repository(String path) {
             }
-
-            @Override
-            public void restrict(String path) {
-            }
         };
     }
 
@@ -173,21 +184,6 @@ public final class GitHubPreview {
         } finally {
             scope.shutdown();
         }
-    }
-
-    private static void renderSoftware(Path output, String name, boolean root, Software busy) throws Exception {
-        SoftwareCard card = new SoftwareCard(null, Runnable::run, screen -> { }, () -> { });
-        card.showForPreview(new SoftwareService.Reading(EnumSet.of(Software.GIT, Software.NGINX, Software.CURL,
-                Software.RSYNC, Software.UFW, Software.HTOP), PackageManager.APT), root, busy, busy == null ? List.of()
-                : List.of("Reading package lists...", "Building dependency tree...",
-                "The following NEW packages will be installed:", "  containerd docker.io runc",
-                "Get:1 http://archive.ubuntu.com/ubuntu noble/universe amd64 runc 1.1.12 [8,599 kB]",
-                "Get:2 http://archive.ubuntu.com/ubuntu noble/universe amd64 containerd 1.7.12 [38.6 MB]"));
-        Region scrim = new Region();
-        scrim.getStyleClass().add("picker-scrim");
-        StackPane root2 = new StackPane(scrim, card);
-        root2.getStyleClass().add("scope-view");
-        snap(output, name, root2, 1100, 900);
     }
 
     private static void snap(Path output, String name, Parent root, int width, int height) throws Exception {
@@ -203,6 +199,10 @@ public final class GitHubPreview {
         return new GitHubScope.Hands() {
             @Override
             public void openFiles(String path, boolean folder) {
+            }
+
+            @Override
+            public void edit(String path, Runnable saved) {
             }
 
             @Override
@@ -244,6 +244,19 @@ public final class GitHubPreview {
                 new Git.Summary("/srv/legacy", "deploy", "main", "origin/main", 0, 0, 1, 1,
                         "git@github.com:acme/legacy.git", "acme/legacy", NOW.minusSeconds(86_400 * 90),
                         "Merge branch 'old'", NOW.minusSeconds(86_400 * 30)));
+    }
+
+    /** A server with many of them, most of which need nothing. */
+    private static List<Git.Summary> crowd(int many) {
+        List<Git.Summary> its = new java.util.ArrayList<>(found());
+        String[] names = {"api", "website", "invoices", "warehouse", "mailer", "search", "payments-gateway", "images", "reports", "backoffice"};
+        for (int i = its.size(); i < many; i++) {
+            String name = names[i % names.length] + (i < 16 ? "" : "-" + i / 10);
+            its.add(new Git.Summary("/srv/apps/" + name, "deploy", i % 7 == 0 ? "release/2026-12" : "main", "origin/main", i % 11 == 0 ? 9 : 0,
+                    i % 9 == 0 ? 14 : 0, i % 13 == 0 ? 31 : 0, 0, "git@github.com:acme/" + name + ".git", "acme/" + name,
+                    NOW.minusSeconds(7000L * i), "Bump the dependencies", NOW.minusSeconds(3600)));
+        }
+        return its;
     }
 
     /** The same, with a hundred changes in a few folders. */

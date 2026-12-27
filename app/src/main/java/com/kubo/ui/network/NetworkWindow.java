@@ -42,7 +42,7 @@ public final class NetworkWindow {
         // its look half way through.
         com.kubo.ui.Journal opening = new com.kubo.ui.Journal(command -> null);
         opening.waitingFor("sudo");
-        opening.start("reading", connection.target().username() + "@" + connection.target().host());
+        opening.start(com.kubo.i18n.Words.t("reading"), connection.target().username() + "@" + connection.target().host());
         root.getChildren().add(opening);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
@@ -66,7 +66,7 @@ public final class NetworkWindow {
     private void detect() {
         Thread thread = new Thread(() -> {
             RootSession session = rootSession != null ? rootSession
-                    : new RootSession(RootAccess.parse(connection.exec(RootAccess.DETECT).output()));
+                    : new RootSession(RootAccess.parse(connection.read(RootAccess.DETECT).output()));
             DockerService docker = new DockerService(connection, commands, session.privilege());
             docker.detect();
             NetworkService network = new NetworkService(connection, commands, session.privilege(), docker);

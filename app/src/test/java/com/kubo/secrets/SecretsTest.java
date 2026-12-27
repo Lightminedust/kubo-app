@@ -114,6 +114,42 @@ class SecretsTest {
         assertEquals("1", find(read, "GITHUB_TOKEN").facts().get("line"));
     }
 
+    @Test
+    @DisplayName("Who may read a file is told by who is really in its group, and a group with nobody else shares nothing")
+    void readsWhoIsInTheGroup() {
+        Secrets read = Secrets.parse(String.join("\n", "ME\troot", "GROUP\tweb\tnginx deploy", "GROUP\tdeploy\tdeploy",
+                "DOTENV\twww-data\t/srv/shop/.env\t640:www-data:web:1764000000\t2",
+                "DOTENV\tdeploy\t/srv/blog/.env\t640:deploy:deploy:1764000000\t2",
+                "REMOTE\tdeploy\t/srv/api\t640:deploy:deploy:1764000000\tgithub.com\ttoken\tghp",
+                "DOTENV\tdeploy\t/srv/open/.env\t644:deploy:deploy:1764000000\t2"), NOW);
+        Secrets.Secret shop = find(read, "shop/.env");
+        assertEquals(Secrets.Tone.WARN, shop.tone());
+        assertEquals(Secrets.Reach.GROUP, shop.lying().reach());
+        assertEquals(List.of("nginx", "deploy"), shop.lying().with());
+        assertEquals(Instant.ofEpochSecond(1764000000L), shop.lying().written());
+        assertEquals(Secrets.Tone.OK, find(read, "blog/.env").tone());
+        assertEquals(Secrets.Reach.OWNER, find(read, "blog/.env").lying().reach());
+        assertEquals(List.of(), find(read, "blog/.env").flags());
+        assertEquals(Secrets.Tone.BAD, find(read, "open/.env").tone());
+        assertEquals(Secrets.Tone.BAD, find(read, "api").tone());
+        assertEquals("/srv/api/.git/config", find(read, "api").file());
+    }
+
+    @Test
+    @DisplayName("A key that opens this same server says which account, beside where its ssh config sends it")
+    void readsWhatOpensThisServer() {
+        Secrets read = Secrets.parse(String.join("\n", "ME\troot", "HOME\tdeploy\t/home/deploy\topen",
+                "SSHKEY\tdeploy\t/home/deploy/.ssh/backup\t600:deploy:deploy:1764000000\tOPENSSH PRIVATE KEY\tnone\t256 SHA256:Ab b@h (ED25519)",
+                "SSHROUTE\tdeploy\t/home/deploy/.ssh/config\tstore\t~/.ssh/backup\tbackup.example.net",
+                "SSHROUTE\tdeploy\t/home/deploy/.ssh/config\tcold\t~/.ssh/backup\tcold.example.net",
+                "LETIN\tlea\tSHA256:Ab\tED25519\tbackup of lea", "LETIN\troot\tSHA256:Zz\tED25519\tno comment"), NOW);
+        Secrets.Secret key = find(read, "backup");
+        assertEquals(List.of("backup.example.net", "cold.example.net", "ssh as lea"), key.places());
+        assertEquals("store, cold", key.facts().get("ssh name"));
+        assertEquals(new Secrets.LetIn("lea", "SHA256:Ab", "ed25519", "backup of lea"), read.letIn().get(0));
+        assertEquals("", read.letIn().get(1).name());
+    }
+
     private static Secrets.Secret find(Secrets read, String name) {
         return read.secrets().stream().filter(secret -> secret.name().equals(name)).findFirst()
                 .orElseThrow(() -> new AssertionError("no " + name + " in " + read.secrets()));

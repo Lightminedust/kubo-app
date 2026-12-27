@@ -257,6 +257,22 @@ class SessionStoreTest {
     }
 
     @Test
+    void whatWakesAServerStaysWithIt() throws IOException {
+        SessionStore store = store();
+        SavedSession saved = store.remember(VPS, Auth.PASSWORD, null, false, null);
+        assertEquals("", saved.card());
+
+        store.wakes(VPS.host(), VPS.port(), "b8:27:eb:01:0a:ff 192.168.1.20");
+        store.remember(VPS, Auth.PASSWORD, null, false, null);
+        store.called(VPS.host(), VPS.port(), "nas");
+        assertEquals("b8:27:eb:01:0a:ff 192.168.1.20", store().list().get(0).card());
+        assertEquals("nas", store().list().get(0).name());
+        // The card was changed, or the machine no longer wakes.
+        store.wakes(VPS.host(), VPS.port(), "");
+        assertEquals("", store().list().get(0).card());
+    }
+
+    @Test
     void keySessionWithoutKeyIsRefused() {
         assertThrows(IllegalArgumentException.class,
                 () -> new SavedSession("id", "xana", "host", 22, Auth.KEY, "", "", 0));
@@ -271,5 +287,23 @@ class SessionStoreTest {
 
         assertNotEquals("pässwörd €", sealed);
         assertArrayEquals("pässwörd €".toCharArray(), secrets.unprotect(sealed));
+    }
+
+    @Test
+    void whatAServerCallsItselfIsKeptForEveryAccountThere() throws IOException {
+        SessionStore store = store();
+        store.remember(VPS, Auth.KEY, KEY, true, "secret".toCharArray());
+        store.remember(SshTarget.parse("root@203.0.113.42"), Auth.PASSWORD, null, false, null);
+        store.remember(SshTarget.parse("deploy@203.0.113.9"), Auth.PASSWORD, null, false, null);
+
+        store.called("203.0.113.42", 22, "web-01");
+        store.called("203.0.113.42", 22, " ");
+
+        assertEquals(List.of("203.0.113.9", "web-01", "web-01"), store.list().stream().map(SavedSession::title)
+                .sorted().toList());
+        // Connecting again keeps the name and the secret.
+        store.remember(VPS, Auth.KEY, KEY, true, null);
+        assertEquals("web-01", store.list().get(0).name());
+        assertArrayEquals("secret".toCharArray(), store.secret(store.list().get(0)));
     }
 }

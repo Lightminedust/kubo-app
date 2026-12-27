@@ -39,9 +39,16 @@ final class TestServer implements AutoCloseable {
     /** Sessions open now, and how many may be: beyond it a new one is refused, politely, as sshd does. */
     private final java.util.concurrent.atomic.AtomicInteger openSessions = new java.util.concurrent.atomic.AtomicInteger();
     private volatile int sessionLimit = Integer.MAX_VALUE;
+    /** How the session too many is refused: a real sshd says "connect failed", others "prohibited". */
+    volatile int refusal = org.apache.sshd.common.SshConstants.SSH_OPEN_ADMINISTRATIVELY_PROHIBITED;
     /** Every command line the server was asked to run, so a test can check what Kubo actually sends. */
     private static final java.util.List<String> RECEIVED =
             java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    /** What the account's shell says it is, to the question asked once a connection. It is not counted in {@link #received}. */
+    volatile String shell = "bash ";
+    final java.util.concurrent.atomic.AtomicInteger shellAsked = new java.util.concurrent.atomic.AtomicInteger();
+    /** What it answers to a whole command, word for word. */
+    static final java.util.Map<String, String> ANSWERS = new java.util.concurrent.ConcurrentHashMap<>();
     /** What this server answers to the vault's machine id command; empty for a system that has none. */
     static volatile String machineId = "8f1c3a5e9b2d4f60a7c8e1d2b3f4a5c6\n";
 
@@ -58,7 +65,13 @@ final class TestServer implements AutoCloseable {
         server.setPasswordAuthenticator((user, password, session) -> USER.equals(user) && PASSWORD.equals(password));
         server.setPublickeyAuthenticator((user, key, session) -> allowedKey != null && USER.equals(user)
                 && Arrays.equals(key.getEncoded(), allowedKey.getEncoded()));
-        server.setCommandFactory((channel, command) -> new FakeCommand(command));
+        server.setCommandFactory((channel, command) -> {
+            if (!command.equals(LoginShell.QUESTION)) {
+                return new FakeCommand(command);
+            }
+            shellAsked.incrementAndGet();
+            return new FakeCommand("shell " + shell);
+        });
         // sshd answers a session beyond MaxSessions with "administratively prohibited: open failed" and keeps the
         // connection; this server does the same.
         server.setChannelFactories(java.util.List.of(new org.apache.sshd.common.channel.ChannelFactory() {
@@ -78,7 +91,7 @@ final class TestServer implements AutoCloseable {
                             org.apache.sshd.client.future.DefaultOpenFuture refused =
                                     new org.apache.sshd.client.future.DefaultOpenFuture(this, new Object());
                             refused.setException(new org.apache.sshd.common.channel.exception.SshChannelOpenException(
-                                    getChannelId(), org.apache.sshd.common.SshConstants.SSH_OPEN_ADMINISTRATIVELY_PROHIBITED,
+                                    getChannelId(), refusal,
                                     "open failed"));
                             return refused;
                         }
@@ -101,7 +114,11 @@ final class TestServer implements AutoCloseable {
      * Refuses a channel beyond this many open at once on one connection, the way sshd refuses a session beyond
      * its MaxSessions.
      */
-    void limitChannels(int max) {
+    void limitChannels(int max) throws InterruptedException {
+        // Not under the question asked as the connection opens.
+        for (int i = 0; i < 100 && openSessions.get() > 0; i++) {
+            Thread.sleep(20);
+        }
         sessionLimit = max;
     }
 
@@ -175,7 +192,9 @@ final class TestServer implements AutoCloseable {
         }
 
         private void run() {
-            RECEIVED.add(line);
+            if (!line.startsWith("shell ")) {
+                RECEIVED.add(line);
+            }
             String[] parts = line.split(" ", 3);
             int code = 0;
             try {
@@ -186,8 +205,10 @@ final class TestServer implements AutoCloseable {
                     exit.onExit(machineId.isEmpty() ? 1 : 0);
                     return;
                 }
-                switch (parts[0]) {
-                    case "echo" -> write(out, line.substring(5) + "\n");
+                String known = ANSWERS.get(line);
+                switch (known != null ? "known" : parts[0]) {
+                    case "known" -> write(out, known);
+                    case "echo", "shell" -> write(out, line.substring(parts[0].length() + 1) + "\n");
                     case "fail" -> {
                         write(err, parts.length > 2 ? parts[2] + "\n" : "");
                         code = Integer.parseInt(parts[1]);

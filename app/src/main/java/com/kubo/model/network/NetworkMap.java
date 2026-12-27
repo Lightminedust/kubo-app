@@ -9,16 +9,17 @@ import java.util.Map;
  *
  * @param pm2          the PM2 applications, empty when PM2 is not installed
  * @param identity     where the server sits on the network: interfaces, routes, resolvers
- * @param connections  what is connected right now, in either direction
  * @param rates        bytes per second per interface, empty on the first read because a rate needs two
  * @param jails        the fail2ban jails, empty when fail2ban is absent or unreadable
  * @param certificates the TLS certificates Nginx points at
  * @param naming       turns the addresses and the interfaces into places
+ * @param edge         what is in front of the server, and the ways in that are not its ports
+ * @param talks        who talks to whom, inside the server and with what is outside
  */
 public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> endpoints, List<PmApp> pm2,
-                         List<Risk> risks, List<String> notes, Identity identity, List<Connection> connections,
-                         Map<String, Counter.Rate> rates, List<Jail> jails, List<Certificate> certificates,
-                         Naming naming) {
+                         List<Risk> risks, List<String> notes, Identity identity, Map<String, Counter.Rate> rates,
+                         List<Jail> jails, List<Certificate> certificates, Naming naming, Edge edge, List<Way> ways,
+                         Talks talks) {
 
     public NetworkMap {
         firewall = firewall == null ? Firewall.absent() : firewall;
@@ -28,11 +29,66 @@ public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> e
         risks = List.copyOf(risks == null ? List.of() : risks);
         notes = List.copyOf(notes == null ? List.of() : notes);
         identity = identity == null ? Identity.empty() : identity;
-        connections = List.copyOf(connections == null ? List.of() : connections);
         rates = Map.copyOf(rates == null ? Map.of() : rates);
         jails = List.copyOf(jails == null ? List.of() : jails);
         certificates = List.copyOf(certificates == null ? List.of() : certificates);
         naming = naming == null ? Naming.none() : naming;
+        edge = edge == null ? Edge.OPEN : edge;
+        ways = List.copyOf(ways == null ? List.of() : ways);
+        talks = talks == null ? Talks.NONE : talks;
+    }
+
+    /** A server whose proxies, if it has any, were not read. */
+    public NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> endpoints, List<PmApp> pm2,
+                      List<Risk> risks, List<String> notes, Identity identity, Map<String, Counter.Rate> rates,
+                      List<Jail> jails, List<Certificate> certificates, Naming naming, Edge edge) {
+        this(firewall, vhosts, endpoints, pm2, risks, notes, identity, rates, jails, certificates, naming, edge,
+                List.of(), Talks.NONE);
+    }
+
+    /** The same, with the names its proxies answer to. */
+    public NetworkMap withWays(List<Way> names) {
+        return new NetworkMap(firewall, vhosts, endpoints, pm2, risks, notes, identity, rates, jails, certificates,
+                naming, edge, names, talks);
+    }
+
+    /** The same, with who talks to whom. */
+    public NetworkMap withTalks(Talks heard) {
+        return new NetworkMap(firewall, vhosts, endpoints, pm2, risks, notes, identity, rates, jails, certificates,
+                naming, edge, ways, heard);
+    }
+
+    /** The names that lead to what holds this port, whether they go through the port or straight to its container. */
+    public List<Way> waysTo(Endpoint endpoint) {
+        boolean container = endpoint.owner().kind() == ServiceOwner.Kind.DOCKER;
+        return ways.stream().filter(way -> way.container().isEmpty()
+                ? way.port() == endpoint.port() && way.target().matches("(127\\.[0-9.]+|localhost|\\[?::1]?):\\d+")
+                : container && way.container().equals(endpoint.owner().label())).toList();
+    }
+
+    /** The names a proxy answers to on this port. */
+    public List<Way> waysThrough(Endpoint endpoint) {
+        return ways.stream().filter(way -> way.through().isEmpty()
+                ? endpoint.owner().kind() != ServiceOwner.Kind.DOCKER && !way.by().equals("nginx")
+                        && endpoint.owner().label().startsWith(way.by())
+                : endpoint.owner().kind() == ServiceOwner.Kind.DOCKER && way.through().equals(endpoint.owner().label()))
+                .filter(way -> way.door() > 0 ? way.door() == endpoint.port()
+                        : endpoint.port() == (way.secure() ? 443 : 80)).toList();
+    }
+
+    /** Whether a proxy answers on the first port with a name that leads to the second. */
+    public boolean leads(Endpoint front, Endpoint back) {
+        List<Way> to = waysTo(back);
+        return !to.isEmpty() && waysThrough(front).stream().anyMatch(to::contains)
+                || front.owner().label().equals("nginx") && back.servedBy().stream()
+                .anyMatch(site -> site.listenPorts().contains(front.port()));
+    }
+
+    /** A server with nothing in front of it. */
+    public NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> endpoints, List<PmApp> pm2,
+                      List<Risk> risks, List<String> notes, Identity identity, Map<String, Counter.Rate> rates,
+                      List<Jail> jails, List<Certificate> certificates, Naming naming) {
+        this(firewall, vhosts, endpoints, pm2, risks, notes, identity, rates, jails, certificates, naming, Edge.OPEN);
     }
 
     /**
@@ -40,8 +96,8 @@ public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> e
      */
     public NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> endpoints, List<PmApp> pm2,
                       List<Risk> risks, List<String> notes) {
-        this(firewall, vhosts, endpoints, pm2, risks, notes, Identity.empty(), List.of(), Map.of(),
-                List.of(), List.of(), Naming.none());
+        this(firewall, vhosts, endpoints, pm2, risks, notes, Identity.empty(), Map.of(), List.of(), List.of(),
+                Naming.none());
     }
 
     public static NetworkMap empty() {
@@ -62,19 +118,9 @@ public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> e
         return List.copyOf(ways.values());
     }
 
-    /** Connections that came off the internet, which is the list worth reading first during an incident. */
-    public List<Connection> fromTheInternet() {
-        return connections.stream().filter(Connection::fromTheInternet).toList();
-    }
-
-    /** The connections grouped by the two ends, which is the only readable form of this list. */
+    /** Who is connected to whom, counted once for the two ends, which is the only readable form of that list. */
     public List<Conversation> conversations() {
-        return Conversation.group(connections, naming);
-    }
-
-    /** The same conversations, gathered under the service each one is on. */
-    public List<Traffic> traffic() {
-        return Traffic.group(conversations());
+        return Conversation.of(talks);
     }
 
     /** Every address banned right now, across every jail. */
@@ -95,8 +141,13 @@ public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> e
         return risks.stream().filter(risk -> risk.level() == Risk.Level.ALERT).count();
     }
 
+    public long openToTheNetwork() {
+        return endpoints.stream().filter(endpoint -> endpoint.reach() == Endpoint.Reach.LAN).map(Endpoint::port)
+                .distinct().count();
+    }
+
     public long openToTheWorld() {
-        return endpoints.stream().filter(Endpoint::isOpenToTheWorld).count();
+        return endpoints.stream().filter(Endpoint::isOpenToTheWorld).map(Endpoint::port).distinct().count();
     }
 
     /**

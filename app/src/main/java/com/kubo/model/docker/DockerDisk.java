@@ -1,6 +1,5 @@
 package com.kubo.model.docker;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -25,15 +24,9 @@ public record DockerDisk(List<DockerImage> images, List<Volume> volumes, long ca
         volumes = List.copyOf(volumes);
     }
 
-    /** The containers made from an image, running or not. */
-    public static List<DockerContainer> using(DockerImage image, List<DockerContainer> containers) {
-        List<DockerContainer> found = new ArrayList<>();
-        for (DockerContainer container : containers) {
-            if (madeFrom(container.image(), image)) {
-                found.add(container);
-            }
-        }
-        return found;
+    /** The containers an image is there for, running or not: those made from it, and those that would be if they were made again. */
+    public static List<Box> using(DockerImage image, List<Box> boxes) {
+        return boxes.stream().filter(box -> image.is(box.facts().imageId()) || madeFrom(box.container().image(), image)).toList();
     }
 
     /**
@@ -42,26 +35,19 @@ public record DockerDisk(List<DockerImage> images, List<Volume> volumes, long ca
      */
     static boolean madeFrom(String written, DockerImage image) {
         String from = written.strip();
-        String bare = image.id().startsWith("sha256:") ? image.id().substring(7) : image.id();
         String asId = from.startsWith("sha256:") ? from.substring(7) : from;
         if (asId.length() >= 12 && asId.toLowerCase(Locale.ROOT).matches("[0-9a-f]+")) {
-            return bare.startsWith(asId) || asId.startsWith(bare) && bare.length() >= 12;
-        }
-        if (image.dangling()) {
-            return false;
-        }
-        if (from.equals(image.reference())) {
-            return true;
+            return image.is(asId);
         }
         // "redis" is "redis:latest"; a port in the registry's name is not a tag.
         String last = from.substring(from.lastIndexOf('/') + 1);
-        return !last.contains(":") && !from.contains("@") && image.tag().equals("latest")
-                && from.equals(image.repository());
+        String whole = last.contains(":") || from.contains("@") ? from : from + ":latest";
+        return !image.dangling() && whole.equals(image.reference()) || image.others().contains(whole);
     }
 
     /** What removing the images no container uses would free. What they share with another stays. */
-    public long reclaimable(List<DockerContainer> containers) {
-        return images.stream().filter(image -> using(image, containers).isEmpty()).mapToLong(DockerImage::own).sum();
+    public long reclaimable(List<Box> boxes) {
+        return images.stream().filter(image -> using(image, boxes).isEmpty()).mapToLong(DockerImage::own).sum();
     }
 
     public long imagesSize() {

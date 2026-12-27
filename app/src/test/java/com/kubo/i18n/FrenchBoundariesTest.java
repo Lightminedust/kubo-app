@@ -3,12 +3,12 @@ package com.kubo.i18n;
 import com.kubo.command.CommandEntry;
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.FileText;
-import com.kubo.model.packages.PackagePlan;
-import com.kubo.model.packages.PackageRole;
+import com.kubo.model.packages.Forecast;
+import com.kubo.model.packages.Job;
 import com.kubo.model.packages.PackageSheet;
 import com.kubo.model.packages.ServiceRisk;
 import com.kubo.model.packages.SigningKey;
-import com.kubo.packages.AptCommands;
+import com.kubo.packages.PackageCommands;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,10 +28,8 @@ class FrenchBoundariesTest {
     @Test
     void packageLabelsFollowTheLanguageEvenAfterTheirEnumsWereLoaded() {
         Words.use(Words.Language.ENGLISH);
-        assertEquals("libraries", PackageRole.LIBRARIES.title());
         assertEquals("may close the way in", ServiceRisk.of("ssh.service").badge());
         Words.use(Words.Language.FRENCH);
-        assertEquals("bibliothèques", PackageRole.LIBRARIES.title());
         assertEquals("peut couper l'accès", ServiceRisk.of("ssh.service").badge());
         assertFalse(ServiceRisk.safeToBatch("ssh.service"));
         assertTrue(ServiceRisk.safeToBatch("nginx.service"));
@@ -53,13 +51,11 @@ class FrenchBoundariesTest {
     @Test
     void frenchDoesNotChangeAptCommandsOrParsingItsEnglishOutput() {
         Words.use(Words.Language.FRENCH);
-        assertEquals("DEBIAN_FRONTEND=noninteractive apt-get -y install nginx", AptCommands.install("nginx"));
-        assertTrue(AptCommands.nameProblem("nginx; reboot").isPresent());
-        PackagePlan plan = PackagePlan.parse("Remv openssh-server [1.0]\n"
+        assertEquals("apt-get install nginx", PackageCommands.said(new Job(Job.Kind.INSTALL, java.util.List.of("nginx"))));
+        assertTrue(PackageCommands.nameProblem("nginx; reboot").isPresent());
+        Forecast forecast = Forecast.read("The following packages will be REMOVED:\n  openssh-server\n"
                 + "0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.\n");
-        assertEquals(java.util.List.of("openssh-server"), plan.breaking());
-        assertTrue(plan.warning().startsWith("Retire openssh-server"));
-        assertEquals("0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.", plan.summary());
+        assertEquals(java.util.List.of("openssh-server"), forecast.closing());
     }
 
     @Test
@@ -77,15 +73,15 @@ class FrenchBoundariesTest {
     }
 
     @Test
-    void contextDistinguishesActionWordsFromResultsAndSizeLabels() {
+    void theSameWordIsSaidOtherwiseWhereItMeansSomethingElse() {
         Words.use(Words.Language.FRENCH);
         assertEquals("lire", Words.t("read"));
-        assertEquals("lu", Words.context("journal result", "read"));
-        assertEquals("télécharger", Words.t("download"));
-        assertEquals("à télécharger", Words.context("package size", "download"));
+        assertEquals("lecture", Words.context("access", "read"));
+        assertEquals("copier", Words.t("copy"));
+        assertEquals("copie", Words.context("action", "copy"));
         Words.use(Words.Language.ENGLISH);
-        assertEquals("read", Words.context("journal result", "read"));
-        assertEquals("download", Words.context("package size", "download"));
+        assertEquals("read", Words.context("access", "read"));
+        assertEquals("copy", Words.context("action", "copy"));
     }
 
     private static CommandEntry success(String output) {

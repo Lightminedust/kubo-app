@@ -1,5 +1,6 @@
 package com.kubo.model.network;
 
+import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.PortMapping;
 import com.kubo.model.server.ListeningPort;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Turns the numbers on this screen into places.
@@ -53,18 +55,20 @@ public final class Naming {
     private final String mainLink;
     private final Map<String, Carried> carried;
     private final Map<String, List<PortMapping>> ports;
+    private final Map<String, String> called;
 
     private Naming(List<String> ownAddresses, List<Bridge> bridges, String mainLink, Map<String, Carried> carried,
-                   Map<String, List<PortMapping>> ports) {
+                   Map<String, List<PortMapping>> ports, Map<String, String> called) {
         this.ownAddresses = ownAddresses;
         this.bridges = bridges;
         this.mainLink = mainLink;
         this.carried = carried;
         this.ports = ports;
+        this.called = called;
     }
 
     public static Naming none() {
-        return new Naming(List.of(), List.of(), "", Map.of(), Map.of());
+        return new Naming(List.of(), List.of(), "", Map.of(), Map.of(), Map.of());
     }
 
     /**
@@ -90,12 +94,26 @@ public final class Naming {
         Naming named = of(identity, networks);
         Map<String, List<PortMapping>> held = ports == null ? Map.of() : Map.copyOf(ports);
         if (running == null) {
-            return new Naming(named.ownAddresses, named.bridges, named.mainLink, named.carried, held);
+            return new Naming(named.ownAddresses, named.bridges, named.mainLink, named.carried, held, Map.of());
         }
         Map<String, Carried> kept = new LinkedHashMap<>();
         named.carried.forEach((link, network) -> kept.put(link, new Carried(network.name(),
                 network.containers().stream().filter(running::contains).toList())));
-        return new Naming(named.ownAddresses, named.bridges, named.mainLink, Map.copyOf(kept), held);
+        return new Naming(named.ownAddresses, named.bridges, named.mainLink, Map.copyOf(kept), held, Map.of());
+    }
+
+    /** The same, calling these containers by their short names. Two that would be called alike keep their whole ones. */
+    public Naming calling(List<DockerContainer> containers) {
+        Map<String, Long> alike = containers.stream()
+                .collect(Collectors.groupingBy(DockerContainer::shortName, Collectors.counting()));
+        Map<String, String> names = containers.stream().filter(one -> alike.get(one.shortName()) == 1)
+                .collect(Collectors.toMap(DockerContainer::name, DockerContainer::shortName, (one, other) -> one));
+        return new Naming(ownAddresses, bridges, mainLink, carried, ports, Map.copyOf(names));
+    }
+
+    /** What to call this container where there is little room; its whole name when nothing shorter tells it apart. */
+    public String called(String container) {
+        return called.getOrDefault(container, container);
     }
 
     /** The ports Docker says this container has, published or not; empty when Docker was not read. */
@@ -140,7 +158,7 @@ public final class Naming {
             }
         }
         String main = identity.defaultRoute().map(Route::device).orElse("");
-        return new Naming(List.copyOf(own), List.copyOf(bridges), main, Map.copyOf(carried), Map.of());
+        return new Naming(List.copyOf(own), List.copyOf(bridges), main, Map.copyOf(carried), Map.of(), Map.of());
     }
 
     /** True for a bridge Docker made: docker0, or br- followed by a network's id. */

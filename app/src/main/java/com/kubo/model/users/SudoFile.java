@@ -1,5 +1,7 @@
 package com.kubo.model.users;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -94,17 +96,17 @@ public record SudoFile(List<String> commands, boolean noPassword) {
     /** What is wrong with a command typed for the file, or null when sudoers can take it as it is. */
     public static String problem(String command) {
         if (command == null || command.isBlank()) {
-            return "a command";
+            return t("a command");
         }
         String text = command.strip();
         if (!text.startsWith("/")) {
-            return "a full path, from /";
+            return t("a full path, from /");
         }
         if (text.contains("/../") || text.endsWith("/..") || text.contains("/./")) {
-            return "a plain path";
+            return t("a plain path");
         }
         if (!COMMAND.matcher(text).matches()) {
-            return "letters, digits and . _ / @ + - only";
+            return t("letters, digits and . _ / @ + - only");
         }
         return null;
     }

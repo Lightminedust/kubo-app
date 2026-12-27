@@ -1,7 +1,6 @@
 package com.kubo.files;
 
 import com.kubo.command.AdminPath;
-import com.kubo.model.files.RemoteEntry;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -167,22 +166,6 @@ public record FileFacts(
         return algorithm + "sum -- " + ShellQuote.quote(path) + " | cut -d ' ' -f 1";
     }
 
-    /** What a folder holds: its size, on disk too, how many files and folders, the largest inside, by kind. */
-    public static String folder(String path) {
-        String quoted = ShellQuote.quote(path);
-        return "P=" + quoted + "; "
-                + "echo \"@@size $(du -sb -- \"$P\" 2>/dev/null | cut -f1)\"; "
-                + "echo \"@@disk $(du -sB1 -- \"$P\" 2>/dev/null | cut -f1)\"; "
-                + "echo \"@@files $(find \"$P\" -xdev -type f 2>/dev/null | head -n 2000000 | wc -l)\"; "
-                + "echo \"@@folders $(find \"$P\" -xdev -mindepth 1 -type d 2>/dev/null | head -n 2000000 | wc -l)\"; "
-                + "if find --version 2>/dev/null | head -n 1 | grep -q GNU; then "
-                + "echo \"@@denied $(find \"$P\" -xdev ! -readable 2>/dev/null | head -n 100000 | wc -l)\"; fi; "
-                + "echo '@@largest'; du -ab --max-depth=1 -- \"$P\" 2>/dev/null | sort -rn | head -n 7; "
-                + "echo '@@types'; find \"$P\" -xdev -type f -printf '%s\\t%f\\n' 2>/dev/null | head -n 500000 "
-                + "| awk -F '\\t' '{n=split($2,a,\".\"); e=(n>1&&a[1]!=\"\")?tolower(a[n]):\"-\"; b[e]+=$1; c[e]++} "
-                + "END{for(e in b) print b[e]\"\\t\"c[e]\"\\t\"e}' | sort -rn | head -n 6";
-    }
-
     /** Who has a path open: lsof, else fuser. */
     public static String users(String path) {
         String quoted = ShellQuote.quote(path);
@@ -272,42 +255,6 @@ public record FileFacts(
     /** A text file, not a binary one, as far as file could tell. */
     public boolean isText() {
         return text != null && (encoding.isEmpty() ? true : !encoding.equals("binary"));
-    }
-
-    /** What sizing a folder found. Counts that could not be read are -1. */
-    public record FolderSize(long bytes, long onDisk, long files, long folders, long denied,
-                             List<Map.Entry<String, Long>> largest, List<Kind> kinds) {
-    }
-
-    /** Files of one ending inside a folder: their bytes and how many. */
-    public record Kind(String ending, long bytes, long count) {
-    }
-
-    public static FolderSize parseFolder(String path, String output) {
-        Map<String, List<String>> sections = sections(output);
-        List<Map.Entry<String, Long>> largest = new ArrayList<>();
-        String self = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-        for (String line : sections.getOrDefault("largest", List.of())) {
-            int tab = line.indexOf('\t');
-            if (tab <= 0) {
-                continue;
-            }
-            String where = line.substring(tab + 1);
-            if (where.equals(self)) {
-                continue;
-            }
-            largest.add(Map.entry(RemoteEntry.folder(where).name(), number(line.substring(0, tab))));
-        }
-        List<Kind> kinds = new ArrayList<>();
-        for (String line : sections.getOrDefault("types", List.of())) {
-            String[] parts = line.split("\t");
-            if (parts.length == 3) {
-                kinds.add(new Kind(parts[2], number(parts[0]), number(parts[1])));
-            }
-        }
-        return new FolderSize(number(first(sections, "size")), number(first(sections, "disk")),
-                number(first(sections, "files")), number(first(sections, "folders")),
-                sections.containsKey("denied") ? number(first(sections, "denied")) : -1, largest, kinds);
     }
 
     /** A process holding a path open. */
@@ -454,7 +401,7 @@ public record FileFacts(
         return sections;
     }
 
-    private static String first(Map<String, List<String>> sections, String name) {
+    static String first(Map<String, List<String>> sections, String name) {
         List<String> lines = sections.get(name);
         return lines == null || lines.isEmpty() ? "" : lines.get(0).strip();
     }

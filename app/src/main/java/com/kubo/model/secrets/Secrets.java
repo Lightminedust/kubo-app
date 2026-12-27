@@ -19,9 +19,29 @@ import java.util.Set;
  *
  * @param me      the account the scan ran as: root, or the signed in one
  * @param closed  places the scan could not open: unknown, never "nothing there"
+ * @param homes   the accounts whose home was looked at, and where each is
+ * @param letIn   the public keys that open this server, by the account they open
  */
 public record Secrets(String me, List<Secret> secrets, List<Identity> identities, List<String> closed,
-                      List<String> homes) {
+                      Map<String, String> homes, List<LetIn> letIn) {
+
+    /** A key that opens an account of this server, as its authorized_keys names it. */
+    public record LetIn(String account, String fingerprint, String type, String name) {
+    }
+
+    /** Who may read a file. */
+    public enum Reach { OWNER, GROUP, EVERYONE, UNREAD }
+
+    /**
+     * How the file of a secret lies on the disk.
+     *
+     * @param group   the group it is given to, empty when not read
+     * @param with    who is in that group besides the one who holds it
+     * @param written when it was last written, null when not read
+     */
+    public record Lying(Reach reach, String group, List<String> with, Instant written) {
+        static final Lying UNREAD = new Lying(Reach.UNREAD, "", List.of(), null);
+    }
 
     /** How a secret is kept. */
     public enum Tone { BAD, WARN, OK, UNSEEN }
@@ -52,9 +72,35 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
      * @param flags  what is wrong, in a few words each, worst first
      * @param facts  what else was read: its fingerprint, its kind of token, its mode
      * @param mode   its file mode, such as 600, empty when not read
+     * @param lying  who may read its file, and when it was written
      */
     public record Secret(Kind kind, String owner, String path, String name, String opens, Tone tone,
-                         List<String> flags, Map<String, String> facts, String mode) {
+                         List<String> flags, Map<String, String> facts, String mode, Lying lying) {
+
+        Secret(Kind kind, String owner, String path, String name, String opens, Tone tone, List<String> flags,
+               Map<String, String> facts, String mode) {
+            this(kind, owner, path, name, opens, tone, flags, facts, mode, Lying.UNREAD);
+        }
+
+        /** The places it opens, one by one. */
+        public List<String> places() {
+            return opens.isBlank() ? List.of() : List.of(opens.split(",\\s*"));
+        }
+
+        /** The file its rights are read on: what is inside a folder, for those that are named by one. */
+        public String file() {
+            return kind == Kind.CERTIFICATE ? path.replaceFirst("/?$", "/") + "privkey.pem"
+                    : kind == Kind.REMOTE ? path + "/.git/config" : path;
+        }
+
+        /** True when what is wrong with it is who may read it. */
+        public boolean tooOpen() {
+            return flags.stream().anyMatch(flag -> flag.contains("can read it") || flag.contains("can change it"));
+        }
+
+        private Secret with(String opens, Tone tone, List<String> flags, Lying lying) {
+            return new Secret(kind, owner, path, name, opens, tone, List.copyOf(flags), facts, mode, lying);
+        }
 
         /** True when a group or everyone may read the file. */
         public boolean shared() {
@@ -94,17 +140,20 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
     public static Secrets parse(String output, Instant now) {
         String me = "";
         List<Secret> secrets = new ArrayList<>();
-        Map<String, String[]> routes = new LinkedHashMap<>();
+        Map<String, List<String[]>> routes = new LinkedHashMap<>();
         Map<String, Map<String, String>> git = new LinkedHashMap<>();
         Map<String, String> gitFile = new LinkedHashMap<>();
         Map<String, String> homes = new LinkedHashMap<>();
         Set<String> closed = new LinkedHashSet<>();
         List<String[]> keys = new ArrayList<>();
+        List<LetIn> letIn = new ArrayList<>();
+        Map<String, List<String>> groups = new LinkedHashMap<>();
         for (String line : (output == null ? "" : output).split("\\R")) {
             String[] f = line.split("\t", -1);
             if (f.length < 2) {
                 continue;
             }
+            int had = secrets.size();
             try {
                 switch (f[0]) {
                     case "ME" -> me = f[1];
@@ -115,8 +164,11 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
                         }
                     }
                     case "CLOSED" -> closed.add(f[2]);
+                    case "GROUP" -> groups.put(f[1], List.of(f[2].strip().split(" +")));
+                    case "LETIN" -> letIn.add(new LetIn(f[1], f[2], f[3].toLowerCase(Locale.ROOT),
+                            f.length > 4 && !f[4].equals("no comment") ? f[4] : ""));
                     case "SSHKEY" -> keys.add(f);
-                    case "SSHROUTE" -> routes.put(f[1] + "\t" + f[4], new String[]{f[3], f[5]});
+                    case "SSHROUTE" -> routes.computeIfAbsent(f[1] + "\t" + f[4], key -> new ArrayList<>()).add(new String[]{f[3], f[5]});
                     case "AUTHORIZED" -> {
                         int count = number(f[4]);
                         secrets.add(new Secret(Kind.AUTHORIZED, f[1], f[2], "authorized_keys",
@@ -129,7 +181,7 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
                         gitFile.putIfAbsent(f[1], f[2]);
                     }
                     case "CREDENTIAL" -> secrets.add(kept(Kind.CREDENTIAL, f[1], f[2], f[3],
-                            ".git-credentials", f[4], token(f[6]), "user", f[5]));
+                            ".git-credentials", f[4].replaceAll("(?i)%3a", ":"), token(f[6]), "user", f[5]));
                     case "GHLOGIN" -> {
                         boolean keyring = f[6].equals("keyring");
                         List<String> flags = new ArrayList<>();
@@ -214,9 +266,12 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
             } catch (RuntimeException unreadable) {
                 // A line cut short: skipped.
             }
+            if (secrets.size() > had) {
+                secrets.set(had, lain(secrets.get(had), f, groups));
+            }
         }
         for (String[] f : keys) {
-            secrets.add(sshKey(f, routes, homes));
+            secrets.add(lain(opening(sshKey(f, routes, homes), letIn), f, groups));
         }
         List<Identity> identities = new ArrayList<>();
         for (Map.Entry<String, Map<String, String>> entry : git.entrySet()) {
@@ -233,22 +288,54 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
         secrets.sort(java.util.Comparator.comparing(Secret::tone).thenComparing(Secret::owner)
                 .thenComparing(Secret::path));
         return new Secrets(me, List.copyOf(secrets), List.copyOf(identities), List.copyOf(closed),
-                List.copyOf(homes.keySet()));
+                java.util.Collections.unmodifiableMap(homes), List.copyOf(letIn));
     }
 
-    private static Secret sshKey(String[] f, Map<String, String[]> routes, Map<String, String> homes) {
+    /** A key of this server that opens this server too, by itself or from another account. */
+    private static Secret opening(Secret key, List<LetIn> letIn) {
+        List<String> places = new ArrayList<>(key.places());
+        letIn.stream().filter(one -> one.fingerprint().equals(key.facts().get("fingerprint")))
+                .map(one -> "ssh as " + one.account()).distinct().forEach(places::add);
+        return key.with(String.join(", ", places), key.tone(), key.flags(), key.lying());
+    }
+
+    /** What the scan read of its file: "640:root:www-data:1767000000". A group that holds nobody else shares nothing. */
+    private static Secret lain(Secret secret, String[] fields, Map<String, List<String>> groups) {
+        String raw = java.util.Arrays.stream(fields).filter(field -> field.matches("[0-7]{3,4}:[^:]*:[^:]*:\\d+")).findFirst().orElse("");
+        Reach reach = secret.mode().isEmpty() ? Reach.UNREAD : world(secret.mode()) ? Reach.EVERYONE : shared(secret.mode()) ? Reach.GROUP
+                : Reach.OWNER;
+        if (raw.isEmpty()) {
+            return secret.with(secret.opens(), secret.tone(), secret.flags(), new Lying(reach, "", List.of(), null));
+        }
+        String[] parts = raw.split(":");
+        Instant written = Instant.ofEpochSecond(Long.parseLong(parts[3]));
+        List<String> with = groups.getOrDefault(parts[2], List.of()).stream().filter(one -> !one.equals(parts[1])).distinct().toList();
+        if (reach != Reach.GROUP || groups.isEmpty() || !with.isEmpty()) {
+            return secret.with(secret.opens(), secret.tone(), secret.flags(), new Lying(reach, parts[2], with, written));
+        }
+        List<String> flags = secret.flags().stream().filter(flag -> !flag.contains("can read it")).toList();
+        Tone tone = secret.kind() == Kind.REMOTE ? Tone.BAD : flags.isEmpty() ? Tone.OK : flags.contains("expired") || secret.kind() == Kind.HOST_KEY
+                ? Tone.BAD : Tone.WARN;
+        return secret.with(secret.opens(), tone, flags, new Lying(Reach.OWNER, parts[2], with, written));
+    }
+
+    private static Secret sshKey(String[] f, Map<String, List<String[]>> routes, Map<String, String> homes) {
         String owner = f[1];
         String path = f[2];
         String mode = mode(f[3]);
         String pass = f.length > 5 ? f[5] : "?";
         String print = f.length > 6 ? f[6] : "";
         List<String> opens = new ArrayList<>();
+        List<String> called = new ArrayList<>();
         String home = homes.getOrDefault(owner, "");
-        for (Map.Entry<String, String[]> route : routes.entrySet()) {
+        for (Map.Entry<String, List<String[]>> route : routes.entrySet()) {
             String[] key = route.getKey().split("\t", 2);
             String identity = key[1].replaceFirst("^~", home).replace("%d", home);
             if (key[0].equals(owner) && identity.equals(path)) {
-                opens.add(route.getValue()[1]);
+                for (String[] way : route.getValue()) {
+                    opens.add(way[1]);
+                    called.add(way[0]);
+                }
             }
         }
         List<String> flags = new ArrayList<>();
@@ -266,6 +353,9 @@ public record Secrets(String me, List<Secret> secrets, List<Identity> identities
             facts.put("fingerprint", parts[1]);
         }
         facts.put("passphrase", pass.equals("none") ? "none" : pass.equals("yes") ? "yes" : "?");
+        if (!called.isEmpty()) {
+            facts.put("ssh name", String.join(", ", called));
+        }
         Tone tone = shared(mode) ? Tone.BAD : pass.equals("none") ? Tone.WARN : Tone.OK;
         return new Secret(Kind.SSH_KEY, owner, path, name(path), String.join(", ", opens), tone, List.copyOf(flags),
                 facts, mode);

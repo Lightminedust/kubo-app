@@ -84,15 +84,6 @@ public enum MediaKind {
                 : Optional.of("." + suffix.toUpperCase(Locale.ROOT) + " IS NOT A PICTURE, A SOUND OR A FILM");
     }
 
-    /** What to call a group of these in a sentence. */
-    public String plural() {
-        return switch (this) {
-            case VIDEO -> "videos";
-            case AUDIO -> "tracks";
-            case IMAGE -> "pictures";
-        };
-    }
-
     /** Whether this kind runs on a clock, and so needs a play button and a position. */
     public boolean timed() {
         return this != IMAGE;

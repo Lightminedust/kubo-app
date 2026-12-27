@@ -150,8 +150,8 @@ final class LocalCard extends VBox {
             Object remote = event.getDragboard().getContent(BranchCanvas.REMOTE_PATH);
             Path folder = dropRow >= 0 && dropRow < entries.size() ? entries.get(dropRow).path() : current;
             showDrop(-2);
-            if (remote instanceof String path && folder != null && event.getGestureSource() == view.canvas()) {
-                view.downloadPath(path, folder);
+            if (remote instanceof String paths && folder != null && event.getGestureSource() == view.canvas()) {
+                view.downloadPaths(paths.split("\n"), folder);
                 event.setDropCompleted(true);
             }
             event.consume();
@@ -279,8 +279,7 @@ final class LocalCard extends VBox {
     }
 
     /**
-     * The entries as the list draws them: a folder is a ring, a file a dot sized by its bytes, with a trail
-     * saying how heavy it is among its neighbours.
+     * The entries as the list draws them, a file with a gauge saying how heavy it is among its neighbours.
      */
     private static List<SpineList.Row> rows(List<LocalEntry> entries) {
         long largest = Math.max(1, entries.stream().mapToLong(LocalEntry::size).max().orElse(1));
@@ -289,10 +288,10 @@ final class LocalCard extends VBox {
             if (entry.directory()) {
                 rows.add(new SpineList.Row(entry.name(), "", true, LOCAL));
             } else {
-                double radius = 1.6 + Math.min(1.8, Math.log10(1 + entry.size()) * 0.22);
+                RemoteEntry same = asRemote(entry);
                 double weight = Math.log1p(entry.size()) / Math.log1p(largest);
                 rows.add(new SpineList.Row(entry.name(), Format.bytes(entry.size()), false,
-                        BranchStyle.color(asRemote(entry)), radius, weight));
+                        BranchStyle.color(same), weight, RowWords.ending(same)));
             }
         }
         return rows;
@@ -375,7 +374,7 @@ final class LocalCard extends VBox {
             return;
         }
         String into = row >= 0 ? entries.get(row).name() : folderLabel.getText();
-        list.setDrop(row, t("⇩  drop to save in {0}", into), BranchStyle.CODE);
+        list.setDrop(row, t("drop to save in {0}", into), BranchStyle.CODE);
     }
 
     // Input
@@ -395,7 +394,7 @@ final class LocalCard extends VBox {
         content.putFiles(picked.stream().map(Path::toFile).toList());
         board.setContent(content);
         int count = picked.size();
-        board.setDragView(tag("⇪  " + (count == 1 ? t("1 item") : t("{0} items", count)), "#35e8ff"), -12, -12);
+        board.setDragView(tag(count == 1 ? t("1 item") : t("{0} items", count), "#35e8ff"), -12, -12);
         event.consume();
     }
 
@@ -405,7 +404,7 @@ final class LocalCard extends VBox {
     static javafx.scene.image.Image tag(String text, String accent) {
         Label tag = new Label(text);
         tag.setStyle("-fx-background-color: #06070b; -fx-border-color: " + accent + "; -fx-border-width: 0 0 0 2; "
-                + "-fx-text-fill: #e6e6ec; -fx-font-family: 'Segoe UI'; -fx-font-size: 11px; -fx-padding: 6 12 6 10;");
+                + "-fx-text-fill: #e6e6ec; -fx-font-family: 'Consolas'; -fx-font-size: 11px; -fx-padding: 6 12 6 10;");
         new javafx.scene.Scene(new javafx.scene.Group(tag));
         javafx.scene.SnapshotParameters parameters = new javafx.scene.SnapshotParameters();
         parameters.setFill(Color.TRANSPARENT);

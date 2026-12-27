@@ -1,6 +1,5 @@
 package com.kubo.ui;
 
-import javafx.application.Platform;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -50,9 +49,10 @@ public final class LogLines extends ListView<LogLines.Line> {
     private IntConsumer onCopied = count -> { };
     private String wanted = "";
     private java.util.Set<String> styles = java.util.Set.of();
+    private final WrappedRows rows = WrappedRows.fromTheEnd(this);
 
     /**
-     * @param limit how many entries are kept; the oldest go first
+     * @param limit how many entries are kept; the oldest go first, and none goes while a reader has gone up to them
      */
     public LogLines(int limit) {
         this.limit = limit;
@@ -146,38 +146,17 @@ public final class LogLines extends ListView<LogLines.Line> {
         if (lines.isEmpty()) {
             return;
         }
-        boolean following = getSelectionModel().isEmpty() && atTheEnd();
+        boolean following = rows.followed();
         all.addAll(lines);
         int over = all.size() - limit;
-        if (over > 0) {
-            all.remove(0, over);
+        if (over > 0 && (following || over > limit)) {
+            // A tenth at once. One gone for each that comes would move every row up by one each time, and a list gives
+            // a row the height it measured at that place.
+            all.remove(0, Math.min(all.size(), over + limit / 10));
         }
         if (following) {
-            Platform.runLater(() -> scrollTo(Math.max(0, getItems().size() - 1)));
+            rows.toEnd();
         }
-    }
-
-    /**
-     * Whether the reader is at the bottom, asked of the scrollbar rather than of the rows.
-     *
-     * <p>It used to ask the virtual flow which cells it had built, which is only as good as the flow's guess
-     * at how tall a cell is. These cells wrap, so their heights differ, and the guess was wrong often enough
-     * that a console printing steadily simply stopped following its own output. The scrollbar knows where it
-     * is, whatever the rows are doing.
-     */
-    private boolean atTheEnd() {
-        if (getItems().isEmpty()) {
-            return true;
-        }
-        for (javafx.scene.Node node : lookupAll(".scroll-bar")) {
-            if (node instanceof javafx.scene.control.ScrollBar bar
-                    && bar.getOrientation() == javafx.geometry.Orientation.VERTICAL) {
-                // Nothing to scroll is the same as being at the end of it.
-                return bar.getMax() <= bar.getMin()
-                        || bar.getValue() >= bar.getMax() - (bar.getMax() - bar.getMin()) * 0.02;
-            }
-        }
-        return true;
     }
 
     /**
@@ -187,10 +166,7 @@ public final class LogLines extends ListView<LogLines.Line> {
      * the answer to what they just did.
      */
     public void follow() {
-        Platform.runLater(() -> {
-            layout();
-            scrollTo(Math.max(0, getItems().size() - 1));
-        });
+        rows.toEnd();
     }
 
     private final class LineCell extends ListCell<Line> {
@@ -205,6 +181,12 @@ public final class LogLines extends ListView<LogLines.Line> {
             flow.maxWidthProperty().bind(LogLines.this.widthProperty().subtract(34));
             setText(null);
             ListSelect.dragAcross(this);
+        }
+
+        @Override
+        protected double computePrefHeight(double width) {
+            return getGraphic() == null ? super.computePrefHeight(width)
+                    : WrappedRows.height(this, LogLines.this.getWidth() - 34);
         }
 
         @Override

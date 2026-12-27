@@ -31,8 +31,8 @@ public final class MediaPreview {
         Platform.startup(() -> {
             try {
                 MediaPanel copying = new MediaPanel(null, null, MediaKind.VIDEO, null);
-                copying.showForPreview("standup-2026-09-24.mp4", "Copying standup-2026-09-24.mp4 from the "
-                        + "server…", 0.42, "58.1 MB of 138 MB");
+                copying.showForPreview("standup-2026-09-24.mp4", "copying standup-2026-09-24.mp4",
+                        0.42, "58.1 MB of 138 MB");
                 snapshot(copying, output.resolve("media-copying.png"), 1120, 620);
 
                 // A picture that is already on this computer: one of the pictures in the readme.

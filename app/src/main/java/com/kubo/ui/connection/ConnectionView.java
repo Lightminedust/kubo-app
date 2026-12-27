@@ -1,27 +1,44 @@
 package com.kubo.ui.connection;
 
+import static com.kubo.i18n.Words.t;
+
+import com.kubo.connection.Around;
+import com.kubo.connection.Knock;
+import com.kubo.connection.Reach;
+import com.kubo.connection.Road;
 import com.kubo.connection.SavedSession;
 import com.kubo.connection.SavedSession.Auth;
 import com.kubo.connection.SessionStore;
+import com.kubo.connection.SshConfig;
+import com.kubo.connection.Wake;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ssh.SshConnection.HostKey;
 import com.kubo.connection.ssh.SshConnectionException;
+import com.kubo.connection.ssh.SshConnectionException.Reason;
 import com.kubo.connection.ssh.SshCredentials;
 import com.kubo.connection.ssh.SshTarget;
+import com.kubo.i18n.Words;
+import com.kubo.keys.KeptKeys;
+import com.kubo.keys.KeyReader;
+import com.kubo.keys.KeyRing;
+import com.kubo.library.Greeting;
+import com.kubo.ui.Palette;
+import com.kubo.ui.Sheet;
 import com.kubo.ui.StatusLine;
 import com.kubo.ui.Tile;
+import com.kubo.ui.connection.AccessPane.Cure;
+import com.kubo.ui.drawn.Pair;
+import com.kubo.ui.gemmie.GemmieSheets;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.collections.ListChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.PasswordField;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -40,286 +57,185 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
-
-import static com.kubo.i18n.Words.t;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
- * First screen: choose a server, authenticate with a password or a private key, confirm the host key.
- *
- * <p>On the left the connection itself, drawn: this computer, the server, and the steps between them as the
- * attempt goes through them; under it the form. On the right the saved sessions, and what Kubo is.
+ * First screen: this computer, the networks it goes through and every server it can reach, drawn; beside them the way in to the one that is
+ * picked, or to a new one.
  */
 public final class ConnectionView extends StackPane {
 
-    private enum Tone {
-        NEUTRAL,
-        PENDING,
-        OK,
-        ERROR
-    }
-
     private static final Color DOT_IDLE = Color.web("#6e6e7d");
-    private static final Color DOT_BUSY = Color.web("#e75879");
+    private static final Color DOT_BUSY = Color.web("#ffb454");
     private static final Color DOT_LIVE = Color.web("#35e0a1");
-    private static final Color DOT_ALERT = Color.web("#ff2d55");
-    private static String ready() {
-        return "";
+    private static final Color DOT_ALERT = Color.web("#ff5a78");
+    /** How the connection says what the server signs in with. */
+    private static final String METHODS = "Methods accepted by the server: ";
+    private static final String CONFIG = "config:";
+    private static final String FOUND = "found:";
+    /** From this many on, a name is found faster than it is looked for. */
+    private static final int MANY = 9;
+
+    /** A saved server or one of ~/.ssh/config, and what its key file said of it: read once, not each time the map is drawn. */
+    private record Held(String id, SavedSession session, SshConfig.Host config, SshTarget target, boolean key, String keyFile, String with,
+                        boolean lost, boolean kept) {
     }
 
-    private final ConnectionLink link = new ConnectionLink();
-    private final StudioPanel studio = new StudioPanel();
+    private final SessionStore store;
+    private final KeyRing ring;
+    private final Supplier<List<SshConfig.Host>> configHosts;
+    private final Outside outside;
+    private List<SshConfig.Host> configCache;
+    private List<Held> held = List.of();
+
+    private final Passage passage = new Passage();
+    private final WayMap map = new WayMap();
+    private final AccessPane form;
+    private final HostKeyPane hostKey = new HostKeyPane();
+    private final AboutPane about;
     /** The library, the news, help and support, the studio: cards over this screen. */
-    private final com.kubo.ui.gemmie.GemmieSheets gemmie = new com.kubo.ui.gemmie.GemmieSheets(this);
+    private final GemmieSheets gemmie = new GemmieSheets(this);
     private final StatusLine statusLine = new StatusLine();
-    private Tile savedTile;
+    private final Tile mapTile;
+    private final TextField find = new TextField();
+    private final Circle stateDot = new Circle(3.5, DOT_IDLE);
+    private final Label portLabel = new Label("port —");
+    private final Label tally = new Label();
+    private StackPane keysOverlay;
+
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "kubo-ssh");
         thread.setDaemon(true);
         return thread;
     });
 
-    private final Circle stateDot = new Circle(3.5, DOT_IDLE);
-    private final Label portLabel = label("port —", "series");
-    private final Label tally = label("", "home-muted");
-
-    private final ToggleGroup modeGroup = new ToggleGroup();
-    private final ToggleButton passwordMode = chipToggle(t("password"));
-    private final ToggleButton keyMode = chipToggle(t("key file"));
-    private final TextField targetField = new TextField();
-    /** The server this one is reached through, as ssh -J takes it: empty to go straight. */
-    private final TextField jumpField = new TextField();
-    /** The hosts of ~/.ssh/config, read once when the screen opens. */
-    private final java.util.function.Supplier<List<com.kubo.connection.SshConfig.Host>> configHosts;
-    private List<com.kubo.connection.SshConfig.Host> configCache;
-    private final PasswordField passwordField = new PasswordField();
-    private final TextField keyFileField = new TextField();
-    private final Button browseButton = action(t("browse"));
-    private final PasswordField passphraseField = new PasswordField();
-    private final VBox passwordGroup;
-    private final VBox keyGroup;
-    private final VBox form;
-    private final Button connectButton = new Button(t("connect"));
-    private final Button cancelButton = action(t("cancel"));
-    private final Label statusLabel = label("", "card-problem");
-
-    private final Label hostKeyHost = label("", "fetch-host");
-    /** Shown when a server's key changed: the server, and the one way past it, for a server reinstalled. */
-    private final Label changedHost = label("", "fetch-host");
-    private VBox changedKeyCard;
-    /** The server whose key changed, as the trusted keys name it. */
-    private String changedKnownName = "";
+    private String me = computer();
+    /** The one of the map that is in the form, or null while something else is typed. */
+    private Held chosen;
     /** Set while the saved servers wait for Windows to open their key, so the wait is asked for once. */
     private boolean waitingForSeal;
-    private final Label hostKeyAlgorithm = label("", "home-muted");
-    private final TextField hostKeyFingerprint = new TextField();
-    private final VBox hostKeyCard;
-
-    private final SessionStore store;
-    private final com.kubo.keys.KeyRing ring;
-    private StackPane keysOverlay;
-    private final Button mineButton = action(t("mine"));
-    private final VBox sessionList = new VBox(2);
-    private final ToggleButton saveToggle = chipToggle(t("save this session"));
-    private final ToggleButton rememberToggle = chipToggle(t("remember the password"));
-    private final Label rememberNote = label("", "home-muted");
-    private final List<Button> sessionActions = new ArrayList<>();
-    private Button connectingSessionButton;
-    private SavedSession selectedSession;
-    private boolean filling;
-
     private CompletableFuture<Boolean> hostKeyDecision;
     private volatile long promptNanos;
     private boolean busy;
     private SshConnection connection;
     private Consumer<SshConnection> onConnected;
+    private Runnable onLanguage = () -> { };
+    private Runnable check = () -> { };
     // Set when the view closes: a connection finishing afterwards is closed at once instead of being handed over.
     private volatile boolean closed;
     private long attempt;
-
-    /**
-     * Receives the open connection once the "connected" state has been shown; the receiver then owns it.
-     */
-    public void setOnConnected(Consumer<SshConnection> onConnected) {
-        this.onConnected = onConnected;
-    }
-
-    /** Called once another language is picked, to build the connection screen again in it. */
-    public void setOnLanguage(Runnable then) {
-        studio.setOnLanguage(then);
-    }
-
-    public void setOnCheckUpdates(Runnable check) {
-        studio.setOnCheckUpdates(check);
-    }
 
     public ConnectionView() {
         this(SessionStore.standard());
     }
 
     public ConnectionView(SessionStore store) {
-        this(store, com.kubo.keys.KeyRing.standard());
+        this(store, KeyRing.standard());
     }
 
-    public ConnectionView(SessionStore store, com.kubo.keys.KeyRing ring) {
-        this(store, ring, com.kubo.connection.SshConfig::standard);
+    public ConnectionView(SessionStore store, KeyRing ring) {
+        this(store, ring, SshConfig::standard, new Outside());
     }
 
-    ConnectionView(SessionStore store, com.kubo.keys.KeyRing ring,
-                   java.util.function.Supplier<List<com.kubo.connection.SshConfig.Host>> configHosts) {
+    ConnectionView(SessionStore store, KeyRing ring, Supplier<List<SshConfig.Host>> configHosts, Outside outside) {
         this.store = store;
         this.ring = ring;
         this.configHosts = configHosts;
+        this.outside = outside;
         getStyleClass().add("connection-view");
-        heightProperty().addListener((observable, before, height) ->
-                pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("compact"), height.doubleValue() < 720));
 
-        targetField.setPromptText(t("user@host:port"));
-        jumpField.setPromptText(t("jump host: user@bastion"));
-        passwordField.setPromptText(t("password"));
-        keyFileField.setPromptText("C:\\Users\\you\\.ssh\\key.ppk");
-        passphraseField.setPromptText(t("empty if none"));
-        hostKeyFingerprint.setEditable(false);
-        hostKeyFingerprint.getStyleClass().add("fingerprint");
+        form = new AccessPane(new Access(), store.canRememberSecrets(), passage);
+        about = new AboutPane(gemmie::news, gemmie::support);
+        map.setPassage(passage);
+        map.setHands(new Drawn());
+        passage.setOnMove(() -> {
+            Sheet.show(passage, passage.phase() != Passage.Phase.IDLE);
+            map.paint();
+        });
+        outside.setOnTold(this::told);
 
-        passwordMode.setToggleGroup(modeGroup);
-        keyMode.setToggleGroup(modeGroup);
-        passwordMode.setSelected(true);
-        HBox modes = new HBox(8, passwordMode, keyMode);
-        modes.setAlignment(Pos.CENTER_LEFT);
+        find.setPromptText(t("find"));
+        find.getStyleClass().add("find-field");
+        find.textProperty().addListener((observable, before, now) -> draw());
+        find.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ESCAPE) {
+                find.clear();
+                event.consume();
+            } else if (event.getCode() == KeyCode.ENTER) {
+                map.first();
+                event.consume();
+            }
+        });
+        mapTile = new Tile(t("map"), map).accent("tile-violet");
+        StackPane both = new StackPane(form, hostKey);
+        hostKey.setVisible(false);
+        both.setMinHeight(0);
+        Tile access = new Tile(t("access"), both).accent("tile-green");
 
-        browseButton.setOnAction(event -> browseKeyFile());
-        mineButton.setOnAction(event -> pickMine());
-        HBox keyFileRow = new HBox(14, keyFileField, mineButton, browseButton);
-        keyFileRow.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(keyFileField, Priority.ALWAYS);
-
-        passwordGroup = new VBox(promptRow(t("password"), passwordField));
-        keyGroup = new VBox(4, promptRow(t("key"), keyFileRow), promptRow(t("phrase"), passphraseField));
-
-        connectButton.getStyleClass().addAll("primary-button", "compact-button");
-        connectButton.setMinWidth(Region.USE_PREF_SIZE);
-        connectButton.setDefaultButton(true);
-        connectButton.setOnAction(event -> onConnectPressed());
-        cancelButton.setOnAction(event -> cancelAttempt());
-        showCancel(false);
-        statusLabel.setWrapText(true);
-        statusLabel.setMinHeight(Region.USE_PREF_SIZE);
-        statusLabel.setMinWidth(0);
-        statusLabel.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(statusLabel, Priority.ALWAYS);
-
-        saveToggle.setSelected(true);
-        rememberNote.setText(store.protectionNote().toLowerCase(Locale.ROOT));
-        rememberNote.setWrapText(true);
-        rememberNote.setMinHeight(Region.USE_PREF_SIZE);
-        saveToggle.selectedProperty().addListener((observable, previous, value) -> updateRemember());
-        rememberToggle.selectedProperty().addListener((observable, previous, value) -> updateRemember());
-        HBox keeping = new HBox(8, saveToggle, rememberToggle);
-        keeping.setAlignment(Pos.CENTER_LEFT);
-
-        HBox actions = new HBox(16, connectButton, cancelButton, statusLabel);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        // What this form amounts to, as the command it stands in for.
-        Label command = label("", "connection-command");
-        command.textProperty().bind(javafx.beans.binding.Bindings.createStringBinding(() -> {
-            SshTarget target = parseOrNull(targetField.getText());
-            String jump = jumpField.getText().strip();
-            return target == null ? "$ ssh user@host"
-                    : "$ ssh " + (jump.isEmpty() ? "" : "-J " + jump + " ") + "-p " + target.port() + " "
-                    + target.username() + "@" + target.host();
-        }, targetField.textProperty(), jumpField.textProperty()));
-        form = new VBox(10, command, line(t("auth"), modes), promptRow("ssh", targetField), promptRow("via", jumpField),
-                passwordGroup, keyGroup,
-                line(t("keep"), new VBox(6, keeping, rememberNote)), actions);
-        VBox.setMargin(actions, new Insets(8, 0, 0, 0));
-        form.setMaxWidth(Double.MAX_VALUE);
-        form.getStyleClass().add("connection-form");
-
-        hostKeyCard = buildHostKeyCard();
-        changedKeyCard = buildChangedKeyCard();
-        form.managedProperty().bind(form.visibleProperty());
-        hostKeyCard.managedProperty().bind(hostKeyCard.visibleProperty());
-        changedKeyCard.managedProperty().bind(changedKeyCard.visibleProperty());
-        StackPane formArea = new StackPane(form, hostKeyCard, changedKeyCard);
-        StackPane.setAlignment(form, Pos.TOP_LEFT);
-        StackPane.setAlignment(hostKeyCard, Pos.TOP_LEFT);
-        StackPane.setAlignment(changedKeyCard, Pos.TOP_LEFT);
-
-        // The connection drawn on top, the form under it, the whole tile scrolling when the window is short.
-        Region rule = new Region();
-        rule.getStyleClass().add("fetch-rule");
-        rule.setMinHeight(1);
-        rule.setMaxHeight(1);
-        VBox sshBody = new VBox(16, link, rule, formArea);
-        ScrollPane formScroll = new ScrollPane(sshBody);
-        formScroll.setFitToWidth(true);
-        formScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        formScroll.getStyleClass().add("track-scroll");
-        Tile ssh = new Tile("ssh", formScroll);
-        ssh.getStyleClass().add("tile-active");
-
-        ScrollPane sessionScroll = new ScrollPane(sessionList);
-        sessionScroll.setFitToWidth(true);
-        sessionScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        sessionScroll.getStyleClass().add("track-scroll");
-        savedTile = new Tile(t("saved"), sessionScroll).accent("tile-cyan");
-        VBox.setVgrow(savedTile, Priority.ALWAYS);
-
-        studio.setOnStudio(gemmie::studio);
-        Tile about = new Tile(t("about"), studio).accent("tile-violet");
-        about.setMinHeight(Region.USE_PREF_SIZE);
-
-        VBox right = new VBox(18, savedTile, about);
-        right.setMinWidth(0);
-        HBox tiles = new HBox(18, ssh, right);
-        tiles.getStyleClass().add("tiles");
-        HBox.setHgrow(ssh, Priority.ALWAYS);
-        HBox.setHgrow(right, Priority.ALWAYS);
-        // Half each. Left to their content the form would take what it asked for and the list the rest,
-        // and the split would move every time a session was saved.
-        ssh.prefWidthProperty().bind(tiles.widthProperty().multiply(0.5));
-        right.prefWidthProperty().bind(tiles.widthProperty().multiply(0.5));
-
+        portLabel.getStyleClass().setAll("label", "term-fact");
+        tally.getStyleClass().add("home-muted");
         statusLine.fact("ssh");
-
-        BorderPane workspace = new BorderPane(tiles);
-        workspace.setTop(buildHeader());
+        BorderPane workspace = new BorderPane(new Pair(mapTile, access, new Tile(t("about"), about).accent("tile-cyan")));
+        workspace.setTop(header());
         workspace.setBottom(statusLine);
         workspace.getStyleClass().add("connection-workspace");
         getChildren().add(workspace);
+        // Enter is for what lies over this screen, while something does.
+        getChildren().addListener((ListChangeListener<Node>) change -> form.leads(getChildren().size() == 1));
 
-        modeGroup.selectedToggleProperty().addListener((observable, previous, selected) -> {
-            if (selected == null) {
-                previous.setSelected(true);
-                return;
-            }
-            updateMode();
-        });
-        targetField.textProperty().addListener((observable, previous, text) -> formEdited());
-        passwordField.textProperty().addListener((observable, previous, text) -> updateSteps());
-        keyFileField.textProperty().addListener((observable, previous, text) -> formEdited());
+        outside.home();
+        read();
+        first();
+        Palette.offer(this::paletteEntries);
+    }
 
-        updateMode();
-        updateRemember();
-        refreshSessions();
-        showStatus(ready(), Tone.NEUTRAL);
-        com.kubo.ui.Palette.offer(this::paletteEntries);
+    /** Receives the open connection once the "connected" state has been shown; the receiver then owns it. */
+    public void setOnConnected(Consumer<SshConnection> onConnected) {
+        this.onConnected = onConnected;
+    }
+
+    /** Called once another language is picked, to build the connection screen again in it. */
+    public void setOnLanguage(Runnable then) {
+        onLanguage = then == null ? () -> { } : then;
+    }
+
+    public void setOnCheckUpdates(Runnable check) {
+        this.check = check;
+        about.setOnCheckUpdates(check);
+    }
+
+    /** A version that can be had and does not run here yet, or null. */
+    public void update(String version) {
+        about.found(version);
+        gemmie.offer(version, check);
     }
 
     /**
-     * Closes the session and stops background work. Call when the window closes.
+     * What this start has to show once, over the screen: the thank-you message the first time, the news after an update. Called on the first
+     * screen of a start only, never when the screen is built again.
      */
+    public void greet() {
+        gemmie.greet(Greeting.here());
+    }
+
+    /** Closes the session and stops background work. Call when the window closes. */
     public void shutdown() {
         closed = true;
         gemmie.close();
-        link.stop();
+        outside.close();
+        if (keysOverlay != null) {
+            hideKeys();
+        }
         if (connection != null) {
             connection.close();
             connection = null;
@@ -330,283 +246,631 @@ public final class ConnectionView extends StackPane {
         worker.shutdownNow();
     }
 
-    /**
-     * Shows a given state with sample data and no server, to render previews.
-     */
-    void showPreview(ConnectionLink.Phase phase, boolean useKey) {
-        targetField.setText("deploy@203.0.113.10");
-        (useKey ? keyMode : passwordMode).setSelected(true);
-        if (useKey) {
-            keyFileField.setText("C:\\Users\\you\\keys\\vps.ppk");
-        } else {
-            passwordField.setText("sample");
-        }
-
-        switch (phase) {
-            case CONNECTING -> {
-                showConnecting(SshTarget.parse(targetField.getText()));
-                link.reach(ConnectionLink.SIGN_IN);
-                link.timesForPreview(-1, 212, -1);
-                // The connecting preview represents a click on the remembered session at the bottom of the list.
-                sessionActions.stream()
-                        .filter(button -> button.getStyleClass().contains("session-connect"))
-                        .reduce((first, second) -> second)
-                        .ifPresent(this::showSavedSessionProgress);
-            }
-            case HOST_KEY -> {
-                showConnecting(SshTarget.parse(targetField.getText()));
-                link.reach(ConnectionLink.REACH);
-                showHostKey(new SshConnection.HostKey("203.0.113.10", "ssh-ed25519",
-                        "SHA256:q3Xw1nK8v2Lr0Tz6yHc9PbE4mJ7sA5dFgU1iOoZlRkY"), new CompletableFuture<>());
-                link.timesForPreview(6, 188, -1);
-            }
-            case CONNECTED -> {
-                showConnecting(SshTarget.parse(targetField.getText()));
-                showConnected(SshTarget.parse(targetField.getText()), 431);
-                link.timesForPreview(6, 188, 237);
-            }
-            case FAILED -> {
-                showConnecting(SshTarget.parse(targetField.getText()));
-                link.reach(ConnectionLink.SIGN_IN);
-                showFailure(new SshConnectionException(SshConnectionException.Reason.AUTH_FAILED,
-                        "Methods accepted by the server: publickey"));
-                link.timesForPreview(-1, 205, -1);
-            }
-            default -> {
-            }
-        }
-        link.freezeForPreview(1.3, "workstation");
-        applyCss();
-        layout();
-    }
-
-    /**
-     * The bar across the top, the way tmux keeps one: the session on the left, the window you are in, and
-     * a few facts in blocks on the right. Under it the one action this screen has besides connecting.
-     */
-    private VBox buildHeader() {
-        Label session = com.kubo.ui.RootButton.wordmark();
-        Label window = label(t("connect"), "term-window");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        portLabel.getStyleClass().setAll("label", "term-fact");
+    /** The bar across the top, the way tmux keeps one; under it what this screen has besides connecting. */
+    private VBox header() {
+        Label window = new Label(t("connect"));
+        window.getStyleClass().add("term-window");
         HBox state = new HBox(8, stateDot, portLabel);
         state.setAlignment(Pos.CENTER_LEFT);
         state.getStyleClass().add("term-block");
-        HBox bar = new HBox(14, session, window, spacer, state);
-        bar.setAlignment(Pos.CENTER_LEFT);
-        bar.getStyleClass().add("term-bar");
+        HBox bar = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("connect"), window, null, languages(), state);
 
-        Button fresh = action(t("new connection"));
-        fresh.setOnAction(event -> clearForm());
-        Button keys = action(t("my keys"));
-        keys.setOnAction(event -> showKeys());
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        Button library = action(t("library"));
-        library.setOnAction(event -> gemmie.library());
-        Button news = action(t("what's new"));
-        news.setOnAction(event -> gemmie.news(com.kubo.ui.gemmie.GemmieSheets.version()));
-        Button support = action(t("help and support"));
+        Button support = action(t("help and support"), gemmie::support);
         support.getStyleClass().add("redis-action-lit");
-        support.setOnAction(event -> gemmie.support());
         Region divider = new Region();
         divider.getStyleClass().add("nav-divider");
         divider.setMinSize(1, 14);
         divider.setMaxSize(1, 14);
-        tally.setMinWidth(Region.USE_PREF_SIZE);
-        HBox row = new HBox(18, fresh, keys, gap, library, news, support, divider, tally);
+        tally.setMinWidth(USE_PREF_SIZE);
+        HBox row = new HBox(18, action(t("new connection"), this::fresh), action(t("my keys"), this::showKeys), action(t("re-read"), this::reread),
+                find, gap(), action(t("library"), gemmie::library), action(t("what's new"), () -> gemmie.news(GemmieSheets.version())), support,
+                divider,
+                tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
         return new VBox(bar, row);
     }
 
-    /** Empties the form for a server that is not saved yet. */
-    private void clearForm() {
-        if (busy || connection != null) {
+    /** Each language by its own name, the one spoken now lit. */
+    private HBox languages() {
+        HBox row = new HBox();
+        for (Words.Language language : Words.Language.values()) {
+            boolean spoken = language == Words.language();
+            Button button = new Button(language.nativeName());
+            button.getStyleClass().setAll("button", "tongue");
+            if (spoken) {
+                button.getStyleClass().add("tongue-on");
+            }
+            button.setFocusTraversable(false);
+            button.setMinWidth(USE_PREF_SIZE);
+            button.setOnAction(event -> {
+                if (!spoken) {
+                    Words.choose(language);
+                    onLanguage.run();
+                }
+            });
+            row.getChildren().add(button);
+        }
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setMaxHeight(USE_PREF_SIZE);
+        row.getStyleClass().add("tongues");
+        return row;
+    }
+
+    private static Region gap() {
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        return gap;
+    }
+
+    private static Button action(String text, Runnable act) {
+        Button button = new Button(text);
+        button.getStyleClass().add("ghost-button");
+        button.setFocusTraversable(false);
+        button.setMinWidth(Region.USE_PREF_SIZE);
+        button.setOnAction(event -> act.run());
+        return button;
+    }
+
+    private static String computer() {
+        String name = System.getenv("COMPUTERNAME");
+        if (name == null || name.isBlank()) {
+            name = System.getenv("HOSTNAME");
+        }
+        return name == null || name.isBlank() ? t("this computer") : name.toLowerCase(Locale.ROOT);
+    }
+
+    // What the map shows
+
+    /** The saved servers and those of ~/.ssh/config, with what their key files say. */
+    private void read() {
+        if (!store.ready()) {
+            // Windows opens the key that seals the saved servers once, at start: a moment, never on this thread.
+            if (!waitingForSeal) {
+                waitingForSeal = true;
+                store.whenReady(() -> Platform.runLater(() -> {
+                    waitingForSeal = false;
+                    if (!closed) {
+                        read();
+                        first();
+                    }
+                }));
+            }
+        }
+        List<SavedSession> sessions = store.ready() ? store.list() : List.of();
+        List<Held> all = new ArrayList<>();
+        for (SavedSession one : sessions) {
+            boolean key = one.auth() == Auth.KEY;
+            Reach.Asks asks = Reach.asks(one);
+            all.add(new Held(one.id(), one, null, one.target(), key, one.keyFile(), key ? keyName(one.keyFile()) : "", asks == Reach.Asks.KEY_FILE,
+                    asks == Reach.Asks.NOTHING));
+        }
+        for (SshConfig.Host host : configHosts()) {
+            if (sessions.stream().noneMatch(one -> one.target().equals(host.target()))) {
+                boolean key = !host.identityFile().isEmpty() && isFile(host.identityFile());
+                all.add(new Held(CONFIG + host.alias(), null, host, host.target(), key, key ? host.identityFile() : "",
+                        key ? keyName(host.identityFile()) : "", false, key && !locked(host.identityFile())));
+            }
+        }
+        held = List.copyOf(all);
+        if (chosen != null) {
+            String id = chosen.id();
+            chosen = held.stream().filter(one -> one.id().equals(id)).findFirst().orElse(null);
+        }
+        for (Held one : held) {
+            if (one.session() != null) {
+                outside.look(one.target());
+                if (one.session().jump().isEmpty()) {
+                    outside.ask(one.target(), false);
+                }
+            }
+        }
+        for (SshTarget one : between()) {
+            outside.look(one);
+            outside.ask(one, false);
+        }
+        long remembered = sessions.stream().filter(SavedSession::remembersSecret).count();
+        tally.setText(sessions.isEmpty() ? "" : (sessions.size() == 1 ? t("1 saved") : t("{0} saved", sessions.size()))
+                + (remembered == 0 ? "" : "  ·  " + (remembered == 1 ? t("1 remembered") : t("{0} remembered", remembered))));
+        mapTile.setTag(held.isEmpty() ? "" : String.valueOf(held.size()));
+        Sheet.show(find, held.size() >= MANY);
+        draw();
+        if (!store.problem().isEmpty()) {
+            say(StatusLine.Mode.ERROR, t("failed"), store.problem());
+        }
+    }
+
+    /** A new one is waited for: those that are known are one click away on the map. */
+    private void first() {
+        if (chosen != null || busy || !form.target().isEmpty()) {
             return;
         }
-        filling = true;
-        selectedSession = null;
-        targetField.clear();
-        jumpField.clear();
-        passwordField.clear();
-        keyFileField.clear();
-        passphraseField.clear();
-        passwordMode.setSelected(true);
-        saveToggle.setSelected(true);
-        rememberToggle.setSelected(false);
-        filling = false;
-        updatePrompts();
-        refreshSessions();
-        updateSteps();
-        link.reset();
-        stateDot.setFill(DOT_IDLE);
-        showStatus(ready(), Tone.NEUTRAL);
-        targetField.requestFocus();
+        fresh();
+        quiet("");
     }
 
-    private VBox buildHostKeyCard() {
-        Label kicker = label(t("unknown server"), "fetch-note");
-        Label explanation = label(t("compare it with your host's before trusting it."), "home-muted");
-        explanation.setWrapText(true);
-        explanation.setMinHeight(Region.USE_PREF_SIZE);
-
-        Button trust = new Button(t("trust it"));
-        trust.getStyleClass().addAll("primary-button", "compact-button");
-        trust.setOnAction(event -> resolveHostKey(true));
-        Button reject = action(t("reject"));
-        reject.setOnAction(event -> resolveHostKey(false));
-        HBox actions = new HBox(18, trust, reject);
-        actions.setAlignment(Pos.CENTER_LEFT);
-
-        VBox card = new VBox(12, kicker, hostKeyHost, new VBox(4, hostKeyAlgorithm, hostKeyFingerprint),
-                explanation, actions);
-        VBox.setMargin(actions, new Insets(6, 0, 0, 0));
-        card.setMaxWidth(Double.MAX_VALUE);
-        card.setVisible(false);
-        return card;
+    private void told() {
+        draw();
+        seen();
     }
 
-    /**
-     * A server that answered with another key than the one trusted. Refused, as it must be; and since the trusted
-     * keys are sealed and cannot be edited by hand, the one way past it is here: for a server that was reinstalled.
-     */
-    private VBox buildChangedKeyCard() {
-        Label kicker = label(t("the server's key changed"), "fetch-note");
-        Label explanation = label(t("reinstalled? forget the old key. otherwise someone may be in between."), "home-muted");
-        explanation.setWrapText(true);
-        explanation.setMinHeight(Region.USE_PREF_SIZE);
-
-        Button forget = action(t("forget the old key"));
-        forget.setOnAction(event -> forgetChangedKey(forget));
-        Button keep = new Button(t("keep refusing"));
-        keep.getStyleClass().addAll("primary-button", "compact-button");
-        keep.setOnAction(event -> hideChangedKey());
-        HBox actions = new HBox(18, keep, forget);
-        actions.setAlignment(Pos.CENTER_LEFT);
-
-        VBox card = new VBox(12, kicker, changedHost, explanation, actions);
-        VBox.setMargin(actions, new Insets(6, 0, 0, 0));
-        card.setMaxWidth(Double.MAX_VALUE);
-        card.setVisible(false);
-        return card;
-    }
-
-    private void showChangedKey(String knownName) {
-        changedKnownName = knownName;
-        changedHost.setText(knownName);
-        form.setVisible(false);
-        hostKeyCard.setVisible(false);
-        changedKeyCard.setVisible(true);
-    }
-
-    private void hideChangedKey() {
-        changedKeyCard.setVisible(false);
-        form.setVisible(true);
-        updateSteps();
-    }
-
-    private void forgetChangedKey(Button forget) {
-        String name = changedKnownName;
-        forget.setDisable(true);
-        showStatus(t("forgetting {0}", name), Tone.PENDING);
-        worker.execute(() -> {
-            String said;
-            boolean done;
-            try {
-                int forgotten = com.kubo.connection.ssh.SshConnection.forgetHostKey(name);
-                done = forgotten > 0;
-                said = done ? t("old key of {0} forgotten", name) : t("no key kept for {0}", name);
-            } catch (IOException e) {
-                done = false;
-                said = t("not forgotten: {0}", lower(e.getMessage()));
+    private void draw() {
+        String wanted = find.isVisible() ? find.getText().strip().toLowerCase(Locale.ROOT) : "";
+        List<Way> ways = new ArrayList<>();
+        for (Held one : held) {
+            Way way = way(one);
+            if (wanted.isEmpty() || (way.title() + " " + way.target() + " " + way.with()).toLowerCase(Locale.ROOT).contains(wanted)) {
+                ways.add(way);
             }
-            boolean forgottenNow = done;
-            String words = said;
-            Platform.runLater(() -> {
-                forget.setDisable(false);
-                if (forgottenNow) {
-                    hideChangedKey();
-                    link.reset();
-                    stateDot.setFill(DOT_IDLE);
-                }
-                showStatus(words, forgottenNow ? Tone.NEUTRAL : Tone.ERROR);
-            });
+        }
+        for (SshTarget one : wanted.isEmpty() ? between() : List.<SshTarget>of()) {
+            ways.add(new Way("between:" + one, Way.Sort.BETWEEN, one.host(), one, true, "", true, false, "", 0, outside.roadTo(one),
+                    outside.asking(one), outside.at(one), outside.left(one)));
+        }
+        Road house = outside.plugged();
+        for (Around.Seen one : wanted.isEmpty() ? found() : List.<Around.Seen>of()) {
+            ways.add(new Way(FOUND + one.host(), Way.Sort.FOUND, one.name().isEmpty() ? one.host() : one.name(),
+                    new SshTarget("user", one.host(), 22),
+                    false, "", false, false, "", 0, house, false, one.knock(), null));
+        }
+        map.computer(me, house == null ? "" : house.own());
+        map.house(house == null || !wanted.isEmpty() ? null : house.net(), outside.searched(), outside.seen() != null);
+        map.show(ways, openers(), !store.ready());
+        choose();
+    }
+
+    /** The servers that answered on this network and are not known by themselves. */
+    private List<Around.Seen> found() {
+        List<Around.Seen> all = outside.seen();
+        return all == null ? List.of() : all.stream().filter(one -> held.stream().noneMatch(its -> its.target().host().equals(one.host()))).toList();
+    }
+
+    private void choose() {
+        String id = current();
+        map.choose(id.equals("+") ? "" : id, id.equals("+") ? form.target() : null);
+    }
+
+    /** Which one of the map the form is about; "+" for one that is only typed. */
+    private String current() {
+        if (chosen != null) {
+            return chosen.id();
+        }
+        String host = form.target().replaceFirst("^[^@]*@", "");
+        return found().stream().filter(one -> one.host().equals(host)).findFirst().map(one -> FOUND + one.host()).orElse("+");
+    }
+
+    private Way way(Held one) {
+        SavedSession session = one.session();
+        SshTarget to = one.target();
+        String title = session == null ? one.config().alias() : session.title();
+        return new Way(one.id(), session == null ? Way.Sort.CONFIG : Way.Sort.SAVED, title, to, one.key(), one.with(), one.kept(), one.lost(),
+                session == null ? one.config().jump() : session.jump(), session == null ? 0 : session.lastUsedMillis(), outside.roadTo(to),
+                outside.asking(to), outside.at(to), outside.left(to));
+    }
+
+    /** The servers others are reached through and that are not known by themselves. */
+    private List<SshTarget> between() {
+        List<SshTarget> all = new ArrayList<>();
+        for (Held one : held) {
+            SshTarget jump = one.session() == null ? null : WayPlan.jump(one.session().jump(), one.session().username());
+            if (jump != null && held.stream().noneMatch(other -> WayPlan.address(other.target()).equals(WayPlan.address(jump)))
+                    && all.stream().noneMatch(other -> WayPlan.address(other).equals(WayPlan.address(jump)))) {
+                all.add(jump);
+            }
+        }
+        return all;
+    }
+
+    /** What this computer signs in with, and how many servers each opens. */
+    private List<WayMap.Opener> openers() {
+        Map<String, int[]> keys = new LinkedHashMap<>();
+        int[] passwords = new int[2];
+        for (Held one : held) {
+            if (one.session() != null) {
+                int[] its = one.key() ? keys.computeIfAbsent(one.with(), name -> new int[2]) : passwords;
+                its[0]++;
+                its[1] += one.kept() ? 1 : 0;
+            }
+        }
+        mine().stream().filter(one -> !one.publicOnly()).forEach(one -> keys.computeIfAbsent(one.name(), name -> new int[2]));
+        List<WayMap.Opener> all = new ArrayList<>();
+        keys.forEach((name, its) -> all.add(new WayMap.Opener(name, true, its[0], its[1])));
+        if (passwords[0] > 0) {
+            all.add(new WayMap.Opener(passwords[0] == 1 ? t("password") : t("passwords"), false, passwords[0], passwords[1]));
+        }
+        return all;
+    }
+
+    private List<KeyRing.Entry> mine() {
+        return store.ready() ? ring.list() : List.of();
+    }
+
+    private List<SshConfig.Host> configHosts() {
+        if (configCache == null) {
+            configCache = configHosts.get();
+        }
+        return configCache;
+    }
+
+    private String keyName(String file) {
+        return mine().stream().filter(one -> KeysSheet.same(one.privateFile(), file)).map(KeyRing.Entry::name).findFirst().orElseGet(() -> {
+            try {
+                Path name = Path.of(file).getFileName();
+                return name == null ? file : name.toString();
+            } catch (InvalidPathException notOne) {
+                return file;
+            }
         });
     }
 
-    private void onConnectPressed() {
-        // Disabling the button normally prevents a second click. Keep the state guard as well so pressing Enter,
-        // or another control calling this method during the same attempt, can never open a parallel connection.
-        if (busy) {
-            return;
-        }
-        if (connection != null) {
-            disconnect();
-            return;
-        }
-
-        SshTarget target;
+    private static boolean isFile(String file) {
         try {
-            target = SshTarget.parse(targetField.getText());
-        } catch (IllegalArgumentException e) {
-            showStatus(t("address: user@host or user@host:port", lower(e.getMessage())),
-                    Tone.ERROR);
+            return Files.isRegularFile(Path.of(file));
+        } catch (InvalidPathException notOne) {
+            return false;
+        }
+    }
+
+    private static boolean locked(String file) {
+        Path path = Path.of(file);
+        return !KeptKeys.holds(path) && KeyReader.protectionOf(path).equals("passphrase");
+    }
+
+    private void reread() {
+        if (busy || connection != null) {
             return;
         }
-        String jumpText = jumpField.getText().strip();
-        SshTarget jump = null;
-        if (!jumpText.isEmpty()) {
-            try {
-                jump = SshTarget.parse(jumpText.contains("@") ? jumpText : target.username() + "@" + jumpText);
-            } catch (IllegalArgumentException e) {
-                showStatus(t("jump host: user@host or user@host:port"), Tone.ERROR);
-                return;
+        configCache = null;
+        outside.again();
+        read();
+        for (Held one : held) {
+            if (one.session() != null && one.session().jump().isEmpty()) {
+                outside.ask(one.target(), true);
             }
         }
-        SshTarget finalJump = jump;
-        Auth auth = keyMode.isSelected() ? Auth.KEY : Auth.PASSWORD;
-        String keyFile = auth == Auth.KEY ? unquote(keyFileField.getText().strip()) : null;
-        String typed = auth == Auth.KEY ? passphraseField.getText() : passwordField.getText();
-        // A remembered secret is used when nothing was typed for the session it belongs to.
-        SavedSession picked = selectedSession != null && selectedSession.sameAs(target, auth, keyFile)
-                && selectedSession.remembersSecret() && typed.isEmpty() ? selectedSession : null;
-        // Typed by hand, or picked before the saved list was open: the session saved for exactly this server, account
-        // and key is found all the same. Looked up here when the list is open; otherwise on the worker, which may wait.
-        if (picked == null && typed.isEmpty() && store.ready()) {
-            picked = remembered(target, auth, keyFile);
-        }
-        SavedSession stored = picked;
-        boolean lookLater = stored == null && typed.isEmpty() && !store.ready();
+        between().forEach(one -> outside.ask(one, true));
+        look();
+        draw();
+    }
 
+    // The one that is picked
+
+    private void pick(String id) {
+        if (busy || connection != null) {
+            return;
+        }
+        if (id.startsWith(FOUND)) {
+            // Only its address is known: who signs in there is asked for.
+            chosen = null;
+            form.fresh("@" + id.substring(FOUND.length()), "", "");
+            rest();
+            look();
+            draw();
+            form.askTarget();
+            return;
+        }
+        Held one = held.stream().filter(its -> its.id().equals(id)).findFirst().orElse(null);
+        if (one == null) {
+            return;
+        }
+        chosen = one;
+        if (one.session() != null) {
+            form.fill(one.session());
+        } else {
+            form.fresh(one.target().toString(), one.config().jump(), one.keyFile());
+        }
+        rest();
+        if (one.config() != null && !one.config().note().isEmpty()) {
+            form.quietly(one.config().note());
+        }
+        look();
+        draw();
+    }
+
+    /** Empties the form for a server that is not saved yet. */
+    private void fresh() {
+        if (busy || connection != null) {
+            return;
+        }
+        chosen = null;
+        form.fresh("", "", "");
+        rest();
+        look();
+        draw();
+        Platform.runLater(form::askTarget);
+    }
+
+    /** Nothing goes on: the steps are dark again. */
+    private void rest() {
+        passage.setKey(form.auth() == Auth.KEY);
+        passage.reset();
+        form.wakes(false);
+        form.problem("", List.of());
+        stateDot.setFill(DOT_IDLE);
+        quiet("");
+    }
+
+    /** What is in the form is looked up: its network, whether it answers, the key it is trusted by. */
+    private void look() {
+        SshTarget target = form.parsed();
+        seen();
+        form.trusted(null);
+        if (target == null) {
+            return;
+        }
+        outside.look(target);
+        if (form.jump().isEmpty()) {
+            outside.ask(target, false);
+        }
+        outside.trusted(target, all -> {
+            if (target.equals(form.parsed())) {
+                form.trusted(all == null ? List.of() : all);
+            }
+        });
+        seen();
+    }
+
+    /** What was found of the address in the form, and the port in the bar. */
+    private void seen() {
+        SshTarget target = form.parsed();
+        portLabel.setText(target == null ? "port —" : "port " + target.port());
+        boolean straight = target != null && form.jump().isEmpty();
+        form.answer(straight ? outside.at(target) : null, straight && outside.asking(target), "");
+    }
+
+    private final class Drawn implements WayMap.Hands {
+
+        @Override
+        public void pick(String id) {
+            ConnectionView.this.pick(id);
+        }
+
+        @Override
+        public void connect(String id) {
+            open(id);
+        }
+
+        @Override
+        public void cancel() {
+            stop();
+        }
+
+        @Override
+        public void find(String id) {
+            ConnectionView.this.pick(id);
+            relocate();
+        }
+
+        @Override
+        public void fresh() {
+            ConnectionView.this.fresh();
+        }
+
+        @Override
+        public void search() {
+            outside.search();
+        }
+
+        @Override
+        public void keys() {
+            showKeys();
+        }
+    }
+
+    private final class Access implements AccessPane.Host {
+
+        @Override
+        public void edited(boolean settled) {
+            if (busy || connection != null) {
+                return;
+            }
+            // Changed away from the one that was picked: what is kept for it is not used for another server.
+            if (chosen != null) {
+                SshTarget target = form.parsed();
+                boolean same = target != null && (chosen.session() != null ? chosen.session().sameAs(target, form.auth(),
+                        form.auth() == Auth.KEY ? form.keyFile() : null) : target.equals(chosen.target()));
+                if (!same) {
+                    chosen = null;
+                    form.letGo();
+                }
+            }
+            // What was wrong is being put right.
+            if (passage.phase() != Passage.Phase.IDLE || form.saysProblem()) {
+                rest();
+            }
+            passage.setKey(form.auth() == Auth.KEY);
+            if (settled) {
+                look();
+            } else {
+                seen();
+            }
+            ConnectionView.this.choose();
+        }
+
+        @Override
+        public void connect() {
+            attempt();
+        }
+
+        @Override
+        public void cancel() {
+            stop();
+        }
+
+        @Override
+        public void wake() {
+            ConnectionView.this.wake();
+        }
+
+        @Override
+        public List<KeyRing.Entry> mine() {
+            return ConnectionView.this.mine();
+        }
+
+        @Override
+        public List<SavedSession> others() {
+            return store.ready() ? store.list() : List.of();
+        }
+
+        @Override
+        public String choose(String near) {
+            File file = chooseKeyFile(near);
+            return file == null ? null : file.getAbsolutePath();
+        }
+
+        @Override
+        public void forget() {
+            if (chosen != null && chosen.session() != null && change(() -> store.forgetSecret(chosen.session().id()))) {
+                again();
+            }
+        }
+
+        @Override
+        public void remove() {
+            if (chosen != null && chosen.session() != null && change(() -> store.delete(chosen.session().id()))) {
+                chosen = null;
+                form.fresh("", "", "");
+                read();
+                first();
+            }
+        }
+
+        @Override
+        public void keys() {
+            showKeys();
+        }
+    }
+
+    private interface StoreChange {
+        void run() throws IOException;
+    }
+
+    private boolean change(StoreChange change) {
+        try {
+            change.run();
+            return true;
+        } catch (IOException e) {
+            say(StatusLine.Mode.ERROR, t("failed"), t("not saved: {0}", e.getMessage()));
+            return false;
+        }
+    }
+
+    /** What is saved changed: the one in the form is read again with it. */
+    private void again() {
+        read();
+        if (chosen != null) {
+            pick(chosen.id());
+        }
+    }
+
+    /** Points a session at its key file where it is now, keeping its remembered passphrase. */
+    private void relocate() {
+        if (chosen == null || chosen.session() == null) {
+            return;
+        }
+        SavedSession session = chosen.session();
+        File file = chooseKeyFile(session.keyFile());
+        if (file != null && change(() -> store.relocateKey(session.id(), file.getAbsolutePath()))) {
+            again();
+            quiet(t("the key of {0} is now {1}", session.target(), file.getAbsolutePath()));
+        }
+    }
+
+    /** This computer's file chooser, opened where the key was, or in ~/.ssh. */
+    private File chooseKeyFile(String near) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(t("Choose a private key"));
+        chooser.getExtensionFilters().addAll(new FileChooser.ExtensionFilter(t("Private keys"), "*.ppk", "*.pem", "*.key", "id_*"),
+                new FileChooser.ExtensionFilter(t("All files"), "*.*"));
+        File start = null;
+        try {
+            Path parent = near == null || near.isBlank() ? null : Path.of(near).getParent();
+            start = parent != null && Files.isDirectory(parent) ? parent.toFile() : null;
+        } catch (InvalidPathException notOne) {
+            // It opens where keys are.
+        }
+        if (start == null) {
+            File ssh = Path.of(System.getProperty("user.home"), ".ssh").toFile();
+            start = ssh.isDirectory() ? ssh : null;
+        }
+        if (start != null) {
+            chooser.setInitialDirectory(start);
+        }
+        return chooser.showOpenDialog(getScene().getWindow());
+    }
+
+    // Opening one
+
+    /** From the map: at once when nothing has to be typed for it, else once that is typed. */
+    private void open(String id) {
+        if (busy || connection != null) {
+            return;
+        }
+        if (chosen == null || !chosen.id().equals(id)) {
+            pick(id);
+        }
+        if (chosen == null) {
+            return;
+        }
+        if (chosen.lost()) {
+            relocate();
+        } else if (!chosen.kept() && !form.typed()) {
+            form.askSecret();
+            say(StatusLine.Mode.BUSY, t("ready"), form.auth() == Auth.KEY ? t("type the passphrase of {0}", chosen.with())
+                    : t("type the password for {0}", chosen.target()));
+        } else {
+            attempt();
+        }
+    }
+
+    private void attempt() {
+        // The button is off during an attempt; the state is looked at too, so that Enter never opens a second one.
+        if (busy || connection != null) {
+            return;
+        }
+        SshTarget target = form.parsed();
+        if (target == null) {
+            form.problem(t("address: user@host or user@host:port"), List.of());
+            form.askTarget();
+            return;
+        }
+        SshTarget jump = WayPlan.jump(form.jump(), target.username());
+        if (jump == null && !form.jump().isEmpty()) {
+            form.problem(t("jump host: user@host or user@host:port"), List.of());
+            return;
+        }
+        Auth auth = form.auth();
+        String keyFile = auth == Auth.KEY ? form.keyFile() : null;
+        boolean typed = form.typed();
+        // What is kept is used when nothing was typed, for exactly this server, account and key. Looked up here when the
+        // list is open; otherwise away from this thread, which may wait.
+        SavedSession stored = !typed && store.ready() ? remembered(target, auth, keyFile) : null;
+        boolean lookLater = !typed && !store.ready();
         Path keyPath = null;
         if (auth == Auth.KEY) {
             if (keyFile.isEmpty()) {
-                showStatus(t("choose a key file"), Tone.ERROR);
+                form.problem(t("choose a key file"), List.of());
+                form.askKey();
                 return;
             }
             try {
                 keyPath = Path.of(keyFile);
             } catch (InvalidPathException e) {
-                showStatus(t("not a path: {0}", keyFile), Tone.ERROR);
+                form.problem(t("not a path: {0}", keyFile), List.of());
                 return;
             }
-        } else if (typed.isEmpty() && stored == null && !lookLater) {
-            showStatus(t("type the password"), Tone.ERROR);
-            passwordField.requestFocus();
+        } else if (!typed && stored == null && !lookLater) {
+            form.problem(t("type the password"), List.of());
+            form.askSecret();
             return;
         }
-
-        boolean save = saveToggle.isSelected();
-        boolean remember = save && rememberToggle.isSelected() && store.canRememberSecrets();
-        // The fields hold Strings we cannot wipe; at least drop them as soon as the secret is copied.
-        char[] typedSecret = typed.toCharArray();
+        boolean save = form.saves();
+        boolean remember = form.keepsSecret();
+        // The fields hold Strings we cannot wipe; at least they drop them as soon as the secret is copied.
+        char[] typedSecret = form.take().toCharArray();
         char[] toRemember = remember && typedSecret.length > 0 ? typedSecret.clone() : null;
-        passwordField.clear();
-        passphraseField.clear();
 
-        showConnecting(target);
+        begin(target);
         promptNanos = 0;
         long started = System.nanoTime();
         long thisAttempt = ++attempt;
@@ -621,22 +885,26 @@ public final class ConnectionView extends StackPane {
                 }
             } catch (IOException e) {
                 wipe(toRemember);
-                Platform.runLater(() -> showStatusIfCurrent(thisAttempt,
-                        t("saved secret unreadable: {0}", e.getMessage())));
+                Platform.runLater(() -> {
+                    if (!closed && thisAttempt == attempt) {
+                        over();
+                        passage.failed(Passage.KEY, t("saved secret unreadable"));
+                        stateDot.setFill(DOT_ALERT);
+                        wrong(t("saved secret unreadable: {0}", e.getMessage()), List.of());
+                        form.askSecret();
+                    }
+                });
                 return;
             }
-            SshCredentials credentials = auth == Auth.KEY
-                    ? new SshCredentials.KeyFile(finalKeyPath, secret)
-                    : new SshCredentials.Password(secret);
+            SshCredentials credentials = auth == Auth.KEY ? new SshCredentials.KeyFile(finalKeyPath, secret) : new SshCredentials.Password(secret);
             SshConnection opened;
             try {
-                opened = SshConnection.open(target, credentials, this::askHostKey,
-                        step -> Platform.runLater(() -> showStep(thisAttempt, step)), finalJump);
+                opened = SshConnection.open(target, credentials, this::askHostKey, step -> Platform.runLater(() -> step(thisAttempt, step)), jump);
             } catch (SshConnectionException e) {
                 wipe(toRemember);
                 Platform.runLater(() -> {
                     if (!closed && thisAttempt == attempt) {
-                        showFailure(e);
+                        failed(target, jump != null, e);
                     }
                 });
                 return;
@@ -647,57 +915,62 @@ public final class ConnectionView extends StackPane {
                 opened.close();
                 return;
             }
-            long handshakeMs = (System.nanoTime() - started - promptNanos) / 1_000_000;
+            long took = (System.nanoTime() - started - promptNanos) / 1_000_000;
             String saveProblem = null;
             if (save) {
                 try {
-                    store.remember(target, auth, keyFile, remember, toRemember,
-                            finalJump == null ? "" : finalJump.toString());
+                    store.remember(target, auth, keyFile, remember, toRemember, jump == null ? "" : jump.toString());
                 } catch (IOException e) {
                     saveProblem = t("the session was not saved: {0}", e.getMessage());
                 }
             }
             wipe(toRemember);
+            if (save && jump == null) {
+                Wake.learn(opened, target, store);
+            }
             String problem = saveProblem;
             Platform.runLater(() -> {
                 if (closed || thisAttempt != attempt) {
-                    worker.execute(opened::close);
+                    if (closed) {
+                        opened.close();
+                    } else {
+                        worker.execute(opened::close);
+                    }
                     return;
                 }
-                connection = opened;
-                refreshSessions();
-                showConnected(target, handshakeMs);
-                List<String> warnings = new ArrayList<>();
-                opened.hostKeyWarning().ifPresent(warning -> warnings.add(lower(warning)));
-                if (problem != null) {
-                    warnings.add(problem);
-                }
-                if (!warnings.isEmpty()) {
-                    showStatus(t("connected to {0}", target) + "  ·  " + String.join("  ·  ", warnings), Tone.PENDING);
-                }
-                // Show the result before moving on; leave more time when there are warnings to read.
-                PauseTransition pause = new PauseTransition(Duration.millis(warnings.isEmpty() ? 1400 : 6000));
-                pause.setOnFinished(event -> handOver());
-                pause.play();
+                connected(opened, target, took, problem);
             });
         });
     }
 
-    private void showStatusIfCurrent(long thisAttempt, String message) {
-        if (closed || thisAttempt != attempt) {
+    private void connected(SshConnection opened, SshTarget target, long took, String problem) {
+        connection = opened;
+        busy = false;
+        hideHostKey();
+        passage.connected();
+        form.done(t("connected"));
+        stateDot.setFill(DOT_LIVE);
+        List<String> warnings = new ArrayList<>();
+        opened.hostKeyWarning().ifPresent(warning -> warnings.add(lower(warning)));
+        if (problem != null) {
+            warnings.add(problem);
+        }
+        String words = t("connected to {0}", target) + "  ·  " + took + " ms";
+        say(warnings.isEmpty() ? StatusLine.Mode.OK : StatusLine.Mode.BUSY, t("connected"), warnings.isEmpty() ? words : words + "  ·  "
+                + String.join("  ·  ", warnings));
+        // Seen before the page goes; longer when there are warnings to read.
+        PauseTransition pause = new PauseTransition(Duration.millis(warnings.isEmpty() ? 900 : 6000));
+        pause.setOnFinished(event -> handOver(opened));
+        pause.play();
+    }
+
+    private void handOver(SshConnection opened) {
+        // It may have been closed again meanwhile.
+        if (onConnected == null || connection != opened) {
             return;
         }
-        busy = false;
-        setFormDisabled(false);
-        showConnectionProgress(false);
-        showCancel(false);
-        connectButton.setText(t("connect"));
-        setSessionActionsDisabled(false);
-        connectButton.setDisable(false);
-        link.failed(ConnectionLink.KEY, t("saved secret unreadable"));
-        stateDot.setFill(DOT_ALERT);
-        showStatus(message, Tone.ERROR);
-        updateSteps();
+        connection = null;
+        onConnected.accept(opened);
     }
 
     private static void wipe(char[] secret) {
@@ -706,377 +979,191 @@ public final class ConnectionView extends StackPane {
         }
     }
 
-    // Saved sessions
-
     /** The saved session that remembers a secret for exactly this server, account and key, or null. */
     private SavedSession remembered(SshTarget target, Auth auth, String keyFile) {
-        return store.list().stream()
-                .filter(session -> session.sameAs(target, auth, keyFile) && session.remembersSecret())
-                .findFirst().orElse(null);
+        return store.list().stream().filter(one -> one.sameAs(target, auth, keyFile) && one.remembersSecret()).findFirst().orElse(null);
     }
 
-    private void refreshSessions() {
-        if (!store.ready()) {
-            // Windows opens the key that seals the saved servers once, at start: a moment, never on this thread.
-            sessionList.getChildren().setAll(com.kubo.ui.Pulse.waiting(t("opening saved servers")));
-            if (!waitingForSeal) {
-                waitingForSeal = true;
-                store.whenReady(() -> Platform.runLater(() -> {
-                    waitingForSeal = false;
-                    refreshSessions();
+    // What goes on
+
+    private void begin(SshTarget target) {
+        busy = true;
+        form.problem("", List.of());
+        form.wakes(false);
+        form.busy(t("connecting"));
+        map.moving(current());
+        passage.begin(form.auth() == Auth.KEY);
+        stateDot.setFill(DOT_BUSY);
+        say(StatusLine.Mode.BUSY, t("working"), t("opening a connection to {0}", target));
+    }
+
+    /** Nothing goes on any more: the form and the map can be used again. */
+    private void over() {
+        busy = false;
+        if (hostKeyDecision != null) {
+            hostKeyDecision.complete(false);
+            hostKeyDecision = null;
+        }
+        hideHostKey();
+        form.busy(null);
+        map.moving("");
+    }
+
+    /**
+     * Names the wait the attempt is actually in. Each step is reported by the connection itself as it begins, not on a timer, so a slow
+     * server never looks like a missed click.
+     */
+    private void step(long thisAttempt, SshConnection.Step step) {
+        if (closed || thisAttempt != attempt || !busy) {
+            return;
+        }
+        passage.reach(switch (step) {
+            case READING_THE_KEY -> Passage.KEY;
+            case REACHING_THE_SERVER -> Passage.REACH;
+            case AUTHENTICATING -> Passage.SIGN_IN;
+        });
+        form.busy(switch (step) {
+            case READING_THE_KEY -> t("unlocking the key");
+            case REACHING_THE_SERVER -> t("reaching the server");
+            case AUTHENTICATING -> t("signing in");
+        });
+    }
+
+    /**
+     * Gives up on what goes on, or closes what was just opened. The server may still answer, but that answer now belongs to nobody: the
+     * attempt number has moved on, so the connection is closed when it arrives rather than used.
+     */
+    private void stop() {
+        attempt++;
+        if (connection != null) {
+            SshConnection closing = connection;
+            connection = null;
+            worker.execute(closing::close);
+        }
+        over();
+        rest();
+        quiet(t("cancelled"));
+        // What was typed is gone with the attempt.
+        if (chosen == null || !chosen.kept()) {
+            form.askSecret();
+        }
+    }
+
+    private void failed(SshTarget target, boolean through, SshConnectionException failure) {
+        over();
+        stateDot.setFill(DOT_ALERT);
+        Reason reason = failure.reason();
+        String words = switch (reason) {
+            case KEY_UNREADABLE -> t("key unreadable");
+            case UNREACHABLE -> t("no answer");
+            case HOST_KEY_REJECTED -> t("host key rejected");
+            case HOST_KEY_CHANGED -> t("host key changed");
+            case AUTH_FAILED -> t("sign-in refused");
+        };
+        if (reason == Reason.UNREACHABLE && !through) {
+            words = switch (failure.met()) {
+                case NO_NAME -> t("unknown name");
+                case REFUSAL -> t("port {0} closed", target.port());
+                case BREAK -> t("cut by the server");
+                default -> words;
+            };
+            Knock.Found found = switch (failure.met()) {
+                case NO_NAME -> Knock.Found.NO_NAME;
+                case REFUSAL -> Knock.Found.REFUSED;
+                case SILENCE -> Knock.Found.SILENT;
+                default -> null;
+            };
+            if (found != null) {
+                outside.hear(target, new Knock(found, -1, ""));
+            }
+        }
+        passage.failed(switch (reason) {
+            case KEY_UNREADABLE -> Passage.KEY;
+            case UNREACHABLE -> Passage.REACH;
+            case HOST_KEY_REJECTED, HOST_KEY_CHANGED -> Passage.HOST_KEY;
+            case AUTH_FAILED -> Passage.SIGN_IN;
+        }, words);
+        if (reason != Reason.UNREACHABLE && reason != Reason.KEY_UNREADABLE && !through && outside.at(target) != null
+                && !outside.at(target).answers()) {
+            // It did answer: what was found of it a while ago is no longer so.
+            outside.ask(target, true);
+        }
+        String said = failure.getMessage() == null ? "" : failure.getMessage();
+        // Said already, unless there is more to it than the word.
+        String detail = switch (reason) {
+            case HOST_KEY_CHANGED, HOST_KEY_REJECTED -> "";
+            // Through another one, it matters which of the two did not answer.
+            case UNREACHABLE -> through ? lower(said) : failure.met() == SshConnectionException.Met.NO_NAME
+                    || failure.met() == SshConnectionException.Met.REFUSAL
+                    || failure.met() == SshConnectionException.Met.SILENCE ? "" : lower(said);
+            case AUTH_FAILED -> accepts(said);
+            case KEY_UNREADABLE -> lower(said);
+        };
+        wrong(words + (detail.isBlank() ? "" : "  ·  " + detail), cures(reason, said.toLowerCase(Locale.ROOT)));
+        switch (reason) {
+            case UNREACHABLE -> form.wakes(failure.met() != SshConnectionException.Met.REFUSAL && sleeper() != null);
+            case AUTH_FAILED, KEY_UNREADABLE -> form.askSecret();
+            case HOST_KEY_CHANGED -> {
+                if (!failure.host().isBlank()) {
+                    changedKey(target, failure);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** What the server takes instead, in words. */
+    private static String accepts(String said) {
+        if (!said.startsWith(METHODS)) {
+            return lower(said);
+        }
+        String all = Arrays.stream(said.substring(METHODS.length()).split("[,\\s]+")).filter(one -> !one.isEmpty()).map(one -> switch (one) {
+            case "publickey" -> t("key");
+            case "password", "keyboard-interactive" -> t("password");
+            default -> one;
+        }).distinct().collect(Collectors.joining(", "));
+        return all.isEmpty() ? "" : t("the server takes: {0}", all);
+    }
+
+    /** What can be done about it, from here. */
+    private List<Cure> cures(Reason reason, String detail) {
+        boolean key = form.auth() == Auth.KEY;
+        if (reason == Reason.KEY_UNREADABLE) {
+            return List.of(new Cure(t("another key"), () -> {
+                File file = chooseKeyFile(form.keyFile());
+                if (file != null) {
+                    form.key(file.getAbsolutePath());
+                }
+            }));
+        }
+        if (reason == Reason.AUTH_FAILED) {
+            if (!key && detail.contains("publickey")) {
+                return List.of(new Cure(t("sign in with a key"), () -> {
+                    form.signWith(Auth.KEY);
+                    form.askKey();
                 }));
             }
-            return;
-        }
-        List<SavedSession> sessions = store.list();
-        long remembered = sessions.stream().filter(SavedSession::remembersSecret).count();
-        tally.setText(sessions.isEmpty() ? "" : (sessions.size() == 1 ? t("1 saved") : t("{0} saved", sessions.size()))
-                + (remembered == 0 ? "" : "  ·  " + (remembered == 1 ? t("1 remembered") : t("{0} remembered", remembered))));
-        if (savedTile != null) {
-            savedTile.setTag(sessions.isEmpty() ? "" : String.valueOf(sessions.size()));
-        }
-        sessionActions.clear();
-        sessionList.getChildren().clear();
-        if (sessions.isEmpty()) {
-            Label none = label(!store.problem().isEmpty() ? store.problem()
-                    : t("no saved session"), "home-muted");
-            none.setWrapText(true);
-            none.setPadding(new Insets(4, 0, 0, 0));
-            sessionList.getChildren().add(none);
-            addConfigHosts(sessions);
-            return;
-        }
-        for (SavedSession session : sessions) {
-            sessionList.getChildren().add(sessionRow(session));
-        }
-        addConfigHosts(sessions);
-    }
-
-    private List<com.kubo.connection.SshConfig.Host> configHosts() {
-        if (configCache == null) {
-            configCache = configHosts.get();
-        }
-        return configCache;
-    }
-
-    /** The hosts of ~/.ssh/config that are not saved sessions yet, under their own heading. */
-    private void addConfigHosts(List<SavedSession> sessions) {
-        List<com.kubo.connection.SshConfig.Host> fresh = new ArrayList<>();
-        for (com.kubo.connection.SshConfig.Host host : configHosts()) {
-            boolean saved = sessions.stream().anyMatch(session -> session.target().equals(host.target()));
-            if (!saved) {
-                fresh.add(host);
+            if (key && (detail.contains("password") || detail.contains("keyboard-interactive"))) {
+                return List.of(new Cure(t("sign in with a password"), () -> {
+                    form.signWith(Auth.PASSWORD);
+                    form.askSecret();
+                }));
             }
         }
-        if (fresh.isEmpty()) {
-            return;
-        }
-        Label heading = label(t("from ~/.ssh/config  ·  {0}", fresh.size()), "anatomy-heading");
-        heading.setPadding(new Insets(14, 0, 4, 2));
-        sessionList.getChildren().add(heading);
-        for (com.kubo.connection.SshConfig.Host host : fresh) {
-            sessionList.getChildren().add(configRow(host));
-        }
+        return List.of();
     }
 
-    private HBox configRow(com.kubo.connection.SshConfig.Host host) {
-        boolean key = !host.identityFile().isEmpty() && keyFileExists(host.identityFile());
-        Region mark = new Region();
-        mark.setMinSize(8, 8);
-        mark.setMaxSize(8, 8);
-        mark.setStyle("-fx-background-color: transparent; -fx-border-color: " + (key ? "#b58cff" : "#35e8ff")
-                + "; -fx-border-width: 1;");
-        VBox markBox = new VBox(mark);
-        markBox.setPadding(new Insets(5, 0, 0, 0));
-        Label alias = label(host.alias(), "apps-mini-name");
-        alias.setMnemonicParsing(false);
-        Label where = label(host.target().toString(), "home-muted");
-        HBox top = new HBox(10, alias, where);
-        top.setAlignment(Pos.BASELINE_LEFT);
-        String how = (key ? t("key · {0}", keyFileName(host.identityFile())) : t("password"))
-                + (host.jump().isEmpty() ? "" : "  ·  via " + host.jump());
-        VBox details = new VBox(4, top, label(how, "home-muted"));
-        if (!host.note().isEmpty()) {
-            details.getChildren().add(label(host.note(), "fetch-note"));
-        }
-        details.setMinWidth(0);
-        HBox.setHgrow(details, Priority.ALWAYS);
-        Button connect = action(t("connect"));
-        connect.getStyleClass().add("apps-lit");
-        sessionActions.add(connect);
-        connect.setOnAction(event -> {
-            event.consume();
-            fillFromConfig(host);
-            if (!keyMode.isSelected()) {
-                passwordField.requestFocus();
-                showStatus(t("type the password for {0}", host.target()), Tone.PENDING);
-            } else if (connection == null && !busy) {
-                onConnectPressed();
-            }
-        });
-        HBox row = new HBox(12, markBox, details, connect);
-        row.setAlignment(Pos.TOP_LEFT);
-        row.setPadding(new Insets(10, 10, 10, 10));
-        row.getStyleClass().add("apps-mini-row");
-        row.setOnMouseClicked(event -> {
-            if (!busy && connection == null) {
-                fillFromConfig(host);
-            }
-        });
-        return row;
-    }
+    // The key a server shows
 
-    /** A host of ~/.ssh/config in the form: its address, its jump, its key when the file names one that exists. */
-    private void fillFromConfig(com.kubo.connection.SshConfig.Host host) {
-        if (busy || connection != null) {
-            return;
-        }
-        filling = true;
-        selectedSession = null;
-        targetField.setText(host.target().toString());
-        jumpField.setText(host.jump());
-        boolean key = !host.identityFile().isEmpty() && keyFileExists(host.identityFile());
-        (key ? keyMode : passwordMode).setSelected(true);
-        keyFileField.setText(key ? host.identityFile() : "");
-        passwordField.clear();
-        passphraseField.clear();
-        saveToggle.setSelected(true);
-        rememberToggle.setSelected(false);
-        filling = false;
-        updatePrompts();
-        updateSteps();
-        link.reset();
-        showStatus(t("{0} from ~/.ssh/config is in the form", host.alias()), Tone.NEUTRAL);
-    }
-
-    /**
-     * One saved session, as a lane: a mark for how it signs in, the address, how, and what can be done with
-     * it at the end. A key file that is not where it was has its own line, with the way to point at it again.
-     */
-    private HBox sessionRow(SavedSession session) {
-        boolean key = session.auth() == Auth.KEY;
-        boolean selected = selectedSession != null && selectedSession.id().equals(session.id());
-
-        Region mark = new Region();
-        mark.setMinSize(8, 8);
-        mark.setMaxSize(8, 8);
-        mark.setStyle("-fx-background-color: " + (key ? "#b58cff" : "#35e8ff") + ";");
-        VBox markBox = new VBox(mark);
-        markBox.setPadding(new Insets(5, 0, 0, 0));
-
-        Label target = label(session.target().toString(), selected ? "apps-mini-name-on" : "apps-mini-name");
-        target.setMinWidth(0);
-        String how = key ? t("key · {0}", keyFileName(session.keyFile())) : t("password");
-        if (session.remembersSecret()) {
-            how = how + " · " + t("remembered");
-        }
-        VBox details = new VBox(4, target, label(how, "home-muted"));
-        details.setMinWidth(0);
-        details.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(details, Priority.ALWAYS);
-        if (key && !keyFileExists(session.keyFile())) {
-            Label warning = label(t("key file not found: {0}", session.keyFile()), "fetch-note");
-            warning.setWrapText(true);
-            warning.setMinWidth(0);
-            warning.setTooltip(new Tooltip(session.keyFile()));
-            Button find = action(t("find it"));
-            find.getStyleClass().addAll("apps-warn", "apps-inline");
-            sessionActions.add(find);
-            find.setOnAction(event -> {
-                event.consume();
-                relocateKey(session);
-            });
-            HBox warningRow = new HBox(10, warning, find);
-            warningRow.setAlignment(Pos.TOP_LEFT);
-            details.getChildren().add(warningRow);
-        }
-
-        HBox row = new HBox(12, markBox, details);
-        row.setAlignment(Pos.TOP_LEFT);
-        row.setPadding(new Insets(10, 10, 10, 10));
-        row.getStyleClass().add(selected ? "apps-mini-row-on" : "apps-mini-row");
-
-        if (session.remembersSecret()) {
-            Button forget = action(t("forget"));
-            sessionActions.add(forget);
-            forget.setOnAction(event -> {
-                event.consume();
-                runStoreChange(() -> store.forgetSecret(session.id()));
-                if (selectedSession != null && selectedSession.id().equals(session.id())) {
-                    selectedSession = null;
-                    rememberToggle.setSelected(false);
-                    updatePrompts();
-                }
-            });
-            row.getChildren().add(forget);
-        }
-        Button connect = action(t("connect"));
-        connect.getStyleClass().addAll("session-connect", "apps-lit");
-        sessionActions.add(connect);
-        connect.setOnAction(event -> {
-            event.consume();
-            fill(session);
-            boolean needsTyping = !key && !session.remembersSecret();
-            if (needsTyping) {
-                passwordField.requestFocus();
-                showStatus(t("type the password for {0}", session.target()), Tone.PENDING);
-            } else if (connection == null && !busy) {
-                onConnectPressed();
-                if (busy) {
-                    showSavedSessionProgress(connect);
-                }
-            }
-        });
-        Button delete = action("×");
-        delete.getStyleClass().add("port-danger");
-        sessionActions.add(delete);
-        delete.setOnAction(event -> {
-            event.consume();
-            runStoreChange(() -> store.delete(session.id()));
-            if (selectedSession != null && selectedSession.id().equals(session.id())) {
-                selectedSession = null;
-            }
-        });
-        row.getChildren().addAll(connect, delete);
-        row.setOnMouseClicked(event -> {
-            if (!busy && connection == null) {
-                fill(session);
-            }
-        });
-        return row;
-    }
-
-    /** Points a session at its key file where it is now, keeping its remembered passphrase. */
-    private void relocateKey(SavedSession session) {
-        File file = chooseKeyFile(session.keyFile());
-        if (file == null) {
-            return;
-        }
-        runStoreChange(() -> store.relocateKey(session.id(), file.getAbsolutePath()));
-        if (selectedSession != null && selectedSession.id().equals(session.id())) {
-            filling = true;
-            keyFileField.setText(file.getAbsolutePath());
-            filling = false;
-            selectedSession = store.list().stream().filter(saved -> saved.id().equals(session.id())).findFirst()
-                    .orElse(null);
-            refreshSessions();
-        }
-        showStatus(t("the key of {0} is now {1}", session.target(), file.getAbsolutePath()), Tone.NEUTRAL);
-    }
-
-    /**
-     * Puts a saved session in the form. The secret stays encrypted until the connection needs it.
-     */
-    private void fill(SavedSession session) {
-        if (busy || connection != null) {
-            return;
-        }
-        filling = true;
-        selectedSession = session;
-        targetField.setText(session.target().toString());
-        jumpField.setText(session.jump());
-        (session.auth() == Auth.KEY ? keyMode : passwordMode).setSelected(true);
-        keyFileField.setText(session.keyFile());
-        passwordField.clear();
-        passphraseField.clear();
-        saveToggle.setSelected(true);
-        rememberToggle.setSelected(session.remembersSecret());
-        filling = false;
-        updatePrompts();
-        refreshSessions();
-        updateSteps();
-        link.reset();
-        showStatus(t("{0} is in the form", session.target()), Tone.NEUTRAL);
-    }
-
-    /**
-     * Editing the form away from the chosen session forgets that choice, so its secret is not used for another server.
-     */
-    private void formEdited() {
-        if (!filling && selectedSession != null) {
-            SshTarget target = parseOrNull(targetField.getText());
-            Auth auth = keyMode.isSelected() ? Auth.KEY : Auth.PASSWORD;
-            String keyFile = auth == Auth.KEY ? unquote(keyFileField.getText().strip()) : null;
-            if (target == null || !selectedSession.sameAs(target, auth, keyFile)) {
-                selectedSession = null;
-                updatePrompts();
-                refreshSessions();
-            }
-        }
-        updateSteps();
-    }
-
-    private void updatePrompts() {
-        boolean remembered = selectedSession != null && selectedSession.remembersSecret();
-        passwordField.setPromptText(remembered && selectedSession.auth() == Auth.PASSWORD
-                ? t("remembered") : t("password"));
-        passphraseField.setPromptText(remembered && selectedSession.auth() == Auth.KEY
-                ? t("remembered") : t("empty if none"));
-    }
-
-    private void updateRemember() {
-        boolean canRemember = store.canRememberSecrets();
-        rememberToggle.setText(keyMode.isSelected() ? t("remember the passphrase") : t("remember the password"));
-        rememberToggle.setDisable(!saveToggle.isSelected() || !canRemember || busy || connection != null);
-        if (!saveToggle.isSelected()) {
-            rememberToggle.setSelected(false);
-        }
-        boolean showNote = !canRemember;
-        rememberNote.setText(t("not available on this system"));
-        rememberNote.setVisible(showNote);
-        rememberNote.setManaged(showNote);
-    }
-
-    private interface StoreChange {
-        void run() throws IOException;
-    }
-
-    private void runStoreChange(StoreChange change) {
-        try {
-            change.run();
-        } catch (IOException e) {
-            showStatus(t("not saved: {0}", e.getMessage()), Tone.ERROR);
-        }
-        refreshSessions();
-    }
-
-    private static String keyFileName(String keyFile) {
-        try {
-            Path name = Path.of(keyFile).getFileName();
-            return name == null ? keyFile : name.toString();
-        } catch (InvalidPathException e) {
-            return keyFile;
-        }
-    }
-
-    private static boolean keyFileExists(String keyFile) {
-        try {
-            return Files.isRegularFile(Path.of(keyFile));
-        } catch (InvalidPathException e) {
-            return false;
-        }
-    }
-
-    private void handOver() {
-        // The user may have disconnected during the pause.
-        if (onConnected == null || connection == null) {
-            return;
-        }
-        SshConnection handed = connection;
-        connection = null;
-        onConnected.accept(handed);
-    }
-
-    /**
-     * Called by the SSH layer on its own thread; blocks it until the user trusts or rejects the server.
-     */
-    private boolean askHostKey(SshConnection.HostKey hostKey) {
+    /** Called by the SSH layer on its own thread; blocks it until the user trusts or rejects the server. */
+    private boolean askHostKey(HostKey key) {
         if (closed) {
             return false;
         }
         CompletableFuture<Boolean> decision = new CompletableFuture<>();
         long shownAt = System.nanoTime();
-        Platform.runLater(() -> showHostKey(hostKey, decision));
+        Platform.runLater(() -> showHostKey(key, decision));
         try {
             return decision.get();
         } catch (InterruptedException e) {
@@ -1089,478 +1176,271 @@ public final class ConnectionView extends StackPane {
         }
     }
 
-    private void showHostKey(SshConnection.HostKey hostKey, CompletableFuture<Boolean> decision) {
+    private void showHostKey(HostKey key, CompletableFuture<Boolean> decision) {
+        if (closed || !busy) {
+            // Given up on meanwhile.
+            decision.complete(false);
+            return;
+        }
         hostKeyDecision = decision;
-        hostKeyHost.setText(hostKey.host());
-        hostKeyAlgorithm.setText(t("{0}  ·  fingerprint of its key", hostKey.algorithm().toLowerCase(Locale.ROOT)));
-        hostKeyFingerprint.setText(hostKey.fingerprint());
+        hostKey.unknown(key, () -> settle(true), () -> settle(false));
         form.setVisible(false);
-        hostKeyCard.setVisible(true);
-        link.reach(ConnectionLink.HOST_KEY);
+        hostKey.setVisible(true);
+        passage.reach(Passage.HOST_KEY);
         stateDot.setFill(DOT_ALERT);
-        showStatus(t("unknown host key"),
-                Tone.PENDING);
-        updateSteps();
+        say(StatusLine.Mode.BUSY, t("working"), t("unknown host key"));
     }
 
-    private void resolveHostKey(boolean trusted) {
+    private void settle(boolean trusted) {
         if (hostKeyDecision != null) {
             hostKeyDecision.complete(trusted);
             hostKeyDecision = null;
         }
         hideHostKey();
         if (trusted) {
-            link.trusted();
+            passage.trusted();
             stateDot.setFill(DOT_BUSY);
         }
     }
 
     private void hideHostKey() {
-        hostKeyCard.setVisible(false);
+        hostKey.setVisible(false);
         form.setVisible(true);
-        updateSteps();
-    }
-
-    private void showConnecting(SshTarget target) {
-        busy = true;
-        setFormDisabled(true);
-        setSessionActionsDisabled(true);
-        showConnectionProgress(true);
-        connectButton.setDisable(true);
-        showCancel(true);
-        link.begin(keyMode.isSelected());
-        stateDot.setFill(DOT_BUSY);
-        showStatus(t("opening a connection to {0}", target), Tone.PENDING);
-        updateSteps();
     }
 
     /**
-     * Names the wait the attempt is actually in, on the drawing and in the status line. Each step is reported
-     * by the connection itself as it begins, not on a timer, so a slow server never looks like a missed click.
+     * A server that answered with another key than the one trusted. Refused, as it must be; and since the trusted keys are sealed and cannot
+     * be edited by hand, the one way past it is here: for a server that was reinstalled.
      */
-    private void showStep(long thisAttempt, SshConnection.Step step) {
-        if (closed || thisAttempt != attempt || !busy) {
+    private void changedKey(SshTarget target, SshConnectionException failure) {
+        form.setVisible(false);
+        hostKey.setVisible(true);
+        String name = failure.host();
+        Consumer<HostKey> show = known -> hostKey.changed(name, known, failure.shown(), () -> forget(name), () -> {
+            hideHostKey();
+            look();
+        });
+        show.accept(null);
+        outside.trusted(target, all -> {
+            // The one of the same sort: a server is known by several.
+            HostKey known = all == null || all.isEmpty() ? null : all.stream().filter(one -> failure.shown() != null
+                    && one.algorithm().equals(failure.shown().algorithm())).findFirst().orElse(all.get(0));
+            if (known != null && hostKey.isVisible() && !busy) {
+                show.accept(known);
+            }
+        });
+    }
+
+    private void forget(String name) {
+        hostKey.still(true);
+        say(StatusLine.Mode.BUSY, t("working"), t("forgetting {0}", name));
+        worker.execute(() -> {
+            String said;
+            boolean done;
+            try {
+                done = SshConnection.forgetHostKey(name) > 0;
+                said = done ? t("old key of {0} forgotten", name) : t("no key kept for {0}", name);
+            } catch (IOException e) {
+                done = false;
+                said = t("not forgotten: {0}", lower(e.getMessage()));
+            }
+            boolean forgotten = done;
+            String words = said;
+            Platform.runLater(() -> {
+                if (closed) {
+                    return;
+                }
+                hostKey.still(false);
+                if (forgotten) {
+                    hideHostKey();
+                    rest();
+                    look();
+                    quiet(words);
+                } else {
+                    say(StatusLine.Mode.ERROR, t("failed"), words);
+                }
+            });
+        });
+    }
+
+    // One that sleeps
+
+    /** The server in the form, when it can be woken from here; or null. */
+    private SavedSession sleeper() {
+        SshTarget target = form.parsed();
+        SavedSession session = target == null || !store.ready() || !form.jump().isEmpty() ? null : store.list().stream()
+                .filter(one -> one.target().equals(target) && !one.card().isEmpty()).findFirst().orElse(null);
+        return Wake.possible(session) ? session : null;
+    }
+
+    /** Calls it, waits for it to answer, then connects as the form says. */
+    private void wake() {
+        SavedSession session = sleeper();
+        if (busy || session == null) {
             return;
         }
-        switch (step) {
-            case READING_THE_KEY -> link.reach(ConnectionLink.KEY);
-            case REACHING_THE_SERVER -> link.reach(ConnectionLink.REACH);
-            case AUTHENTICATING -> link.reach(ConnectionLink.SIGN_IN);
-        }
-        connectButton.setText(switch (step) {
-            case READING_THE_KEY -> t("unlocking the key");
-            case REACHING_THE_SERVER -> t("reaching the server");
-            case AUTHENTICATING -> t("signing in");
-        });
-        showStatus("", Tone.PENDING);
+        long thisAttempt = ++attempt;
+        begin(session.target());
+        passage.reach(Passage.REACH);
+        form.busy(t("waking up {0}", session.title()));
+        say(StatusLine.Mode.BUSY, t("working"), t("waking up {0}", session.title()));
+        Wake.up(session, () -> !closed && thisAttempt == attempt, () -> Platform.runLater(() -> {
+            if (!closed && thisAttempt == attempt) {
+                over();
+                rest();
+                if (chosen != null && !chosen.kept() && !form.typed()) {
+                    open(chosen.id());
+                } else {
+                    attempt();
+                }
+            }
+        }), silence -> Platform.runLater(() -> {
+            if (!closed && thisAttempt == attempt) {
+                over();
+                rest();
+                String words = silence == Wake.Silence.CALLED ? t("called, no answer") + "  ·  " + t("its BIOS has to allow it")
+                        : t("the call could not leave this computer");
+                form.quietly(words);
+                form.wakes(true);
+                quiet(words);
+            }
+        }));
     }
 
-    /**
-     * Gives up on the attempt in flight. The server may still answer, but that answer now belongs to nobody:
-     * the attempt number has moved on, so the connection is closed when it arrives rather than used.
-     */
-    private void cancelAttempt() {
-        attempt++;
-        busy = false;
-        if (hostKeyDecision != null) {
-            hostKeyDecision.complete(false);
-            hostKeyDecision = null;
-        }
-        hideHostKey();
-        setFormDisabled(false);
-        setSessionActionsDisabled(false);
-        showConnectionProgress(false);
-        showCancel(false);
-        connectButton.setDisable(false);
-        connectButton.setText(t("connect"));
-        link.reset();
-        stateDot.setFill(DOT_IDLE);
-        showStatus(t("cancelled"), Tone.PENDING);
-        updateSteps();
-    }
-
-    private void showCancel(boolean show) {
-        cancelButton.setVisible(show);
-        cancelButton.setManaged(show);
-    }
-
-    private void showConnected(SshTarget target, long handshakeMs) {
-        busy = false;
-        hideHostKey();
-        setFormDisabled(true);
-        showConnectionProgress(false);
-        showCancel(false);
-        setSessionActionsDisabled(true);
-        connectButton.setDisable(false);
-        connectButton.setText(t("disconnect"));
-        link.connected(handshakeMs);
-        stateDot.setFill(DOT_LIVE);
-        showStatus(t("connected to {0}", target), Tone.OK);
-    }
-
-    private void showFailure(SshConnectionException failure) {
-        busy = false;
-        if (hostKeyDecision != null) {
-            hostKeyDecision.complete(false);
-            hostKeyDecision = null;
-        }
-        hideHostKey();
-        setFormDisabled(false);
-        showConnectionProgress(false);
-        setSessionActionsDisabled(false);
-        showCancel(false);
-        connectButton.setDisable(false);
-        connectButton.setText(t("connect"));
-        stateDot.setFill(DOT_ALERT);
-
-        String words = switch (failure.reason()) {
-            case KEY_UNREADABLE -> t("key unreadable");
-            case UNREACHABLE -> t("no answer");
-            case HOST_KEY_REJECTED -> t("host key rejected");
-            case HOST_KEY_CHANGED -> t("host key changed");
-            case AUTH_FAILED -> t("sign-in refused");
-        };
-        link.failed(switch (failure.reason()) {
-            case KEY_UNREADABLE -> ConnectionLink.KEY;
-            case UNREACHABLE -> ConnectionLink.REACH;
-            case HOST_KEY_REJECTED, HOST_KEY_CHANGED -> ConnectionLink.HOST_KEY;
-            case AUTH_FAILED -> ConnectionLink.SIGN_IN;
-        }, words);
-        String detail = failure.getMessage() == null || failure.getMessage().isBlank() ? ""
-                : "  ·  " + lower(failure.getMessage());
-        showStatus(words + detail, Tone.ERROR);
-        if (failure.reason() == SshConnectionException.Reason.HOST_KEY_CHANGED && !failure.host().isBlank()) {
-            showChangedKey(failure.host());
-        }
-        updateSteps();
-    }
-
-    private void disconnect() {
-        SshConnection closing = connection;
-        connection = null;
-        worker.execute(closing::close);
-        setFormDisabled(false);
-        showConnectionProgress(false);
-        setSessionActionsDisabled(false);
-        connectButton.setText(t("connect"));
-        link.reset();
-        stateDot.setFill(DOT_IDLE);
-        showStatus(t("disconnected"), Tone.NEUTRAL);
-        updateSteps();
-    }
+    // Around it
 
     /** Ctrl+K before a session: a new connection, the keys, and every saved session to connect to. */
-    private java.util.List<com.kubo.ui.Palette.Entry> paletteEntries() {
-        java.util.List<com.kubo.ui.Palette.Entry> all = new java.util.ArrayList<>();
-        all.add(new com.kubo.ui.Palette.Entry(t("new connection"), "", t("action"), this::clearForm));
-        all.add(new com.kubo.ui.Palette.Entry(t("my keys"), "", t("screen"), this::showKeys));
-        all.add(new com.kubo.ui.Palette.Entry(t("library"), t("how Kubo works"), t("screen"), gemmie::library));
-        all.add(new com.kubo.ui.Palette.Entry(t("what's new"), "", t("screen"),
-                () -> gemmie.news(com.kubo.ui.gemmie.GemmieSheets.version())));
-        all.add(new com.kubo.ui.Palette.Entry(t("help and support"), "reddit · youtube · github · mail", t("screen"),
-                gemmie::support));
-        all.add(new com.kubo.ui.Palette.Entry(t("about Gemmie"), "gemmi-e.com/contact", t("screen"), gemmie::studio));
-        for (com.kubo.connection.SshConfig.Host host : configHosts()) {
-            all.add(new com.kubo.ui.Palette.Entry(host.alias(), host.target() + "  ·  ~/.ssh/config", t("server"),
-                    () -> fillFromConfig(host)));
-        }
-        // While the saved servers are still being opened, the palette offers what needs no key; never a wait.
-        for (SavedSession session : store.ready() ? store.list() : List.<SavedSession>of()) {
-            String name = session.username() + "@" + session.host() + (session.port() == 22 ? "" : ":" + session.port());
-            all.add(new com.kubo.ui.Palette.Entry(name, session.auth() == SavedSession.Auth.KEY ? t("with a key")
-                    : t("with a password"), t("server"), () -> {
-                fill(session);
-                onConnectPressed();
-            }));
+    private List<Palette.Entry> paletteEntries() {
+        List<Palette.Entry> all = new ArrayList<>();
+        all.add(new Palette.Entry(t("new connection"), "", t("action"), this::fresh));
+        all.add(new Palette.Entry(t("my keys"), "", t("screen"), this::showKeys));
+        all.add(new Palette.Entry(t("library"), t("how Kubo works"), t("screen"), gemmie::library));
+        all.add(new Palette.Entry(t("what's new"), "", t("screen"), () -> gemmie.news(GemmieSheets.version())));
+        all.add(new Palette.Entry(t("help and support"), "reddit · youtube · github · mail", t("screen"), gemmie::support));
+        all.add(new Palette.Entry(t("about Gemmie"), "gemmi-e.com/contact", t("screen"), gemmie::support));
+        for (Held one : held) {
+            if (one.session() == null) {
+                all.add(new Palette.Entry(one.config().alias(), one.target() + "  ·  ~/.ssh/config", t("server"), () -> pick(one.id())));
+                continue;
+            }
+            String address = one.target().username() + "@" + one.target().host() + (one.target().port() == 22 ? "" : ":" + one.target().port());
+            String how = one.key() ? t("with a key") : t("with a password");
+            boolean named = !one.session().name().isBlank();
+            all.add(new Palette.Entry(named ? one.session().name() : address, named ? address + "  ·  " + how : how, t("server"),
+                    () -> open(one.id())));
         }
         return all;
     }
 
-    /** The keys of this computer, made, imported, given to sessions: a card over the screen. */
+    /** The keys of this computer, made, imported, given to servers: a card over the screen. */
     void showKeys() {
-        if (keysOverlay != null) {
+        if (keysOverlay != null || busy) {
             return;
         }
         if (!store.ready()) {
             // Asked for in the moment Windows is still opening the key: the card opens as soon as it has.
-            showStatus(t("opening keys"), Tone.PENDING);
+            say(StatusLine.Mode.BUSY, t("working"), t("opening keys"));
             store.whenReady(() -> Platform.runLater(() -> {
-                showStatus(ready(), Tone.NEUTRAL);
-                showKeys();
+                if (!closed) {
+                    quiet("");
+                    showKeys();
+                }
             }));
             return;
         }
-        KeysCard card = new KeysCard(ring, store, path -> {
-            keyMode.setSelected(true);
-            keyFileField.setText(path);
-        }, this::refreshSessions, this::hideKeys);
+        KeysSheet card = new KeysSheet(ring, store, path -> {
+            hideKeys();
+            form.key(path);
+        }, this::again, this::hideKeys);
         keysOverlay = new StackPane(card);
+        keysOverlay.setPadding(new Insets(24));
         keysOverlay.getStyleClass().add("picker-scrim");
         getChildren().add(keysOverlay);
     }
 
-    /**
-     * What this start has to show once, over the screen: the thank-you message the first time, the news after an
-     * update. Called on the first screen of a start only, never when the screen is built again.
-     */
-    public void greet() {
-        gemmie.greet(com.kubo.library.Greeting.here());
-    }
-
-    /** For the previews: the cards about Kubo and its studio. */
-    com.kubo.ui.gemmie.GemmieSheets gemmieForPreview() {
-        return gemmie;
-    }
-
-    /** Only for the previews: a host of ~/.ssh/config in the form. */
-    /** For the previews: a server whose key changed, as the screen shows it after refusing it. */
-    void changedKeyForPreview(String host) {
-        showFailure(new SshConnectionException(SshConnectionException.Reason.HOST_KEY_CHANGED,
-                "The server's host key changed.", null, host));
-    }
-
-    void fillForPreview(com.kubo.connection.SshConfig.Host host) {
-        fillFromConfig(host);
-    }
-
-    /** Only for the previews: the keys card, on its list or on a new key. */
-    void showKeysForPreview(boolean maker) {
-        showKeys();
-        if (maker) {
-            ((KeysCard) keysOverlay.getChildren().get(0)).makerForPreview();
-        }
-    }
-
     private void hideKeys() {
         if (keysOverlay != null) {
+            for (Node one : keysOverlay.getChildren()) {
+                ((KeysSheet) one).close();
+            }
             getChildren().remove(keysOverlay);
             keysOverlay = null;
-        }
-    }
-
-    /** A list of the keys kubo knows, under the field: picking one puts its file there. */
-    private void pickMine() {
-        java.util.List<javafx.scene.control.MenuItem> items = new java.util.ArrayList<>();
-        for (com.kubo.keys.KeyRing.Entry key : ring.list()) {
-            if (key.publicOnly()) {
-                continue;
+            if (!closed) {
+                again();
             }
-            javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem(key.name() + "   "
-                    + key.shortType() + (key.protection().equals("passphrase") ? "   " + t("locked") : ""));
-            item.setMnemonicParsing(false);
-            item.setOnAction(event -> keyFileField.setText(key.privateFile()));
-            items.add(item);
-        }
-        if (items.isEmpty()) {
-            javafx.scene.control.MenuItem none = new javafx.scene.control.MenuItem(t("no key yet"));
-            none.setOnAction(event -> showKeys());
-            items.add(none);
-        }
-        items.add(new javafx.scene.control.SeparatorMenuItem());
-        javafx.scene.control.MenuItem manage = new javafx.scene.control.MenuItem(t("my keys…"));
-        manage.setOnAction(event -> showKeys());
-        items.add(manage);
-        javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu(
-                items.toArray(new javafx.scene.control.MenuItem[0]));
-        menu.getStyleClass().add("redis-context-menu");
-        menu.setAutoHide(true);
-        menu.show(mineButton, javafx.geometry.Side.BOTTOM, 0, 4);
-    }
-
-    private void browseKeyFile() {
-        File file = chooseKeyFile(keyFileField.getText().strip());
-        if (file != null) {
-            keyFileField.setText(file.getAbsolutePath());
         }
     }
 
-    /** This computer's file chooser, opened where the key was, or in ~/.ssh. */
-    private File chooseKeyFile(String near) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(t("Choose a private key"));
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter(t("Private keys"), "*.ppk", "*.pem", "*.key", "id_*"),
-                new FileChooser.ExtensionFilter(t("All files"), "*.*"));
-        File start = null;
-        try {
-            if (near != null && !near.isBlank()) {
-                Path parent = Path.of(unquote(near)).getParent();
-                if (parent != null && Files.isDirectory(parent)) {
-                    start = parent.toFile();
-                }
-            }
-        } catch (InvalidPathException e) {
-            start = null;
-        }
-        if (start == null) {
-            File sshDirectory = Path.of(System.getProperty("user.home"), ".ssh").toFile();
-            start = sshDirectory.isDirectory() ? sshDirectory : null;
-        }
-        if (start != null) {
-            chooser.setInitialDirectory(start);
-        }
-        return chooser.showOpenDialog(getScene().getWindow());
+    // Words
+
+    private void wrong(String words, List<Cure> cures) {
+        form.problem(words, cures);
+        say(StatusLine.Mode.ERROR, t("failed"), words);
     }
 
-    private void updateMode() {
-        boolean useKey = keyMode.isSelected();
-        passwordGroup.setVisible(!useKey);
-        passwordGroup.setManaged(!useKey);
-        keyGroup.setVisible(useKey);
-        keyGroup.setManaged(useKey);
-        if (!busy && connection == null) {
-            link.setKey(useKey);
-        }
-        updateRemember();
-        formEdited();
+    private void quiet(String words) {
+        say(StatusLine.Mode.IDLE, t("ready"), words);
     }
 
-    /** The port in the bar, and the server on the drawing, follow what is typed. */
-    private void updateSteps() {
-        SshTarget target = parseOrNull(targetField.getText());
-        portLabel.setText(target == null ? "port —" : "port " + target.port());
-        if (target == null) {
-            link.setTarget("", "", 22);
-        } else {
-            link.setTarget(target.username(), target.host(), target.port());
-        }
-    }
-
-    private void setFormDisabled(boolean disabled) {
-        saveToggle.setDisable(disabled);
-        rememberToggle.setDisable(disabled || !saveToggle.isSelected() || !store.canRememberSecrets());
-        passwordMode.setDisable(disabled);
-        keyMode.setDisable(disabled);
-        targetField.setDisable(disabled);
-        passwordField.setDisable(disabled);
-        keyFileField.setDisable(disabled);
-        browseButton.setDisable(disabled);
-        passphraseField.setDisable(disabled);
-    }
-
-    private void showConnectionProgress(boolean visible) {
-        connectButton.getStyleClass().remove("connection-busy");
-        if (visible) {
-            connectButton.getStyleClass().add("connection-busy");
-            connectButton.setText(t("connecting"));
-        } else if (connection == null) {
-            connectButton.setText(t("connect"));
-        }
-        if (!visible) {
-            hideSavedSessionProgress();
-        }
-    }
-
-    private void showSavedSessionProgress(Button button) {
-        hideSavedSessionProgress();
-        com.kubo.ui.Spinner progress = new com.kubo.ui.Spinner();
-        progress.getStyleClass().add("connection-progress");
-        connectingSessionButton = button;
-        button.getStyleClass().add("session-connecting");
-        button.setGraphic(progress);
-        button.setGraphicTextGap(7);
-        button.setText(t("connecting"));
-    }
-
-    private void hideSavedSessionProgress() {
-        if (connectingSessionButton == null) {
-            return;
-        }
-        connectingSessionButton.getStyleClass().remove("session-connecting");
-        connectingSessionButton.setGraphic(null);
-        connectingSessionButton.setText(t("connect"));
-        connectingSessionButton = null;
-    }
-
-    private void setSessionActionsDisabled(boolean disabled) {
-        sessionActions.forEach(button -> button.setDisable(disabled));
-    }
-
-    private void showStatus(String message, Tone tone) {
-        // Beside the button only when something went wrong and the whole sentence has to be read; the
-        // line along the bottom says everything else.
-        statusLabel.setText(message);
-        statusLabel.setVisible(tone == Tone.ERROR);
-        statusLabel.setManaged(tone == Tone.ERROR);
-        statusLine.show(switch (tone) {
-            case PENDING -> StatusLine.Mode.BUSY;
-            case OK -> StatusLine.Mode.OK;
-            case ERROR -> StatusLine.Mode.ERROR;
-            default -> StatusLine.Mode.IDLE;
-        }, switch (tone) {
-            case PENDING -> t("working");
-            case OK -> t("connected");
-            case ERROR -> t("failed");
-            default -> t("ready");
-        }, message);
-    }
-
-    private static SshTarget parseOrNull(String text) {
-        try {
-            return SshTarget.parse(text);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
-
-    /**
-     * Removes the quotes Windows adds with "Copy as path".
-     */
-    private static String unquote(String value) {
-        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-            return value.substring(1, value.length() - 1);
-        }
-        return value;
+    private void say(StatusLine.Mode mode, String word, String words) {
+        statusLine.show(mode, word, words);
     }
 
     /** A sentence from another layer, started in lower case like every other line of the screen. */
     private static String lower(String sentence) {
-        return sentence == null || sentence.isEmpty() ? ""
-                : Character.toLowerCase(sentence.charAt(0)) + sentence.substring(1);
+        return sentence == null || sentence.isEmpty() ? "" : Character.toLowerCase(sentence.charAt(0)) + sentence.substring(1);
     }
 
-    /** A line of the form: its word on the left, what it asks for on the right, with a rule under it. */
-    private static HBox promptRow(String caption, Region input) {
-        input.setMinWidth(0);
-        input.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(input, Priority.ALWAYS);
-        HBox row = line(caption, input);
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.getStyleClass().add("connection-prompt-row");
-        return row;
+    // Previews: the page as it is while something goes on, with no server
+
+    GemmieSheets gemmieForPreview() {
+        return gemmie;
     }
 
-    /** A line of the form without a rule: its word on the left and what it holds. */
-    private static HBox line(String caption, Node content) {
-        Label key = label(caption, "fetch-key");
-        // Room for the longest word of every language spoken: "mot de passe".
-        key.setMinWidth(96);
-        key.setPrefWidth(96);
-        HBox row = new HBox(14, key, content);
-        row.setAlignment(Pos.TOP_LEFT);
-        return row;
+    KeysSheet keysForPreview() {
+        showKeys();
+        return (KeysSheet) keysOverlay.getChildren().get(0);
     }
 
-    private static Label label(String text, String styleClass) {
-        Label label = new Label(text);
-        label.getStyleClass().add(styleClass);
-        return label;
+    void pickForPreview(String title) {
+        held.stream().filter(one -> title.equals(one.session() == null ? one.config().alias() : one.session().title())).findFirst()
+                .ifPresent(one -> pick(one.id()));
     }
 
-    private static Button action(String text) {
-        Button button = new Button(text);
-        button.getStyleClass().add("ghost-button");
-        button.setFocusTraversable(false);
-        button.setMinWidth(Region.USE_PREF_SIZE);
-        return button;
+    void typeForPreview(String address, String jump, String key) {
+        fresh();
+        form.fresh(address, jump, key);
+        look();
+        draw();
     }
 
-    /** A choice drawn as the chips every other screen uses, lit when it is on. */
-    private static ToggleButton chipToggle(String text) {
-        ToggleButton toggle = new ToggleButton(text);
-        toggle.getStyleClass().add("service-chip");
-        toggle.setFocusTraversable(false);
-        toggle.setMinWidth(Region.USE_PREF_SIZE);
-        return toggle;
+    void computerForPreview(String name) {
+        me = name;
+        draw();
+    }
+
+    void searchForPreview() {
+        outside.search();
+    }
+
+    Passage beginForPreview() {
+        begin(form.parsed());
+        return passage;
+    }
+
+    void askForPreview(HostKey key) {
+        showHostKey(key, new CompletableFuture<>());
+    }
+
+    void failForPreview(SshConnectionException failure) {
+        failed(form.parsed(), !form.jump().isEmpty(), failure);
+    }
+
+    void asleepForPreview() {
+        form.wakes(true);
+    }
+
+    void findForPreview(String words) {
+        find.setText(words);
     }
 }

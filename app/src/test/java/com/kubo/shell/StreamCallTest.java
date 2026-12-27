@@ -4,6 +4,8 @@ import com.kubo.model.shell.StreamCall;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,6 +49,26 @@ class StreamCallTest {
         assertEquals(Optional.empty(), StreamCall.of("ls -f"));
         assertEquals(Optional.empty(), StreamCall.of(""));
         assertEquals(Optional.empty(), StreamCall.of(null));
+    }
+
+    @Test
+    void aContainersLogGoesOnWhereItWasLeft() {
+        Duration unheard = Duration.ofSeconds(35);
+        assertEquals("docker logs --since=37s -f web", StreamCall.again("docker logs -f web", unheard));
+        assertEquals("docker logs --since=37s -f web | grep -i error",
+                StreamCall.again("docker logs -f web | grep -i error", unheard));
+        assertEquals("sudo /usr/bin/docker compose logs --since=37s --follow api",
+                StreamCall.again("sudo /usr/bin/docker compose logs --follow api", unheard));
+        assertEquals("kubectl logs --since=37s -f pod/api", StreamCall.again("kubectl logs -f pod/api", unheard));
+    }
+
+    @Test
+    void theOthersAreSentAsTheyWereTyped() {
+        Duration unheard = Duration.ofSeconds(35);
+        for (String typed : List.of("tail -f /var/log/syslog", "journalctl -u nginx -f", "pm2 logs",
+                "docker logs --since 1h -f web", "docker-compose logs -f", "tail -f /var/log/docker logs")) {
+            assertEquals(typed, StreamCall.again(typed, unheard));
+        }
     }
 
     @Test

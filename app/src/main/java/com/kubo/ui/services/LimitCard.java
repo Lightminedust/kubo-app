@@ -3,6 +3,8 @@ package com.kubo.ui.services;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.services.Resource;
+import com.kubo.model.services.UnitFacts;
+import com.kubo.ui.Figures;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import javafx.geometry.Pos;
@@ -37,18 +39,14 @@ final class LimitCard extends KuboCard {
     private String memory;
     private String cpu;
 
-    /**
-     * @param memoryUsed  systemd's own value, in bytes
-     * @param memoryLimit systemd's own value: bytes, or infinity
-     * @param cpuLimit    "50 %", or null for none
-     */
-    LimitCard(String unit, String memoryUsed, String memoryLimit, String cpuLimit, Setter setter, Runnable onClose) {
+    /** @param facts what it takes now, and what it may take */
+    LimitCard(String unit, UnitFacts facts, Setter setter, Runnable onClose) {
         super(Glyph.Kind.SERVER, AMBER, unit, "", onClose);
         setMark(t("limits"));
         this.setter = setter;
-        this.used = bytes(memoryUsed);
-        memoryWas = written(memoryLimit);
-        cpuWas = cpuLimit == null ? NONE : cpuLimit.replace(" ", "");
+        this.used = facts.memory();
+        memoryWas = written(facts.memoryLimit());
+        cpuWas = facts.coresLimit() <= 0 ? NONE : Math.round(facts.coresLimit() * 100) + "%";
         memory = memoryWas;
         cpu = cpuWas;
         setPrefWidth(760);
@@ -105,7 +103,7 @@ final class LimitCard extends KuboCard {
             return t("no limit");
         }
         if (resource == Resource.MEMORY_MAX) {
-            return ServicesBoard.bytes(bytes(value)).replace(".0 ", " ").replace(",0 ", " ");
+            return Figures.bytes(bytes(value)).replace(".0 ", " ").replace(",0 ", " ");
         }
         return switch (value) {
             case "25%" -> t("a quarter of a core");
@@ -175,9 +173,8 @@ final class LimitCard extends KuboCard {
         redraw();
     }
 
-    /** systemd's bytes as a person would have written them. */
-    private static String written(String value) {
-        long bytes = bytes(value);
+    /** So many bytes as a person would have written them. */
+    private static String written(long bytes) {
         if (bytes <= 0) {
             return NONE;
         }

@@ -155,6 +155,11 @@ final class LinkCard extends KuboCard {
         }
     }
 
+    /** A link to make to this address: only the account is left to say. */
+    void to(String host) {
+        address.input().setText(host);
+    }
+
     private static String title(Purpose purpose, Link link) {
         return switch (purpose) {
             case MAKE -> t("link a server");
@@ -591,11 +596,17 @@ final class LinkCard extends KuboCard {
         worker.execute(() -> {
             if (sudo != null) {
                 Platform.runLater(sudoStep::running);
-                boolean taken = reached.sudo(sudo);
+                String refused;
+                try {
+                    refused = reached.sudo(sudo) ? null : t("sudo said no");
+                } catch (RuntimeException unanswered) {
+                    refused = unanswered.getMessage();
+                }
                 Arrays.fill(sudo, '\0');
-                if (!taken) {
+                if (refused != null) {
+                    String why = refused;
                     Platform.runLater(() -> {
-                        sudoStep.failed(t("sudo said no"));
+                        sudoStep.failed(why);
                         madeFailed();
                     });
                     return;

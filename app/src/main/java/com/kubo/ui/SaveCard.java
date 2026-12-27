@@ -1,21 +1,20 @@
 package com.kubo.ui;
 
+import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
-import javafx.geometry.Pos;
-import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import static com.kubo.i18n.Words.t;
 
 /**
  * Writing a file, watched, and said to be done when it is.
  *
  * <p>A save that says nothing is a save nobody trusts, and on a slow disk it looks just like one that failed. So it
- * is the shape of a download: a pulse while it happens, then the name, the size and a way to go and look at it.
+ * says it is writing, then how much it wrote and how to go and look at it.
  */
-public final class SaveCard extends KuboCard {
+public final class SaveCard extends Sheet {
 
     /** Does the writing, off the interface thread. */
     public interface Writing {
@@ -27,24 +26,16 @@ public final class SaveCard extends KuboCard {
         void write(Path file) throws Exception;
     }
 
-    private final Label where;
-
     /**
-     * @param what    what is being written, for the title: "the blocked addresses"
+     * @param what    what is being written, for the title, in the language of the screen
      * @param file    where it goes, already chosen
      * @param onClose called when the card is dismissed
      */
     public SaveCard(String what, Path file, Writing writing, java.util.concurrent.Executor worker,
                     Runnable onClose) {
-        super(Glyph.Kind.DOWNLOAD, CYAN, "saving " + what.toLowerCase(java.util.Locale.ROOT), "", onClose);
-        setPrefWidth(520);
-        where = mono(file.toString());
-        where.setWrapText(true);
-        HBox row = new HBox(10, Glyph.of(Glyph.Kind.FILE, 15, CYAN), where);
-        row.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(where, Priority.ALWAYS);
-        add(row);
-        say(Tone.WORKING, "writing it");
+        super(what, onClose);
+        section(t("file"), words(file.toString()));
+        say(Tone.WORKING, t("writing"));
         worker.execute(() -> {
             String trouble = null;
             long size = 0;
@@ -62,18 +53,18 @@ public final class SaveCard extends KuboCard {
 
     private void finish(Path file, String trouble, long size, Runnable onClose) {
         if (trouble != null) {
-            say(Tone.PROBLEM, "not written: " + trouble);
+            say(Tone.PROBLEM, t("not written: {0}", trouble));
             return;
         }
-        say(Tone.DONE, "saved  ·  " + bytes(size));
-        secondary("show", () -> {
+        say(Tone.DONE, t("written, {0}", Format.bytes(size)));
+        secondary(t("open the folder"), () -> {
             try {
                 com.kubo.platform.Host.reveal(file);
             } catch (java.io.IOException cannot) {
                 say(Tone.PROBLEM, cannot.getMessage());
             }
         });
-        primary("done", onClose);
+        primary(t("close"), onClose);
     }
 
     /**
@@ -84,9 +75,15 @@ public final class SaveCard extends KuboCard {
      */
     public static SaveCard ask(javafx.stage.Window over, String what, String suggestedName,
                                Writing writing, java.util.concurrent.Executor worker, Runnable onClose) {
+        return ask(over, what, suggestedName, "json", writing, worker, onClose);
+    }
+
+    /** @param ends what its name ends with, without the dot */
+    public static SaveCard ask(javafx.stage.Window over, String what, String suggestedName, String ends,
+                               Writing writing, java.util.concurrent.Executor worker, Runnable onClose) {
         javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-        chooser.setTitle("Save " + what.toLowerCase(java.util.Locale.ROOT));
-        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("JSON", "*.json"));
+        chooser.setTitle(what);
+        chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(ends.toUpperCase(java.util.Locale.ROOT), "*." + ends));
         chooser.setInitialFileName(suggestedName);
         Path downloads = Path.of(System.getProperty("user.home"), "Downloads");
         if (Files.isDirectory(downloads)) {
@@ -94,16 +91,5 @@ public final class SaveCard extends KuboCard {
         }
         java.io.File chosen = chooser.showSaveDialog(over);
         return chosen == null ? null : new SaveCard(what, chosen.toPath(), writing, worker, onClose);
-    }
-
-    /** A size in bytes, written the way the rest of Kubo writes sizes. */
-    static String bytes(long value) {
-        if (value >= 1024 * 1024) {
-            return Math.round(value / (1024.0 * 1024) * 10) / 10.0 + " MB";
-        }
-        if (value >= 1024) {
-            return Math.round(value / 1024.0) + " kB";
-        }
-        return value + " bytes";
     }
 }

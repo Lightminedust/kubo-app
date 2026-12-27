@@ -106,16 +106,19 @@ public record PackageSheet(
             return empty();
         }
 
-        String whole = fields.getOrDefault("description", "");
+        // Its language is a part of the name of the field: "Description-en".
+        String whole = fields.entrySet().stream().filter(one -> one.getKey().matches("description(-(?!md5).*)?"))
+                .map(Map.Entry::getValue).findFirst().orElse("");
         int firstBreak = whole.indexOf('\n');
         String summary = firstBreak < 0 ? whole : whole.substring(0, firstBreak);
         String rest = firstBreak < 0 ? "" : whole.substring(firstBreak + 1).strip();
 
         Map<String, String> other = new LinkedHashMap<>(fields);
         for (String known : List.of("package", "version", "section", "architecture", "maintainer", "homepage",
-                "installed-size", "size", "description", "depends", "recommends")) {
+                "installed-size", "size", "depends", "recommends")) {
             other.remove(known);
         }
+        other.keySet().removeIf(name -> name.startsWith("description"));
         return new PackageSheet(
                 fields.getOrDefault("package", ""),
                 fields.getOrDefault("version", ""),

@@ -1,5 +1,7 @@
 package com.kubo.ui;
 
+import static com.kubo.i18n.Words.t;
+
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.geometry.Pos;
@@ -56,7 +58,7 @@ public final class Pulse extends HBox {
 
     /** What it says it is waiting for. */
     public void setText(String what) {
-        text.setText(what == null || what.isBlank() ? "waiting for the server" : what);
+        text.setText(what == null || what.isBlank() ? t("waiting for the server") : what);
     }
 
     /**

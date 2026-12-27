@@ -21,7 +21,7 @@ final class BranchStyle {
     static final Color BACKGROUND = Color.web("#050508");
     static final Color FOLDER = Color.web("#9d4dff");
     static final Color CODE = Color.web("#6ee0c8");
-    static final Color MEDIA = Color.web("#e5484d");
+    static final Color MEDIA = Color.web("#f0a0c0");
     static final Color ARCHIVE = Color.web("#5b6fd6");
     static final Color OTHER = Color.web("#8a8fb0");
     static final Color LINK = Color.web("#ffb347");
@@ -29,13 +29,12 @@ final class BranchStyle {
     static final Color LOCAL = Color.web("#35e8ff");
     static final Color TEXT = Color.web("#e6e6ec");
     static final Color FOLDER_TEXT = Color.web("#c9c9d4");
-    static final Color FILE_TEXT = Color.web("#8d8d9b");
+    static final Color FILE_TEXT = Color.web("#a9a9b8");
     static final Color MUTED = Color.web("#6e6e7d");
     static final Color FAINT = Color.web("#1c1c24");
     static final Color ALERT = Color.web("#ff2d55");
     static final Color DENIED_TEXT = Color.web("#ff6b81");
-    /** A system column's spine, and the rule under the titles. */
-    static final Color SPINE = Color.web("#262633");
+    /** The rule under the titles. */
     static final Color RULE = FAINT;
     /** A fibre's plain grey, before it takes the colour of what it reaches. */
     static final Color STRAND = Color.web("#3a3a4e");

@@ -26,13 +26,13 @@ public enum ServiceRisk {
      * only shows at the next connection.
      */
     CUTS_THE_WAY_IN("may close the way in",
-            "Kubo is connected through this: if it does not come back, use your provider's console."),
+            "this is the way in: if it does not come back, only your provider's console is left"),
 
     /**
      * Restarting this shakes things that everything else is standing on.
      */
     SHAKES_THE_MACHINE("the machine leans on this",
-            "Other services lean on this."),
+            "other services lean on this"),
 
     /** Ordinary: it stops, it starts, and what it was doing at that instant is dropped. */
     ORDINARY("", "");

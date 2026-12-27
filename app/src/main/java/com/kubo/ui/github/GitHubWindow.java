@@ -7,14 +7,12 @@ import com.kubo.files.FileBrowser;
 import com.kubo.github.GitHubService;
 import com.kubo.github.GitService;
 import com.kubo.model.files.DirectoryListing;
-import com.kubo.model.tools.Software;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.Attentive;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.PathPicker;
 import com.kubo.ui.RootButton;
-import com.kubo.ui.SoftwareCard;
 import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -89,27 +87,40 @@ public final class GitHubWindow {
         }
     }
 
-    private GitHubWindow(SshConnection connection, CommandService commands, RootSession root) {
-        this.connection = connection;
+    /** Opens a page in the browser of this computer; where there is none, its address is copied. */
+    public static void openLink(ExecutorService worker, String url) {
+        worker.execute(() -> {
+            try {
+                com.kubo.platform.Host.openLink(url);
+            } catch (java.io.IOException | RuntimeException unavailable) {
+                Platform.runLater(() -> {
+                    javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+                    content.putString(url);
+                    javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+                });
+            }
+        });
+    }
+
+    /** What a github screen asks of the session around it, wherever it is shown. */
+    public static GitHubScope.Hands hands(SshConnection connection, CommandService commands, RootSession root, ExecutorService checks,
+            Runnable again) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
-        ExecutorService checks = lister;
-        GitHubScope.Hands hands = new GitHubScope.Hands() {
+        return new GitHubScope.Hands() {
             @Override
             public void openFiles(String path, boolean folder) {
                 com.kubo.ui.files.FilesWindow.reveal(connection, commands, root, path, folder);
             }
 
             @Override
+            public void edit(String path, Runnable saved) {
+                com.kubo.ui.files.FilesWindow.edit(connection, commands, root, path, its -> Platform.runLater(saved));
+            }
+
+            @Override
             public void software(Consumer<Region> show, Runnable hide) {
-                SoftwareCard.open(connection, commands, root, show, hide, screen -> {
-                    if (screen == Software.Screen.GITHUB) {
-                        // git or gh just arrived: read everything again.
-                        GitHubWindow.this.scope.start();
-                    } else {
-                        SoftwareCard.openScreen(connection, screen);
-                    }
-                });
+                com.kubo.ui.tools.ToolBoard.open(connection, commands, root, "github", show, hide, again);
             }
 
             @Override
@@ -132,17 +143,7 @@ public final class GitHubWindow {
                 if (!url.startsWith("https://github.com/") && !url.equals("https://cli.github.com")) {
                     return;
                 }
-                checks.execute(() -> {
-                    try {
-                        com.kubo.platform.Host.openLink(url);
-                    } catch (java.io.IOException | RuntimeException unavailable) {
-                        Platform.runLater(() -> {
-                            javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
-                            content.putString(url);
-                            javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
-                        });
-                    }
-                });
+                openLink(checks, url);
             }
 
             @Override
@@ -151,6 +152,16 @@ public final class GitHubWindow {
                         Duration.ofSeconds(20)));
             }
         };
+    }
+
+    /** The history of a repository as a graph. */
+    public static void openGraph(SshConnection connection, CommandService commands, RootSession root, String path) {
+        open(connection, commands, root).scope.openGraph(path);
+    }
+
+    private GitHubWindow(SshConnection connection, CommandService commands, RootSession root) {
+        this.connection = connection;
+        GitHubScope.Hands hands = hands(connection, commands, root, lister, () -> GitHubWindow.this.scope.start());
         scope = new GitHubScope(new GitService(connection, commands, root), new GitHubService(connection, commands),
                 hands, connection.target().toString());
         scope.setRootSession(root);
@@ -168,10 +179,7 @@ public final class GitHubWindow {
 
                     @Override
                     public void repository(String path) {
-                    }
-
-                    @Override
-                    public void restrict(String path) {
+                        // The screen opens it itself.
                     }
                 }, () -> com.kubo.ui.secrets.KeysWindow.open(connection, commands, root));
 

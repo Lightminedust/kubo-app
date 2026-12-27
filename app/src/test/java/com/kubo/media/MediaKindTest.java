@@ -54,9 +54,7 @@ class MediaKindTest {
     }
 
     @Test
-    void whatToCallThemAndWhetherTheyRun() {
-        assertEquals("videos", MediaKind.VIDEO.plural());
-        assertEquals("pictures", MediaKind.IMAGE.plural());
+    void whetherTheyRun() {
         assertTrue(MediaKind.VIDEO.timed());
         assertTrue(MediaKind.AUDIO.timed());
         assertEquals(false, MediaKind.IMAGE.timed(), "a picture has no position to seek to");

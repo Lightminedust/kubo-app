@@ -70,10 +70,11 @@ final class ArchivePicture extends Flow {
     /** The archive: its mark, then its name and what it is, kept inside the box whatever their length. */
     private void archiveBox(GraphicsContext gc, double x, double y, double width, double height) {
         box(gc, x, y, width, height, ARCHIVE, "", "");
-        BranchPainter.bundle(gc, ARCHIVE, x + 15, y + height / 2, 8, 0.5, true, 1);
+        com.kubo.ui.FolderSign.draw(gc, x + 9, y + height / 2, 1, ARCHIVE, BranchStyle.BACKGROUND,
+                com.kubo.ui.FolderSign.State.PACKED, 1);
         gc.setGlobalAlpha(1);
-        double textX = x + 28;
-        double room = width - 36;
+        double textX = x + 32;
+        double room = width - 40;
         gc.setTextAlign(javafx.scene.text.TextAlignment.LEFT);
         gc.setTextBaseline(javafx.geometry.VPos.CENTER);
         gc.setFont(LABEL);
@@ -83,6 +84,14 @@ final class ArchivePicture extends Flow {
             gc.setFont(SMALL);
             gc.setFill(MUTED);
             gc.fillText(fit(detail, SMALL, room), textX, y + height / 2 + 9);
+        }
+    }
+
+    /** A folder is drawn before its name; a file is its name. */
+    private static void sign(GraphicsContext gc, RemoteEntry entry, double x, double y) {
+        if (entry.isDirectory()) {
+            com.kubo.ui.FolderSign.draw(gc, x, y, 1, BranchStyle.FOLDER, BranchStyle.BACKGROUND,
+                    com.kubo.ui.FolderSign.State.CLOSED, 1);
         }
     }
 
@@ -101,7 +110,7 @@ final class ArchivePicture extends Flow {
             for (int i = 0; i < entries.size(); i++) {
                 RemoteEntry entry = entries.get(i);
                 double y = top + i * ROW;
-                BranchPainter.mark(gc, entry.type(), BranchStyle.color(entry), 15, y, 7, 0.5, false, 1);
+                sign(gc, entry, 8, y);
                 gc.setGlobalAlpha(1);
                 text(gc, fit(entry.name(), SMALL, fibreX - namesX - 10), namesX, y, TEXT);
                 path(gc, fibreX, y, boxX, middle, ARCHIVE, true, t, i * 0.19);
@@ -129,9 +138,9 @@ final class ArchivePicture extends Flow {
         for (int i = 0; i < entries.size(); i++) {
             RemoteEntry entry = entries.get(i);
             double y = top + i * ROW;
-            path(gc, out, middle, nodeX - 4, y, ARCHIVE, true, t, i * 0.21);
+            path(gc, out, middle, nodeX - (entry.isDirectory() ? 14 : -4), y, ARCHIVE, true, t, i * 0.21);
             path(gc, nodeX + 70, y, toX, middle, BranchStyle.FOLDER, true, t, i * 0.21 + 0.5);
-            BranchPainter.mark(gc, entry.type(), BranchStyle.color(entry), nodeX + 2, y, 6, 0.5, false, 1);
+            sign(gc, entry, nodeX - 12, y);
             gc.setGlobalAlpha(1);
             text(gc, fit(entry.name(), SMALL, 60), nodeX + 10, y, TEXT);
         }

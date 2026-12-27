@@ -1,16 +1,22 @@
 package com.kubo.ui.scope;
 
+import com.kubo.connection.ssh.LineState;
 import com.kubo.connection.ssh.LinkLoss;
 import com.kubo.i18n.Words;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.LineWords;
+import com.kubo.ui.Spinner;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -25,27 +31,45 @@ import java.time.format.DateTimeFormatter;
 import static com.kubo.i18n.Words.t;
 
 /**
- * What the screen turns into when the session ends without anybody leaving it: this computer, the server, and the
- * line between them broken where it broke. Closed by the server, gone silent, or cut on the way; with this computer
- * asleep in the meantime when it was. Along the bottom, the last answer and the moment the loss was seen.
+ * What the screen turns into when the line to the server breaks without anybody leaving it: this computer, the server,
+ * and the line between them broken where it broke. Closed by the server, gone silent, or cut on the way; with this
+ * computer asleep in the meantime when it was. Along the bottom, the last answer and the moment the loss was seen.
  *
- * <p>It stays until it is left, the way a screen saver does, and it has one way out: back to the connection page.
+ * <p>While the line is being opened again it says which try this is and when the next one is, and it goes by itself
+ * when the server answers. Once nothing tries any more it stays, the way a screen saver does. Either way there are two
+ * ways out: have it opened again now, or go back to the connection page.
  */
 public final class LostView extends StackPane {
 
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
 
+    private final Label mark = new Label();
     private final Label where = new Label();
     private final Label said = new Label();
+    /** Which try this is and when the next one starts, while the line is being opened again. */
+    private final Label trying = new Label();
+    private final Spinner turning = new Spinner();
+    private final Button again = new Button();
     private final Picture picture = new Picture();
+    /** The line as last told; null when what is wrong is not the line. */
+    private LineState line;
+    private final Timeline clock = new Timeline(new KeyFrame(javafx.util.Duration.seconds(1), event -> count()));
 
-    public LostView(Runnable back) {
+    /**
+     * @param back  leaves the server
+     * @param again opens the line now
+     */
+    public LostView(Runnable back, Runnable again) {
         getStyleClass().add("reading-overlay");
-        Label mark = new Label(t("disconnected"));
-        mark.getStyleClass().add("reading-mark");
+        mark.getStyleClass().addAll("reading-mark", "reading-cut");
         where.getStyleClass().add("bash-host");
-        HBox head = new HBox(10, mark, where);
+        trying.getStyleClass().add("reading-next");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox head = new HBox(10, mark, where, gap, turning, trying);
         head.setAlignment(Pos.CENTER_LEFT);
+        clock.setCycleCount(Timeline.INDEFINITE);
+        visibleProperty().addListener((observable, before, now) -> follow(now ? line : null));
         Region rule = new Region();
         rule.getStyleClass().add("fetch-rule");
         rule.setMinHeight(1);
@@ -54,11 +78,15 @@ public final class LostView extends StackPane {
         said.setWrapText(true);
         said.setMaxWidth(720);
         Button leave = new Button(t("back to connection"));
-        leave.getStyleClass().add("kprimary");
-        leave.setStyle("-k-accent: #ff2d55;");
-        leave.setDefaultButton(true);
+        leave.getStyleClass().add("ghost-button");
         leave.setOnAction(event -> back.run());
-        HBox buttons = new HBox(leave);
+        this.again.getStyleClass().add("kprimary");
+        this.again.setStyle("-k-accent: #35e8ff;");
+        this.again.setDefaultButton(true);
+        this.again.setOnAction(event -> again.run());
+        // One width for both, whatever they say: the button stays under the pointer from one try to the next.
+        this.again.setMinWidth(130);
+        HBox buttons = new HBox(10, leave, this.again);
         buttons.setAlignment(Pos.CENTER_RIGHT);
         picture.setPrefWidth(760);
         VBox block = new VBox(12, head, rule, picture, said, buttons);
@@ -69,14 +97,57 @@ public final class LostView extends StackPane {
         setVisible(false);
     }
 
-    /** Shows how the session with {@code who} ended. */
-    public void show(String who, LinkLoss loss) {
+    /**
+     * Shows how the line to {@code who} broke.
+     *
+     * @param line where it stands now; null when what is wrong is not the line
+     */
+    public void show(String who, LinkLoss loss, LineState line) {
         where.setText(who);
-        said.setText(loss.said().isEmpty() ? "" : loss.said());
-        said.setVisible(!loss.said().isEmpty());
-        said.setManaged(!loss.said().isEmpty());
+        say(loss.said());
         picture.show(who, loss);
+        this.line = line;
         setVisible(true);
+        follow(line);
+    }
+
+    /** Follows the tries while the line is being opened again. */
+    void follow(LineState now) {
+        if (now == null) {
+            clock.stop();
+        }
+        if (now != null) {
+            line = now;
+        }
+        boolean tries = isVisible() && line != null && line.stage() == LineState.Stage.CUT;
+        mark.setText(tries ? t("line cut") : t("disconnected"));
+        again.setText(tries ? t("try now") : t("reconnect"));
+        boolean trying = tries && line.next() == null;
+        again.setDisable(trying);
+        turning.setVisible(trying);
+        turning.setManaged(trying);
+        if (tries) {
+            // Why the last try did not work, which may not be what cut the line.
+            say(line.said());
+            clock.play();
+        } else {
+            clock.stop();
+        }
+        count();
+    }
+
+    private void count() {
+        boolean tries = line != null && line.stage() == LineState.Stage.CUT;
+        trying.setText(!tries ? "" : line.next() == null ? t("try {0}", line.attempt())
+                : t("try {0} in {1} s", line.attempt() + 1, LineWords.left(line, Instant.now())));
+        trying.setVisible(tries);
+        trying.setManaged(tries);
+    }
+
+    private void say(String words) {
+        said.setText(words);
+        said.setVisible(!words.isEmpty());
+        said.setManaged(!words.isEmpty());
     }
 
     /** Only for the previews: the travellers stopped. */
@@ -86,17 +157,6 @@ public final class LostView extends StackPane {
 
     private static String clock(Instant at) {
         return CLOCK.format(at.atZone(ZoneId.systemDefault()));
-    }
-
-    private static String length(Duration span) {
-        long seconds = Math.max(0, span.toSeconds());
-        if (seconds < 60) {
-            return seconds + " s";
-        }
-        if (seconds < 3600) {
-            return seconds / 60 + " min";
-        }
-        return seconds / 3600 + " h " + (seconds % 3600) / 60;
     }
 
     /** The drawing: this computer, the line, the server, and the time along the bottom. */
@@ -213,7 +273,7 @@ public final class LostView extends StackPane {
             mark(gc, left, lineY, KuboCard.GREEN, Words.context("link", "last answer") + "  " + clock(last));
             mark(gc, right, lineY, red, Words.context("link", "lost") + "  " + clock(seen));
             if (loss.slept().isEmpty()) {
-                centred(gc, length(Duration.between(last, seen)), (left + right) / 2, lineY - 14, MUTED);
+                centred(gc, LineWords.length(Duration.between(last, seen)), (left + right) / 2, lineY - 14, MUTED);
             }
         }
 

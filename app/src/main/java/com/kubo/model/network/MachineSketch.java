@@ -32,10 +32,12 @@ import java.util.Map;
  * @param youFound  true when that address is one of the machine's own, so it is marked where it is
  * @param programs  the server's own programs that listen on its public addresses: its doors
  * @param ports     the ports of each running container, by name, the ones reaching furthest last
+ * @param called    the short name of each container on those networks
  */
 public record MachineSketch(Door way, boolean routed, String gateway, List<String> resolvers,
                             List<Network> networks, List<Door> others, int loose, String reachedAt,
-                            boolean youFound, List<Program> programs, Map<String, List<Port>> ports) {
+                            boolean youFound, List<Program> programs, Map<String, List<Port>> ports,
+                            Map<String, String> called) {
 
     /** How far out of the server a port is let, nearest first. */
     public enum Out {
@@ -49,6 +51,8 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         SOME,
         /** On every address, behind a firewall that was not read. */
         UNREAD,
+        /** Out to the local network, behind a router. */
+        LAN,
         /** Out to the internet. */
         WORLD
     }
@@ -129,11 +133,17 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         reachedAt = reachedAt == null ? "" : reachedAt;
         programs = programs == null ? List.of() : List.copyOf(programs);
         ports = ports == null ? Map.of() : Map.copyOf(ports);
+        called = called == null ? Map.of() : Map.copyOf(called);
     }
 
     public static MachineSketch empty() {
         return new MachineSketch(null, false, "", List.of(), List.of(), List.of(), 0, "", false, List.of(),
-                Map.of());
+                Map.of(), Map.of());
+    }
+
+    /** What to call a container here, where there is little room for a name. */
+    public String called(String container) {
+        return called.getOrDefault(container, container);
     }
 
     /** The ports a container has, the ones reaching furthest last; empty when none were read. */
@@ -202,8 +212,11 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         }
         String gateway = identity.defaultRoute().map(Route::gateway).orElse("");
         List<Endpoint> listening = endpoints == null ? List.of() : endpoints;
+        Map<String, String> called = new LinkedHashMap<>();
+        networks.forEach(network -> network.containers().forEach(one -> called.put(one, names.called(one))));
         return new MachineSketch(way, identity.defaultRoute().isPresent(), gateway, identity.resolvers().servers(),
-                networks, others, loose, reached, youFound, programs(listening), containerPorts(names, listening));
+                networks, others, loose, reached, youFound, programs(listening), containerPorts(names, listening),
+                called);
     }
 
     /**
@@ -242,7 +255,8 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
                     Endpoint socket = endpoints.stream().filter(endpoint -> endpoint.port() == mapping.hostPort()
                             && endpoint.owner().kind() == ServiceOwner.Kind.DOCKER).findFirst().orElse(null);
                     // Docker puts its own rules before the firewall's: published everywhere is out in the world.
-                    Out out = mapping.exposure() == ListeningPort.Exposure.PUBLIC ? Out.WORLD : Out.SERVER;
+                    Out out = mapping.exposure() != ListeningPort.Exposure.PUBLIC ? Out.SERVER
+                            : socket != null && socket.reach() == Endpoint.Reach.LAN ? Out.LAN : Out.WORLD;
                     port = new Port(mapping.hostPort(), out, Risk.isSensitive(mapping.hostPort())
                             || Risk.isSensitive(mapping.containerPort()), socket);
                 } else {
@@ -274,6 +288,7 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
             case SHIELDED -> Out.WALLED;
             case TRUSTED -> Out.SOME;
             case UNKNOWN -> Out.UNREAD;
+            case LAN -> Out.LAN;
             case OPEN -> Out.WORLD;
         };
     }

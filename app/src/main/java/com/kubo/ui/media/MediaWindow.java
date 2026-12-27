@@ -36,8 +36,9 @@ public final class MediaWindow {
                 Math.min(wide ? 720 : 300, screen.getHeight() - 140),
                 Color.web("#050508"));
         scene.getStylesheets().add(KuboApp.STYLESHEET);
+        scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, panel::pressed);
         stage.setScene(scene);
-        stage.setTitle("Kubo — " + file.name());
+        stage.titleProperty().bind(panel.shownName().map(name -> "Kubo — " + name));
         stage.setMinWidth(Math.min(520, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(wide ? 320 : 240, screen.getHeight() - 48));
         stage.setOnHidden(event -> panel.shutdown());

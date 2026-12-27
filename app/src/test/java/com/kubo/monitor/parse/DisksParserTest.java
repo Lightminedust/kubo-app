@@ -39,4 +39,15 @@ class DisksParserTest {
 
         assertEquals(new DiskPartition("/", 1000, 1000, 50), disk);
     }
+
+    @Test
+    void theRootIsThereOnceWhateverItIsOn() {
+        List<DiskPartition> all = DisksParser.parse("""
+                overlay 1000 400 600 40% /
+                Filesystem 1-blocks Used Available Capacity Mounted on
+                /dev/sdb1 2000 100 1900 5% /srv/a b
+                """);
+        assertEquals(List.of("/", "/srv/a b"), all.stream().map(DiskPartition::mountPoint).toList());
+        assertEquals(1, DisksParser.parse("/dev/sda1 1000 400 600 40% /\n/dev/sda1 1000 401 599 41% /\n").size());
+    }
 }

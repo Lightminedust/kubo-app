@@ -1,0 +1,33 @@
+#!/bin/bash
+# What the disks of the filmed home say of themselves, recorded from the kind of answers real ones give: the second
+# Seagate is failing, the old backup disk is wearing out, the others are well. A test asked for is seen running.
+for last; do :; done
+name=${last##*/}
+case " $* " in *' -t '*) touch /tmp/smart-$name; echo 'Testing has begun.'; exit 0 ;;
+  *' -X '*) rm -f /tmp/smart-$name; exit 0 ;; esac
+D=($(lsblk -dn -o NAME,MODEL | awk '/WDC|ST4000/ { print $1 }'))
+status='"value":0,"string":"completed without error","passed":true'
+[ -e /tmp/smart-$name ] && status='"value":246,"string":"in progress, 60% remaining","remaining_percent":60'
+passed=true; bad5=0; bad197=0; heat=34; hours=14210; written=41200000000; model='WDC WD40EFPX-68C6CN0'; serial=WD-WX42D31; crc=0
+rate=5400
+case $name in
+  "${D[0]}") ;;
+  "$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")") heat=38; rate=0; model='INTEL SSDSA2VP020G2'; serial=CVLP1204; hours=30100; written=9100000000 ;;
+  "${D[1]}") heat=35; serial=WD-WX42E07 ;;
+  "${D[2]}") model='ST4000VN006-3CW104'; serial=ZW60A1K4; heat=37; hours=22480; written=68100000000 ;;
+  "${D[3]}") model='ST4000VN006-3CW104'; serial=ZW60B7Q2; heat=46; hours=22480; written=68100000000; passed=false; bad5=1384; bad197=216; crc=2 ;;
+  "${D[4]}") model='WDC WD20EFRX-68EUZN0'; serial=WD-WCC4M6; hours=51900; heat=36; bad5=16 ;;
+  *) exit 1 ;;
+esac
+cat <<END
+{"json_format_version":[1,0],"smartctl":{"version":[7,4],"exit_status":0},
+ "device":{"name":"/dev/$name","type":"sat","protocol":"ATA"},"model_name":"$model","serial_number":"$serial","logical_block_size":512,
+ "rotation_rate":$rate,"smart_status":{"passed":$passed},
+ "ata_smart_data":{"self_test":{"status":{$status},"polling_minutes":{"short":2,"extended":498}}},
+ "ata_smart_attributes":{"table":[{"id":5,"name":"Reallocated_Sector_Ct","raw":{"value":$bad5}},
+   {"id":197,"name":"Current_Pending_Sector","raw":{"value":$bad197}},{"id":199,"name":"UDMA_CRC_Error_Count","raw":{"value":$crc}},
+   {"id":241,"name":"Total_LBAs_Written","raw":{"value":$written}}]},
+ "power_on_time":{"hours":$hours},"temperature":{"current":$heat},
+ "ata_smart_self_test_log":{"standard":{"table":[{"type":{"value":2,"string":"Extended offline"},
+   "status":{"value":0,"string":"Completed without error","passed":true},"lifetime_hours":$((hours - 160))}]}}}
+END

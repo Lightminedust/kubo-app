@@ -203,6 +203,34 @@ class FirewallCommandsTest {
         assertFalse(firewall.isKnown());
     }
 
+    @Test
+    @DisplayName("what Docker and Kubernetes drop between their containers is no firewall of the server")
+    void nftablesPlumbing() {
+        String theirs = """
+                table ip filter {
+                  chain KUBE-FIREWALL {
+                    ip saddr != 127.0.0.0/8 ip daddr 127.0.0.0/8 counter packets 0 bytes 0 drop
+                  }
+                  chain DOCKER-FORWARD {
+                    counter packets 0 bytes 0 drop
+                  }
+                  chain INPUT {
+                    type filter hook input priority filter; policy accept;
+                    counter packets 97118 bytes 147288261 jump KUBE-FIREWALL
+                    %s
+                  }
+                  chain FORWARD {
+                    type filter hook forward priority filter; policy drop;
+                    counter packets 0 bytes 0 jump DOCKER-FORWARD
+                  }
+                }
+                """;
+        assertEquals(Firewall.State.INACTIVE, FirewallCommands.parseNftables(theirs.formatted("")).state());
+
+        String with = theirs.formatted("jump mine").replace("  chain INPUT", "  chain mine {\n    tcp dport 3306 drop\n  }\n  chain INPUT");
+        assertEquals(Firewall.State.UNRECOGNISED, FirewallCommands.parseNftables(with).state());
+    }
+
     // What can still be learned without root
 
     @Test

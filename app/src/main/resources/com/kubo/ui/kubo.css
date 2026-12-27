@@ -29,26 +29,20 @@
 }
 
 .window-title-bar {
-    -fx-min-height: 35px;
-    -fx-pref-height: 35px;
-    -fx-max-height: 35px;
-    -fx-padding: 0 0 0 11px;
-    -fx-spacing: 9px;
-    -fx-background-color: -kubo-surface;
-    -fx-border-color: transparent transparent #20202a transparent;
+    -fx-min-height: 42px;
+    -fx-pref-height: 42px;
+    -fx-max-height: 42px;
+    -fx-padding: 0;
+    -fx-background-color: #0a0a11;
+    -fx-border-color: transparent transparent #1d1d28 transparent;
     -fx-border-width: 0 0 1 0;
 }
 
-.window-mark {
-    -fx-font-size: 13px;
-    -fx-font-weight: bold;
-    -fx-text-fill: #f4f4f7;
-}
-
 .window-title {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 9.5px;
-    -fx-text-fill: #656575;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #e8e8f0;
 }
 
 .window-control,
@@ -56,9 +50,9 @@
     -fx-min-width: 46px;
     -fx-pref-width: 46px;
     -fx-max-width: 46px;
-    -fx-min-height: 34px;
-    -fx-pref-height: 34px;
-    -fx-max-height: 34px;
+    -fx-min-height: 41px;
+    -fx-pref-height: 41px;
+    -fx-max-height: 41px;
     -fx-padding: 0;
     -fx-background-color: transparent;
     -fx-background-insets: 0;
@@ -66,7 +60,7 @@
     -fx-border-width: 0;
     -fx-font-family: "Consolas";
     -fx-font-size: 13px;
-    -fx-text-fill: #858594;
+    -fx-text-fill: #9a9aac;
     -fx-cursor: hand;
 }
 
@@ -515,6 +509,12 @@
     -fx-padding: 0;
 }
 
+.scroll-bar:horizontal {
+    -fx-background-color: transparent;
+    -fx-pref-height: 5px;
+    -fx-padding: 0;
+}
+
 .scroll-bar .thumb {
     -fx-background-color: #2a2a34;
     -fx-background-radius: 0;
@@ -546,10 +546,8 @@
 }
 
 .zoom-bar {
-    -fx-background-color: rgba(8, 8, 12, 0.85);
-    -fx-border-color: #1c1c24;
-    -fx-border-width: 1;
-    -fx-padding: 3;
+    -fx-background-color: #06060b;
+    -fx-padding: 0 2 0 2;
 }
 
 .zoom-button,
@@ -560,7 +558,7 @@
     -fx-text-fill: #8d8d9b;
     -fx-font-family: "Consolas";
     -fx-font-size: 11px;
-    -fx-padding: 4 9 4 9;
+    -fx-padding: 1 7 1 7;
     -fx-cursor: hand;
 }
 
@@ -670,10 +668,6 @@
     -fx-stroke: #9d4dff;
     -fx-stroke-width: 1;
     -fx-opacity: 0.7;
-}
-
-.card-anchor {
-    -fx-fill: #9d4dff;
 }
 
 .card-title {
@@ -943,8 +937,8 @@
 
 .picker-card {
     -fx-background-color: -kubo-background;
-    -fx-border-color: #24242d #24242d #24242d #9d4dff;
-    -fx-border-width: 1 1 1 2;
+    -fx-border-color: #33333f;
+    -fx-border-width: 1;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.8), 40, 0, 0, 12);
 }
 
@@ -995,17 +989,10 @@
     -fx-padding: 0;
 }
 
-.editor-bar {
-    -fx-background-color: #08080c;
-    -fx-border-color: #1c1c24 transparent transparent transparent;
-    -fx-border-width: 1 0 0 0;
-    -fx-padding: 7 40 8 36;
-}
-
 .editor-status {
     -fx-font-family: "Consolas";
-    -fx-font-size: 10.5px;
-    -fx-text-fill: #6e6e7d;
+    -fx-font-size: 12px;
+    -fx-text-fill: #8a8ca0;
 }
 
 .editor-status-dirty {
@@ -1188,7 +1175,7 @@
     -fx-font-size: 10px;
 }
 
-/* Logs history */
+/* The rows of a list of commands and processes */
 
 .logs-list,
 .logs-list:focused {
@@ -1217,48 +1204,6 @@
 .logs-list .scroll-bar:horizontal {
     -fx-pref-height: 0;
     -fx-opacity: 0;
-}
-
-.log-live {
-    -fx-font-size: 9px;
-    -fx-text-fill: #35e0a1;
-}
-
-.log-command {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 11.5px;
-    -fx-text-fill: #dcdce4;
-}
-
-.log-origin {
-    -fx-font-size: 9px;
-    -fx-padding: 1 6 1 6;
-    -fx-border-width: 1;
-}
-
-.log-origin-monitor {
-    -fx-text-fill: #6e6e7d;
-    -fx-border-color: #33333e;
-}
-
-.log-origin-files {
-    -fx-text-fill: #9d4dff;
-    -fx-border-color: rgba(157, 77, 255, 0.5);
-}
-
-.log-origin-user {
-    -fx-text-fill: -kubo-accent;
-    -fx-border-color: rgba(255, 63, 216, 0.5);
-}
-
-.log-origin-docker {
-    -fx-text-fill: #35e8ff;
-    -fx-border-color: rgba(53, 232, 255, 0.5);
-}
-
-.log-origin-redis {
-    -fx-text-fill: #ff5a6e;
-    -fx-border-color: rgba(255, 90, 110, 0.5);
 }
 
 /* Docker screen */
@@ -1294,6 +1239,10 @@
     -fx-font-family: "Consolas";
     -fx-font-size: 11px;
     -fx-text-fill: #8a4dff;
+}
+
+.env-fact {
+    -fx-text-fill: #8a8ca0;
 }
 
 .env-value {
@@ -1608,43 +1557,8 @@
     -fx-border-width: 0 0 0 2;
 }
 
-/* Redis screen */
-
-.redis-db-selector,
-.redis-db-selector:focused,
-.redis-type-choice,
-.redis-type-choice:focused {
-    -fx-background-color: #08090e;
-    -fx-background-radius: 0;
-    -fx-border-color: #353542;
-    -fx-border-radius: 0;
-    -fx-font-family: "Consolas";
-    -fx-font-size: 11px;
-    -fx-mark-color: #35e8ff;
-}
-
-.redis-db-selector .list-cell,
-.redis-type-choice .list-cell {
-    -fx-background-color: #08090e;
-    -fx-text-fill: #dcdce4;
-    -fx-padding: 5 9 5 9;
-}
-
-.redis-key-dialog {
-    -fx-min-width: 560px;
-}
-
-.redis-create-editor {
-    -fx-min-height: 190px;
-}
-
 .redis-prompt-card {
     -fx-min-width: 500px;
-}
-
-.redis-output-card {
-    -fx-min-width: 720px;
-    -fx-min-height: 520px;
 }
 
 .redis-diagnostic-output,
@@ -1697,33 +1611,26 @@
     -fx-text-fill: #ff5a6e;
 }
 
-.redis-console {
+.local-console {
     -fx-background-color: linear-gradient(to bottom, #07070c 0%, #050509 100%);
     -fx-border-color: #24242d transparent transparent transparent;
     -fx-border-width: 1 0 0 0;
 }
 
-.redis-console .scroll-pane,
-.redis-console .scroll-pane > .viewport {
+.local-console .scroll-pane,
+.local-console .scroll-pane > .viewport {
     -fx-background-color: transparent;
 }
 
-.redis-console .prompt-command,
-.redis-console .prompt-output,
-.redis-console .prompt-error,
-.redis-console .prompt-meta {
+.local-console .prompt-command,
+.local-console .prompt-output,
+.local-console .prompt-error,
+.local-console .prompt-meta {
     -fx-padding: 2 0 2 0;
 }
 
-.redis-console .prompt-sign {
+.local-console .prompt-sign {
     -fx-text-fill: #35e8ff;
-}
-
-.redis-console .redis-cli-command {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 12px;
-    -fx-text-fill: #35e8ff;
-    -fx-padding: 6 0 0 0;
 }
 
 .hud-value {
@@ -1863,14 +1770,6 @@
     -fx-opacity: 0.4;
 }
 
-/* Redis screen · the dense key index */
-
-.redis-key-list {
-    -fx-background-color: #0b0b0f;
-    -fx-border-color: transparent #1e1e26 transparent transparent;
-    -fx-border-width: 0 1 0 0;
-}
-
 .redis-list,
 .redis-list > .virtual-flow > .clipped-container > .sheet > .list-cell {
     -fx-background-color: transparent;
@@ -1917,17 +1816,6 @@
     -fx-text-fill: #62626f;
 }
 
-.redis-row-bar {
-    -fx-background-color: #43435a;
-    -fx-opacity: 0.75;
-}
-
-.redis-inspector {
-    -fx-background-color: #0b0b0f;
-    -fx-border-color: transparent transparent transparent #1e1e26;
-    -fx-border-width: 0 0 0 1;
-}
-
 .inspector-key {
     -fx-font-family: "Consolas";
     -fx-font-size: 15px;
@@ -1935,36 +1823,34 @@
     -fx-text-fill: #f2f2f7;
 }
 
-/* Root mode */
-
-.wordmark-root {
-    -fx-text-fill: #ff2d55;
-}
-
-.window-mark-root {
-    -fx-text-fill: #ff2d55;
-}
-
-.root-button,
-.root-button:focused {
+/* The buttons at the end of a bar: one shape for all of them. */
+.head-button, .head-button:focused,
+.root-button, .root-button:focused {
     -fx-background-color: transparent;
-    -fx-border-color: #2b2b36;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-border-color: #2a2a38;
     -fx-border-width: 1;
-    -fx-font-family: "Consolas";
-    -fx-font-size: 10px;
-    -fx-text-fill: #75758a;
-    -fx-padding: 4 10 4 10;
+    -fx-border-radius: 5;
+    -fx-min-height: 26px;
+    -fx-max-height: 26px;
+    -fx-padding: 0 11 0 11;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 11.5px;
+    -fx-text-fill: #c9c9d6;
     -fx-cursor: hand;
 }
 
-.root-button:hover {
-    -fx-text-fill: #ffffff;
-    -fx-border-color: #55556e;
-}
+.head-button:hover, .root-button:hover { -fx-text-fill: #ffffff; -fx-border-color: #55556e; -fx-background-color: rgba(255, 255, 255, 0.05); }
+.head-button-main, .head-button-main:focused { -fx-text-fill: #35e8ff; -fx-border-color: #1f5f6b; }
+.head-button-main:hover { -fx-text-fill: #9ff5ff; -fx-border-color: #35e8ff; }
+.head-button:disabled { -fx-opacity: 0.4; }
 
-.root-button-active {
-    -fx-text-fill: #ff2d55;
+.root-button-active, .root-button-active:focused, .root-button-active:hover {
+    -fx-background-color: #ff2d55;
     -fx-border-color: #ff2d55;
+    -fx-text-fill: #08080d;
+    -fx-font-weight: bold;
 }
 
 .root-button:disabled {
@@ -1988,39 +1874,6 @@
 .redis-value .content {
     -fx-background-color: #07070b;
     -fx-padding: 8 10 8 10;
-}
-
-.redis-collection,
-.redis-collection > .viewport {
-    -fx-background-color: #07070b;
-    -fx-border-color: #24242d;
-    -fx-border-width: 1;
-}
-
-.redis-entry-key {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 11.5px;
-    -fx-text-fill: #35e8ff;
-    -fx-padding: 3 10 3 10;
-}
-
-.redis-entry-value {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 11.5px;
-    -fx-text-fill: #dcdce4;
-    -fx-padding: 3 10 3 0;
-}
-
-.log-ok {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 10.5px;
-    -fx-text-fill: #35e0a1;
-}
-
-.log-failed {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 10.5px;
-    -fx-text-fill: #c9954a;
 }
 
 .log-error {
@@ -2162,39 +2015,6 @@
     -fx-opacity: 0;
 }
 
-/* The screens that send commands, as the journal marks them, and how a command was sent. */
-
-.log-origin-network {
-    -fx-text-fill: #e8c35a;
-    -fx-border-color: rgba(232, 195, 90, 0.5);
-}
-
-.log-origin-packages {
-    -fx-text-fill: #6ee0c8;
-    -fx-border-color: rgba(110, 224, 200, 0.5);
-}
-
-.log-origin-services {
-    -fx-text-fill: #7aa2ff;
-    -fx-border-color: rgba(122, 162, 255, 0.5);
-}
-
-.log-mark-root {
-    -fx-font-size: 9px;
-    -fx-text-fill: #ff2d55;
-}
-
-.log-mark-typed {
-    -fx-font-size: 9px;
-    -fx-text-fill: -kubo-accent;
-}
-
-.log-count {
-    -fx-font-family: "Consolas";
-    -fx-font-size: 12px;
-    -fx-text-fill: #f4f4f7;
-}
-
 /* The commands going out while a screen waits for its answers. A terminal made of what is really being sent. */
 
 .work-trail {
@@ -2285,6 +2105,14 @@
 
 .stream-over {
     -fx-text-fill: #ff5a6e;
+}
+
+/* Where nothing was heard for a while, between two lines of the log. */
+.stream-cut {
+    -fx-text-fill: #ffb347;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 11px;
+    -fx-padding: 6 0 6 0;
 }
 
 .stream-lines .list-cell {
@@ -2502,10 +2330,56 @@
 .scope-view { -fx-background-color: -kubo-background; }
 .home-header { -fx-padding: 20 36 10 36; }
 .home-target { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #78798c; }
-.home-nav { -fx-padding: 8 36 12 36; -fx-border-color: transparent transparent -kubo-line transparent; -fx-border-width: 0 0 1 0; }
+.home-nav { -fx-padding: 7 28 7 24; -fx-border-color: transparent transparent -kubo-line transparent; -fx-border-width: 0 0 1 0; }
 .scope-switch { -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 0; }
 .scope-tab { -fx-background-radius: 0; -fx-font-family: "Consolas"; -fx-font-weight: normal; -fx-padding: 5 10; }
 .scope-tab-active, .scope-tab-active:hover { -fx-background-color: -kubo-accent; -fx-text-fill: #07080e; }
+.home-nav .ghost-button, .home-nav .ghost-button:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 5 0 6 0;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12px;
+    -fx-text-fill: #b4b4c2;
+}
+.home-nav .ghost-button:hover { -fx-text-fill: #ffffff; -fx-border-color: transparent transparent #55556e transparent; }
+/* The pages of the main window, side by side in one frame. */
+.nav-pages { -fx-border-color: #2a2a38; -fx-border-width: 1; -fx-border-radius: 6; -fx-background-color: #0b0b13; -fx-background-radius: 6; }
+.nav-page.nav-page, .nav-page.nav-page:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-border-width: 0;
+    -fx-min-height: 26px;
+    -fx-max-height: 26px;
+    -fx-padding: 0 13 0 11;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12px;
+    -fx-text-fill: #a8a8b6;
+    -fx-cursor: hand;
+}
+.nav-page.nav-page:hover { -fx-text-fill: #ffffff; }
+.nav-page.scope-tab-active, .nav-page.scope-tab-active:hover, .nav-page.scope-tab-active:focused {
+    -fx-background-color: rgba(255, 255, 255, 0.10); -fx-text-fill: #ffffff; -fx-font-weight: bold;
+}
+.nav-rule { -fx-fill: #2a2a38; }
+
+/* A screen: its sign, and its name once pointed at. */
+.nav-way, .nav-way:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-border-width: 0;
+    -fx-padding: 0 12 0 9;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+    -fx-cursor: hand;
+}
+.nav-way:hover, .nav-way-on { -fx-background-color: rgba(255, 255, 255, 0.10); }
+.nav-way:disabled { -fx-opacity: 0.35; }
 .home-body .pane { -fx-background-color: transparent; -fx-border-width: 0; -fx-border-radius: 0; }
 .home-body .pane-top { -fx-padding: 0 0 10 0; -fx-background-color: transparent; -fx-border-width: 0; }
 .home-body .pane-tab { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #9692a6; }
@@ -2545,8 +2419,6 @@
 .window-control:hover { -fx-background-color: #27121e; -fx-text-fill: -kubo-accent; }
 
 .wordmark { -fx-font-family: "Consolas"; -fx-font-size: 22px; }
-.window-title-bar { -fx-border-color: transparent transparent #422235 transparent; }
-.window-mark { -fx-font-family: "Consolas"; -fx-text-fill: #f4f4f7; }
 
 /* Connection screen: one terminal composition over a full-window graphic field. */
 .connection-workspace { -fx-background-color: transparent; -fx-border-width: 0; }
@@ -2682,39 +2554,53 @@
 .tile-violet .tile-name { -fx-text-fill: #b58cff; }
 .tile-amber .tile-name { -fx-text-fill: #e8c35a; }
 .tile-green .tile-name { -fx-text-fill: #35e0a1; }
+.tile-red .tile-name { -fx-text-fill: #ff2d55; }
+/* The way back from what a frame shows. */
+.button.tile-way { -fx-background-color: #06060b; -fx-background-radius: 0; -fx-border-width: 0; -fx-padding: 0 8 0 8; -fx-min-height: 15px; -fx-max-height: 15px; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #35e8ff; -fx-cursor: hand; -fx-effect: null; }
+.button.tile-way:hover { -fx-text-fill: #ffffff; }
+/* Something to press on the edge of a frame: as low as the words beside it. */
+.ghost-button.tile-corner {
+    -fx-background-color: #06060b;
+    -fx-border-width: 0;
+    -fx-padding: 0 8 0 8;
+    -fx-min-height: 15px;
+    -fx-max-height: 15px;
+}
 
 .term-bar {
     -fx-background-color: #0a0a11;
     -fx-border-color: transparent transparent #1d1d28 transparent;
     -fx-border-width: 0 0 1 0;
-    -fx-padding: 0 28 0 0;
-    -fx-min-height: 30;
 }
 
-.term-session {
-    -fx-background-color: #ff2d55;
-    -fx-text-fill: #08080d;
+/* Root is the one state that has to be impossible to miss: it runs along the whole bar. */
+.head-root { -fx-border-color: transparent transparent #ff2d55 transparent; }
+
+.term-window {
+    -fx-text-fill: #f0f0f5;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
+    -fx-font-size: 13px;
     -fx-font-weight: bold;
-    -fx-padding: 7 14 7 28;
 }
 
-.term-window, .term-fact {
+.term-fact {
     -fx-text-fill: #a8a8b6;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 12px;
 }
 
 .term-window-quiet {
-    -fx-text-fill: #5b5b6b;
+    -fx-text-fill: #8a8ca0;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12px;
+    -fx-font-weight: normal;
 }
 
 .status-line {
     -fx-background-color: #0a0a11;
     -fx-border-color: #1d1d28 transparent transparent transparent;
     -fx-border-width: 1 0 0 0;
-    -fx-min-height: 28;
+    -fx-min-height: 30;
     -fx-spacing: 14;
     -fx-padding: 0 28 0 0;
 }
@@ -2723,14 +2609,14 @@
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 11.5px;
     -fx-font-weight: bold;
-    -fx-text-fill: #08080d;
-    -fx-padding: 6 14 6 28;
+    -fx-padding: 7 14 7 21;
+    -fx-border-width: 0 0 0 3;
 }
 
-.status-mode-idle { -fx-background-color: #9d4dff; }
-.status-mode-busy { -fx-background-color: #e8c35a; }
-.status-mode-ok { -fx-background-color: #35e0a1; }
-.status-mode-error { -fx-background-color: #ff2d55; }
+.status-mode-idle { -fx-text-fill: #b98cff; -fx-border-color: #b98cff; -fx-background-color: rgba(157, 77, 255, 0.10); }
+.status-mode-busy { -fx-text-fill: #ffb347; -fx-border-color: #ffb347; -fx-background-color: rgba(255, 179, 71, 0.10); }
+.status-mode-ok { -fx-text-fill: #35e0a1; -fx-border-color: #35e0a1; -fx-background-color: rgba(53, 224, 161, 0.10); }
+.status-mode-error { -fx-text-fill: #ff5a6e; -fx-border-color: #ff5a6e; -fx-background-color: rgba(255, 45, 85, 0.10); }
 
 .status-message {
     -fx-text-fill: #c9c9d6;
@@ -2811,9 +2697,12 @@
 
 .fetch-rule { -fx-background-color: #262633; }
 
-.status-mode-live { -fx-background-color: #35e0a1; }
+.status-mode-live { -fx-text-fill: #35e0a1; -fx-border-color: #35e0a1; -fx-background-color: rgba(53, 224, 161, 0.10); }
 
 .home-body.tiles { -fx-padding: 18 28 20 28; }
+.people-tiles { -fx-padding: 18 28 14 28; }
+/* A drawing keeps its own margin at the bottom. */
+.tile-drawn .tile-body { -fx-padding: 22 20 8 20; }
 
 .term-bar .ghost-button { -fx-font-family: "Consolas", "Cascadia Mono", monospace; }
 
@@ -2830,14 +2719,6 @@
     -fx-padding: 7 14 7 14;
     -fx-effect: null;
 }
-
-/* Root is the one state that has to be impossible to miss: the block turns inside out. */
-.wordmark-root {
-    -fx-background-color: #f0f0f5;
-    -fx-text-fill: #d6002f;
-}
-
-.term-bar .wordmark { -fx-padding: 7 14 7 28; }
 
 .bash-host {
     -fx-text-fill: #35e0a1;
@@ -2858,7 +2739,6 @@
     -fx-border-width: 0;
     -fx-padding: 0;
 }
-
 
 .journal-ok, .journal-error, .journal-warning, .journal-command {
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
@@ -2914,16 +2794,7 @@
 .redis-actions .redis-action-lit,
 .redis-actions .redis-action-lit:focused { -fx-text-fill: #35e8ff; }
 
-.redis-actions .redis-action-danger,
-.redis-actions .redis-action-danger:focused { -fx-text-fill: #ff5a6e; }
-
 .redis-actions .ghost-button:hover { -fx-text-fill: #f0f0f5; -fx-border-color: transparent transparent #f0f0f5 transparent; }
-
-.redis-pattern,
-.redis-pattern:focused {
-    -fx-font-size: 12px;
-    -fx-padding: 4 8 4 8;
-}
 
 .track-scroll,
 .track-scroll > .viewport {
@@ -2931,54 +2802,6 @@
     -fx-background-insets: 0;
     -fx-padding: 0;
     -fx-border-width: 0;
-}
-
-.track-station {
-    -fx-background-color: transparent;
-}
-
-.track-station-quiet .track-name,
-.track-station-quiet .track-number,
-.track-station-quiet .track-meaning {
-    -fx-opacity: 0.55;
-}
-
-.track-station-quiet:hover .track-name,
-.track-station-quiet:hover .track-number,
-.track-station-quiet:hover .track-meaning {
-    -fx-opacity: 0.9;
-}
-
-.track-count {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
-    -fx-font-weight: bold;
-    -fx-border-width: 0 0 0 2;
-    -fx-padding: 1 0 1 8;
-}
-
-.track-side {
-    -fx-text-fill: #6f6f82;
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 11px;
-}
-
-.track-line {
-    -fx-background-color: #262633;
-}
-
-.track-number {
-    -fx-text-fill: #3a3a4a;
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 40px;
-    -fx-font-weight: bold;
-}
-
-.track-name {
-    -fx-text-fill: #f0f0f5;
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 17px;
-    -fx-font-weight: bold;
 }
 
 .track-meaning {
@@ -3020,46 +2843,10 @@
     -fx-font-size: 12px;
 }
 
-.track-key-row-chosen .track-key { -fx-text-fill: #ffffff; }
-
-.track-key-detail, .track-rest {
+.track-key-row-chosen .track-key { -fx-text-fill: #ffffff; }.track-key-detail {
     -fx-text-fill: #6f6f82;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 11px;
-}
-
-.track-rest { -fx-padding: 4 0 0 4; }
-
-.track-quiet {
-    -fx-text-fill: #6f6f82;
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
-    -fx-padding: 10 0 0 4;
-}
-
-.track-more,
-.track-more:focused {
-    -fx-background-color: transparent;
-    -fx-border-color: transparent transparent #33333e transparent;
-    -fx-border-width: 0 0 1 0;
-    -fx-padding: 4 0 4 0;
-    -fx-text-fill: #35e8ff;
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
-    -fx-cursor: hand;
-}
-
-.tile .redis-key-list,
-.tile .redis-inspector {
-    -fx-background-color: transparent;
-    -fx-border-width: 0;
-    -fx-padding: 0;
-}
-
-.redis-list-heading {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 14px;
-    -fx-font-weight: bold;
 }
 
 .tile .redis-list {
@@ -3068,16 +2855,6 @@
 }
 
 .tile .redis-row-name { -fx-font-size: 12px; }
-
-.tile .redis-inspector .ghost-button {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 11.5px;
-}
-
-.tile .redis-inspector .badge {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 11px;
-}
 
 .track-use-key {
     -fx-text-fill: #6f6f82;
@@ -3107,23 +2884,7 @@
 
 .track-key:hover { -fx-text-fill: #ffffff; -fx-border-color: transparent transparent #8d8d9e transparent; }
 
-.track-key-chosen { -fx-text-fill: #ffffff; }
-
-.track-station-quiet .track-key { -fx-text-fill: #8d8d9e; }
-
 .redis-help { -fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1; }
-
-.tile .redis-console {
-    -fx-background-color: transparent;
-    -fx-border-width: 0;
-    -fx-padding: 0;
-    -fx-spacing: 6;
-}
-
-.tile .redis-console .mode-toggle {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
-}
 
 /* ---------------------------------------------------------------------------------------------------------
    Network: the ports as a list, grouped by how far they reach.
@@ -3206,17 +2967,26 @@
     -fx-background-color: #08080d;
     -fx-border-color: #262633;
     -fx-border-width: 1;
-    -fx-padding: 18 22 18 22;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 20 24 16 24;
 }
 
 .reading-mark {
-    -fx-background-color: #ff2d55;
-    -fx-text-fill: #08080d;
+    -fx-text-fill: #35e8ff;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
+    -fx-font-size: 13.5px;
     -fx-font-weight: bold;
-    -fx-padding: 3 10 3 10;
 }
+
+.reading-cut { -fx-text-fill: #ff5a78; }
+
+/* What stands over a part of a screen between a click and what it brings. */
+.waiting-veil { -fx-background-color: rgba(6, 6, 11, 0.72); }
+.waiting-veil .reading-block { -fx-border-color: #1f5560; }
+.frame-working .home-muted { -fx-text-fill: #e8c35a; }
+
+.reading-next { -fx-text-fill: #a9a9b8; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; }
 
 .reading-spinner {
     -fx-text-fill: #e8c35a;
@@ -3430,6 +3200,15 @@
 .kfield-good { -fx-text-fill: #35e0a1; }
 .kfield-bad { -fx-text-fill: #ffb347; }
 
+/* Taken or left, as a terminal lists it: [x] and [ ]. */
+.kcheck, .kcheck:focused, .kcheck:hover { -fx-background-color: transparent; -fx-background-radius: 0; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 3 4 3 0; -fx-cursor: hand; }
+.kcheck .label { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; }
+.kcheck-box { -fx-text-fill: #6b6b80; }
+.kcheck-name { -fx-text-fill: #8a8ca0; }
+.kcheck .kcheck-after { -fx-font-size: 10.5px; }
+.kcheck-on .kcheck-box, .kcheck-on .kcheck-name { -fx-text-fill: #f0f0f5; }
+.kcheck:hover .kcheck-name, .kcheck:focused .kcheck-name { -fx-text-fill: #35e8ff; }
+
 .ktile {
     -fx-background-color: rgba(255, 255, 255, 0.025);
     -fx-background-radius: 8;
@@ -3458,6 +3237,7 @@
 .kstatus-done { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #35e0a1; }
 .kstatus-problem { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #ff2d55; }
 .kstatus-note { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
+.kstatus-warning { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #ffb347; }
 .klock { -fx-background-color: rgba(255, 255, 255, 0.03); -fx-background-radius: 6; -fx-border-color: #2a2a36; -fx-border-radius: 6; -fx-padding: 4 9 4 8; }
 .klock-text { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
 .kdanger { -fx-background-color: rgba(255, 45, 85, 0.04); -fx-background-radius: 8; -fx-border-color: rgba(255, 45, 85, 0.3); -fx-border-radius: 8; -fx-padding: 10 12 10 12; }
@@ -3509,6 +3289,8 @@
 .kaddress-banned { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #ff2d55; -fx-strikethrough: true; }
 .kbanned { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #ff2d55;
     -fx-border-color: rgba(255, 45, 85, 0.5); -fx-border-radius: 10; -fx-padding: 1 8 1 8; }
+.kyou { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #35e8ff;
+    -fx-border-color: rgba(53, 232, 255, 0.5); -fx-border-radius: 10; -fx-padding: 1 8 1 8; }
 .kicon-button { -fx-background-color: transparent; -fx-background-radius: 6; -fx-padding: 5; -fx-cursor: hand; }
 .kicon-button:hover { -fx-background-color: rgba(255, 255, 255, 0.07); }
 .kfold { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 15px; -fx-text-fill: #8a8ca0; -fx-padding: 0 4 0 8; }
@@ -3647,8 +3429,10 @@
 
 /* A menu, the way a terminal draws one: the line under the pointer in inverse video. */
 .kmenu-item { -fx-padding: 5 10 5 6; }
-.kmenu-item:hover { -fx-background-color: #d8d8e2; }
-.kmenu-item:hover .kmenu-name, .kmenu-item:hover .ktile-line, .kmenu-item:hover .kmenu-cursor { -fx-text-fill: #08080d; }
+.kmenu-item:hover, .kmenu-item.kmenu-lit { -fx-background-color: #d8d8e2; }
+.kmenu-item:hover .kmenu-name, .kmenu-item:hover .ktile-line, .kmenu-item:hover .kmenu-cursor,
+.kmenu-item:hover .redis-row-ttl, .kmenu-item:hover .fetch-key,
+.kmenu-lit .kmenu-name, .kmenu-lit .ktile-line, .kmenu-lit .redis-row-ttl { -fx-text-fill: #08080d; }
 .kmenu-item.kmenu-danger:hover { -fx-background-color: #ff2d55; }
 .kmenu-item.kmenu-danger .kmenu-name { -fx-text-fill: #ff2d55; }
 .kmenu-item.kmenu-danger:hover .kmenu-name { -fx-text-fill: #08080d; }
@@ -3662,29 +3446,48 @@
 
 /* Servers of the session in the title bar, the way tmux lists its windows. */
 .server-chips { -fx-padding: 0 0 0 2px; }
-.server-chips-bar { -fx-text-fill: #2a2a38; -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-padding: 0 3 0 0; }
 .server-chip, .server-chip:focused {
     -fx-background-color: transparent;
-    -fx-background-radius: 0;
+    -fx-background-radius: 5;
     -fx-background-insets: 0;
-    -fx-border-color: #262633;
+    -fx-border-color: #2a2a38;
     -fx-border-width: 1px;
-    -fx-border-radius: 0;
-    -fx-padding: 1px 7px 1px 7px;
+    -fx-border-radius: 5;
+    -fx-min-height: 22px;
+    -fx-max-height: 22px;
+    -fx-padding: 0 8 0 8;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 10.5px;
+    -fx-font-size: 11.5px;
     -fx-text-fill: #a8a8b6;
     -fx-cursor: hand;
 }
 .server-chip:hover { -fx-border-color: #4a4a5c; -fx-text-fill: #f4f4f7; }
-.server-chip-current, .server-chip-current:hover, .server-chip-current:focused {
-    -fx-background-color: #d8d8e2;
-    -fx-border-color: #d8d8e2;
-    -fx-text-fill: #050508;
-    -fx-cursor: default;
-}
-.server-chip-closed, .server-chip-closed:focused { -fx-text-fill: #5b5b6b; -fx-border-color: #1d1d28; }
+.server-chip-closed, .server-chip-closed:focused { -fx-text-fill: #6e6e7d; -fx-border-color: #1d1d28; }
 .server-chip-failed, .server-chip-failed:focused { -fx-text-fill: #ff5a6e; -fx-border-color: #3a1520; }
+.server-chip-quiet, .server-chip-quiet:focused { -fx-text-fill: #ffb347; -fx-border-color: #3a2c17; }
+
+/* The line to the server, in the bar of a window: there only when something is wrong with it, or was. */
+.line-mark { -fx-padding: 0 10px 0 0; }
+.line-mark-words, .line-mark-next { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; }
+.line-mark-next { -fx-text-fill: #8a8ca0; }
+.line-mark-good { -fx-text-fill: #35e0a1; }
+.line-mark-quiet { -fx-text-fill: #ffb347; }
+.line-mark-bad { -fx-text-fill: #ff5a6e; }
+.line-mark-again, .line-mark-again:focused {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-background-insets: 0;
+    -fx-border-color: #4a4a5c;
+    -fx-border-width: 1px;
+    -fx-border-radius: 0;
+    -fx-padding: 1px 8px 1px 8px;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 12px;
+    -fx-text-fill: #f4f4f7;
+    -fx-cursor: hand;
+}
+.line-mark-again:hover { -fx-border-color: #f4f4f7; }
+
 .server-chip-add, .server-chip-add:focused {
     -fx-text-fill: #6e6e7d;
     -fx-border-color: transparent;
@@ -3738,24 +3541,6 @@
 .command-out-more { -fx-font-family: "Consolas"; -fx-font-size: 10.5px; -fx-text-fill: #6b6b80; }
 .detail-section { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: #8a8ca0; -fx-padding: 8 0 0 0; }
 
-/* Counts laid over a picture's corner: a number in its colour, then what it counts. */
-.count-line {
-    -fx-background-color: rgba(8, 8, 13, 0.88);
-    -fx-padding: 4 12 4 10;
-}
-
-.count-number {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 14px;
-    -fx-font-weight: bold;
-}
-
-.count-words {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
-    -fx-text-fill: #8a8ca0;
-}
-
 /* The script workbench: the text in colour, the panel beside it, the proposals under the caret. */
 .editor-area-coloured { -fx-text-fill: transparent; -fx-highlight-text-fill: transparent; }
 .script-panel { -fx-background-color: #060609; -fx-border-color: transparent transparent transparent #1c1c24; -fx-border-width: 0 0 0 1; }
@@ -3801,22 +3586,8 @@
    (library, news). The terminal's type and its few colours, square corners, hairlines.
    --------------------------------------------------------------------------------------------------------------- */
 .nav-divider { -fx-background-color: #262633; }
-.studio-line { -fx-padding: 0 0 2 0; }
-.studio-line:hover .fetch-link { -fx-text-fill: #35e8ff; -fx-border-color: transparent transparent #35e8ff transparent; }
-.studio-motto { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px; -fx-text-fill: #a8a8b6; }
-.studio-key { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #ff2d55; }
-.studio-value { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #c9c9d6; }
 
-.support-sign {
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-font-weight: bold;
-    -fx-text-fill: #f0f0f5; -fx-background-color: #08080d; -fx-border-color: #3a3a48; -fx-border-width: 1;
-}
-.support-row { -fx-background-color: transparent; -fx-border-color: transparent transparent #1d1d28 transparent; -fx-border-width: 0 0 1 0; }
-.support-row:hover { -fx-background-color: #0e0e15; }
-.support-row:hover .support-sign { -fx-border-color: #d8d8e2; }
-.support-address { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #77798e; }
 
-.thanks-sheet .ktile:hover .ktile-title { -fx-text-fill: #ffffff; }
 .thanks-track { -fx-background-color: #262633; -fx-min-height: 2; -fx-pref-height: 2; -fx-max-height: 2; }
 .thanks-fill { -fx-background-color: #ff2d55; }
 .thanks-left { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #8a8ca0; }
@@ -3825,22 +3596,12 @@
 .thanks-page .book-item .book-span, .thanks-page .book-item .book-bold { -fx-font-size: 13px; }
 .thanks-page .book-kicker { -fx-font-size: 12px; -fx-text-fill: #d8d8e2; -fx-padding: 4 0 0 0; }
 
-.book-where { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #5b5b6b; }
 .book-rule { -fx-background-color: #262633; }
-.book-menu { -fx-padding: 12 10 16 10; }
-.book-entry { -fx-padding: 6 10 6 10; }
-.book-entry:hover { -fx-background-color: #111118; }
-.book-entry-number { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #5b5b6b; }
-.book-entry-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #a8a8b6; }
-.book-entry-note { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #5b5b6b; }
-.book-entry-newest { -fx-text-fill: #35e0a1; }
-.book-entry-on { -fx-background-color: #d8d8e2; }
-.book-entry-on:hover { -fx-background-color: #f0f0f5; }
-.book-entry-on .book-entry-name, .book-entry-on .book-entry-number, .book-entry-on .book-entry-note { -fx-text-fill: #08080d; }
 
 .book-title { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #f0f0f5; }
 .book-kicker { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #77798e; }
-.book-heading { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13.5px; -fx-font-weight: bold; -fx-text-fill: #f0f0f5; -fx-padding: 10 0 0 0; }
+.book-section { -fx-padding: 14 0 0 0; }
+.book-heading { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13.5px; -fx-font-weight: bold; -fx-text-fill: #35e8ff; -fx-padding: 0; }
 .book-span { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-fill: #c9c9d6; }
 .book-bold { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-font-weight: bold; -fx-fill: #f4f4f8; }
 .book-code { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-fill: #35e8ff; }
@@ -3851,11 +3612,6 @@
 }
 .book-link:hover { -fx-text-fill: #ffffff; -fx-border-color: transparent transparent #35e8ff transparent; }
 .book-item-mark { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #ff2d55; }
-.book-badge { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-font-weight: bold; }
-.book-badge-ok { -fx-text-fill: #35e0a1; }
-.book-badge-warn { -fx-text-fill: #ffb347; }
-.book-badge-alert { -fx-text-fill: #ff2d55; }
-.book-badge-no { -fx-text-fill: #8a8ca0; }
 .book-code-block { -fx-background-color: #0b0b11; -fx-border-color: #262633; -fx-border-width: 1; -fx-padding: 10 14 10 14; }
 .book-prompt { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #35e0a1; }
 .book-command { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
@@ -3868,3 +3624,238 @@
 .book-caption { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #77798e; }
 .book-zoom { -fx-background-color: rgba(8, 8, 13, 0.97); -fx-cursor: hand; }
 .book-turns { -fx-padding: 18 0 0 0; -fx-border-color: #1d1d28 transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+
+/* What one window holds, by name, at the start of its bar: the databases of a server, what runs its containers. */
+.door, .door:focused {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-background-insets: 0;
+    -fx-border-color: #262633;
+    -fx-border-width: 1px;
+    -fx-border-radius: 0;
+    -fx-padding: 2px 9px 2px 9px;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
+    -fx-font-size: 11.5px;
+    -fx-text-fill: #a8a8b6;
+    -fx-cursor: hand;
+}
+.door:hover { -fx-border-color: #4a4a5c; -fx-text-fill: #f4f4f7; }
+.door-unread, .door-unread:focused { -fx-border-color: #6b2636; -fx-text-fill: #ff8095; }
+.door-unread:hover { -fx-border-color: #ff8095; -fx-text-fill: #ffb3c0; }
+.door-open, .door-open:hover, .door-open:focused {
+    -fx-background-color: #d8d8e2;
+    -fx-border-color: #d8d8e2;
+    -fx-text-fill: #050508;
+    -fx-cursor: default;
+}
+
+/* The first rows of a table, and the names of the parts of what is picked. */
+.db-section { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8ca0; }
+.db-head { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8ca0; }
+.db-cell { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
+.db-null { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #4a4a5c; }
+
+/* A window that asks one thing: its title on its edge, a drawing of what it changes, one button. See Sheet. */
+/* The frame is painted, not a border: a border would push the title down from it. */
+.ksheet {
+    -fx-background-color: #45454f, #08080e; -fx-background-insets: 10 0 0 0, 11 1 1 1; -fx-background-radius: 4, 3; -fx-border-color: transparent;
+    -fx-border-width: 0; -fx-border-insets: 0; -fx-effect: null;
+}
+.ksheet .kcard-title { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #35e8ff; -fx-padding: 0 10 0 10; -fx-background-color: #08080e; -fx-background-insets: 1 0 1 0; }
+.ksheet .kcard-sub { -fx-font-size: 12px; -fx-text-fill: #6b6b80; -fx-padding: 0 10 0 10; -fx-background-color: #08080e; -fx-background-insets: 0; }
+.ksheet .kcard-close { -fx-background-color: #08080e; -fx-background-insets: 1 0 1 0; -fx-text-fill: #a9abbd; -fx-font-size: 15px; -fx-padding: 0 6 0 6; }
+.ksheet .kcard-close:hover { -fx-background-color: #08080e; -fx-text-fill: #f0f0f5; }
+.ksheet-danger .kcard-title { -fx-text-fill: #ff5a78; }
+.ksheet-drawing { -fx-border-color: transparent transparent #1a1a24 transparent; -fx-border-width: 0 0 1 0; }
+.ksheet .kcard-footer { -fx-background-color: transparent; -fx-border-color: #1a1a24 transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+.ksheet .ksection-title, .ksheet .kfield-label { -fx-font-size: 12px; -fx-font-weight: normal; -fx-text-fill: #8a8ca0; }
+.ksheet .kfield-message { -fx-font-size: 11.5px; }
+.ksheet .text-field.kfield, .ksheet .password-field.kfield {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent transparent #33333f transparent;
+    -fx-border-width: 0 0 1 0; -fx-padding: 8 2 8 2; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 13px;
+    -fx-text-fill: #f0f0f5; -fx-prompt-text-fill: #55556a;
+}
+.ksheet .text-field.kfield:focused, .ksheet .password-field.kfield:focused { -fx-border-color: transparent transparent #35e8ff transparent; }
+.ksheet .text-area.kfield { -fx-background-color: transparent; -fx-background-radius: 4; -fx-border-color: #2b2b38; -fx-border-radius: 4; -fx-font-size: 12.5px; -fx-text-fill: #f0f0f5; -fx-prompt-text-fill: #55556a; }
+.ksheet .text-area.kfield:focused { -fx-border-color: #35e8ff; }
+.ksheet .text-area.kfield .content { -fx-background-color: transparent; }
+.ksheet .kprimary { -fx-font-size: 12.5px; -fx-font-weight: bold; -fx-padding: 9 26 9 26; -fx-background-color: #35e8ff; -fx-background-radius: 3; -fx-text-fill: #061015; }
+.ksheet .kprimary:hover { -fx-background-color: #8df2ff; }
+.ksheet-danger .kprimary { -fx-background-color: #ff5a78; }
+.ksheet-danger .kprimary:hover { -fx-background-color: #ff8ba0; }
+.ksheet .kcard-footer .ghost-button, .page-link {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 0; -fx-border-color: transparent transparent #33333f transparent;
+    -fx-border-width: 0 0 1 0; -fx-border-radius: 0; -fx-padding: 0 0 3 0; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px;
+    -fx-font-weight: normal; -fx-text-fill: #a9abbd; -fx-cursor: hand; -fx-effect: null;
+}
+.ksheet .kcard-footer .ghost-button:hover, .page-link:hover { -fx-text-fill: #f0f0f5; -fx-border-color: transparent transparent #a9abbd transparent; -fx-background-color: transparent; }
+.page-link:disabled { -fx-opacity: 0.4; }
+.ksheet .kcard-footer .page-link-danger, .page-link-danger { -fx-text-fill: #ff5a78; -fx-border-color: transparent transparent #7a3040 transparent; }
+.ksheet .kcard-footer .page-link-danger:hover, .page-link-danger:hover { -fx-text-fill: #ff8ba0; -fx-border-color: transparent transparent #ff5a78 transparent; }
+.ksheet .kcard-footer .page-link-off, .page-link-off { -fx-text-fill: #55556a; -fx-border-color: transparent transparent #22222e transparent; }
+.ksheet .kcard-footer .page-link-off:hover, .page-link-off:hover { -fx-text-fill: #8a8ca0; -fx-border-color: transparent transparent #33333f transparent; }
+.ksheet .kstatus-working, .ksheet .kstatus-done, .ksheet .kstatus-problem, .ksheet .kstatus-note { -fx-font-size: 12.5px; }
+.ksheet .kstatus-problem { -fx-text-fill: #ff5a78; }
+.sheet-words { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #a9abbd; -fx-line-spacing: 3px; }
+.sheet-row { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-font-weight: bold; -fx-text-fill: #f0f0f5; }
+.sheet-quiet { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8ca0; }
+.sheet-good { -fx-text-fill: #35e0a1; }
+.sheet-warn { -fx-text-fill: #ffb347; }
+.sheet-bad { -fx-text-fill: #ff5a78; }
+.sheet-seam { -fx-border-color: #1a1a24 transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+.sheet-pick { -fx-cursor: hand; }
+.sheet-pick:hover { -fx-background-color: rgba(53, 232, 255, 0.05); }
+.sheet-picked { -fx-background-color: rgba(53, 232, 255, 0.10); -fx-background-radius: 4; }
+.sheet-segments { -fx-border-color: #2b2b38; -fx-border-width: 1; -fx-border-radius: 4; }
+.sheet-segment {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 4; -fx-border-radius: 4; -fx-border-color: transparent;
+    -fx-border-width: 1; -fx-padding: 7 6 7 6; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px;
+    -fx-text-fill: #a9abbd; -fx-cursor: hand;
+}
+.sheet-segment:hover, .sheet-segment:focused { -fx-text-fill: #f0f0f5; }
+.sheet-segment-locked, .sheet-segment-locked:hover { -fx-text-fill: #4a4a5c; }
+.sheet-segment-on, .sheet-segment-on:hover, .sheet-segment-on:focused { -fx-background-color: rgba(53, 232, 255, 0.16); -fx-border-color: #35e8ff; -fx-text-fill: #35e8ff; -fx-font-weight: bold; }
+.sheet-token { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #a9abbd; -fx-background-color: rgba(169, 171, 189, 0.07); -fx-background-radius: 4; -fx-border-color: #3a3a4a; -fx-border-radius: 4; -fx-padding: 4 9 4 9; }
+.sheet-token:hover, .sheet-token:focused { -fx-text-fill: #f0f0f5; -fx-border-color: #a9abbd; }
+.sheet-token:disabled { -fx-opacity: 1; }
+.sheet-token-strong { -fx-text-fill: #ff5a78; -fx-border-color: #7a3040; -fx-background-color: rgba(255, 90, 120, 0.08); }
+.sheet-token-strong:hover, .sheet-token-strong:focused { -fx-text-fill: #ff8ba0; -fx-border-color: #ff5a78; }
+.sheet-box { -fx-border-color: #55556a; -fx-border-width: 1; -fx-border-radius: 2; -fx-background-radius: 2; -fx-background-color: transparent; }
+.sheet-check:hover .sheet-box, .sheet-check:focused .sheet-box { -fx-border-color: #f0f0f5; }
+.sheet-box-on { -fx-background-color: #35e8ff; -fx-border-color: #35e8ff; }
+
+/* A word that acts, in the bar at the bottom. */
+.status-link { -fx-font-size: 12px; -fx-padding: 0 0 1 0; }
+
+/* What can be done with what the panel beside a map shows. */
+.route-foot { -fx-padding: 9 0 0 0; }
+.route-foot .ghost-button { -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-text-fill: #c3c3d2; -fx-padding: 3 0 3 0; }
+.route-foot .ghost-button:hover { -fx-text-fill: #f4f4f7; -fx-border-color: transparent transparent #8a8ca0 transparent; }
+.route-foot .route-danger { -fx-text-fill: #ff5a78; }
+.route-foot .route-danger:hover { -fx-text-fill: #ff8aa0; -fx-border-color: transparent transparent #ff5a78 transparent; }
+.route-key { -fx-background-color: rgba(53, 232, 255, 0.13); -fx-background-radius: 3.5; -fx-background-insets: 0;
+    -fx-border-color: #35e8ff; -fx-border-radius: 3.5; -fx-border-width: 1.2; -fx-text-fill: #35e8ff;
+    -fx-font-family: "Consolas"; -fx-font-size: 12px; -fx-padding: 4 11 4 11; -fx-cursor: hand; }
+.route-key:hover { -fx-background-color: rgba(53, 232, 255, 0.38); -fx-text-fill: white; }
+.route-key:disabled { -fx-opacity: 0.35; }
+/* Something of it was changed and is not applied yet. */
+.route-key.route-waiting { -fx-background-color: rgba(255, 180, 84, 0.13); -fx-border-color: #ffb454; -fx-text-fill: #ffb454; }
+.route-key.route-waiting:hover { -fx-background-color: rgba(255, 180, 84, 0.38); -fx-text-fill: white; }
+
+/* The log under the map of the containers. */
+.ghost-button.yard-live { -fx-text-fill: #3ddc97; }
+.ghost-button.yard-warn { -fx-text-fill: #ffb454; }
+
+/* The settings of the workshop: one line for each thing, what changes it under the line that is open. See BenchSide. */
+.bench-scroll, .bench-scroll > .viewport { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; -fx-border-color: transparent; }
+.bench-row { -fx-border-color: transparent transparent #1a1a24 transparent; -fx-border-width: 0 0 1 0; }
+.bench-head { -fx-padding: 8 2 8 0; -fx-cursor: hand; }
+.bench-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #8a8ca0; }
+.bench-said { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
+.bench-head:hover .bench-name, .bench-head:hover .bench-said { -fx-text-fill: #ffffff; }
+.bench-open .bench-name, .bench-open .bench-head:hover .bench-name { -fx-text-fill: #35e8ff; -fx-font-weight: bold; }
+.bench-said.bench-bad, .bench-bad { -fx-text-fill: #ff5a78; }
+.bench-said.bench-warn, .bench-warn { -fx-text-fill: #ffb347; }
+.bench-inside { -fx-padding: 2 2 14 0; }
+.bench-line { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
+.bench-line.bench-bad { -fx-text-fill: #ff5a78; }
+.bench-line.bench-warn { -fx-text-fill: #ffb347; }
+.bench-quiet { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8ca0; }
+.bench-quiet.bench-strong { -fx-text-fill: #f4f4f7; -fx-font-weight: bold; }
+.bench-quiet.bench-bad { -fx-text-fill: #ff5a78; }
+.bench-quiet.bench-line { -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
+.bench .text-field.kfield, .bench .password-field.kfield {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent transparent #33333f transparent; -fx-border-width: 0 0 1 0;
+    -fx-padding: 4 1 4 1; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #f0f0f5; -fx-prompt-text-fill: #55556a;
+}
+.bench .text-field.kfield:focused, .bench .password-field.kfield:focused { -fx-border-color: transparent transparent #35e8ff transparent; }
+.bench .text-area.kfield { -fx-background-color: #08080d; -fx-background-insets: 0; -fx-border-color: #26262f; -fx-border-width: 1; -fx-padding: 0; -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
+.bench .text-area.kfield:focused { -fx-border-color: #35e8ff; }
+.bench .text-area.kfield .content { -fx-padding: 7 8 7 8; }
+.bench .text-area.kfield .scroll-pane { -fx-background-color: transparent; }
+.bench .text-field.bench-wrong, .bench .text-field.bench-wrong:focused { -fx-border-color: transparent transparent #ff5a78 transparent; -fx-text-fill: #ff5a78; }
+.bench-chip {
+    -fx-background-radius: 4; -fx-background-insets: 0; -fx-border-radius: 4; -fx-border-width: 1; -fx-padding: 3 7 3 7; -fx-cursor: hand; -fx-effect: null;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-font-weight: normal;
+}
+.bench-chip:hover, .bench-chip:focused { -fx-opacity: 0.8; }
+.bench-cross {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 0 3 2 3; -fx-cursor: hand; -fx-effect: null;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 15px; -fx-font-weight: normal; -fx-text-fill: #6b6b80;
+}
+.bench-cross:hover, .bench-cross:focused { -fx-text-fill: #ff5a78; }
+.bench-more {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-border-color: transparent; -fx-padding: 3 0 3 0; -fx-cursor: hand; -fx-effect: null;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-font-weight: normal; -fx-text-fill: #8a8ca0;
+}
+.bench-more:hover, .bench-more:focused { -fx-text-fill: #ffffff; }
+.bench-item { -fx-padding: 1 0 1 0; }
+.bench-asked { -fx-background-color: rgba(53, 232, 255, 0.07); }
+.bench-word { -fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8a98; }
+.bench-word:hover, .bench-word:focused { -fx-text-fill: white; -fx-underline: true; }
+.sql-pick {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 0; -fx-border-color: transparent transparent #33333f transparent;
+    -fx-border-width: 0 0 1 0; -fx-padding: 4 1 4 1; -fx-alignment: center-left; -fx-cursor: hand; -fx-effect: null;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-font-weight: normal; -fx-text-fill: #f0f0f5;
+}
+.make-form .text-field.kfield, .make-form .password-field.kfield { -fx-padding: 5 9 5 9; -fx-font-size: 12.5px; }
+.sql-pick:hover, .sql-pick:focused { -fx-background-color: transparent; -fx-border-color: transparent transparent #8a8ca0 transparent; }
+.sql-pick-none { -fx-text-fill: #8a8ca0; }
+.text-field.sql-cell, .text-field.sql-cell:focused { -fx-background-color: #14141d; -fx-border-color: #b58cff; -fx-border-width: 1; -fx-padding: 0 7 0 7; -fx-font-size: 12px; }
+.bench-answer { -fx-padding: 5 4 5 4; -fx-cursor: hand; }
+.bench-answer:hover { -fx-background-color: rgba(255, 255, 255, 0.05); }
+.bench-last { -fx-padding: 14 0 22 0; }
+.bench-foot { -fx-padding: 11 0 0 0; -fx-border-color: #1a1a24 transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+.bench-count { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px; -fx-text-fill: #ffb347; }
+.button.bench-apply { -fx-font-size: 12.5px; -fx-font-weight: bold; -fx-padding: 8 24 8 24; -fx-background-color: #35e8ff; -fx-background-radius: 3; -fx-text-fill: #061015; }
+.button.bench-apply:hover { -fx-background-color: #8df2ff; }
+.bench-shelf { -fx-padding: 5 0 5 0; -fx-border-color: #1a1a24 transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+.bench-pick {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-border-color: #2b2b38; -fx-border-width: 1; -fx-border-radius: 3;
+    -fx-padding: 4 9 4 9; -fx-cursor: hand; -fx-effect: null; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-font-weight: normal;
+    -fx-text-fill: #c3c3d2;
+}
+.bench-pick:hover, .bench-pick:focused { -fx-border-color: #8a8ca0; -fx-text-fill: #ffffff; }
+.bench-pick-on, .bench-pick-on:hover, .bench-pick-on:focused { -fx-background-color: rgba(53, 232, 255, 0.16); -fx-border-color: #35e8ff; -fx-text-fill: #35e8ff; }
+/* On the frame of the workshop: its drawing, and each of its files as it is written. */
+.button.bench-tab, .button.bench-tab-on { -fx-background-color: #06060b; -fx-background-radius: 0; -fx-border-width: 0; -fx-padding: 0 9 0 9; -fx-min-height: 15px; -fx-max-height: 15px; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #8a8ca0; -fx-cursor: hand; }
+.button.bench-tab:hover { -fx-text-fill: #ffffff; }
+.button.bench-tab-on, .button.bench-tab-on:hover { -fx-text-fill: #35e8ff; }
+.bench-line-said { -fx-padding: 8 4 0 4; -fx-min-height: 30px; }
+
+/* The connection page */
+
+.way-title { -fx-font-family: "Consolas"; -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #ffffff; }
+.way-title.sheet-bad { -fx-text-fill: #ff5a78; }
+.text-field.way-print, .text-field.way-print:focused { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #c9c9d6; -fx-background-color: transparent; -fx-border-width: 0; -fx-padding: 2 0 2 0; }
+.way-spinner { -fx-text-fill: #061015; }
+
+/* The windows about Kubo and its studio, laid over a screen like a screen of their own. */
+.sheet-bar { -fx-padding: 0 10 0 0; }
+.book-sheet, .gemmie-sheet, .thanks-sheet { -fx-padding: 0; -fx-border-color: #2b2b38; -fx-background-color: #08080d; }
+.book-body { -fx-padding: 20 18 18 18; }
+.bar-word, .bar-word-on {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 0; -fx-padding: 6 2 6 2; -fx-cursor: hand;
+    -fx-border-color: transparent; -fx-border-width: 0 0 2 0; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12.5px;
+    -fx-text-fill: #8a8ca0;
+}
+.bar-word:hover { -fx-text-fill: #ffffff; }
+.bar-word-on { -fx-text-fill: #ffffff; -fx-border-color: transparent transparent #ff2d55 transparent; -fx-cursor: default; }
+.book-states { -fx-border-color: #1d1d28; -fx-border-width: 1; -fx-border-radius: 6; -fx-padding: 4 14 4 14; }
+.book-state { -fx-padding: 7 0 7 0; -fx-border-color: #16161f transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+.book-states .book-state:first-child { -fx-border-color: transparent; }
+.book-seam { -fx-background-color: #16161f; }
+.book-found { -fx-background-color: rgba(53, 232, 255, 0.07); -fx-background-radius: 4; }
+
+/* The language, on the bar of the connection page. */
+.tongues { -fx-border-color: #3a3a4a; -fx-border-width: 1; -fx-border-radius: 4; }
+.tongue {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 3; -fx-padding: 3 12 3 12; -fx-cursor: hand;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #a9abbd;
+}
+.tongue:hover { -fx-text-fill: #ffffff; }
+.tongue-on, .tongue-on:hover { -fx-background-color: rgba(53, 232, 255, 0.16); -fx-text-fill: #35e8ff; -fx-font-weight: bold; -fx-cursor: default; }
+
+/* The programs kubo works with, over the screen that asked for them. */
+.tool-board { -fx-background-color: #050508; -fx-border-color: #262633; -fx-border-width: 1; }
+.tool-close { -fx-font-size: 15px; }

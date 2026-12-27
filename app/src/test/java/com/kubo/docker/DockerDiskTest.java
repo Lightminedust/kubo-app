@@ -1,5 +1,7 @@
 package com.kubo.docker;
 
+import com.kubo.model.docker.Box;
+import com.kubo.model.docker.BoxFacts;
 import com.kubo.model.docker.ContainerDetails;
 import com.kubo.model.docker.ContainerState;
 import com.kubo.model.docker.DockerContainer;
@@ -32,9 +34,18 @@ class DockerDiskTest {
                            {"ID":"z","Size":"70MB","InUse":"false","Shared":"true"}]}
             """;
 
-    private static DockerContainer made(String image) {
-        return new DockerContainer("id-" + image, "c", image, ContainerState.RUNNING, Health.NONE, "Up", "", "", List.of(),
-                null);
+    private static Box made(String image) {
+        DockerContainer container = new DockerContainer("id-" + image, "c", image, ContainerState.RUNNING, Health.NONE, "Up", "", "",
+                List.of(), null);
+        return new Box(container, Box.unknown(container));
+    }
+
+    /** One of which Docker told the image it was really made from. */
+    private static Box made(String image, String id) {
+        Box box = made(image);
+        BoxFacts of = box.facts();
+        return new Box(box.container(), new BoxFacts(of.id(), of.name(), of.pid(), image, id, "", of.place(), of.life(), of.rights(), of.plugs(),
+                of.mounts(), of.ports(), of.variables(), of.log()));
     }
 
     private static DockerImage image(String id, String repository, String tag) {
@@ -74,6 +85,47 @@ class DockerDiskTest {
         assertEquals(1, DockerDisk.using(seven, List.of(made("sha256:fedcba9876543210"))).size());
         assertEquals(1, DockerDisk.using(seven, List.of(made("fedcba987654"))).size(), "the tag moved on");
         assertEquals(1, DockerDisk.using(registry, List.of(made("localhost:5000/app"))).size());
+    }
+
+    /** Docker lists such an image once, under one of its names: "delete all" would only have taken that name off it. */
+    @Test
+    void anImageWithSeveralNamesGoesWithAllOfThem() {
+        String listed = DISK.strip() + """
+
+                @@names
+                sha256:1111111111111111111111111111111111111111111111111111111111111111 shop/web:1.4
+                sha256:1111111111111111111111111111111111111111111111111111111111111111 shop/web:latest
+                sha256:1111111111111111111111111111111111111111111111111111111111111111 localhost:5000/shop/web:1.4
+                sha256:2222222222222222222222222222222222222222222222222222222222222222 <none>:<none>
+                """;
+        DockerDisk disk = DockerCommands.parseDisk(listed.replace("\"Images\":[", """
+                "Images":[{"ID":"sha256:1111111111111111111111111111111111111111111111111111111111111111","Repository":"shop/web",
+                "Tag":"1.4","Size":"90MB","UniqueSize":"40MB","CreatedSince":"2 days ago"},"""));
+        DockerImage web = disk.images().stream().filter(one -> one.repository().equals("shop/web")).findFirst().orElseThrow();
+
+        assertEquals(List.of("shop/web:1.4", "shop/web:latest", "localhost:5000/shop/web:1.4"), web.names());
+        assertEquals(1, DockerDisk.using(web, List.of(made("shop/web"))).size(), "by another of its names");
+        assertEquals(1, DockerDisk.using(web, List.of(made("localhost:5000/shop/web:1.4"))).size());
+        assertEquals(0, DockerDisk.using(web, List.of(made("shop/web:1.3"))).size());
+    }
+
+    @Test
+    void theImageOfAContainerIsInUseOnceItsNameMovedToAnother() {
+        DockerImage old = new DockerImage("sha256:0123456789abcdef", "<none>", "<none>", 10, "2 months ago", true);
+        DockerImage fresh = image("sha256:fedcba9876543210", "ghost", "5");
+        Box ghost = made("ghost:5", "sha256:0123456789abcdef");
+
+        assertEquals(1, DockerDisk.using(old, List.of(ghost)).size(), "it is made from that one");
+        assertEquals(1, DockerDisk.using(fresh, List.of(ghost)).size(), "it will be from this one, once made again");
+    }
+
+    @Test
+    void anOldDockerListsAnImageOnceForEachName() {
+        List<DockerImage> once = DockerCommands.once(List.of(image("0123456789ab", "shop/web", "1.4"), image("ba9876543210", "redis", "7"),
+                image("0123456789ab", "shop/web", "latest")));
+
+        assertEquals(2, once.size());
+        assertEquals(List.of("shop/web:1.4", "shop/web:latest"), once.get(0).names());
     }
 
     @Test

@@ -1,0 +1,62 @@
+@@own
+10.97.0.69 172.17.0.1 10.77.0.1 172.18.0.1 172.19.0.1 172.20.0.1 172.21.0.1 
+@@boxes
+{"id":"73954a6bf7235238dd91a3719c48258f2361777d4e2d7c2727c1d11648b3a83b","name":"/lab-portal-page-1","image":"nginx:1.27-alpine","service":"page","mode":"lab-portal_default","ips":["172.21.0.2",""],"ports":{"80/tcp":null},"labels":[[]],"env":[""]}
+{"id":"6c13eadc92ed26a389c96e7694dc40e75bd1d5a3bba3e794436ccd9217b3cb9b","name":"/lab-front-portal-1","image":"nginx:1.27-alpine","service":"portal","mode":"lab-front_default","ips":["172.20.0.2",""],"ports":{"80/tcp":null},"labels":[[]],"env":[""]}
+{"id":"79ca80d7e2615dde3368eaa7260d36ad977674d692955a0b7f963e94d1f3e5e5","name":"/lab-front-caddy-1","image":"caddy:2-alpine","service":"caddy","mode":"lab-front_default","ips":["172.20.0.3",""],"ports":{"2019/tcp":null,"443/tcp":null,"443/udp":null,"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8081"},{"HostIp":"::","HostPort":"8081"}]},"labels":[[]],"env":[""]}
+{"id":"af1e39b37d7f6e158b5d388298adc025dac9d4ea4e9d42c5aa4b9f7391a175cd","name":"/lab-edge-traefik-1","image":"traefik:v3.3","service":"traefik","mode":"lab-edge_default","ips":["172.19.0.2",""],"ports":{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8080"},{"HostIp":"::","HostPort":"8080"}]},"labels":[[]],"env":[""]}
+{"id":"9096685898e7e9da103ffbdbdf2f8ca5c27259d5689e26fde7059444a18057f9","name":"/lab-media-web-1","image":"localhost:5000/lab/web:latest","service":"web","mode":"lab-media_default","ips":["172.18.0.4",""],"ports":{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8096"},{"HostIp":"::","HostPort":"8096"}]},"labels":[["traefik.enable","true"],["traefik.http.routers.web.rule","Host(`films.example.com`)"],["traefik.http.routers.web.tls","true"],["traefik.http.services.web.loadbalancer.server.port","80"],[]],"env":[""]}
+{"id":"a60b6b33cd06fd958f1e9005347cdfb0633bff46926fc1a93c72f0c3b7a287ce","name":"/lab-media-api-1","image":"nginx:1.27-alpine","service":"api","mode":"lab-media_default","ips":["172.18.0.3",""],"ports":{"80/tcp":null},"labels":[[]],"env":[""]}
+{"id":"bd404e594adf35cd8a9861e4172a1fd9efe45504acdddb936bcfc2cf2e254c79","name":"/lab-media-cache-1","image":"redis:7-alpine","service":"cache","mode":"lab-media_default","ips":["172.18.0.2",""],"ports":{"6379/tcp":null},"labels":[[]],"env":[""]}
+{"id":"ce4a3d4249ac6ed2a2fc868f40e3aeee6b8e4633d0b81ccb90e3a3ba53912d11","name":"/lab-registry","image":"registry:2","service":null,"mode":"bridge","ips":["172.17.0.6",""],"ports":{"5000/tcp":[{"HostIp":"127.0.0.1","HostPort":"5000"}]},"labels":[[]],"env":[""]}
+{"id":"bff821d3c5275c5dcc5296e59c7f7267580b9bdf7011ffb3bc42742262b31057","name":"/tunnel","image":"busybox","service":null,"mode":"bridge","ips":["172.17.0.5",""],"ports":{},"labels":[[]],"env":[""]}
+{"id":"ef8b2f359a6eec36158e7d9365e23f77a9e99b44db8810eed8647bffc64800da","name":"/backup","image":"busybox","service":null,"mode":"bridge","ips":["172.17.0.4",""],"ports":{},"labels":[[]],"env":[""]}
+{"id":"0b9dacd0b9bca9713b7f1b02a9068b464c471f968046abfd9157c90fdefdf461","name":"/immich","image":"busybox","service":null,"mode":"bridge","ips":["172.17.0.3",""],"ports":{},"labels":[[]],"env":[""]}
+{"id":"1442242be33f5ee0d64e58f009996f57f01e0de995a663ed5c6241cdcc90efd2","name":"/jellyfin","image":"busybox","service":null,"mode":"bridge","ips":["172.17.0.2",""],"ports":{},"labels":[[]],"env":[""]}
+@@nginx 73954a6bf7235238dd91a3719c48258f2361777d4e2d7c2727c1d11648b3a83b
+server {
+    listen       80;
+    listen  [::]:80;
+    server_name  localhost;
+x {
+}
+x {
+}
+}
+@@nginx 6c13eadc92ed26a389c96e7694dc40e75bd1d5a3bba3e794436ccd9217b3cb9b
+server {
+    listen       80;
+    listen  [::]:80;
+    server_name  localhost;
+x {
+}
+x {
+}
+}
+@@caddy 79ca80d7e2615dde3368eaa7260d36ad977674d692955a0b7f963e94d1f3e5e5
+{
+}
+http://notes.example.com {
+	reverse_proxy portal:80
+}
+http://*.home.example.com {
+	@cache host cache.home.example.com
+	handle @cache {
+		reverse_proxy portal:80
+	}
+}
+@@traefik af1e39b37d7f6e158b5d388298adc025dac9d4ea4e9d42c5aa4b9f7391a175cd
+@@nginx a60b6b33cd06fd958f1e9005347cdfb0633bff46926fc1a93c72f0c3b7a287ce
+server {
+    listen       80;
+    listen  [::]:80;
+    server_name  localhost;
+x {
+}
+x {
+}
+}
+@@caddy
+@@traefik
+@@nginx
+@@end

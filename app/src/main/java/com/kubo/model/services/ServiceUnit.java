@@ -10,10 +10,22 @@ import java.util.Objects;
  * @param activeState active, inactive, failed, activating, deactivating, reloading
  * @param subState    running, exited, dead, failed, start-pre, auto-restart
  * @param type    simple, forking, oneshot, notify… empty until the detail of this unit is read
- * @param startup how long it held up the last boot, or null when the boot times could not be read
+ * @param startup how long it took to start with the server, or null when that is not known
+ * @param spared  why it may be at rest though it is to start with the server
  */
 public record ServiceUnit(String name, String description, String load, String activeState, String subState,
-                          BootState boot, String type, Duration startup) {
+                          BootState boot, String type, Duration startup, Spared spared) {
+
+    /** What makes it right for a service that starts with the server not to run. */
+    public enum Spared {
+        NOTHING,
+        /** systemd looked at its conditions and left it alone: it is meant for another kind of machine. */
+        UNMET,
+        /** Something waits in its place, and starts it when it is called. */
+        CALLED,
+        /** It ended well by itself as the server started: what it had to do was to be done once. */
+        DONE
+    }
 
     public ServiceUnit {
         Objects.requireNonNull(name, "name");
@@ -23,22 +35,23 @@ public record ServiceUnit(String name, String description, String load, String a
         subState = subState == null ? "" : subState;
         boot = boot == null ? BootState.UNKNOWN : boot;
         type = type == null ? "" : type;
+        spared = spared == null ? Spared.NOTHING : spared;
     }
 
     public static ServiceUnit of(String name, String description, String load, String active, String sub) {
-        return new ServiceUnit(name, description, load, active, sub, BootState.UNKNOWN, "", null);
+        return new ServiceUnit(name, description, load, active, sub, BootState.UNKNOWN, "", null, Spared.NOTHING);
     }
 
     public ServiceUnit withBoot(BootState value) {
-        return new ServiceUnit(name, description, load, activeState, subState, value, type, startup);
+        return new ServiceUnit(name, description, load, activeState, subState, value, type, startup, spared);
     }
 
     public ServiceUnit withType(String value) {
-        return new ServiceUnit(name, description, load, activeState, subState, boot, value, startup);
+        return new ServiceUnit(name, description, load, activeState, subState, boot, value, startup, spared);
     }
 
     public ServiceUnit withStartup(Duration value) {
-        return new ServiceUnit(name, description, load, activeState, subState, boot, type, value);
+        return new ServiceUnit(name, description, load, activeState, subState, boot, type, value, spared);
     }
 
     /** The name without its {@code .service} tail, which every unit here carries. */
@@ -65,7 +78,7 @@ public record ServiceUnit(String name, String description, String load, String a
      * is normal — calling them missing would be a false alarm on every screen.
      */
     public boolean oneShot() {
-        return type.equals("oneshot") || subState.equals("exited");
+        return type.equals("oneshot") || subState.equals("exited") || spared == Spared.DONE;
     }
 
     public Standing standing() {
@@ -75,7 +88,7 @@ public record ServiceUnit(String name, String description, String load, String a
         if (running()) {
             return boot == BootState.DISABLED ? Standing.WILL_NOT_RETURN : Standing.RUNNING;
         }
-        if (boot == BootState.ENABLED && !oneShot() && !active()) {
+        if (boot == BootState.ENABLED && !oneShot() && !active() && spared == Spared.NOTHING) {
             return Standing.NOT_RUNNING;
         }
         return Standing.IDLE;

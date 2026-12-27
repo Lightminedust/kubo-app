@@ -7,6 +7,7 @@ import com.kubo.files.ArchiveCommands;
 import com.kubo.files.ArchiveFormat;
 import com.kubo.files.ArchiveIndex;
 import com.kubo.files.FileCommands;
+import com.kubo.files.Trash;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.PermissionMode;
@@ -53,6 +54,8 @@ final class ActionCard extends KuboCard {
     private final FilesView view;
     private final RemoteEntry entry;
     private final RemoteEntry folder;
+    /** The entries picked together this card is about; one or none for a card on a single entry or a folder. */
+    private final List<RemoteEntry> several;
     private final Account account;
     /** The step on screen, shown again when root comes on or off; null for a form holding what was typed. */
     private Runnable shown;
@@ -64,9 +67,10 @@ final class ActionCard extends KuboCard {
         this.view = view;
         this.entry = request.entry();
         this.folder = request.folder();
+        this.several = request.together();
         this.account = view.account();
         if (entry != null) {
-            showEntryMenu();
+            menu().run();
         } else {
             showFolderMenu();
         }
@@ -236,6 +240,75 @@ final class ActionCard extends KuboCard {
                     view.copyPath(subject);
                 }));
         add(items);
+    }
+
+    /** Several entries picked together: what can be done to all of them at once. */
+    void showTogetherMenu() {
+        beginTogether();
+        shown = this::showTogetherMenu;
+        VBox items = new VBox(1);
+        if (view.archives().archiveOrInside(folder)) {
+            items.getChildren().add(item(Glyph.Kind.LINK, t("copy their paths"), "ctrl+c", null, false, () -> {
+                view.closeCard();
+                view.copyPaths(several);
+            }));
+            add(items);
+            return;
+        }
+        String copies = first(this::copyProblem);
+        String removal = first(this::removalProblem);
+        items.getChildren().addAll(
+                item(Glyph.Kind.DOWNLOAD, t("download"), "", first(this::downloadProblem), false, this::showDownloadAll),
+                item(Glyph.Kind.PLUS, t("copy to…"), "", copies, false, () -> view.transfer(several, folder, false)),
+                item(Glyph.Kind.ARROWS, t("move to…"), "", removal, false, () -> view.transfer(several, folder, true)));
+        String peer = view.peerName();
+        if (peer != null) {
+            String send = firstOf(copies, view.peerProblem());
+            items.getChildren().addAll(
+                    item(Glyph.Kind.SERVER, t("copy to {0}", peer), view.peerFolderName(), send, false, () -> {
+                        view.closeCard();
+                        several.forEach(one -> view.sendToPeer(one, folder, false));
+                    }),
+                    item(Glyph.Kind.SERVER, t("move to {0}", peer), view.peerFolderName(), firstOf(removal, send), false,
+                            () -> {
+                                view.closeCard();
+                                several.forEach(one -> view.sendToPeer(one, folder, true));
+                            }));
+        }
+        items.getChildren().addAll(
+                item(Glyph.Kind.PACKAGE, t("archive…"), "", firstOf(copies, createProblem(folder)), false,
+                        this::showPackAll),
+                item(Glyph.Kind.LINK, t("copy their paths"), "ctrl+c", null, false, () -> {
+                    view.closeCard();
+                    view.copyPaths(several);
+                }),
+                separator(),
+                item(Glyph.Kind.TRASH, t("delete"), t("del"), removal, true, this::showDelete));
+        add(items);
+    }
+
+    private void beginTogether() {
+        clearBody();
+        clearActions();
+        unpin();
+        body().setDisable(false);
+        say(Tone.NOTE, "");
+        setAccent(Glyph.Kind.FILE, BranchStyle.FOLDER);
+        setMark(t("files"));
+        setTitle(t("{0} picked", Format.count(several.size())));
+        setSubtitle(folder.path());
+        setWidths(WIDTH);
+    }
+
+    /** Why the first of the entries picked that cannot be acted on cannot, named; null when all can. */
+    private String first(java.util.function.Function<RemoteEntry, String> problem) {
+        for (RemoteEntry one : several) {
+            String why = problem.apply(one);
+            if (why != null) {
+                return one.name() + "  ·  " + why;
+            }
+        }
+        return null;
     }
 
     private static String firstOf(String first, String second) {
@@ -409,32 +482,117 @@ final class ActionCard extends KuboCard {
         focus(field.input(), dot > 0 ? dot : entry.name().length());
     }
 
+    /** What this card would delete: the entry it is on, or those picked with it. */
+    private List<RemoteEntry> subjects() {
+        return several.size() > 1 ? several : List.of(entry);
+    }
+
+    /** Deleting asks where to: the trash, from where it can come back, or nowhere. */
     void showDelete() {
-        RemoteEntry subject = entry;
-        form(Glyph.Kind.TRASH, RED, t("delete for good"), subject.path(), WIDTH + 60);
-        boolean confirmByName = subject.isDirectory() && subject.childCount() != 0;
-        Label scope = line(deletionScope(subject));
+        List<RemoteEntry> subjects = subjects();
+        if (subjects.stream().anyMatch(one -> Trash.inside(one.path()))) {
+            showDeleteForGood();
+            return;
+        }
+        form(Glyph.Kind.TRASH, BranchStyle.LINK, subjects.size() == 1 ? displayName(subjects.get(0))
+                : t("{0} picked", Format.count(subjects.size())), subjects.size() == 1 ? subjects.get(0).path()
+                : folder.path(), WIDTH + 60);
+        add(line(scope(subjects)));
+        add(line(t("can be put back, frees its room once the trash is emptied")));
+        Button back = secondary(t("back"), menu());
+        Button good = secondary(t("for good…"), this::showDeleteForGood);
+        Button trash = primary(t("to the trash"), () -> { });
+        trash.setOnAction(event -> {
+            List<Button> controls = List.of(trash, good, back);
+            say(Tone.WORKING, t("moving to the trash"));
+            controls.forEach(control -> control.setDisable(true));
+            view.work(() -> view.browser().throwAway(subjects.stream().map(RemoteEntry::path).toList()), result -> {
+                List<Trash.Went> went = result == null ? List.of() : result.went();
+                String refused = refused(result == null ? null : result.entry(), went, subjects.size());
+                if (refused == null) {
+                    view.closeCard();
+                }
+                view.thrown(went, folder.path());
+                if (refused != null) {
+                    say(Tone.PROBLEM, refused);
+                    good.setDisable(false);
+                    back.setDisable(false);
+                }
+            });
+        });
+        focus(trash, -1);
+    }
+
+    /** Why something is not in the trash, or null when all of it is. */
+    private static String refused(CommandEntry entry, List<Trash.Went> went, int asked) {
+        for (Trash.Went one : went) {
+            String name = RemoteEntry.folder(one.path()).name();
+            switch (one.fate()) {
+                case MOUNTED -> {
+                    return name + "  ·  " + t("a disk is mounted there");
+                }
+                case NONE -> {
+                    return name + "  ·  " + t("no trash can be made on its disk");
+                }
+                case FAILED -> {
+                    return name + "  ·  " + lower(one.why());
+                }
+                default -> { }
+            }
+        }
+        return went.size() >= asked ? null
+                : entry == null || entry.error().isBlank() ? t("no answer") : lower(FileCommands.problem(entry));
+    }
+
+    private void showDeleteForGood() {
+        List<RemoteEntry> subjects = subjects();
+        RemoteEntry subject = subjects.get(0);
+        boolean one = subjects.size() == 1;
+        form(Glyph.Kind.TRASH, RED, t("delete for good"), one ? subject.path() : folder.path(), WIDTH + 60);
+        boolean guarded = !one || subject.isDirectory() && subject.childCount() != 0;
+        Label scope = line(scope(subjects));
         Label warning = line(t("cannot be undone"));
         warning.setStyle("-fx-text-fill: #ff8095;");
         VBox box = new VBox(6, scope, warning);
         box.getStyleClass().add("kdanger");
         add(box);
-        Button back = secondary(t("back"), this::showEntryMenu);
-        Button delete = primary(t("delete it"), () -> { });
+        Button back = secondary(t("back"), Trash.inside(subject.path()) ? menu() : this::showDelete);
+        Button delete = primary(one ? t("delete it") : t("delete them"), () -> { });
         Field confirm = null;
-        if (confirmByName) {
-            confirm = typedGuard(subject.name(), delete);
+        if (guarded) {
+            confirm = typedGuard(one ? subject.name() : String.valueOf(subjects.size()), delete);
             add(confirm);
         }
         Field typed = confirm;
         delete.setOnAction(event -> run(t("deleting"), typed == null ? List.of(delete, back) : List.of(delete, back, typed),
-                () -> view.browser().delete(subject), () -> {
+                () -> one ? view.browser().delete(subject) : view.browser().deleteAll(subjects), () -> {
                     view.closeCard();
-                    view.forget(subject.path());
+                    subjects.forEach(gone -> view.forget(gone.path()));
                     view.changed(null, folder.path());
-                    view.notice(t("deleted  {0}", subject.path()), false);
+                    view.notice(one ? t("deleted  {0}", subject.path())
+                            : t("{0} entries deleted", Format.count(subjects.size())), false);
                 }));
-        focus(confirmByName ? confirm.input() : back, -1);
+        focus(guarded ? confirm.input() : back, -1);
+    }
+
+    private static String scope(List<RemoteEntry> subjects) {
+        if (subjects.size() == 1) {
+            return deletionScope(subjects.get(0));
+        }
+        long folders = subjects.stream().filter(RemoteEntry::isDirectory).count();
+        String count = t("{0} entries", Format.count(subjects.size()));
+        return folders == 0 ? count + "  ·  " + Format.bytes(subjects.stream().mapToLong(RemoteEntry::sizeBytes).sum())
+                : count + "  ·  " + (folders == 1 ? t("1 folder and all inside")
+                : t("{0} folders and all inside", Format.count(folders)));
+    }
+
+    /** Every entry picked saved in one folder of this computer. */
+    void showDownloadAll() {
+        download(several, folder.path());
+    }
+
+    void showPackAll() {
+        showPack(folder.path(), several.stream().map(RemoteEntry::name).toList());
     }
 
     void showCreate(boolean directory) {
@@ -472,15 +630,23 @@ final class ActionCard extends KuboCard {
     }
 
     void showDownload(RemoteEntry subject) {
-        form(Glyph.Kind.DOWNLOAD, CYAN, t("download"), subject.path(), WIDTH + 90);
+        download(List.of(subject), subject.path());
+    }
+
+    private void download(List<RemoteEntry> subjects, String detail) {
+        form(Glyph.Kind.DOWNLOAD, CYAN, t("download"), detail, WIDTH + 90);
         Path[] target = {view.downloadFolder()};
-        add(line(subject.isDirectory() ? t("links left out") : Format.bytes(subject.sizeBytes())));
+        boolean links = subjects.stream().anyMatch(RemoteEntry::isDirectory);
+        add(line((subjects.size() == 1 ? "" : t("{0} entries", Format.count(subjects.size())) + "  ·  ")
+                + (links ? t("links left out")
+                : Format.bytes(subjects.stream().mapToLong(RemoteEntry::sizeBytes).sum()))));
         Label where = mono(target[0].toString());
         where.setWrapText(true);
         where.setMinHeight(Region.USE_PREF_SIZE);
         Button choose = smallQuiet(t("another folder…"), () -> {
             DirectoryChooser chooser = new DirectoryChooser();
-            chooser.setTitle(t("Download {0} to", displayName(subject)));
+            chooser.setTitle(t("Download {0} to", subjects.size() == 1 ? displayName(subjects.get(0))
+                    : t("{0} entries", subjects.size())));
             if (Files.isDirectory(target[0])) {
                 chooser.setInitialDirectory(target[0].toFile());
             }
@@ -494,14 +660,14 @@ final class ActionCard extends KuboCard {
         row.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(where, Priority.ALWAYS);
         section(t("to this computer"), row);
-        secondary(t("back"), entry != null ? this::showEntryMenu : this::showFolderMenu);
+        secondary(t("back"), menu());
         Button download = primary(t("download"), () -> {
             if (!Files.isDirectory(target[0]) || !Files.isWritable(target[0])) {
                 say(Tone.PROBLEM, t("this folder cannot be written"));
                 return;
             }
             view.closeCard();
-            view.download(subject, target[0]);
+            subjects.forEach(subject -> view.download(subject, target[0]));
         });
         focus(download, -1);
     }
@@ -642,7 +808,12 @@ final class ActionCard extends KuboCard {
     }
 
     void showProperties(RemoteEntry subject) {
-        PropertiesForm.show(this, view, subject, menu());
+        PropertiesForm.show(this, view, subject, menu(), false);
+    }
+
+    /** The same, the folder counted at once. */
+    void showCounted(RemoteEntry subject) {
+        PropertiesForm.show(this, view, subject, menu(), true);
     }
 
     /**
@@ -674,7 +845,7 @@ final class ActionCard extends KuboCard {
 
     /** The menu this card opened on, to go back to. */
     private Runnable menu() {
-        return entry != null ? this::showEntryMenu : this::showFolderMenu;
+        return entry == null ? this::showFolderMenu : several.size() > 1 ? this::showTogetherMenu : this::showEntryMenu;
     }
 
     /** A form in place of the menu: its own sign and colour, the path under its title. */
@@ -789,7 +960,8 @@ final class ActionCard extends KuboCard {
     private static String deletionScope(RemoteEntry subject) {
         return switch (subject.type()) {
             case DIRECTORY -> subject.childCount() > 0
-                    ? t("{0} entries and all inside", subject.childCount())
+                    ? subject.childCount() == 1 ? t("1 entry and all inside")
+                    : t("{0} entries and all inside", subject.childCount())
                     : subject.childCount() == 0 ? t("empty folder") : t("and all inside");
             case LINK -> t("the link only, {0} stays", subject.linkTarget());
             default -> Format.bytes(subject.sizeBytes());

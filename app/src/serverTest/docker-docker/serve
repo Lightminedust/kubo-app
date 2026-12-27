@@ -1,0 +1,22 @@
+#!/bin/sh
+# What every container of the test runs: it holds some memory, listens on a port, keeps a line open to each of the others and
+# says something now and then. serve MEGABYTES PORT|- [name:port ...]
+[ "$1" = 0 ] || dd if=/dev/zero of=/dev/shm/held bs=1M count="$1" 2>/dev/null
+port=$2
+shift 2
+[ -z "$DATA" ] || { [ -s "$DATA/first" ] || echo "written by $SAID" > "$DATA/first"; echo "$SAID" >> "$DATA/story"; }
+[ "$port" = - ] || nc -ll -p "$port" -e /bin/cat &
+for one in "$@"; do
+    # The line is held open by a pipe nobody writes in, and tried again when the other one was not there yet.
+    ( hold=/tmp/line.$port.${one%:*}; [ -p "$hold" ] || mkfifo "$hold"; exec 3<>"$hold"
+      while :; do nc "${one%:*}" "${one#*:}" <&3 2>/dev/null; sleep 2; done ) &
+done
+trap 'exit 0' TERM INT
+n=0
+while :; do
+    n=$((n + 1))
+    echo "GET /health 200 ${n}ms"
+    [ $((n % 4)) = 0 ] && [ -n "$GRUMBLES" ] && echo "error: session of user $n not read" >&2
+    sleep 3 &
+    wait $!
+done

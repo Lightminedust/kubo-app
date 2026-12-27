@@ -116,6 +116,8 @@ final class ScriptPanel extends VBox {
     private ServerTools tools;
     private final List<String> installing = new ArrayList<>();
     private final java.util.Map<String, InstallReadout> readouts = new java.util.HashMap<>();
+    /** Why a program asked for could not be installed at all, by its name. */
+    private final java.util.Map<String, String> refusals = new java.util.HashMap<>();
 
     ScriptPanel(Host host, FileBrowser browser, ExecutorService worker, String path) {
         this.host = host;
@@ -489,10 +491,19 @@ final class ScriptPanel extends VBox {
             line.getChildren().add(quiet(t("needs root")));
             return line;
         }
-        Button install = KuboCard.small(t("install"), () -> install(program, tool.get()));
+        Button install = KuboCard.small(installing.contains(program) ? t("reading") : t("install"),
+                () -> install(program, tool.get()));
+        install.setDisable(installing.contains(program));
         line.getChildren().add(install);
+        VBox said = new VBox(6, line);
+        if (refusals.containsKey(program)) {
+            said.getChildren().add(statusLine("FAIL", KuboCard.RED, refusals.get(program), 0));
+        }
         // A failed install keeps its readout, so what the package manager said stays in view.
-        return readout == null ? line : new VBox(6, line, readout);
+        if (readout != null) {
+            said.getChildren().add(readout);
+        }
+        return said.getChildren().size() == 1 ? line : said;
     }
 
     private void install(String program, FileTool tool) {
@@ -500,14 +511,19 @@ final class ScriptPanel extends VBox {
             return;
         }
         installing.add(program);
+        refusals.remove(program);
         rebuild();
         worker.execute(() -> {
             ServerTools known = tools != null ? tools : browser.tools();
-            tools = known;
+            tools = known.isUnknown() ? null : known;
             String packageName = tool.packageFor(known.manager());
             if (packageName.isEmpty()) {
+                String why = known.isUnknown() ? t("the server did not say which programs it has")
+                        : known.manager().known() ? t("no package of {0} known for {1}", known.manager().binary(),
+                                program) : t("no known package manager");
                 Platform.runLater(() -> {
                     installing.remove(program);
+                    refusals.put(program, why);
                     rebuild();
                 });
                 return;
@@ -573,6 +589,9 @@ final class ScriptPanel extends VBox {
                             tool.get())));
                 }
                 box.getChildren().add(absent);
+                if (refusals.containsKey("shellcheck")) {
+                    box.getChildren().add(statusLine("FAIL", KuboCard.RED, refusals.get("shellcheck"), 0));
+                }
                 InstallReadout readout = readouts.get("shellcheck");
                 if (readout != null) {
                     box.getChildren().add(readout);

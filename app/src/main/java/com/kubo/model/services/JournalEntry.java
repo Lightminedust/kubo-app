@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * @param day     2026-11-24, empty when the line carries no date
  * @param time    09:23:46, empty when the line carries none
  * @param process who wrote it, without its pid; empty for a line that says nothing of it
- * @param times   how many times in a row it was written
+ * @param times   how many times in a row it was written; 0 for the mark of a start of the server, which nobody wrote
  */
 public record JournalEntry(String day, String time, String process, LogLine.Level level, String message, int times) {
 
@@ -30,6 +30,9 @@ public record JournalEntry(String day, String time, String process, LogLine.Leve
     /** {@code 2026-11-24T09:23:46+0100 host process[721]: message}. */
     private static final Pattern LINE = Pattern.compile(
             "^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2})\\S*\\s+\\S+\\s+([^\\s:\\[]+)(?:\\[\\d+])?:\\s?(.*)$");
+
+    /** What journalctl puts between what was written before the server started again and what was written after. */
+    private static final Pattern START = Pattern.compile("-- (?:Boot [0-9a-f]+|Reboot) --");
 
     /** The fields of a line written the way Go programs write them. */
     private static final Pattern FIELD = Pattern.compile("([A-Za-z_][\\w.]*)=(\"(?:[^\"\\\\]|\\\\.)*\"|\\S*)");
@@ -55,12 +58,22 @@ public record JournalEntry(String day, String time, String process, LogLine.Leve
                 continue;
             }
             hint = false;
-            if (trimmed.isEmpty() || trimmed.equals("-- No entries --")) {
+            if (starts(trimmed)) {
+                entries.add(new JournalEntry("", "", "", LogLine.Level.PLAIN, "", 0));
+                continue;
+            }
+            // "-- No entries --", and on an older server "-- Logs begin at Mon 2026-11-02 …, end at … --".
+            if (trimmed.isEmpty() || trimmed.startsWith("-- ") && trimmed.endsWith(" --") && row.startsWith("-- ")) {
                 continue;
             }
             add(entries, of(row, entries));
         }
         return new Read(entries, closed);
+    }
+
+    /** Whether this line of a journal says that the server started again there. */
+    public static boolean starts(String row) {
+        return START.matcher(row).matches();
     }
 
     /** {@code 2026-11-12T09:58:01: message}, the way PM2 writes when it is asked for times; or anything else. */

@@ -1,0 +1,10 @@
+[Unit]
+Description=Counts what is read
+After=redis-server.service
+
+[Service]
+ExecStart=/usr/local/lib/stores/ask 6380 host-pass
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
