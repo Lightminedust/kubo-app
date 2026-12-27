@@ -33,10 +33,11 @@ final class BookSheet extends VBox {
 
     private static final double MAP = 320;
     /** What each chapter of the library is about and where that is, in the order of the book. */
-    private static final List<Glyph.Kind> SIGNS = List.of(Glyph.Kind.EYE, Glyph.Kind.SHIELD_CHECK, Glyph.Kind.LOCK, Glyph.Kind.SHIELD,
-            Glyph.Kind.PULSE,
-            Glyph.Kind.GLOBE, Glyph.Kind.ARROWS, Glyph.Kind.PEOPLE, Glyph.Kind.BOX, Glyph.Kind.BRANCH, Glyph.Kind.POWER, Glyph.Kind.FOLDER,
-            Glyph.Kind.TERMINAL, Glyph.Kind.PLUS, Glyph.Kind.SERVER, Glyph.Kind.WRENCH, Glyph.Kind.CROSS, Glyph.Kind.MAIL);
+    static final List<Glyph.Kind> SIGNS = List.of(
+            Glyph.Kind.EYE, Glyph.Kind.SHIELD_CHECK, Glyph.Kind.LOCK, Glyph.Kind.SHIELD,
+            Glyph.Kind.WINDOW, Glyph.Kind.GLOBE, Glyph.Kind.ARROWS, Glyph.Kind.PEOPLE, Glyph.Kind.KEY, Glyph.Kind.CRATES, Glyph.Kind.DATABASE,
+            Glyph.Kind.BRANCH, Glyph.Kind.PULSE, Glyph.Kind.CLOCK, Glyph.Kind.FOLDER, Glyph.Kind.TERMINAL,
+            Glyph.Kind.SERVER, Glyph.Kind.PLUS, Glyph.Kind.WRENCH, Glyph.Kind.CROSS, Glyph.Kind.MAIL);
 
     private final Book book;
     private final String language;
@@ -134,8 +135,8 @@ final class BookSheet extends VBox {
 
     /** Where the chapters of the library belong, in the order of the book. */
     static BookMap.Part part(int chapter) {
-        return chapter < 3 ? BookMap.Part.COMPUTER : chapter == 3 ? BookMap.Part.LINE : chapter < 14 ? BookMap.Part.SERVER
-                : chapter == 14 ? BookMap.Part.OTHERS : BookMap.Part.LAST;
+        return chapter < 3 ? BookMap.Part.COMPUTER : chapter == 3 ? BookMap.Part.LINE : chapter < 16 ? BookMap.Part.SERVER
+                : chapter == 16 ? BookMap.Part.OTHERS : BookMap.Part.LAST;
     }
 
     private static List<BookMap.Head> heads(Book.Chapter chapter) {
