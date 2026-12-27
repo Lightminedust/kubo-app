@@ -41,11 +41,11 @@ public final class FineSigns {
     }
 
     private static Font plain(double size) {
-        return Font.font(Flow.MAP_FONT, size);
+        return Flow.mapFont(FontWeight.NORMAL, size);
     }
 
     private static Font bold(double size) {
-        return Font.font(Flow.MAP_FONT, FontWeight.BOLD, size);
+        return Flow.mapFont(FontWeight.BOLD, size);
     }
 
     public static void box(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, double fill, Color edge, double line) {

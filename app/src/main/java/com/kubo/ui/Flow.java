@@ -32,9 +32,22 @@ import java.util.Map;
 public abstract class Flow extends Pane {
 
     // The map labels use fixed-width columns even on desktops without Consolas.
-    static final String MAP_FONT = Font.getFamilies().contains("Consolas") ? "Consolas" : "Monospaced";
-    public static final Font SMALL = Font.font(MAP_FONT, 10.5);
-    public static final Font LABEL = Font.font(MAP_FONT, FontWeight.NORMAL, 12.5);
+    private static final String MAP_FONT = Font.getFamilies().contains("Consolas") ? "Consolas" : "Monospaced";
+    static Font mapFont(FontWeight weight, double size) {
+        Font font = Font.font(MAP_FONT, weight, size);
+        if (MAP_FONT.equals("Consolas")) {
+            return font;
+        }
+        // Consolas advances about 0.55 em per cell. Wider fallbacks would clip labels on small maps.
+        javafx.scene.text.Text cell = new javafx.scene.text.Text("0");
+        cell.setFont(font);
+        double advance = cell.getLayoutBounds().getWidth();
+        double target = size * 0.55;
+        return advance > target ? Font.font(MAP_FONT, weight, size * target / advance) : font;
+    }
+
+    public static final Font SMALL = mapFont(FontWeight.NORMAL, 10.5);
+    public static final Font LABEL = mapFont(FontWeight.NORMAL, 12.5);
     public static final Color MUTED = Color.web("#8a8ca0");
     public static final Color QUIET = Color.web("#6b6b80");
     public static final Color TEXT = Color.web("#f0f0f5");
