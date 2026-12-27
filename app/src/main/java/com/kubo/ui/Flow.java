@@ -31,8 +31,10 @@ import java.util.Map;
  */
 public abstract class Flow extends Pane {
 
-    public static final Font SMALL = Font.font("Consolas", 10.5);
-    public static final Font LABEL = Font.font("Consolas", FontWeight.NORMAL, 12.5);
+    // The map labels use fixed-width columns even on desktops without Consolas.
+    static final String MAP_FONT = Font.getFamilies().contains("Consolas") ? "Consolas" : "Monospaced";
+    public static final Font SMALL = Font.font(MAP_FONT, 10.5);
+    public static final Font LABEL = Font.font(MAP_FONT, FontWeight.NORMAL, 12.5);
     public static final Color MUTED = Color.web("#8a8ca0");
     public static final Color QUIET = Color.web("#6b6b80");
     public static final Color TEXT = Color.web("#f0f0f5");

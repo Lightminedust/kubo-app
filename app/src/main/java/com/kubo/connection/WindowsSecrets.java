@@ -115,7 +115,8 @@ public final class WindowsSecrets implements SessionStore.Protection {
         try {
             boolean finished = process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS);
             if (!finished) {
-                process.destroyForcibly();
+                // Forced termination is asynchronous. Give the OS time to reap the process.
+                process.destroyForcibly().waitFor(2, TimeUnit.SECONDS);
                 throw new IOException("No answer after " + timeoutMillis + " ms");
             }
             // The process has exited, so its output is closed and the reader is about to finish.
