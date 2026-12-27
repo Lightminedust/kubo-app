@@ -578,25 +578,25 @@ def download_dialog(lang):
   <div class="files">
     <div id="pane-win" role="tabpanel" aria-labelledby="tab-win" hidden>
       <ul>
-        {get(t('installer', lang), 'Kubo-Setup.exe', 'exe', True, '/download/Kubo-Setup.exe', mb('84.5'))}
-        {get(t('portable', lang), 'Kubo-windows-portable.zip', 'zip', False, '/download/Kubo-windows-portable.zip', mb('82.8'))}
-        {get(t('msi', lang), 'Kubo.msi', 'msi', False, C.MSI, mb('84.0'))}
+        {get(t('installer', lang), 'Kubo-Setup.exe', 'exe', True, '/download/Kubo-Setup.exe', mb('89.9'))}
+        {get(t('portable', lang), 'Kubo-windows-portable.zip', 'zip', False, '/download/Kubo-windows-portable.zip', mb('88.2'))}
+        {get(t('msi', lang), 'Kubo.msi', 'msi', False, C.MSI, mb('89.3'))}
         <li class="get" data-winget-card hidden><code data-winget-command>winget install Gemmie.Kubo</code><button class="btn line" type="button" data-copy="[data-winget-command]" data-explain="winget">{esc(t('copy', lang))}</button></li>
       </ul>
       <p class="note">{t('win_note', lang)}</p>
     </div>
     <div id="pane-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
       <ul>
-        {get('Apple silicon: M1, M2, M3, M4', 'Kubo-macos-aarch64.dmg', 'macarm', True, C.MAC_ARM, mb('86.2'))}
-        {get('Intel', 'Kubo-macos-x86_64.dmg', 'macintel', False, C.MAC_INTEL, mb('87.6'))}
+        {get('Apple silicon: M1, M2, M3, M4', 'Kubo-macos-aarch64.dmg', 'macarm', True, C.MAC_ARM, mb('91.5'))}
+        {get('Intel', 'Kubo-macos-x86_64.dmg', 'macintel', False, C.MAC_INTEL, mb('92.9'))}
       </ul>
       <p class="note">{t('mac_note', lang)}</p>
     </div>
     <div id="pane-linux" role="tabpanel" aria-labelledby="tab-linux" hidden>
       <ul>
-        {get('Debian, Ubuntu', '.deb', 'deb', True, '/download/kubo_amd64.deb', mb('65.7'))}
-        {get('Fedora, RHEL, openSUSE', '.rpm', 'rpm', False, '/download/kubo.x86_64.rpm', mb('65.7'))}
-        {get(t('any_distro', lang), '.tar.gz', 'targz', False, '/download/Kubo-linux-x86_64.tar.gz', mb('84.8'))}
+        {get('Debian, Ubuntu', '.deb', 'deb', True, '/download/kubo_amd64.deb', mb('71.0'))}
+        {get('Fedora, RHEL, openSUSE', '.rpm', 'rpm', False, '/download/kubo.x86_64.rpm', mb('71.1'))}
+        {get(t('any_distro', lang), '.tar.gz', 'targz', False, '/download/Kubo-linux-x86_64.tar.gz', mb('90.2'))}
       </ul>
       <p class="note">{t('linux_note', lang)}</p>
     </div>
