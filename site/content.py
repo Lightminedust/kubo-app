@@ -24,6 +24,7 @@ NEXT = (2, 1)
 
 # Names the books use for their pictures, and the preview each one is made from (see shots.py).
 PICTURES = {
+    "desktop": "nav-home", "desktop-fuji": "nav-home-fuji", "connection-pageant": "way-agent-one",
     "server-overview": "server-company", "network-port-map": "network", "network-port": "network-port-app",
     "network-connections": "network-connections", "firewall": "network-firewall",
     "nginx-route": "network-nginx",
@@ -158,10 +159,10 @@ T = {
     # ---- the news page ----
     "news_title": ("What's new in Kubo: every version", "Nouveautés de Kubo : toutes les versions"),
     "news_h1": ("What's new", "Nouveautés"),
-    "news_desc": ("Release notes of Kubo, the desktop app for Linux servers over SSH. Version 2.0: every screen "
-                  "redrawn, databases, keys and tokens, git, a line that opens again.",
-                  "Les notes de version de Kubo, l'application de bureau pour serveurs Linux en SSH. Version 2.0 : "
-                  "chaque écran redessiné, bases de données, clés et jetons, git, une ligne qui se rouvre."),
+    "news_desc": ("Release notes of Kubo, the desktop app for Linux servers over SSH. Version 2.1: a desktop "
+                  "with its themes, and sign-in with the keys Pageant holds.",
+                  "Les notes de version de Kubo, l'application de bureau pour serveurs Linux en SSH. Version 2.1 : "
+                  "un bureau et ses thèmes, et la connexion avec les clés que Pageant détient."),
     "news_lede": ("Every version of Kubo, the newest first.", "Chaque version de Kubo, la plus récente d'abord."),
 
     # ---- the comparison page ----
@@ -239,13 +240,13 @@ T = {
 
 # What the next version brings, shown on the news page until the app's own book has its chapter.
 COMING = (
-    ["**desktop**: the first page is a desktop, with the machine, what there is to do and every screen one click away. Ten backgrounds, or a picture of yours; each one is a theme that every window wears.",
+    ["**desktop**: the first page is a desktop, with the machine, what there is to do and every screen one click away. Thirteen backgrounds, or a picture of yours; each one is a theme that every window wears.",
      "**connection**: key agents (Pageant, OpenSSH), servers reached through others with their own access, import of `~/.ssh/config`, a changed host key shown beside the known one.",
      "**several servers**: the + of the bar opens any other server beside the one already open.",
      "**network editor**: closed and open networks, links between containers and ports, drawn, simulated, then applied. If the server can no longer be reached, it puts everything back by itself.",
      "**firewall**: firewalld beside ufw, and ports opened until a given time.",
      "**this computer**: the computer Kubo runs on, opened like a server, on Windows, macOS and Linux."],
-    ["**bureau** : la première page est un bureau, avec la machine, ce qu'il y a à faire et chaque écran à un clic. Dix fonds, ou votre propre image ; chacun est un thème que portent toutes les fenêtres.",
+    ["**bureau** : la première page est un bureau, avec la machine, ce qu'il y a à faire et chaque écran à un clic. Treize fonds, ou votre propre image ; chacun est un thème que portent toutes les fenêtres.",
      "**connexion** : agents de clés (Pageant, OpenSSH), serveurs atteints par d'autres avec leur propre accès, import de `~/.ssh/config`, une clé de serveur qui a changé montrée à côté de celle qu'on connaît.",
      "**plusieurs serveurs** : le + de la barre ouvre n'importe quel autre serveur à côté de celui qui est déjà ouvert.",
      "**éditeur de réseaux** : réseaux fermés et ouverts, liens entre conteneurs et ports, dessinés, simulés, puis appliqués. Si le serveur ne peut plus être joint, il remet tout en place lui-même.",
@@ -275,11 +276,11 @@ SCREENS = [
             "La première page : l'état de la machine, ce qu'il y a à faire, et l'accès à chaque écran."),
            (["Read the processor, the memory, the disk and the traffic",
              "See what needs you: a failed service, a port open to the internet, a full disk, security updates",
-             "Choose one of ten backgrounds or a picture of yours; each one is a theme that every window wears",
+             "Choose one of thirteen backgrounds or a picture of yours; each one is a theme that every window wears",
              "Learn what has just happened: someone signed in, a container stopped, the next task"],
             ["Lire le processeur, la mémoire, le disque et le trafic",
              "Voir ce qui vous attend : un service en échec, un port ouvert sur Internet, un disque plein, des mises à jour de sécurité",
-             "Choisir parmi dix fonds, ou votre propre image ; chacun est un thème que portent toutes les fenêtres",
+             "Choisir parmi treize fonds, ou votre propre image ; chacun est un thème que portent toutes les fenêtres",
              "Apprendre ce qui vient d'arriver : une connexion, un conteneur arrêté, la prochaine tâche"]),
            [],
            [(name, f"The desktop of Kubo, theme {words[0]}", f"Le bureau de Kubo, thème {words[1]}") for name, words, _ in LOOKS],
