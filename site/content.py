@@ -50,6 +50,9 @@ LOOKS = [
     ("nav-home-fuji", ("Fuji", "Fuji"), "#ff5d80"),
     ("nav-home-planet", ("planet", "planète"), "#6d83ff"),
     ("nav-home-city", ("city", "ville"), "#4f8dff"),
+    ("nav-home-macos", ("macOS", "macOS"), "#0a84ff"),
+    ("nav-home-gemmie", ("Gemmie", "Gemmie"), "#ff2d1a"),
+    ("nav-home-creepy", ("creepy", "creepy"), "#8f8674"),
 ]
 
 T = {
@@ -92,6 +95,8 @@ T = {
     "looks": ("Backgrounds", "Fonds d'écran"),
     "looks_next": ("The desktop and its themes come with the next version.",
                    "Le bureau et ses thèmes arrivent avec la prochaine version."),
+    "looks_now": ("New in 2.1: this desktop, and sign-in with the keys Pageant holds.",
+                  "Nouveau dans la 2.1 : ce bureau, et la connexion avec les clés que Pageant détient."),
     "say": (("An SSH account is enough.",
              "Kubo installs nothing on the server and opens no port. What it keeps about your servers is encrypted on your computer."),
             ("Un compte SSH suffit.",

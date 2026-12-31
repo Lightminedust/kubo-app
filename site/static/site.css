@@ -88,7 +88,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .frame img.over{animation:fade .5s ease-out both}
 @keyframes fade{from{opacity:0}}
-.looks{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:12px;margin-top:28px}
+.looks{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;margin-top:28px}
+@media (max-width:1100px){.looks{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .looks a{display:block;font-size:14px;line-height:1.4;color:var(--faint);transition:color .18s}
 .looks img{width:100%;aspect-ratio:4/3;object-fit:cover;margin-bottom:10px;outline:2px solid transparent;outline-offset:2px;transition:outline-color .18s}
 .looks a:hover,.looks a[aria-current]{color:var(--ink)}

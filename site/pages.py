@@ -17,7 +17,8 @@ def home(lang):
     four = "".join(
         f'<li><a href="{path("screens", lang)}#{screen}"><span class="pic">{img(picture, lang, title)}</span>'
         f'<h2>{esc(title)}</h2><p>{esc(words)}</p></a></li>' for picture, screen, title, words in pick(C.T["four"], lang))
-    note = f'<p class="fine">{esc(t("looks_next", lang))}</p>' if SOON else ""
+    note = f'<p class="fine">{esc(t("looks_next", lang))}</p>' if SOON else (
+        f'<p class="fine"><a href="{path("news", lang)}">{esc(t("looks_now", lang))}</a></p>')
     return f"""<section class="hero wrap">
   <h1>{ended(t('hero_h1', lang))}</h1>
   <p class="lede">{esc(t('hero_lede', lang))}</p>
