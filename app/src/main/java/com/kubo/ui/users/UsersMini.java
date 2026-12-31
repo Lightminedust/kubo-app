@@ -3,7 +3,7 @@ package com.kubo.ui.users;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.UsersReport;
 import com.kubo.privilege.RootSession;
@@ -60,7 +60,7 @@ public final class UsersMini extends Sheet {
      *
      * @param onClose puts it away
      */
-    public static UsersMini open(SshConnection connection, CommandService commands, RootSession root, Runnable onClose) {
+    public static UsersMini open(ServerConnection connection, CommandService commands, RootSession root, Runnable onClose) {
         UserService service = new UserService(connection, commands, root == null ? null : root.privilege());
         return new UsersMini(service, account -> {
             onClose.run();

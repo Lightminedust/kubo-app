@@ -16,7 +16,6 @@ import static com.kubo.ui.files.ScreenDriver.shown;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
 import com.kubo.connection.ssh.SshTarget;
@@ -28,6 +27,7 @@ import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.hardware.HardwareWatch;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.scene.Parent;
@@ -92,10 +92,9 @@ public final class HardwareOnVm {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 735, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(session);
             return stage;
@@ -230,8 +229,8 @@ public final class HardwareOnVm {
 
     private static String gaugeOf(Stage main) {
         try {
-            Parent view = (Parent) find(root(main), "ServerPage");
-            return view == null ? "" : String.valueOf(((java.util.Map<?, ?>) fieldOf(view, "found")).keySet());
+            Object page = fieldOf(find(root(main), "ScopeView"), "page");
+            return String.valueOf(((java.util.Map<?, ?>) fieldOf(page, "found")).keySet());
         } catch (ReflectiveOperationException changed) {
             return "";
         }

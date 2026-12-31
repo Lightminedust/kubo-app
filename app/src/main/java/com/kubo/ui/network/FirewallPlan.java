@@ -6,6 +6,7 @@ import com.kubo.ui.Stacked;
 import com.kubo.ui.Stacked.Group;
 import com.kubo.ui.Stacked.Loose;
 import com.kubo.ui.Stacked.Wish;
+import com.kubo.ui.look.Worn;
 
 import java.util.List;
 
@@ -180,6 +181,10 @@ final class FirewallPlan {
             return Strand.join(Strand.fan(at.gate(), out(as), at.stem(), flat, y), end);
         }
         double[] up = over();
+        if (Worn.square()) {
+            double turn = Math.round(flat - 14);
+            return Strand.join(router ? Strand.bent(0, up[0], up[1], turn, up[1], turn, y, flat, y) : Strand.bent(0, up[0], up[1], up[0], y, flat, y), end);
+        }
         return Strand.join(router ? Strand.cubic(up[0], up[1], up[0] + 40, up[1], up[0] + 20, y, flat, y)
                 : Strand.cubic(up[0], up[1], up[0] + 14, y, up[0] + 34, y, flat, y), end);
     }

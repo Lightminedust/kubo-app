@@ -37,6 +37,11 @@ public record TasksReport(Instant now, ZoneId zone, String login, Host host, Lis
 
         public static final Host UNKNOWN = new Host(Daemon.UNKNOWN, true, false, false, "", Map.of());
 
+        /** The same where what keeps the runs is Kubo itself, and what starts them is never stopped. */
+        public Host kept() {
+            return new Host(Daemon.RUNNING, false, true, false, path, homes);
+        }
+
         public Host {
             path = path == null || path.isBlank() ? "/usr/bin:/bin" : path;
             homes = Map.copyOf(homes);

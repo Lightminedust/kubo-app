@@ -1,10 +1,10 @@
 package com.kubo.ui.shell;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -19,14 +19,13 @@ public final class ProcessWindow {
     private final Stage stage = new Stage();
     private final ProcessView view;
 
-    public ProcessWindow(SshConnection connection, CommandService commands) {
+    public ProcessWindow(ServerConnection connection, CommandService commands) {
         view = new ProcessView(connection, commands);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.installBare(stage, view),
+        Scene scene = new Scene(KuboWindow.installBare(stage, Scenery.behind(view)),
                 Math.min(1240, screen.getWidth() - 80), Math.min(680, screen.getHeight() - 120),
                 Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — PM2");
         Servers.bind(stage, Servers.of(connection), null);

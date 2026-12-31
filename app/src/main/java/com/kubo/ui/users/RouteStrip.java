@@ -6,7 +6,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -19,7 +19,7 @@ import java.util.List;
  */
 final class RouteStrip extends Flow {
 
-    enum Kind { EARTH, CHIPS, GATE, FACE, FACES, ROOT, FOLDER }
+    enum Kind { EARTH, DESK, CHIPS, GATE, FACE, FACES, ROOT, FOLDER }
 
     /** One of several things at the same place, one above the other; or one of several people, side by side. */
     record Chip(Glyph.Kind sign, String words, Color ink, boolean cut) {
@@ -64,6 +64,11 @@ final class RouteStrip extends Flow {
 
     static Stop earth(String under) {
         return new Stop(Kind.EARTH, List.of(), "", MapSigns.MAGENTA, null, under, TEXT, "");
+    }
+
+    /** The computer itself, for somebody who sits at it. */
+    static Stop desk(String under) {
+        return new Stop(Kind.DESK, List.of(), "", MapSigns.CYAN, null, under, TEXT, "");
     }
 
     static Stop chips(List<Chip> chips, String under) {
@@ -146,6 +151,7 @@ final class RouteStrip extends Flow {
     private static double half(Stop stop) {
         return switch (stop.kind()) {
             case EARTH -> 17;
+            case DESK -> 20;
             case CHIPS -> stop.chips().stream().mapToDouble(RouteStrip::wide).max().orElse(40) / 2;
             case GATE -> 16;
             case FACE -> 23;
@@ -169,7 +175,7 @@ final class RouteStrip extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         int many = stops.size();
         if (many == 0) {
             return;
@@ -208,7 +214,7 @@ final class RouteStrip extends Flow {
         return at;
     }
 
-    private void between(GraphicsContext gc, int i, double[] at, double t) {
+    private void between(Brush gc, int i, double[] at, double t) {
         Stop before = stops.get(i - 1);
         Stop next = stops.get(i);
         double from = at[i - 1] + half(before) + 4;
@@ -249,11 +255,12 @@ final class RouteStrip extends Flow {
         }
     }
 
-    private void stop(GraphicsContext gc, Stop stop, double x, double w, double t) {
+    private void stop(Brush gc, Stop stop, double x, double w, double t) {
         double y = MIDDLE;
         double low = 34;
         switch (stop.kind()) {
             case EARTH -> Earth.draw(gc, x, y, 16, t, stop.ink());
+            case DESK -> MapSigns.laptop(gc, x, y, 38, true, false);
             case GATE -> PeopleSigns.gate(gc, x, y, 38, stop.ink());
             case FACE -> PeopleSigns.framed(gc, x - 23, y, 46, 46, 32, stop.name(), stop.look(), stop.ink(), false, t);
             case FACES -> {
@@ -284,7 +291,7 @@ final class RouteStrip extends Flow {
         said(gc, stop.over(), x, y - 34, w, QUIET, FineSigns.SAID);
     }
 
-    private static void chip(GraphicsContext gc, Chip chip, double x, double y, boolean alone) {
+    private static void chip(Brush gc, Chip chip, double x, double y, boolean alone) {
         double wide = wide(chip);
         double tall = alone ? 26 : 22;
         Color ink = chip.cut() ? FineSigns.DEAD : chip.ink();
@@ -302,7 +309,7 @@ final class RouteStrip extends Flow {
     }
 
     /** Words in the middle of a place, kept inside the window. */
-    private static void said(GraphicsContext gc, String words, double x, double y, double w, Color ink, Font font) {
+    private static void said(Brush gc, String words, double x, double y, double w, Color ink, Font font) {
         if (words.isEmpty()) {
             return;
         }

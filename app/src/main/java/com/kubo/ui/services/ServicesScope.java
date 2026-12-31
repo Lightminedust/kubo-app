@@ -6,7 +6,7 @@ import com.kubo.command.Attention;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.Pace;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.files.FileBrowser;
 import com.kubo.i18n.Words;
 import com.kubo.model.files.DirectoryListing;
@@ -152,7 +152,7 @@ public final class ServicesScope extends StackPane {
     /** Only for walking the server's folders from the new service card, and for the two cures that change a file. */
     private final FileBrowser browser;
     private final RootSession root;
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final ServerConsole console;
     private final ExecutorService worker = alone("kubo-services");
@@ -230,7 +230,7 @@ public final class ServicesScope extends StackPane {
     private StackPane topOverlay;
     private ContextMenu menu;
 
-    public ServicesScope(ServiceReader reader, ServiceControl control, SshConnection connection,
+    public ServicesScope(ServiceReader reader, ServiceControl control, ServerConnection connection,
                          CommandService commands, RootSession root) {
         this.reader = reader;
         this.control = control;
@@ -352,7 +352,7 @@ public final class ServicesScope extends StackPane {
         Label window = new Label(t("services"));
         window.getStyleClass().add("term-window");
         who.getStyleClass().add("term-window-quiet");
-        who.setText("systemd");
+        who.setText(keeper());
         RootButton rootButton = new RootButton(root, verification(), this::showOverlay, this::hideOverlay);
         HBox top = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("services"), window, who, rootButton);
 
@@ -793,6 +793,10 @@ public final class ServicesScope extends StackPane {
         body.getChildren().add(1, why);
     }
 
+    private String keeper() {
+        return connection == null ? "systemd" : connection.keeper();
+    }
+
     private void drawHeader() {
         int all = report.units().size();
         int look = list.toLookAt().size();
@@ -813,7 +817,7 @@ public final class ServicesScope extends StackPane {
         } else if (!everRead) {
             mode = t("reading");
             style = "status-mode-busy";
-            message = "systemd";
+            message = keeper();
         } else if (report.units().isEmpty()) {
             mode = t("note");
             style = "status-mode-busy";

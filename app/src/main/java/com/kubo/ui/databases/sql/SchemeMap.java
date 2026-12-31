@@ -14,11 +14,11 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
+import com.kubo.ui.look.Brush;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Who comes to the server, its databases, and the tables of the one that is open with what leads from one to another. */
@@ -92,7 +92,7 @@ final class SchemeMap extends TiedMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -116,7 +116,7 @@ final class SchemeMap extends TiedMap {
 
     // Its tables
 
-    private void head(GraphicsContext gc, double w, double y) {
+    private void head(Brush gc, double w, double y) {
         if (room.base().isEmpty()) {
             return;
         }
@@ -182,7 +182,7 @@ final class SchemeMap extends TiedMap {
     }
 
     @Override
-    protected void card(GraphicsContext gc, SchemePlan.Card card, double y, double alpha, boolean on) {
+    protected void card(Brush gc, SchemePlan.Card card, double y, double alpha, boolean on) {
         Table table = card.table();
         double x = card.x();
         double wide = card.wide();
@@ -232,7 +232,7 @@ final class SchemeMap extends TiedMap {
 
     // The same as a list
 
-    private void list(GraphicsContext gc, double w, double h, double top) {
+    private void list(Brush gc, double w, double h, double top) {
         int columns = columns(w);
         int lines = (int) Math.ceil((double) sorted.size() / columns);
         double wide = (w - (columns - 1) * GAP) / columns;

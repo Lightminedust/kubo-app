@@ -1,12 +1,12 @@
 package com.kubo.ui.services;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.i18n.Words;
 import com.kubo.model.services.Action;
 import com.kubo.services.ServiceReading.Look;
 import com.kubo.ui.Flow;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.services.ServicesSample.Server;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
@@ -148,8 +148,7 @@ public final class ServicesPreview {
             return;
         }
         ServicesScope scope = new ServicesScope(null, null, null, null, null);
-        Scene scene = new Scene(scope, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(scope), width, height, Color.web("#050508"));
         if (server != null) {
             scope.allowForPreview();
             server.readings().forEach(report -> scope.apply(report, server.changes()));
@@ -177,15 +176,15 @@ public final class ServicesPreview {
     /** What is put off to the next turn happens here, as it does in a window. */
     private static void settle(Parent root) {
         for (int i = 0; i < 4; i++) {
-            root.applyCss();
-            root.layout();
+            root.getScene().getRoot().applyCss();
+            root.getScene().getRoot().layout();
             freeze(root);
             Object turn = new Object();
             Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
             Platform.enterNestedEventLoop(turn);
         }
-        root.applyCss();
-        root.layout();
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
     }
 
     private static void freeze(Parent parent) {

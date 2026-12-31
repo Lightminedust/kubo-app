@@ -9,8 +9,8 @@ import com.kubo.model.docker.Trouble;
 import com.kubo.model.docker.Yard;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What there is to know of all the containers now: what to put right, which newer versions there are, what happened, and the disk. */
@@ -88,7 +88,7 @@ final class YardNow extends SideMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Plan plan = plan(h);
         double y = -Math.round(offset()) + 6;
         y = wrong(gc, plan, w, y);
@@ -99,7 +99,7 @@ final class YardNow extends SideMap {
 
     // To put right
 
-    private double wrong(GraphicsContext gc, Plan plan, double w, double y) {
+    private double wrong(Brush gc, Plan plan, double w, double y) {
         boolean grave = troubles.stream().anyMatch(Trouble::grave);
         head(gc, troubles.isEmpty() ? t("nothing to fix") : t("to fix"), troubles.isEmpty() ? MapSigns.GREEN : grave ? FineSigns.FAULT
                 : MapSigns.AMBER, troubles.isEmpty() ? "" : String.valueOf(troubles.size()), w, y);
@@ -122,7 +122,7 @@ final class YardNow extends SideMap {
         return y - 6;
     }
 
-    private void trouble(GraphicsContext gc, Trouble trouble, double w, double y) {
+    private void trouble(Brush gc, Trouble trouble, double w, double y) {
         Box box = trouble.box();
         Color ink = BoxWords.ink(trouble);
         boolean hot = hands != null && box != null && hit(0, y - 17, w, 34, () -> hands.open(box));
@@ -151,7 +151,7 @@ final class YardNow extends SideMap {
 
     // Newer ones
 
-    private double newer(GraphicsContext gc, Plan plan, double w, double y) {
+    private double newer(Brush gc, Plan plan, double w, double y) {
         head(gc, t("new versions"), FineSigns.VIOLET, fresh.isEmpty() ? "" : String.valueOf(fresh.size()), w, y);
         Runnable see = hands == null ? null : hands::versions;
         if (news.working()) {
@@ -178,7 +178,7 @@ final class YardNow extends SideMap {
         return y;
     }
 
-    private void one(GraphicsContext gc, News.Fresh one, double w, double y) {
+    private void one(Brush gc, News.Fresh one, double w, double y) {
         Box box = one.boxes().get(0);
         String act = t("update");
         double end = w - width(act, FineSigns.SAID) - 14;
@@ -206,7 +206,7 @@ final class YardNow extends SideMap {
 
     // What happened
 
-    private double happened(GraphicsContext gc, Plan plan, double w, double y) {
+    private double happened(Brush gc, Plan plan, double w, double y) {
         head(gc, t("what happened"), MapSigns.CYAN, "", w, y);
         if (moments.size() > plan.moments()) {
             wordTo(gc, t("everything"), w, y, MUTED, hands == null ? null : () -> hands.past(null));
@@ -221,7 +221,7 @@ final class YardNow extends SideMap {
     }
 
     /** @param named whether each one says who it is about */
-    private void moments(GraphicsContext gc, List<Moment> its, Yard yard, double w, double y, boolean named, YardHands hands) {
+    private void moments(Brush gc, List<Moment> its, Yard yard, double w, double y, boolean named, YardHands hands) {
         double names = named ? Math.min(118, its.stream().mapToDouble(one -> width(who(one), FineSigns.LINE)).max().orElse(0)) + 14 : 0;
         double hours = hours(its, yard, 54);
         for (Moment one : its) {
@@ -245,7 +245,7 @@ final class YardNow extends SideMap {
 
     // The disk
 
-    private void disk(GraphicsContext gc, double w, double y) {
+    private void disk(Brush gc, double w, double y) {
         DockerDisk disk = yard.disk();
         double x = write(gc, t("disk"), 0, y, MapSigns.CYAN, NAME) + 10;
         if (!measured) {

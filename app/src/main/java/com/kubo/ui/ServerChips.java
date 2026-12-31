@@ -67,7 +67,11 @@ public final class ServerChips extends HBox {
             server.nameProperty().removeListener(weakRedraw);
         }
         watched.clear();
-        for (Server server : Servers.all()) {
+        List<Server> all = new ArrayList<>(Servers.all());
+        if (!all.contains(Servers.computer())) {
+            all.add(Servers.computer());
+        }
+        for (Server server : all) {
             server.stateProperty().addListener(weakRedraw);
             server.lineProperty().addListener(weakRedraw);
             server.nameProperty().addListener(weakRedraw);
@@ -81,29 +85,32 @@ public final class ServerChips extends HBox {
         boolean main = Servers.isMain(stage);
         String screen = Servers.screenOf(stage);
         List<Server> all = List.copyOf(Servers.all());
-        boolean shown = here != null && all.contains(here) && (main || screen != null && all.size() > 1);
+        // Without one of its own the main window is asking which server to open: every one that is open stands there.
+        boolean asking = main && here == null && !all.isEmpty();
+        boolean shown = asking || here != null && all.contains(here) && (main || screen != null);
         setVisible(shown);
         setManaged(shown);
         if (!shown) {
             return;
         }
+        // This computer is always there, open or not, before those one signs in to.
+        if (here != Servers.computer()) {
+            getChildren().add(chip(Servers.computer(), main, screen));
+        }
         for (Server server : all) {
+            if (server.computer()) {
+                continue;
+            }
             // The one shown is drawn at the start of the bar.
             if (server != here) {
                 getChildren().add(chip(server, main, screen));
             }
         }
-        if (main) {
+        if (main && !asking) {
             Button add = new Button("+");
             add.getStyleClass().addAll("server-chip", "server-chip-add");
             add.setFocusTraversable(false);
-            add.setOnAction(event -> {
-                Server shownServer = Servers.shown();
-                if (shownServer != null) {
-                    // The saved ones wait on the servers screen, where one can be linked too.
-                    shownServer.openScreen(Servers.saved().isEmpty() ? "link" : "servers");
-                }
-            });
+            add.setOnAction(event -> Servers.add());
             Tips.later(add, t("another server"));
             getChildren().add(add);
         }
@@ -111,7 +118,9 @@ public final class ServerChips extends HBox {
 
     private Button chip(Server server, boolean main, String screen) {
         Server.State state = server.state();
-        String text = server.name() + (state == Server.State.OPENING ? " …" : "");
+        // Two accounts of one server are told apart.
+        boolean twice = server.connection() != null && Servers.all().stream().anyMatch(one -> one != server && one.name().equals(server.name()));
+        String text = server.name() + (twice ? " " + server.connection().target().username() : "") + (state == Server.State.OPENING ? " …" : "");
         Button chip = new Button(text);
         chip.getStyleClass().add("server-chip");
         chip.setFocusTraversable(false);
@@ -124,6 +133,11 @@ public final class ServerChips extends HBox {
             chip.getStyleClass().add(server.line().stage() == LineState.Stage.QUIET ? "server-chip-quiet" : "server-chip-failed");
         }
         List<String> said = new ArrayList<>();
+        if (server.computer()) {
+            chip.setGraphic(Glyph.of(Glyph.Kind.LAPTOP, 12, state == Server.State.FAILED ? javafx.scene.paint.Color.web("#ff5a6e") : MapSigns.CYAN));
+            chip.setGraphicTextGap(6);
+            said.add(t("this computer"));
+        }
         if (server.via() != null) {
             said.add(t("via {0}", server.via().name()));
         }

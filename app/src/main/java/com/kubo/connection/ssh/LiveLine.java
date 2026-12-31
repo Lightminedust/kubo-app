@@ -9,6 +9,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -69,7 +70,7 @@ final class LiveLine {
      * more teaches it the real number; see {@link SessionGate}.
      */
     final SessionGate gate = new SessionGate(MAX_AT_ONCE);
-    private final SSHClient hop;
+    private final List<SSHClient> between;
     private final LineSocket socket;
     private final Through through;
 
@@ -82,13 +83,13 @@ final class LiveLine {
     private volatile Duration trip;
 
     /**
-     * @param hop     the server in between, signed in to for this line only and closed with it; null without one
+     * @param between the servers in between, the nearest first, signed in to for this line only and closed with it
      * @param socket  null through a connection that is somebody else's
      * @param through the channel it goes through on another server, null when it goes straight
      */
-    LiveLine(SSHClient client, SSHClient hop, LineSocket socket, Through through) {
+    LiveLine(SSHClient client, List<SSHClient> between, LineSocket socket, Through through) {
         this.client = client;
-        this.hop = hop;
+        this.between = List.copyOf(between);
         this.socket = socket;
         this.through = through;
     }
@@ -114,10 +115,10 @@ final class LiveLine {
 
     /**
      * Whether it is broken, given what a command met on it. A write that failed says so before anybody else knows; and
-     * nothing can be sent after half a packet.
+     * nothing can be sent after half a packet. One that was stopped while it waited for its turn sent nothing.
      */
     boolean broken(Exception met) {
-        if (met instanceof TransportException && holds()) {
+        if (met instanceof TransportException && !(met.getCause() instanceof InterruptedException) && holds()) {
             cut(met.getMessage() == null ? "" : met.getMessage());
         }
         return !holds();
@@ -198,8 +199,8 @@ final class LiveLine {
             socket.cut();
         }
         client.getTransport().die(new TransportException(why));
-        if (hop != null) {
-            hop.getTransport().die(new TransportException(why));
+        for (SSHClient one : between) {
+            one.getTransport().die(new TransportException(why));
         }
     }
 
@@ -207,9 +208,10 @@ final class LiveLine {
     void close() {
         if (unanswered().toMillis() < 2_000) {
             quietly(client);
-            if (hop != null) {
-                quietly(hop);
-            } else if (through != null) {
+            for (int i = between.size() - 1; i >= 0; i--) {
+                quietly(between.get(i));
+            }
+            if (between.isEmpty() && through != null) {
                 try {
                     through.close();
                 } catch (IOException | RuntimeException ignored) {

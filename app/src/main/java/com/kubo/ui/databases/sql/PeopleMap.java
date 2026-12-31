@@ -13,10 +13,10 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Who the server lets in, and what leads each of them to the databases: reading, writing, or everything. */
@@ -95,7 +95,7 @@ public final class PeopleMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null || people == null) {
             return;
         }
@@ -151,7 +151,7 @@ public final class PeopleMap extends ClickMap {
         return one != null && other != null && one.name().equals(other.name()) && one.from().equals(other.from());
     }
 
-    private void person(GraphicsContext gc, Person one, double end, double y) {
+    private void person(Brush gc, Person one, double end, double y) {
         boolean on = same(one, picked);
         boolean hot = hit(0, y - 17, end - 6, 36, () -> pick(on ? null : one));
         boolean lit = on || hot;
@@ -176,7 +176,7 @@ public final class PeopleMap extends ClickMap {
         write(gc, cut(said, FineSigns.SAID, end - 54), 40, y + 9, one.all() ? FineSigns.VIOLET : QUIET, FineSigns.SAID);
     }
 
-    private void base(GraphicsContext gc, Db.Database one, double x, double w, double y) {
+    private void base(Brush gc, Db.Database one, double x, double w, double y) {
         boolean hot = hit(x - 20, y - 16, w - x + 20, 34, () -> hands.base(one.name()));
         if (hot) {
             over = one.name();

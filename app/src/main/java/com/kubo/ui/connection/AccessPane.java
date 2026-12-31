@@ -2,10 +2,13 @@ package com.kubo.ui.connection;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.connection.Hops;
 import com.kubo.connection.Knock;
+import com.kubo.connection.AddressBook;
 import com.kubo.connection.SavedSession;
 import com.kubo.connection.SavedSession.Auth;
 import com.kubo.connection.SshLine;
+import com.kubo.connection.ssh.KnownHosts;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshTarget;
 import com.kubo.i18n.Words;
@@ -69,6 +72,22 @@ final class AccessPane extends VBox {
         void remove();
 
         void keys();
+
+        /** The addresses that may be meant while one is typed. */
+        List<AddressBook.Known> known();
+
+        /** One of them was meant: it is filled in with all that is kept of it. */
+        void take(String id);
+
+        /** The keys the agents of this computer hold, told on this thread. */
+        void agents(java.util.function.Consumer<com.kubo.keys.KeyAgents.Look> heard);
+
+        /**
+         * The servers a text goes through, each with what signs in to it.
+         *
+         * @throws IllegalArgumentException when one of them cannot be read
+         */
+        List<Hops.Between> hops(String said, String user);
     }
 
     /** What repairs a failure, in a word. */
@@ -85,9 +104,12 @@ final class AccessPane extends VBox {
     private final ScrollPane scroll = new ScrollPane(rows);
 
     private final TextField target = field(t("user@host, or an ssh command"));
+    private final AddressHints targets;
+    private final AddressHints jumps;
     private final Label answer = Sheet.quiet("");
     private final TextField jump = field(Words.context("route", "directly"));
     private final Button through = Sheet.link(t("choose"), () -> { });
+    private final HopRows hops;
     private final Segments<Auth> mode;
     private final PasswordField password = secret(t("password"));
     private final TextField keyFile = field(t("private key file"));
@@ -95,6 +117,7 @@ final class AccessPane extends VBox {
     private final PasswordField phrase = secret(t("passphrase"));
     private final VBox passwordBox;
     private final VBox keyBox;
+    private final AgentKeys agents;
     private final Button forgetPassword = Sheet.link(t("forget it"), () -> { });
     private final Button forgetPhrase = Sheet.link(t("forget it"), () -> { });
     private final Check save;
@@ -120,10 +143,34 @@ final class AccessPane extends VBox {
     AccessPane(Host host, boolean remembers, Passage passage) {
         this.host = host;
         this.remembers = remembers;
-        mode = new Segments<>(List.of(new Cell<>(Auth.PASSWORD, t("password")), new Cell<>(Auth.KEY, t("key"))), Auth.PASSWORD, 2, one -> {
+        hops = new HopRows(new HopRows.Hands() {
+            @Override
+            public List<KeyRing.Entry> mine() {
+                return host.mine();
+            }
+
+            @Override
+            public String choose(String near) {
+                return host.choose(near);
+            }
+
+            @Override
+            public void open(String id) {
+                host.take(id);
+            }
+
+            @Override
+            public void changed() {
+                between(true);
+                edited(false);
+            }
+        }, remembers);
+        mode = new Segments<>(List.of(new Cell<>(Auth.PASSWORD, t("password")), new Cell<>(Auth.KEY, t("key")), new Cell<>(Auth.AGENT, t("agent"))),
+                Auth.PASSWORD, 3, one -> {
             shape();
             edited(false);
-        });
+        }).tight();
+        agents = new AgentKeys(host::agents, () -> edited(false));
         save = new Check(t("this server"), "", true, on -> shape());
         remember = new Check(t("its password"), "", false, on -> { });
         title.getStyleClass().add("way-title");
@@ -161,9 +208,21 @@ final class AccessPane extends VBox {
         keyBox = new VBox(7, keyFile, keySaid, ways, beside(phrase, forgetPhrase));
         trusted.setAlignment(Pos.CENTER_LEFT);
 
-        row(t("address"), target, answer);
-        row(t("through"), beside(jump, through));
-        row(t("opens with"), mode, passwordBox, keyBox);
+        targets = new AddressHints(target, false, host::known, its -> {
+            if (its.id().isEmpty()) {
+                write(target, its);
+                edited(true);
+            } else {
+                host.take(its.id());
+            }
+        });
+        jumps = new AddressHints(jump, true, this::others, its -> {
+            write(jump, its);
+            between(true);
+        });
+        row(t("address"), targets.place(), answer);
+        row(t("through"), beside(jumps.place(), through), hops);
+        row(t("opens with"), mode, passwordBox, keyBox, agents);
         FlowPane keeps = new FlowPane(20, 6, save, remember);
         keeps.setPrefWrapLength(200);
         if (!remembers) {
@@ -212,7 +271,11 @@ final class AccessPane extends VBox {
 
         getStyleClass().add("make-form");
         setMinHeight(0);
-        getChildren().setAll(top, scroll, foot);
+        getChildren().setAll(top, scroll, foot, targets, jumps);
+        scroll.vvalueProperty().addListener((observable, before, now) -> {
+            targets.hide();
+            jumps.hide();
+        });
 
         target.textProperty().addListener((observable, before, now) -> {
             if (!filling && now.length() - before.length() > 3) {
@@ -227,7 +290,16 @@ final class AccessPane extends VBox {
                 edited(true);
             }
         });
-        jump.textProperty().addListener((observable, before, now) -> edited(false));
+        jump.textProperty().addListener((observable, before, now) -> {
+            between(false);
+            edited(false);
+        });
+        jump.focusedProperty().addListener((observable, before, now) -> {
+            if (!now) {
+                between(true);
+                tell();
+            }
+        });
         keyFile.textProperty().addListener((observable, before, now) -> edited(false));
         password.textProperty().addListener((observable, before, now) -> {
             if (!now.isEmpty() && saysProblem()) {
@@ -240,6 +312,68 @@ final class AccessPane extends VBox {
             }
         });
         shape();
+    }
+
+    private void write(TextField field, AddressBook.Offer its) {
+        (field == target ? targets : jumps).settle(its.address());
+        field.setText(its.address());
+        field.end();
+    }
+
+    /** The servers that can be in between: the saved ones, but the one that is asked for. */
+    private List<AddressBook.Known> others() {
+        SshTarget its = parsed();
+        List<Hops.Between> there = hops.hops();
+        return host.others().stream().filter(one -> its == null || !one.host().equals(its.host()) || one.port() != its.port())
+                .filter(one -> there.stream().noneMatch(hop -> hop.target().equals(one.target())))
+                .map(one -> new AddressBook.Known(one.id(), one.title().equals(one.host()) ? "" : one.title(), one.username(), one.host(),
+                one.port()))
+                .toList();
+    }
+
+    /**
+     * Reads who is in between.
+     *
+     * @param settled false while it is typed: only what is there already is told
+     */
+    private void between(boolean settled) {
+        List<Hops.Between> read = List.of();
+        try {
+            SshTarget its = parsed();
+            read = jump().isEmpty() ? read : host.hops(jump(), its == null ? System.getProperty("user.name", "root") : its.username());
+        } catch (IllegalArgumentException notYet) {
+            // Said when it is tried.
+        }
+        if (settled || read.stream().map(Hops.Between::target).toList().equals(hops.hops().stream().map(Hops.Between::target).toList())
+                || read.isEmpty()) {
+            hops.show(read, auth(), auth() == Auth.KEY ? keyFile() : "", save.on());
+        }
+    }
+
+    /** The servers in between as they stand now, or null when one of them cannot be read. */
+    List<Hops.Between> hops() {
+        between(true);
+        return hops.hops().isEmpty() && !jump().isEmpty() ? null : hops.hops();
+    }
+
+    HopRows between() {
+        return hops;
+    }
+
+    /** What else could sign in to one of them, asked for where it is shown. */
+    void askAccess(Hops.Between one) {
+        scroll.setVvalue(0);
+        hops.choose(one);
+    }
+
+    /** One a key file signs in to the last server in between of. */
+    void jumpKey(String file) {
+        if (!file.isEmpty()) {
+            between(true);
+            hops.lastWith(file);
+            between(true);
+            tell();
+        }
     }
 
     // Building
@@ -315,6 +449,11 @@ final class AccessPane extends VBox {
         return mode.chosen();
     }
 
+    /** The key of the agent that signs in, as a session keeps it; empty for any of them. */
+    String agentKey() {
+        return agents.wanted();
+    }
+
     /** Without the quotes Windows puts around a path it copies. */
     String keyFile() {
         String its = keyFile.getText().strip();
@@ -331,7 +470,7 @@ final class AccessPane extends VBox {
     }
 
     boolean typed() {
-        return !(auth() == Auth.KEY ? phrase : password).getText().isEmpty();
+        return auth() != Auth.AGENT && !(auth() == Auth.KEY ? phrase : password).getText().isEmpty();
     }
 
     boolean saves() {
@@ -339,11 +478,37 @@ final class AccessPane extends VBox {
     }
 
     boolean keepsSecret() {
-        return save.on() && remember.on() && remembers;
+        return save.on() && remember.on() && remembers && auth() != Auth.AGENT;
     }
 
     void askSecret() {
+        if (auth() == Auth.AGENT) {
+            agents.ask();
+            javafx.application.Platform.runLater(this::agentsInSight);
+            return;
+        }
         (auth() == Auth.KEY ? phrase : password).requestFocus();
+    }
+
+    /** What is chosen among the keys of the agents, at the top of what is seen. */
+    void agentsInSight() {
+        double seen = scroll.getViewportBounds().getHeight();
+        double hidden = rows.getHeight() - seen;
+        if (hidden > 0) {
+            scroll.setVvalue(Math.clamp(rows.sceneToLocal(mode.localToScene(0, 0)).getY() / hidden, 0, 1));
+        }
+    }
+
+    void handForPreview(com.kubo.keys.KeyAgent agent, Path file) {
+        agents.hand(agent, file);
+    }
+
+    void hintsForPreview(String typed, boolean account) {
+        target.setText(typed);
+        target.positionCaret(account ? typed.indexOf('@') : typed.length());
+        applyCss();
+        layout();
+        targets.look();
     }
 
     void askTarget() {
@@ -351,6 +516,7 @@ final class AccessPane extends VBox {
         if (target().startsWith("@")) {
             // Only who signs in is missing.
             target.positionCaret(0);
+            targets.look();
         } else {
             target.selectAll();
         }
@@ -374,16 +540,33 @@ final class AccessPane extends VBox {
         put(address, jump, keyFile.isEmpty() ? Auth.PASSWORD : Auth.KEY, keyFile, false);
     }
 
+    /** One an agent signs in to. @param key as a session keeps it, or empty for any of them */
+    void freshByAgent(String address, String jump, String key) {
+        saved = null;
+        put(address, jump, Auth.AGENT, key, false);
+    }
+
+    /** The agent signs in from now on. @param key as a session keeps it, or empty for any of them */
+    void agent(String key) {
+        agents.want(key);
+        signWith(Auth.AGENT);
+    }
+
     private void put(String address, String via, Auth auth, String key, boolean kept) {
         filling = true;
+        targets.settle(address);
         target.setText(address);
+        jumps.settle(via);
+        hops.clear();
         jump.setText(via);
         mode.choose(auth);
-        name(key);
+        name(auth == Auth.AGENT ? "" : key);
+        agents.want(auth == Auth.AGENT ? key : "");
         password.clear();
         phrase.clear();
         save.put(true);
         remember.put(kept);
+        between(true);
         filling = false;
         problem("", List.of());
         shape();
@@ -430,11 +613,14 @@ final class AccessPane extends VBox {
         }
         target.setText(line.target());
         if (!line.jump().isEmpty()) {
+            jumps.settle(line.jump());
             jump.setText(line.jump());
         }
         if (!line.key().isEmpty()) {
             key(line.key());
         }
+        between(true);
+        jumpKey(line.jumpKey());
         target.end();
     }
 
@@ -442,18 +628,25 @@ final class AccessPane extends VBox {
     private void shape() {
         boolean key = auth() == Auth.KEY;
         boolean kept = saved != null && saved.remembersSecret() && saved.auth() == auth();
-        Sheet.show(passwordBox, !key);
+        boolean agent = auth() == Auth.AGENT;
+        if (agent) {
+            agents.need();
+        }
+        Sheet.show(agents, agent);
+        Sheet.show(passwordBox, auth() == Auth.PASSWORD);
         Sheet.show(keyBox, key);
         password.setPromptText(kept ? t("remembered") : t("password"));
         phrase.setPromptText(kept ? t("remembered") : t("passphrase"));
         Sheet.show(forgetPassword, kept);
         Sheet.show(forgetPhrase, kept);
         ((Label) remember.getChildren().get(1)).setText(key ? t("its passphrase") : t("its password"));
+        Sheet.show(remember, !agent);
         remember.setDisable(!save.on() || !remembers);
         remember.setOpacity(remember.isDisabled() ? 0.4 : 1);
         if (!save.on()) {
             remember.put(false);
         }
+        between(false);
         title.setText(saved == null ? t("new server") : saved.title());
         acts.getChildren().setAll(saved == null ? List.of() : List.of(Sheet.link(t("remove"), this::sure)));
     }
@@ -472,7 +665,7 @@ final class AccessPane extends VBox {
         boolean key = auth() == Auth.KEY;
         Sheet.show(commandRow, its != null);
         command.setText(its == null ? "" : "$ ssh " + (key && !keyFile().isEmpty() ? "-i " + quoted(KeysSheet.home(keyFile())) + " " : "")
-                + (via.isEmpty() ? "" : "-J " + via + " ") + (its.port() == 22 ? "" : "-p " + its.port() + " ") + its.username() + "@" + its.host());
+                + (via.isEmpty() ? "" : through(via)) + (its.port() == 22 ? "" : "-p " + its.port() + " ") + its.username() + "@" + its.host());
         String protection = protection(keyFile());
         KeyRing.Entry known = !key ? null : host.mine().stream().filter(one -> !one.publicOnly() && KeysSheet.same(one.privateFile(), keyFile()))
                 .findFirst().orElse(null);
@@ -484,6 +677,21 @@ final class AccessPane extends VBox {
         Sheet.tone(keySaid, protection.equals("missing") ? "bad" : "");
         // A key that opens by itself asks for nothing.
         Sheet.show(phrase.getParent(), !protection.equals("none") && !sealed && !protection.equals("missing") && !keyFile().isEmpty());
+    }
+
+    /** As ssh is told who is in between: with -J, it takes the key of the end for the end only. */
+    private String through(String via) {
+        List<Hops.Between> all = hops.hops();
+        if (all.size() == 1) {
+            Hops.Between one = all.get(0);
+            String file = one.by() == null ? auth() == Auth.KEY ? keyFile() : "" : one.by().auth() == Auth.KEY ? one.by().keyFile() : "";
+            if (!file.isEmpty()) {
+                SshTarget its = one.target();
+                return "-o ProxyCommand=\"ssh -i " + quoted(KeysSheet.home(file)).replace('"', '\'') + " -W %h:%p " + (its.port() == 22 ? ""
+                        : "-p " + its.port() + " ") + its.username() + "@" + its.host() + "\" ";
+            }
+        }
+        return "-J " + (all.isEmpty() ? via : Hops.text(all.stream().map(Hops.Between::target).toList())) + " ";
     }
 
     private static String quoted(String path) {
@@ -521,13 +729,13 @@ final class AccessPane extends VBox {
     }
 
     /** The key it is known by. @param all null while that is read */
-    void trusted(List<SshConnection.HostKey> all) {
+    void trusted(List<KnownHosts.Kept> all) {
         trusted.getChildren().clear();
         if (all == null || all.isEmpty()) {
             trusted.getChildren().add(Sheet.quiet(all == null ? "" : t("never seen")));
             return;
         }
-        SshConnection.HostKey one = all.get(0);
+        SshConnection.HostKey one = all.get(0).key();
         Label print = Sheet.quiet(one.fingerprint().substring(0, Math.min(19, one.fingerprint().length())) + "…");
         print.setWrapText(false);
         print.setMinWidth(USE_PREF_SIZE);
@@ -536,7 +744,12 @@ final class AccessPane extends VBox {
             copy(one.fingerprint());
             copy.setText(t("copied"));
         });
-        trusted.getChildren().setAll(Sheet.tone(Sheet.quiet(t("known")), "good"), print, copy);
+        Label known = Sheet.tone(Sheet.quiet(t("known")), "good");
+        known.setMinWidth(USE_PREF_SIZE);
+        // Where it is written, all of them when it is known by several.
+        com.kubo.ui.Tips.later(known, all.stream().map(its -> its.key().algorithm() + "  " + HostKeyTalk.where(its))
+                .collect(java.util.stream.Collectors.joining("\n")));
+        trusted.getChildren().setAll(known, print, copy);
     }
 
     void problem(String words, List<Cure> all) {
@@ -597,16 +810,21 @@ final class AccessPane extends VBox {
 
     private void chooseJump() {
         List<MenuItem> items = new java.util.ArrayList<>();
-        SshTarget its = parsed();
-        for (SavedSession one : host.others()) {
-            if (its != null && one.target().host().equals(its.host()) && one.port() == its.port()) {
-                continue;
-            }
-            String address = one.port() == 22 ? one.username() + "@" + one.host() : one.target().toString();
-            items.add(item(one.title().equals(one.host()) ? address : one.title() + "   " + address, () -> jump.setText(address)));
+        List<MenuItem> after = new java.util.ArrayList<>();
+        for (AddressBook.Known one : others()) {
+            String address = Hops.address(new SshTarget(one.user(), one.host(), one.port()));
+            String words = one.title().isEmpty() ? address : one.title() + "   " + address;
+            items.add(item(words, () -> through(address, false)));
+            after.add(item(words, () -> through(address, true)));
         }
         if (!jump().isEmpty()) {
-            items.add(item(Words.context("route", "directly"), jump::clear));
+            if (!after.isEmpty()) {
+                javafx.scene.control.Menu then = new javafx.scene.control.Menu(t("then through"));
+                then.getItems().setAll(after);
+                items.add(new javafx.scene.control.SeparatorMenuItem());
+                items.add(then);
+            }
+            items.add(item(Words.context("route", "directly"), () -> through("", false)));
         }
         if (items.isEmpty()) {
             MenuItem none = item(t("no other server saved"), () -> { });
@@ -614,6 +832,15 @@ final class AccessPane extends VBox {
             items.add(none);
         }
         menu(through, items);
+    }
+
+    private void through(String address, boolean after) {
+        String all = after ? jump().replaceFirst("[,\\s]+$", "") + "," + address : address;
+        jumps.settle(all);
+        jump.setText(all);
+        jump.end();
+        between(true);
+        edited(true);
     }
 
     private void chooseMine(Button from) {

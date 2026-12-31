@@ -7,7 +7,7 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -162,7 +162,7 @@ final class BookMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         List<Place> plan = plan(w);
         gc.save();
         gc.translate(0, -Math.round(offset()));
@@ -174,7 +174,7 @@ final class BookMap extends ClickMap {
         gc.restore();
     }
 
-    private void library(GraphicsContext gc, double w, List<Place> plan) {
+    private void library(Brush gc, double w, List<Place> plan) {
         MapSigns.laptop(gc, TRUNK, 22, 44, true, false);
         write(gc, t("this computer"), 58, 14, TEXT, FineSigns.HEAD);
         write(gc, computer, 58, 32, MUTED, FineSigns.SAID);
@@ -224,7 +224,7 @@ final class BookMap extends ClickMap {
         };
     }
 
-    private void versions(GraphicsContext gc, double w, List<Place> plan) {
+    private void versions(Brush gc, double w, List<Place> plan) {
         double last = plan.get(rows.size() - 1).top() + VERSION / 2;
         line(gc, TRUNK, plan.get(0).top() + VERSION / 2, TRUNK, last, FineSigns.WALL);
         if (!offered.isEmpty()) {
@@ -254,7 +254,7 @@ final class BookMap extends ClickMap {
         }
     }
 
-    private void row(GraphicsContext gc, Row row, int index, Place place, double w, Color colour) {
+    private void row(Brush gc, Row row, int index, Place place, double w, Color colour) {
         boolean version = row.part() == Part.VERSION;
         double tall = version ? VERSION : ROW;
         double y = place.top() + tall / 2;

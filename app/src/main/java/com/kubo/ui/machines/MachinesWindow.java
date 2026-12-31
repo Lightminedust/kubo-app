@@ -2,7 +2,7 @@ package com.kubo.ui.machines;
 
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.machines.VmService;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.RootButton;
@@ -15,7 +15,7 @@ public final class MachinesWindow {
     private MachinesWindow() {
     }
 
-    public static void open(SshConnection connection, CommandService commands, RootSession root) {
+    public static void open(ServerConnection connection, CommandService commands, RootSession root) {
         ScreenWindow.open("machines", connection, MachinesScope.ATTENTION, () -> {
             RemoteRunner runner = new RemoteRunner(connection, commands, root, CommandService.Origin.MACHINES);
             VmService service = new VmService(runner);

@@ -11,9 +11,9 @@ import com.kubo.ui.databases.sql.SchemePlan.Card;
 import com.kubo.ui.databases.sql.SchemePlan.Clasp;
 import com.kubo.ui.databases.sql.SchemePlan.Pin;
 import com.kubo.ui.databases.sql.SchemePlan.Side;
+import com.kubo.ui.look.Brush;
 import java.util.List;
 import javafx.application.Platform;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What the tables of an SQL database and the collections of a MongoDB have in common once they are drawn: what leads from one to another. */
@@ -32,7 +32,7 @@ public abstract class TiedMap extends DoorMap {
     }
 
     /** @param on the pointer is on it, or it was asked for */
-    protected abstract void card(GraphicsContext gc, Card card, double y, double alpha, boolean on);
+    protected abstract void card(Brush gc, Card card, double y, double alpha, boolean on);
 
     /** How far under the top what is linked begins, as long as nothing is scrolled. */
     protected abstract double begins();
@@ -41,7 +41,7 @@ public abstract class TiedMap extends DoorMap {
         return which < 0 ? MUTED : TINTS.get(which % TINTS.size());
     }
 
-    protected final void linked(GraphicsContext gc, SchemePlan its, double w, double h, double up) {
+    protected final void linked(Brush gc, SchemePlan its, double w, double h, double up) {
         String over = its.cards().stream().filter(card -> over(card.x(), up + card.y(), card.wide(), card.tall())).map(card -> card.table().called())
                 .findFirst().orElse("");
         if (!over.equals(lit)) {
@@ -77,7 +77,7 @@ public abstract class TiedMap extends DoorMap {
         return cable.from().called().equals(name) || cable.to().called().equals(name);
     }
 
-    private static void cable(GraphicsContext gc, SchemePlan.Cable cable, double up, double strong, double wide) {
+    private static void cable(Brush gc, SchemePlan.Cable cable, double up, double strong, double wide) {
         Color colour = MapSigns.faded(tint(cable.tint()), strong);
         double[] points = cable.points().clone();
         for (int i = 1; i < points.length; i += 2) {
@@ -104,7 +104,7 @@ public abstract class TiedMap extends DoorMap {
     }
 
     /** The mark of one that others lead to, in its colour. */
-    protected final void mark(GraphicsContext gc, Card card, double y, double alpha) {
+    protected final void mark(Brush gc, Card card, double y, double alpha) {
         if (card.tint() >= 0) {
             gc.setFill(MapSigns.faded(tint(card.tint()), alpha));
             gc.fillRect(card.x(), y + (card.head() < SchemePlan.HEAD ? card.head() / 2 : 13) - 7, 3, 14);
@@ -117,7 +117,7 @@ public abstract class TiedMap extends DoorMap {
     }
 
     /** What leads elsewhere, each in the colour of where it leads. */
-    protected final void pins(GraphicsContext gc, Card card, double y, double alpha) {
+    protected final void pins(Brush gc, Card card, double y, double alpha) {
         double down = y - card.y();
         double x = card.x();
         double right = x + card.wide();

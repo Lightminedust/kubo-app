@@ -3,6 +3,7 @@ package com.kubo.ui;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.files.SqlSchema;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
@@ -287,7 +288,7 @@ public final class SchemaView extends VBox {
     private void place(SqlSchema.Table table, double x, double y) {
         Label name = new Label(table.name());
         name.getStyleClass().add("jv-key");
-        name.setStyle("-fx-text-fill: " + KuboCard.hex(NAME) + "; -fx-font-weight: bold;");
+        Worn.style(name, "-fx-text-fill: " + KuboCard.hex(NAME) + "; -fx-font-weight: bold;");
         name.setMinWidth(0);
         name.setMaxWidth(WIDTH - 90);
         Region gap = new Region();
@@ -303,7 +304,7 @@ public final class SchemaView extends VBox {
         Region rule = new Region();
         rule.setPrefHeight(1);
         rule.setMinHeight(1);
-        rule.setStyle("-fx-background-color: #262633;");
+        Worn.style(rule, "-fx-background-color: #262633;");
         VBox box = new VBox(0, head, rule);
         box.setPadding(new Insets(6, 10, 4, 10));
         for (SqlSchema.Column column : shown(table)) {
@@ -316,7 +317,7 @@ public final class SchemaView extends VBox {
             more.setMinHeight(ROW);
             box.getChildren().add(more);
         }
-        box.setStyle("-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
+        Worn.style(box, "-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
         box.setPrefSize(WIDTH, height(table));
         box.setMinSize(WIDTH, height(table));
         box.setMaxSize(WIDTH, height(table));
@@ -358,9 +359,9 @@ public final class SchemaView extends VBox {
         mark.setMinWidth(30);
         mark.setPrefWidth(30);
         if (column.primary()) {
-            mark.setStyle("-fx-text-fill: " + KuboCard.hex(KEY) + ";");
+            Worn.style(mark, "-fx-text-fill: " + KuboCard.hex(KEY) + ";");
         } else if (column.target().isPresent()) {
-            mark.setStyle("-fx-text-fill: " + KuboCard.hex(LINE) + ";");
+            Worn.style(mark, "-fx-text-fill: " + KuboCard.hex(LINE) + ";");
         }
         Label name = new Label(column.name());
         name.getStyleClass().add(column.primary() ? "jv-number" : "jv-plain");
@@ -456,12 +457,12 @@ public final class SchemaView extends VBox {
                             && column.name().toLowerCase(Locale.ROOT).contains(query));
             boolean shown = found && (picked == null || near.contains(entry.getKey()));
             box.setOpacity(shown ? 1 : 0.22);
-            box.setStyle("-fx-background-color: #08080d; -fx-border-width: 1; -fx-border-color: "
+            Worn.style(box, "-fx-background-color: #08080d; -fx-border-width: 1; -fx-border-color: "
                     + (entry.getKey().equals(picked) ? "#d8d8e2" : "#262633") + ";");
             for (Node child : box.getChildren()) {
                 if (child.getUserData() instanceof SqlSchema.Column column) {
                     boolean hit = !query.isEmpty() && column.name().toLowerCase(Locale.ROOT).contains(query);
-                    child.setStyle(hit ? "-fx-background-color: rgba(255, 179, 71, 0.18);" : "");
+                    Worn.style(child, hit ? "-fx-background-color: rgba(255, 179, 71, 0.18);" : "");
                 }
             }
         }

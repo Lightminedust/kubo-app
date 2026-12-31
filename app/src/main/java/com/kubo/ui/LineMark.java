@@ -75,6 +75,7 @@ public final class LineMark extends HBox {
         });
         getChildren().addAll(words, next, again);
         clock.setCycleCount(Timeline.INDEFINITE);
+        OnScreen.only(this, clock);
         stage.getProperties().addListener(new WeakMapChangeListener<>(bound));
         // A window that is of no server has nothing to say either.
         draw();

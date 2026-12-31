@@ -11,6 +11,8 @@ import com.kubo.docker.Remake.Limit;
 import com.kubo.docker.Remake.Open;
 import com.kubo.docker.Remake.Reach;
 import com.kubo.docker.Remake.Version;
+import com.kubo.model.docker.Box;
+import com.kubo.model.docker.Yard;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -76,6 +78,17 @@ class RemakeTest {
         assertThrows(ComposeEdit.Refused.class, () -> Remake.written(List.of(new Jobs.Text(BASE.path(), now)), List.of("api"),
                 List.of(new Give("/srv/other", "/in", false))));
         assertThrows(ComposeEdit.Refused.class, () -> Remake.written(List.of(BASE), List.of("cache"), List.of(new Version("redis:7"))));
+    }
+
+    /** Docker deletes the network one was made on once it is off it, and starts it no more. */
+    @Test
+    void thoseThatWereMadeOnANetworkAreKnownOnceTheyAreOnAnother() {
+        Yard yard = Looks.yard(Looks.box("api", 10).mode("tools").plug("front", "10.9.0.2", "10.9.0.1"),
+                Looks.box("cache", 11).mode("4f1c22aa90bb").plug("front", "10.9.0.3", "10.9.0.1"),
+                Looks.box("alone", 12).mode("tools"),
+                Looks.box("web", 13).mode("front").plug("front", "10.9.0.4", "10.9.0.1"));
+        assertEquals(List.of("api", "cache"), Remake.madeOn(yard, "4f1c22aa90bb7702", "tools").stream().map(Box::name).toList(),
+                "by its name or by its number; one that is on none starts all the same");
     }
 
     @Test

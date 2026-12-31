@@ -11,12 +11,14 @@ import com.kubo.health.Finding;
 import com.kubo.health.Finding.Fix;
 import com.kubo.health.Finding.Severity;
 import com.kubo.health.Gauge;
+import com.kubo.health.HealthCheck;
 import com.kubo.health.HealthService;
 import com.kubo.health.Moment;
 import com.kubo.health.Space;
 import com.kubo.model.server.DiskPartition;
 import com.kubo.model.server.Server;
 import com.kubo.model.server.ServerMetrics;
+import com.kubo.monitor.Pulse;
 import com.kubo.monitor.Serving;
 import com.kubo.monitor.Usage;
 import com.kubo.monitor.UseWatch;
@@ -64,6 +66,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static com.kubo.i18n.Words.t;
 
@@ -104,6 +107,7 @@ public final class ServerPage extends StackPane {
     private static final long DOORS_EVERY = 180_000_000_000L;
     private static final long DOORS_AGAIN = 30_000_000_000L;
     private static final long NOTED_EVERY = 300_000_000_000L;
+    private static final long PULSE_EVERY = 15_000_000_000L;
     private static final double GAP = 18;
     /** What is kept for the programs under what repairs a finding. */
     private static final double PROGRAMS = 190;
@@ -141,12 +145,20 @@ public final class ServerPage extends StackPane {
     private final Map<String, List<Finding>> found = new LinkedHashMap<>();
     private final Map<String, Gauge> gauges = new LinkedHashMap<>();
     private final Map<String, List<Moment>> moments = new LinkedHashMap<>();
+    private final Map<String, HealthService.Aside> asides = new LinkedHashMap<>();
     private final Map<String, Boolean> reading = new LinkedHashMap<>();
     private Runnable onRecheck = () -> { };
+    private Runnable onRead = () -> { };
+    private BooleanSupplier wanted = () -> false;
+    private Consumer<Pulse> onPulse = pulse -> { };
+    private long pulseAt;
+    private List<Moment> news = List.of();
     private boolean running;
     /** Asked again while the checks were running: some had already answered as they were before. */
     private boolean again;
     private boolean rootPossible;
+    /** When the checks last ended, in words. */
+    private String checked = "";
 
     private Server server;
     private Hardware.Sensor heat;
@@ -157,8 +169,11 @@ public final class ServerPage extends StackPane {
     private final UseWatch watch = new UseWatch();
     private Map<String, String> containers = Map.of();
     private Map<String, String> images = Map.of();
-    /** What answers on the ports of the server, by its name. */
-    private Map<String, Serving.Program> served = Map.of();
+    private Map<String, Serving.Kept> kept = Map.of();
+    /** What answers on the ports of the server, by its name; null until it was read. */
+    private Map<String, Serving.Program> served;
+    /** Whether Docker said which containers run, when that was read. */
+    private boolean dockerTold;
     private boolean asking;
     private long askedAt;
     private long doorsAt;
@@ -195,11 +210,8 @@ public final class ServerPage extends StackPane {
         remedy.setMinSize(0, 0);
         remedy.setOnItem(item -> hands.open(picked.area(), item.focus()));
         remedy.setOnRoom(this::askToFree);
-        recheck.setOnAction(event -> {
-            check();
-            onRecheck.run();
-        });
-        stateTile = new Tile(t("health"), state).accent("tile-green");
+        recheck.setOnAction(event -> recheck());
+        stateTile = new Tile(com.kubo.i18n.Words.context("home", "health"), state).accent("tile-green");
         recheck.getStyleClass().add("tile-corner");
         stateTile.corner(recheck);
         machineTile = new Tile(t("server"), machine).accent("tile-violet");
@@ -272,6 +284,82 @@ public final class ServerPage extends StackPane {
         this.onRecheck = onRecheck;
     }
 
+    /**
+     * What has been read of the server so far, for whoever shows it another way.
+     *
+     * @param found   by the area of the check, null for one that has not answered yet
+     * @param served  what answers on its ports, by its name; null until it was read
+     * @param images   what each container that runs is made of, by its name, and {@code kept} what Docker knows it by
+     * @param docker   whether Docker said which ones run
+     * @param shares   what each program takes, the greediest first, and {@code paced} whether that counts the processors yet
+     * @param server   as its figures last gave it, null until they did
+     * @param checked  when the checks last ended, in words; empty until they did
+     * @param checking whether some of them have not answered yet
+     */
+    public record Known(Map<String, List<Finding>> found, Map<String, Gauge> gauges, Map<String, HealthService.Aside> asides,
+                        Map<String, Serving.Program> served, Map<String, String> images, Map<String, Serving.Kept> kept, boolean docker,
+                        List<Usage.Share> shares, boolean paced, Server server, String checked, boolean checking) {
+
+        public List<DiskPartition> disks() {
+            return server == null ? List.of() : server.disks();
+        }
+    }
+
+    public Known known() {
+        return new Known(Map.copyOf(found), Map.copyOf(gauges), Map.copyOf(asides), served == null ? null : Map.copyOf(served), Map.copyOf(images),
+                Map.copyOf(kept), dockerTold, watch.shares(), watch.busy() >= 0, server, checked, reading.containsValue(true));
+    }
+
+    /** Told each time more is known. */
+    public void setOnRead(Runnable onRead) {
+        this.onRead = onRead;
+    }
+
+    /**
+     * What can go wrong from one moment to the next is read every few seconds too.
+     *
+     * @param wanted while it is
+     */
+    public void setOnPulse(BooleanSupplier wanted, Consumer<Pulse> onPulse) {
+        this.wanted = wanted;
+        this.onPulse = onPulse;
+    }
+
+    /** What happened since the last visit, at most so many: who came and what stopped before what was updated. */
+    public List<Moment> news(int most) {
+        return ServerNews.told(news, most);
+    }
+
+    /** Puts the way back on the edge of the page, for the one it is opened from. */
+    public void setOnBack(Runnable onBack) {
+        stateTile.before(Tile.back(onBack));
+    }
+
+    /** Shows what repairs this finding; null for none. */
+    public void cure(Finding finding) {
+        if (finding != picked) {
+            pick(finding);
+        }
+    }
+
+    /** Every check again, and what is read elsewhere. */
+    public void recheck() {
+        check();
+        onRecheck.run();
+    }
+
+    private boolean doorsStale() {
+        return doorsAt == 0 || System.nanoTime() - doorsAt > DOORS_EVERY;
+    }
+
+    /** Reads these areas again: something was done in their screens. */
+    public void readAgain(Set<String> areas) {
+        areas.forEach(this::rerun);
+        if (areas.contains("docker") || areas.contains("databases") || areas.contains("services")) {
+            doorsAt = 0;
+        }
+    }
+
     /** The shell, in the place of the programs; null to put it away. */
     public void setShell(Node shell) {
         this.shell = shell;
@@ -309,8 +397,22 @@ public final class ServerPage extends StackPane {
             note();
         }
         relate();
+        disks(read.disks());
         if (disk != null) {
             showDisks();
+        }
+        onRead.run();
+    }
+
+    /** The disks come with the figures: what is said of them goes by those, and not by the last check. */
+    private void disks(List<DiskPartition> disks) {
+        List<Finding> said = found.get("disk");
+        if (disks.isEmpty() || said == null || reading.getOrDefault("disk", false) || picked != null && picked.area().equals("disk")) {
+            return;
+        }
+        List<Finding> now = HealthCheck.disks(disks);
+        if (!now.stream().map(Finding::title).toList().equals(said.stream().map(Finding::title).toList())) {
+            tell("disk", now, HealthCheck.diskGauge(disks));
         }
     }
 
@@ -331,8 +433,10 @@ public final class ServerPage extends StackPane {
         int cores = read.identity().cores();
         List<String> facts = new ArrayList<>();
         facts.add(cores == 1 ? t("1 core") : t("{0} cores", cores));
-        facts.add(t("load {0}", String.format(com.kubo.i18n.Words.french() ? Locale.FRENCH : Locale.ROOT, "%.2f",
-                metrics.loadAverage().oneMin())));
+        if (metrics.loadAverage().told()) {
+            facts.add(t("load {0}", String.format(com.kubo.i18n.Words.french() ? Locale.FRENCH : Locale.ROOT, "%.2f",
+                    metrics.loadAverage().oneMin())));
+        }
         if (heat != null) {
             facts.add(HardwareWords.degrees(heat.celsius()));
         } else if (metrics.stealPercent() >= 1) {
@@ -397,14 +501,19 @@ public final class ServerPage extends StackPane {
         }
         asking = true;
         askedAt = now;
-        boolean doors = doorsAt == 0 || now - doorsAt > DOORS_EVERY;
+        boolean doors = doorsStale();
         if (doors) {
             doorsAt = now;
+        }
+        boolean feels = wanted.getAsBoolean() && (pulseAt == 0 || now - pulseAt > PULSE_EVERY);
+        if (feels) {
+            pulseAt = now;
         }
         pace.begins();
         looker.execute(() -> {
             Usage read = null;
             String serving = null;
+            Pulse pulse = null;
             try {
                 CommandEntry entry = OnlyReading.of(() -> runner.unrecorded(Usage.MARK, Usage.SCRIPT, false, Duration.ofSeconds(15)));
                 read = entry.ran() ? Usage.parse(entry.output()) : null;
@@ -413,11 +522,16 @@ public final class ServerPage extends StackPane {
                             Duration.ofSeconds(20)));
                     serving = said.ran() ? said.output() : null;
                 }
+                if (feels) {
+                    CommandEntry said = OnlyReading.of(() -> runner.unrecorded(Pulse.MARK, Pulse.SCRIPT, runner.elevated(), Duration.ofSeconds(15)));
+                    pulse = said.ran() ? Pulse.parse(said.output()) : null;
+                }
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.DEBUG, "Who uses the server could not be read", e);
             }
             Usage used = read;
             String answered = serving;
+            Pulse felt = pulse;
             Platform.runLater(() -> {
                 asking = false;
                 pace.ends();
@@ -429,6 +543,9 @@ public final class ServerPage extends StackPane {
                 }
                 if (used != null) {
                     used(used);
+                }
+                if (felt != null) {
+                    onPulse.accept(felt);
                 }
             });
         });
@@ -445,6 +562,9 @@ public final class ServerPage extends StackPane {
             served = all;
             containers = Serving.containers(answer);
             images = Serving.images(answer);
+            kept = Serving.kept(answer);
+            dockerTold = Serving.dockerTold(answer);
+            onRead.run();
         } catch (IllegalArgumentException cutShort) {
             // Asked again with the next ones.
             doorsAt = 0;
@@ -453,7 +573,7 @@ public final class ServerPage extends StackPane {
 
     private void used(Usage read) {
         watch.read(read, containers);
-        use.show(watch, served, images);
+        use.show(watch, served == null ? Map.of() : served, images);
         useTile.setTag(String.valueOf(watch.shares().size()));
         if (!read.here().equals(here)) {
             here = read.here();
@@ -464,6 +584,7 @@ public final class ServerPage extends StackPane {
             // A container that was not there when they were named.
             doorsAt = 0;
         }
+        onRead.run();
     }
 
     // How it is
@@ -497,7 +618,9 @@ public final class ServerPage extends StackPane {
                         running = false;
                         recheck.setDisable(false);
                         recheck.setText(t("check again"));
-                        stateTile.setTag(t("checked at {0}", LocalTime.now().format(CLOCK)));
+                        checked = t("checked at {0}", LocalTime.now().format(CLOCK));
+                        stateTile.setTag(checked);
+                        onRead.run();
                         if (again) {
                             again = false;
                             check();
@@ -522,6 +645,7 @@ public final class ServerPage extends StackPane {
         found.put(area, read.findings());
         gauges.put(area, read.gauge());
         moments.put(area, read.moments());
+        asides.put(area, read.aside());
         reading.put(area, false);
         keepPicked();
         relate();
@@ -583,6 +707,7 @@ public final class ServerPage extends StackPane {
 
     private void draw() {
         state.show(found, reading, rootPossible && !(service != null && service.elevated()));
+        onRead.run();
     }
 
     /** What is new since the last visit, from all that is known now. */
@@ -590,8 +715,8 @@ public final class ServerPage extends StackPane {
         Duration up = server == null ? null : server.metrics().map(one -> Duration.ofSeconds(one.uptimeSeconds())).orElse(null);
         Set<String> own = new HashSet<>(mine);
         own.add(here);
-        state.tell(ServerNews.of(moments.values().stream().flatMap(List::stream).toList(), before, up, Instant.now(), own), before == null ? ""
-                : when(before));
+        news = ServerNews.of(moments.values().stream().flatMap(List::stream).toList(), before, up, Instant.now(), own);
+        state.tell(news, before == null ? "" : when(before));
     }
 
     private static String when(Visits.Visit visit) {
@@ -626,7 +751,8 @@ public final class ServerPage extends StackPane {
     // What is picked
 
     private void open(Finding finding) {
-        hands.open(finding.area(), finding.focus());
+        // Several containers are seen together on their map, one is opened.
+        hands.open(finding.area(), finding.area().equals("docker") && finding.items().size() > 1 ? "" : finding.focus());
     }
 
     private void pick(Finding finding) {
@@ -903,7 +1029,7 @@ public final class ServerPage extends StackPane {
             double under = y + top + GAP;
             double rest = h - top - GAP;
             if (all.contains(remedyTile)) {
-                remedy.setPrefHeight(remedy.content(wide));
+                remedy.setPrefHeight(remedy.needs(wide));
                 double tall = Math.round(Math.min(remedyTile.prefHeight(wide), rest - GAP - PROGRAMS));
                 remedyTile.resizeRelocate(x + side + GAP, under, wide, tall);
                 under += tall + GAP;

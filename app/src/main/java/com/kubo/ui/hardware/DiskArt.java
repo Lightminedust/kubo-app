@@ -4,7 +4,7 @@ import com.kubo.hardware.Hardware;
 import com.kubo.hardware.Smart;
 import com.kubo.ui.Flow;
 import com.kubo.ui.KuboCard;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
@@ -73,13 +73,13 @@ final class DiskArt {
         }
     }
 
-    private final GraphicsContext gc;
+    private final Brush gc;
     private final Color colour;
     private final Life life;
     private final double t;
     private final double line;
 
-    private DiskArt(GraphicsContext gc, Color colour, Life life, double t, double line) {
+    private DiskArt(Brush gc, Color colour, Life life, double t, double line) {
         this.gc = gc;
         this.colour = colour;
         this.life = life;
@@ -97,7 +97,7 @@ final class DiskArt {
      * @param tall how tall the box is
      * @param t    seconds, for what moves in it
      */
-    static void draw(GraphicsContext gc, Hardware.Kind kind, double x, double y, double tall, Color colour, Life life,
+    static void draw(Brush gc, Hardware.Kind kind, double x, double y, double tall, Color colour, Life life,
                      double t) {
         double scale = tall / TALL;
         gc.save();

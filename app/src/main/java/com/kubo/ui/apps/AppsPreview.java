@@ -1,10 +1,10 @@
 package com.kubo.ui.apps;
 
-import com.kubo.KuboApp;
 import com.kubo.i18n.Words;
 import com.kubo.model.apps.Launch;
 import com.kubo.model.apps.Launch.Sight;
 import com.kubo.ui.Flow;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Node;
@@ -149,8 +149,7 @@ public final class AppsPreview {
             return;
         }
         AppsScope scope = new AppsScope(null, "nell");
-        Scene scene = new Scene(scope, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(scope), width, height, Color.web("#050508"));
         scope.handsForPreview();
         AppsSample.past(scope.history(), server.report());
         scope.apply(server.report());
@@ -177,8 +176,7 @@ public final class AppsPreview {
         AppsMini mini = new AppsMini(null, null, chosen, key -> { }, () -> { });
         StackPane back = new StackPane(mini);
         back.getStyleClass().add("scope-view");
-        Scene scene = new Scene(back, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(back), width, height, Color.web("#050508"));
         AppsSample.past(mini.history(), server.report());
         mini.apply(server.report());
         mini.hear(server.lives());
@@ -193,15 +191,15 @@ public final class AppsPreview {
     /** What is put off to the next turn happens here, as it does in a window. */
     private static void settle(Parent root) {
         for (int i = 0; i < 4; i++) {
-            root.applyCss();
-            root.layout();
+            root.getScene().getRoot().applyCss();
+            root.getScene().getRoot().layout();
             freeze(root);
             Object turn = new Object();
             Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
             Platform.enterNestedEventLoop(turn);
         }
-        root.applyCss();
-        root.layout();
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
     }
 
     private static void write(Scene scene, Path output, String name) throws IOException {

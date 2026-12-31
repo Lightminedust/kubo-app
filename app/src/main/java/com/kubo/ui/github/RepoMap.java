@@ -11,7 +11,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 
@@ -187,6 +187,12 @@ final class RepoMap extends ClickMap {
         return null;
     }
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
+    }
+
     private Plan plan(double w, double h) {
         if (plan == null || plan.w() != w || plan.h() != h) {
             plan = plan(shown, w, h);
@@ -243,7 +249,7 @@ final class RepoMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Plan its = plan(w, h);
         double up = -Math.round(offset());
         for (int i = its.blocks().size() - 1; i >= 0; i--) {
@@ -260,7 +266,7 @@ final class RepoMap extends ClickMap {
         }
     }
 
-    private void github(GraphicsContext gc, double w, double up, double t) {
+    private void github(Brush gc, double w, double up, double t) {
         double y = up + 40;
         boolean in = account != null && account.in();
         gc.setStroke(MapSigns.faded(MapSigns.MAGENTA, 0.8));
@@ -293,7 +299,7 @@ final class RepoMap extends ClickMap {
         line(gc, said + 10, wall, w - git, wall, FineSigns.WALL);
     }
 
-    private void waits(GraphicsContext gc, String name, int many, Color colour, double x, double y, double w) {
+    private void waits(Brush gc, String name, int many, Color colour, double x, double y, double w) {
         writeTo(gc, name, x + 66, y, QUIET, FineSigns.SAID);
         double from = x + 78;
         double to = w - 64;
@@ -305,7 +311,7 @@ final class RepoMap extends ClickMap {
         writeTo(gc, String.valueOf(many), w, y, many == 0 ? QUIET : Color.WHITE, many == 0 ? FineSigns.LINE : FineSigns.WHO);
     }
 
-    private void block(GraphicsContext gc, Block block, Columns columns, double w, double h, double up) {
+    private void block(Brush gc, Block block, Columns columns, double w, double h, double up) {
         double y = up + block.y();
         double last = up + block.row(block.its().size() - 1);
         if (last < -60 || y > h + 60) {
@@ -330,7 +336,7 @@ final class RepoMap extends ClickMap {
         }
     }
 
-    private void small(GraphicsContext gc, Git.Summary one, Need need, double x, double y, double wide) {
+    private void small(Brush gc, Git.Summary one, Need need, double x, double y, double wide) {
         boolean hot = hands != null && hit(x, y - 15, wide - 8, 30, () -> hands.open(one));
         frame(gc, x, y, 24, 18, need, hot || one.path().equals(chosen));
         double room = wide - 44;
@@ -339,7 +345,7 @@ final class RepoMap extends ClickMap {
                 need.quiet() ? QUIET : need.colour(), FineSigns.SMALLEST);
     }
 
-    private void row(GraphicsContext gc, Git.Summary one, Need need, Columns columns, double y, double pitch, int i) {
+    private void row(Brush gc, Git.Summary one, Need need, Columns columns, double y, double pitch, int i) {
         boolean lit = one.path().equals(chosen);
         double tall = pitch - 4;
         boolean hot = hands != null && hit(FRAME - 6, y - tall / 2, columns.end() - FRAME + 6, tall, () -> hands.open(one));
@@ -393,7 +399,7 @@ final class RepoMap extends ClickMap {
     }
 
     /** The line to GitHub: what has to come down is drawn on it, then what has to go up. */
-    private void cable(GraphicsContext gc, Git.Summary one, Need need, double from, double box, double y) {
+    private void cable(Brush gc, Git.Summary one, Need need, double from, double box, double y) {
         Color colour = need.colour();
         if (one.origin().isEmpty() || one.upstream().isEmpty()) {
             FineSigns.dashed(gc, Strand.line(from, y, box - 4, y), faded(FineSigns.DEAD, 0.9), 1.2);
@@ -416,7 +422,7 @@ final class RepoMap extends ClickMap {
     }
 
     /** One for each commit, an arrow the way they go, how many in figures when there are more. Gives back where they end. */
-    static double beads(GraphicsContext gc, double x, double y, int many, Color colour, boolean down, double room) {
+    static double beads(Brush gc, double x, double y, int many, Color colour, boolean down, double room) {
         int its = Math.max(1, Math.min(Math.min(many, BEADS), (int) ((room - 14) / 9)));
         double at = x;
         if (!down) {
@@ -440,14 +446,14 @@ final class RepoMap extends ClickMap {
         return at;
     }
 
-    static void frame(GraphicsContext gc, double x, double y, double wide, double tall, Need need, boolean lit) {
+    static void frame(Brush gc, double x, double y, double wide, double tall, Need need, boolean lit) {
         double top = Math.round(y - tall / 2);
         FineSigns.box(gc, x, top, wide, tall, need.colour(), lit ? 0.34 : 0.12, faded(need.colour(), lit ? 1 : 0.8), 1.2);
         Glyph.drawThin(gc, Glyph.Kind.BRANCH, Math.round(x + (wide - 13) / 2), Math.round(y - 6.5), 13, lit ? Color.WHITE : need.colour());
     }
 
     /** A word that acts. */
-    private void word(GraphicsContext gc, String words, double x, double y, Color colour, Runnable act) {
+    private void word(Brush gc, String words, double x, double y, Color colour, Runnable act) {
         double wide = Flow.width(words, FineSigns.SAID);
         boolean hot = hit(x - 4, y - 10, wide + 8, 20, act);
         write(gc, words, x, y, hot ? Color.WHITE : colour, FineSigns.SAID);

@@ -10,11 +10,11 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
+import com.kubo.ui.look.Brush;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What came back for each command, drawn as what it is: a figure, a text, a table of names and values, a list. The last one is on top. */
@@ -146,7 +146,7 @@ final class Answers extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = 4 - Math.round(offset());
         for (Answer one : all) {
             if (y + one.tall() > 0 && y < h) {
@@ -156,7 +156,7 @@ final class Answers extends ClickMap {
         }
     }
 
-    private void answer(GraphicsContext gc, Answer one, double w, double h, double top) {
+    private void answer(Brush gc, Answer one, double w, double h, double top) {
         double y = top + 10;
         gc.setFill(one.refused() ? FineSigns.FAULT : FineSigns.VIOLET);
         gc.fillRect(0, top + 3, 2, one.tall() - 14);

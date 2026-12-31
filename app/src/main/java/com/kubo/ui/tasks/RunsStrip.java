@@ -9,7 +9,7 @@ import com.kubo.model.tasks.TasksReport;
 import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.time.Duration;
@@ -91,7 +91,7 @@ final class RunsStrip extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (task == null) {
             return;
         }
@@ -138,7 +138,7 @@ final class RunsStrip extends ClickMap {
     }
 
     /** Now, and what comes after. */
-    private void coming(GraphicsContext gc, List<Instant> coming, double nowX, double base, double w, Instant now) {
+    private void coming(Brush gc, List<Instant> coming, double nowX, double base, double w, Instant now) {
         gc.setFill(MapSigns.CYAN);
         gc.fillRect(nowX, 18, 1, BARS + 6);
         double next = nowX + 8;
@@ -158,7 +158,7 @@ final class RunsStrip extends ClickMap {
     }
 
     /** The run that is pointed at, or the one that is picked: when it was, how it ended, how long it took. */
-    private void caption(GraphicsContext gc, List<Run> shown, Run said, double y, double w, Instant now) {
+    private void caption(Brush gc, List<Run> shown, Run said, double y, double w, Instant now) {
         double end = w;
         Runnable enlarge = hands == null ? null : hands.enlarge();
         if (enlarge != null) {
@@ -188,7 +188,7 @@ final class RunsStrip extends ClickMap {
         }
     }
 
-    private void nothing(GraphicsContext gc, double y) {
+    private void nothing(Brush gc, double y) {
         boolean waiting = !report.found().read();
         boolean closed = report.found().closed() && task.kind() == Task.Kind.CRON;
         double wide = write(gc, waiting ? t("reading its runs…") : closed ? t("its runs: needs root") : t("no run known yet"), 0,
@@ -200,7 +200,7 @@ final class RunsStrip extends ClickMap {
     }
 
     /** Where they start, where now is, and how long the tallest one took, at its height. */
-    private void under(GraphicsContext gc, List<Run> shown, double y, double nowX, Instant now, double longest) {
+    private void under(Brush gc, List<Run> shown, double y, double nowX, Instant now, double longest) {
         double first = nowX - 6 - shown.size() * EACH;
         String since = TaskWords.moment(shown.get(0).at(), now, report.zone());
         String word = Words.context("time", "now");
@@ -215,7 +215,7 @@ final class RunsStrip extends ClickMap {
         }
     }
 
-    private static void bar(GraphicsContext gc, Run run, double x, double base, double wide, double longest) {
+    private static void bar(Brush gc, Run run, double x, double base, double wide, double longest) {
         Color colour = TaskInk.of(run.result());
         Duration took = run.took();
         double tall = took == null || longest <= 0 ? 8 : Math.max(4, Math.round(BARS * took.toMillis() / longest));

@@ -149,13 +149,13 @@ final class KeysSheet extends Sheet {
         List<String> places = new ArrayList<>();
         for (SavedSession one : sessions) {
             if (one.auth() == SavedSession.Auth.KEY && !key.publicOnly() && same(one.keyFile(), key.privateFile())) {
-                all.add(one.name().isEmpty() ? address(one) : one.name());
+                all.add(called(one));
                 places.add(address(one));
             }
         }
         for (KeyRing.Placement place : key.placements()) {
             if (!places.contains(place.words())) {
-                String name = sessions.stream().filter(one -> address(one).equals(place.words()) && !one.name().isEmpty()).map(SavedSession::name)
+                String name = sessions.stream().filter(one -> address(one).equals(place.words())).map(KeysSheet::called)
                         .findFirst().orElse(place.words());
                 if (!all.contains(name)) {
                     all.add(name);
@@ -163,6 +163,11 @@ final class KeysSheet extends Sheet {
             }
         }
         return all;
+    }
+
+    /** Its name when it has one, else its whole address. */
+    private static String called(SavedSession one) {
+        return one.title().equals(one.host()) ? address(one) : one.title();
     }
 
     private static String address(SavedSession one) {
@@ -233,7 +238,8 @@ final class KeysSheet extends Sheet {
         List<MenuItem> items = new ArrayList<>();
         for (SavedSession one : store.list()) {
             boolean already = one.auth() == SavedSession.Auth.KEY && same(one.keyFile(), key.privateFile());
-            MenuItem item = new MenuItem((one.name().isEmpty() ? "" : one.name() + "   ") + address(one) + (already ? "   " + t("already") : ""));
+            MenuItem item = new MenuItem((one.title().equals(one.host()) ? "" : one.title() + "   ") + address(one)
+                    + (already ? "   " + t("already") : ""));
             item.setDisable(already);
             item.setMnemonicParsing(false);
             item.setOnAction(event -> {

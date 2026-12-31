@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.PortMapping;
 import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
@@ -20,6 +21,7 @@ import com.kubo.model.network.ServiceOwner;
 import com.kubo.model.network.Talks;
 import com.kubo.model.server.ListeningPort;
 import com.kubo.model.server.ListeningPort.Protocol;
+import com.kubo.ui.network.ServerLines.Also;
 import com.kubo.ui.network.ServerLines.Group;
 import com.kubo.ui.network.ServerLines.Kind;
 import com.kubo.ui.network.ServerLines.Line;
@@ -286,6 +288,91 @@ class ServerLinesTest {
         assertEquals(List.of("MEMBERS", "Private", "Passage", "OPEN", "sshd:22", "LOCAL", "shop-api:3000"), told(lines),
                 "what goes round the firewall comes before what goes through it");
         assertEquals(List.of("Passage > shop-api:3000 x0"), linked(lines));
+    }
+
+    // The networks somebody set apart
+
+    private static final Program WEB = Program.container("shop-web");
+    private static final Program BOX = Program.container("shop-api");
+    private static final Program DB = Program.container("shop-db");
+    private static final Program WORKER = Program.container("shop-worker");
+    private static final Endpoint FRONT = port(443, WEB, Reach.OPEN);
+
+    private static DockerNetwork net(String name, boolean closed, String... on) {
+        return new DockerNetwork("id-" + name, name, "bridge", "local", List.of(on), "10.201.0.0/24", "10.201.0.1", closed, Map.of());
+    }
+
+    private static ServerLines on(Talks talks, List<DockerNetwork> nets, Map<String, List<PortMapping>> ports, Endpoint... endpoints) {
+        return ServerLines.of(map(Edge.OPEN, Naming.of(Identity.empty(), nets, null, ports), talks, endpoints));
+    }
+
+    private static List<PortMapping> has(int port) {
+        return List.of(PortMapping.exposedOnly(port, "tcp"));
+    }
+
+    private static Talks.Call within(Program from, Program to, int port) {
+        return new Talks.Call(from, to, port, true, 1);
+    }
+
+    /** Who is only named there, by its name. */
+    private static List<String> named(ServerLines lines) {
+        return lines.groups().stream().flatMap(group -> group.lines().stream()).filter(line -> line.what() instanceof Also)
+                .flatMap(line -> ((Also) line.what()).programs().stream()).map(Program::name).toList();
+    }
+
+    @Test
+    void aNetworkHasWhoIsOnItUnderItAndItsCallsStayThere() {
+        ServerLines lines = on(calls(within(WEB, BOX, 3000), within(BOX, DB, 5432), within(WORKER, DB, 5432)),
+                List.of(net("back", true, "shop-api", "shop-db", "shop-worker"), net("front", false, "shop-web", "shop-api")),
+                Map.of("shop-web", List.of(PortMapping.published("0.0.0.0", 443, 443, "tcp")), "shop-api", has(3000), "shop-db",
+                        has(5432)), FRONT);
+        assertEquals(List.of("OPEN", "shop-web:443", "NETWORK", "shop-api:3000", "shop-web", "NETWORK", "shop-api",
+                "shop-db:5432", "shop-worker"), told(lines), "the open one first, and each port under the network it is called by");
+        assertEquals(List.of("shop-web", "shop-api"), named(lines));
+        assertEquals(Set.of("shop-web > shop-api:3000 x1", "shop-api > shop-db:5432 x1", "shop-worker > shop-db:5432 x1"),
+                Set.copyOf(linked(lines)));
+        for (Link link : lines.links()) {
+            assertTrue(link.from().group() == link.to().group() || lines.at(link.from()).endpoint() != null,
+                    "from the network it goes by, or from a port of the server");
+        }
+        assertEquals("front", ((DockerNetwork) lines.groups().get(1).of()).name());
+        assertNull(lines.groups().get(1).way(), "nobody comes in from outside by it");
+        assertEquals(3000, lines.real(lines.at(new Place(2, 0))).port(), "it leads to where it is drawn");
+    }
+
+    @Test
+    void whoIsOnNoNetworkOfTheirOwnStaysWithTheOthers() {
+        ServerLines lines = on(calls(within(API, DB, 5432), within(API, MONGO, 27017)), List.of(net("shop_default", false,
+                "shop-db", "shop-worker"), net("blog_default", true, "shop-mongo")), Map.of("shop-db", has(5432), "shop-mongo",
+                has(27017)), APP);
+        assertEquals(List.of("LOCAL", "shop-api:3000", "NETWORK", "shop-mongo:27017", "DOCKER", "shop-db:5432"), told(lines),
+                "Compose makes one for each stack: only a closed one says something");
+    }
+
+    @Test
+    void whoTalksToNobodyIsNamedWithItsPort() {
+        ServerLines lines = on(Talks.NONE, List.of(net("back", true, "shop-db", "shop-worker", "shop-web")), Map.of("shop-db",
+                List.of(PortMapping.exposedOnly(33060, "tcp"), PortMapping.exposedOnly(53, "udp"), PortMapping.exposedOnly(3306,
+                        "tcp")), "shop-worker", List.of(PortMapping.exposedOnly(53, "udp"))), FRONT);
+        assertEquals(List.of("OPEN", "shop-web:443", "NETWORK", "shop-db:3306", "shop-worker", "shop-web"), told(lines));
+        assertEquals(List.of("shop-web"), named(lines), "it is drawn by its port of the server");
+    }
+
+    @Test
+    void aLongNetworkNamesTheFirstAndCountsTheOthers() {
+        String[] many = java.util.stream.IntStream.range(10, 40).mapToObj(i -> "box-" + i).toArray(String[]::new);
+        ServerLines lines = on(calls(within(Program.container("box-39"), Program.container("box-38"), 80)), List.of(net("big",
+                false, many)), Map.of("box-38", has(80)), FRONT);
+        List<Line> all = lines.groups().get(1).lines();
+        assertEquals(12, all.size(), "the two that talk, nine others and the rest");
+        assertEquals(19, ((Also) all.get(11).what()).programs().size());
+        assertEquals(1, lines.links().size());
+    }
+
+    @Test
+    void aNetworkNobodyRunsOnIsNotDrawn() {
+        Naming naming = Naming.of(Identity.empty(), List.of(net("back", true, "shop-db")), Set.of(), Map.of());
+        assertEquals(List.of(), told(ServerLines.of(map(Edge.OPEN, naming, Talks.NONE))));
     }
 
     // What is called outside

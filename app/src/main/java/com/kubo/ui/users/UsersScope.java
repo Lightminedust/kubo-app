@@ -871,7 +871,7 @@ public final class UsersScope extends StackPane {
             mode = "new";
             AccountChange change = news.changes().get(0);
             message = t("{0}: {1}", change.account(), AccountWords.said(change, report)) + others(news.changes().size() - 1);
-        } else if (report.sshd().readable()) {
+        } else if (report.sshd().readable() && !report.sshd().absent()) {
             message = report.sshd().passwordsAccepted() ? t("ssh accepts passwords") : t("keys only");
         } else if (!report.notes().isEmpty()) {
             mode = "note";

@@ -30,6 +30,9 @@ public final class RootSession {
         this.privilege = new Privilege(Objects.requireNonNull(access, "access"), this::noteRefused);
         this.way = new javafx.beans.property.ReadOnlyObjectWrapper<>(access);
         refresh();
+        if (access == RootAccess.SYSTEM_ASKS) {
+            com.kubo.here.Twin.onGone(this::drop);
+        }
     }
 
     /** How this account becomes root, as last found: it changes when a link's rights change. */
@@ -159,7 +162,7 @@ public final class RootSession {
             return com.kubo.i18n.Words.t("this account may not use sudo");
         }
         return switch (access()) {
-            case ROOT, SUDO_NOPASSWD, SUDO_PASSWORD -> "";
+            case ROOT, SUDO_NOPASSWD, SUDO_PASSWORD, SYSTEM_ASKS -> "";
             case NONE -> com.kubo.i18n.Words.t("this account is not root and the server has no sudo");
             case UNKNOWN -> com.kubo.i18n.Words.t("the server did not say how this account becomes root");
         };

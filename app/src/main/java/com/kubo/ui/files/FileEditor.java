@@ -7,6 +7,10 @@ import com.kubo.files.FileBrowser;
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.FileText;
 import com.kubo.model.files.RemoteEntry;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Framed;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.animation.AnimationTimer;
 import javafx.animation.PauseTransition;
@@ -16,7 +20,6 @@ import javafx.geometry.Pos;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
@@ -82,6 +85,7 @@ public final class FileEditor extends StackPane {
     private final javafx.scene.control.ToggleButton viewMode = new javafx.scene.control.ToggleButton(t("view"));
     private final javafx.scene.control.ToggleButton textMode = new javafx.scene.control.ToggleButton(t("text"));
     private HBox textBody;
+    private Pane minimapPane;
     private final Canvas gutter = new Canvas();
     private final Canvas minimap = new Canvas();
     /** What changes the way the file is shown, and the search in it. */
@@ -223,16 +227,27 @@ public final class FileEditor extends StackPane {
 
         area.getStyleClass().add("editor-area");
         // The margin and the colours are drawn with TEXT_FONT: the area keeps that very font, whatever a sheet says.
+        // Code keeps its columns in every look, and stays under the coloured copy laid over it.
         area.setStyle("-fx-font-family: \"Consolas\"; -fx-font-size: 13px;");
         area.setWrapText(false);
         area.setEditable(false);
         HBox.setHgrow(area, Priority.ALWAYS);
 
         Pane gutterPane = canvasPane(gutter, 62, this::drawGutter);
-        Pane minimapPane = canvasPane(minimap, 104, this::drawMinimap);
+        minimapPane = canvasPane(minimap, 104, this::drawMinimap);
         areaStack.getChildren().add(area);
         HBox.setHgrow(areaStack, Priority.ALWAYS);
-        textBody = new HBox(gutterPane, areaStack, minimapPane);
+        HBox written = new HBox(gutterPane, areaStack, minimapPane);
+        HBox.setHgrow(written, Priority.ALWAYS);
+        Framed.on(written);
+        textBody = new HBox(written);
+        // Kubo itself has the text and its workbench edge to edge; elsewhere each has its pane.
+        Worn.follow(textBody, style -> {
+            boolean whole = style.frame() == Style.Frame.PANE;
+            textBody.setPadding(whole ? Insets.EMPTY : new Insets(6, 24, 14, 24));
+            textBody.setSpacing(whole ? 0 : 16);
+            written.setPadding(whole ? Insets.EMPTY : new Insets(8, 6, 6, 4));
+        });
         gutter.setOnMouseClicked(this::gutterClicked);
         viewHolder.setPadding(new Insets(4, 40, 8, 36));
         viewHolder.setVisible(false);
@@ -458,6 +473,15 @@ public final class FileEditor extends StackPane {
         goToWanted();
     }
 
+    /** What draws no pane of its own is given one, where the look has some. */
+    private static Node inItsPane(Node view) {
+        StackPane pane = new StackPane(view);
+        pane.setMinSize(0, 0);
+        Framed.on(pane);
+        Worn.follow(pane, style -> pane.setPadding(style.frame() == Style.Frame.PANE ? Insets.EMPTY : new Insets(14, 18, 14, 18)));
+        return pane;
+    }
+
     /** Shows the file for what it holds, or as text to edit; the view is built from the text as it is now. */
     void setViewing(boolean viewing) {
         if (format.isEmpty() && page == null) {
@@ -469,7 +493,7 @@ public final class FileEditor extends StackPane {
             page.text(area.getText());
             viewHolder.getChildren().setAll(page.node());
         } else if (viewing) {
-            viewHolder.getChildren().setAll(com.kubo.ui.StructuredView.viewOf(format.get(), area.getText(), path));
+            viewHolder.getChildren().setAll(inItsPane(com.kubo.ui.StructuredView.viewOf(format.get(), area.getText(), path)));
         } else {
             viewHolder.getChildren().clear();
             Platform.runLater(() -> {
@@ -711,8 +735,8 @@ public final class FileEditor extends StackPane {
                     com.kubo.ui.Missed.in(this, this::load);
                     return;
                 }
-                viewHolder.getChildren().setAll(new com.kubo.ui.SchemaView(com.kubo.model.files.SqlSchema.fromSqlite(
-                        answer.output(), com.kubo.files.FileCommands.COUNTS), "sqlite"));
+                viewHolder.getChildren().setAll(inItsPane(new com.kubo.ui.SchemaView(com.kubo.model.files.SqlSchema.fromSqlite(
+                        answer.output(), com.kubo.files.FileCommands.COUNTS), "sqlite")));
                 viewHolder.setVisible(true);
                 viewHolder.setManaged(true);
                 setStatus(t("opened {0}", CLOCK.format(Instant.now())), "editor-status");
@@ -1006,7 +1030,7 @@ public final class FileEditor extends StackPane {
         if (width < 1 || height < 1) {
             return;
         }
-        GraphicsContext gc = gutter.getGraphicsContext2D();
+        Brush gc = Brush.of(gutter);
         gc.setGlobalAlpha(1);
         gc.setFill(GROUND);
         gc.fillRect(0, 0, width, height);
@@ -1056,7 +1080,7 @@ public final class FileEditor extends StackPane {
         if (width < 1 || height < 1) {
             return;
         }
-        GraphicsContext gc = minimap.getGraphicsContext2D();
+        Brush gc = Brush.of(minimap);
         gc.setGlobalAlpha(1);
         gc.setFill(Color.web("#06060a"));
         gc.fillRect(0, 0, width, height);
@@ -1109,7 +1133,7 @@ public final class FileEditor extends StackPane {
         gc.setGlobalAlpha(1);
     }
 
-    private static void glow(GraphicsContext gc, double x, double y, Color color) {
+    private static void glow(Brush gc, double x, double y, Color color) {
         gc.setFill(color);
         gc.setGlobalAlpha(0.25);
         gc.fillOval(x - 9, y - 9, 18, 18);
@@ -1145,11 +1169,11 @@ public final class FileEditor extends StackPane {
             completion = new CompletionBox(this::takeProposal);
             popupLayer.getChildren().add(completion);
             panel = new ScriptPanel(scriptHost(), browser, worker, path);
+            Framed.on(panel);
             textBody.getChildren().add(panel);
             panelToggle.setVisible(true);
             panelToggle.setManaged(true);
             // Narrow, the text keeps the room: the panel already draws the whole script.
-            Node minimapPane = textBody.getChildren().get(2);
             Runnable fit = () -> {
                 boolean room = textBody.getWidth() - (panel.isVisible() ? ScriptPanel.WIDTH : 0) > 860;
                 minimapPane.setVisible(room);
@@ -1301,7 +1325,7 @@ public final class FileEditor extends StackPane {
     }
 
     /** In the margin, a line's sign: what it does, in its colour; a bar where something is wrong. */
-    private void markLine(GraphicsContext gc, int line, double y) {
+    private void markLine(Brush gc, int line, double y) {
         com.kubo.shell.ScriptReading.Act.Kind kind = scriptReading.lines().get(line);
         if (ScriptLook.marked(kind)) {
             com.kubo.ui.Flow.sign(gc, ScriptLook.glyph(kind), 6, y + (lineHeight - 10) / 2, 10,
@@ -1408,6 +1432,7 @@ public final class FileEditor extends StackPane {
         fileGit.setLine(this::caretLine);
         fileGit.setVisible(false);
         fileGit.setManaged(false);
+        Framed.on(fileGit);
         textBody.getChildren().add(fileGit);
         gitToggle.setOnAction(event -> showGit(gitToggle.isSelected()));
         textBody.widthProperty().addListener((observable, before, now) -> fitGit());
@@ -1439,7 +1464,6 @@ public final class FileEditor extends StackPane {
 
     private void fitGit() {
         if (panel == null && confPanel == null) {
-            Node minimapPane = textBody.getChildren().get(2);
             boolean room = textBody.getWidth() - (fileGit.isVisible() ? FileGit.WIDTH : 0) > 700;
             minimapPane.setVisible(room);
             minimapPane.setManaged(room);
@@ -1474,7 +1498,7 @@ public final class FileEditor extends StackPane {
     }
 
     /** In the margin: a line written since the last commit, one that changed, and where some were taken out. */
-    private void markCommitted(GraphicsContext gc, int line, double x, double y) {
+    private void markCommitted(Brush gc, int line, double x, double y) {
         com.kubo.github.FileChanges.Hunk hunk = fileGit.changes().on(line);
         if (hunk == null) {
             return;
@@ -1888,11 +1912,11 @@ public final class FileEditor extends StackPane {
             completion = new CompletionBox(this::takeProposal);
             popupLayer.getChildren().add(completion);
             confPanel = new ConfPanel(confHost(), browser, worker, path, kind);
+            Framed.on(confPanel);
             textBody.getChildren().add(confPanel);
             panelToggle.setVisible(true);
             panelToggle.setManaged(true);
             // Narrow, the text keeps the room: the panel already draws the whole file.
-            Node minimapPane = textBody.getChildren().get(2);
             Runnable fit = () -> {
                 boolean room = textBody.getWidth() - (confPanel.isVisible() ? ConfPanel.WIDTH : 0) > 860;
                 minimapPane.setVisible(room);
@@ -2064,7 +2088,7 @@ public final class FileEditor extends StackPane {
     }
 
     /** In the margin, a line's sign: what it opens or names, in its colour; a bar where something is wrong. */
-    private void markConfLine(GraphicsContext gc, int line, double y) {
+    private void markConfLine(Brush gc, int line, double y) {
         com.kubo.conf.ConfReading.Sign sign = confReading.signs().get(line);
         if (sign != null && ConfLook.marked(sign)) {
             com.kubo.ui.Flow.sign(gc, ConfLook.glyph(sign), 6, y + (lineHeight - 10) / 2, 10, ConfLook.colour(sign));

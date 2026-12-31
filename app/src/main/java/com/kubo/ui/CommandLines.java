@@ -2,6 +2,7 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -71,7 +72,7 @@ public final class CommandLines extends VBox {
 
         Label said = new Label(line.said().isEmpty() ? "" : "→ " + line.said());
         said.getStyleClass().add("command-said");
-        said.setStyle("-fx-text-fill: " + KuboCard.hex(line.colour()) + ";");
+        Worn.style(said, "-fx-text-fill: " + KuboCard.hex(line.colour()) + ";");
         said.setMinWidth(0);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);

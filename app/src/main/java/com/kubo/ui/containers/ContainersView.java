@@ -4,7 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.kubernetes.KubeService;
 import com.kubo.machines.VmService;
 import com.kubo.privilege.RootSession;
@@ -41,7 +41,7 @@ final class ContainersView extends StackPane {
     private record Room(Node view, java.util.function.Consumer<Boolean> shown, Runnable resume, Runnable shutdown) {
     }
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final Doors doors = new Doors(this::open);
@@ -57,7 +57,7 @@ final class ContainersView extends StackPane {
     private final javafx.animation.PauseTransition later =
             new javafx.animation.PauseTransition(javafx.util.Duration.seconds(10));
 
-    ContainersView(SshConnection connection, CommandService commands, RootSession root, String wanted) {
+    ContainersView(ServerConnection connection, CommandService commands, RootSession root, String wanted) {
         this.connection = connection;
         this.commands = commands;
         this.root = root;

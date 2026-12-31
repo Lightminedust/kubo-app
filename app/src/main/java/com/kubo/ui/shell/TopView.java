@@ -5,7 +5,7 @@ import static com.kubo.ui.shell.ProcessView.caps;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.i18n.Words;
 import com.kubo.model.shell.ProcessReading;
 import com.kubo.model.shell.SystemProcess;
@@ -58,7 +58,7 @@ public final class TopView extends VBox {
     private static final java.time.Duration SIGNAL = java.time.Duration.ofSeconds(20);
     private static final Duration EVERY = Duration.seconds(3);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final ObservableList<SystemProcess> all = FXCollections.observableArrayList();
@@ -93,7 +93,7 @@ public final class TopView extends VBox {
     /**
      * @param connection null to build the view without a server, for the previews
      */
-    public TopView(SshConnection connection, CommandService commands, RootSession root) {
+    public TopView(ServerConnection connection, CommandService commands, RootSession root) {
         this.connection = connection;
         this.commands = commands;
         this.root = root;

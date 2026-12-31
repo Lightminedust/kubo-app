@@ -5,6 +5,7 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
 import com.kubo.connection.SavedSession;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.SessionStore;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshConnectionException;
@@ -34,7 +35,6 @@ import javafx.scene.layout.VBox;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -88,7 +88,7 @@ final class LinkCard extends KuboCard {
 
     private final Purpose purpose;
     private final Link link;
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final LinkService links;
     private final String hostname;
@@ -103,7 +103,8 @@ final class LinkCard extends KuboCard {
     private final Field password = Field.password(t("password"), "");
     private final Field keyFile = Field.text(t("key file on this computer"), "~/.ssh/id_ed25519", "");
     private final Field passphrase = Field.password(t("passphrase"), "");
-    private Choice<Boolean> auth;
+    private Choice<SavedSession.Auth> auth;
+    private final com.kubo.ui.connection.AgentKeys agents = new com.kubo.ui.connection.AgentKeys(this::askAgents, () -> { });
     private final VBox secrets = new VBox(10);
     private SavedSession saved;
     /** The other server as reached from this one. */
@@ -125,7 +126,7 @@ final class LinkCard extends KuboCard {
      * @param me       the account this server is signed in with
      * @param session  the other server's own session, open with root, or null
      */
-    LinkCard(Purpose purpose, Link link, SshConnection connection, CommandService commands, LinkService links,
+    LinkCard(Purpose purpose, Link link, ServerConnection connection, CommandService commands, LinkService links,
              String hostname, String me, SessionStore store, ExecutorService worker,
              com.kubo.session.Server session, Hands hands) {
         super(purpose == Purpose.REMOVE ? Glyph.Kind.TRASH : Glyph.Kind.LINK,
@@ -204,8 +205,9 @@ final class LinkCard extends KuboCard {
         section(t("the other server"), new VBox(10, address, user));
 
         auth = new Choice<>(List.of(
-                new Option<>(false, Glyph.Kind.LOCK, t("password"), "", CYAN),
-                new Option<>(true, Glyph.Kind.KEY, t("key file"), "", CYAN)), false, key -> drawAuth());
+                new Option<>(SavedSession.Auth.PASSWORD, Glyph.Kind.LOCK, t("password"), "", CYAN),
+                new Option<>(SavedSession.Auth.KEY, Glyph.Kind.KEY, t("key file"), "", CYAN),
+                new Option<>(SavedSession.Auth.AGENT, Glyph.Kind.KEY, t("key agent"), "", CYAN)), SavedSession.Auth.PASSWORD, its -> drawAuth());
         section(t("sign in with"), new VBox(10, auth, secrets));
         drawAuth();
         secondary(t("cancel"), hands::close);
@@ -213,7 +215,10 @@ final class LinkCard extends KuboCard {
     }
 
     private void drawAuth() {
-        if (auth.chosen()) {
+        if (auth.chosen() == SavedSession.Auth.AGENT) {
+            agents.need();
+            secrets.getChildren().setAll(agents);
+        } else if (auth.chosen() == SavedSession.Auth.KEY) {
             Button browse = KuboCard.smallQuiet(t("browse"), this::browseKey);
             HBox row = new HBox(10, keyFile, browse);
             row.setAlignment(Pos.BOTTOM_LEFT);
@@ -222,6 +227,13 @@ final class LinkCard extends KuboCard {
         } else {
             secrets.getChildren().setAll(password);
         }
+    }
+
+    private void askAgents(java.util.function.Consumer<com.kubo.keys.KeyAgents.Look> heard) {
+        worker.execute(() -> {
+            com.kubo.keys.KeyAgents.Look its = com.kubo.keys.KeyAgents.look();
+            Platform.runLater(() -> heard.accept(its));
+        });
     }
 
     private void browseKey() {
@@ -242,7 +254,8 @@ final class LinkCard extends KuboCard {
         address.input().setText(session.host() + (session.port() == 22 ? "" : ":" + session.port()));
         user.input().setText(session.username());
         boolean key = session.auth() == SavedSession.Auth.KEY;
-        auth.pick(key, false);
+        auth.pick(session.auth(), false);
+        agents.want(session.auth() == SavedSession.Auth.AGENT ? session.keyFile() : "");
         drawAuth();
         if (key && session.keyFile() != null) {
             keyFile.input().setText(session.keyFile());
@@ -265,7 +278,8 @@ final class LinkCard extends KuboCard {
             address.say(t("host or host:port"), false);
             return;
         }
-        boolean key = auth.chosen();
+        boolean agent = auth.chosen() == SavedSession.Auth.AGENT;
+        boolean key = auth.chosen() == SavedSession.Auth.KEY;
         Path keyPath = null;
         if (key) {
             String file = keyFile.text().strip();
@@ -285,15 +299,16 @@ final class LinkCard extends KuboCard {
         char[] typedSecret = (key ? passphrase : password).text().toCharArray();
         password.input().clear();
         passphrase.input().clear();
-        SavedSession from = saved != null && saved.sameAs(target, key ? SavedSession.Auth.KEY : SavedSession.Auth.PASSWORD,
+        SavedSession from = !agent && saved != null && saved.sameAs(target, key ? SavedSession.Auth.KEY : SavedSession.Auth.PASSWORD,
                 key ? keyFile.text().strip() : null) && saved.remembersSecret() && typedSecret.length == 0 ? saved : null;
-        if (!key && typedSecret.length == 0 && from == null) {
+        if (!key && !agent && typedSecret.length == 0 && from == null) {
             password.say(t("type the password"), false);
             return;
         }
         body().setDisable(true);
         say(Tone.WORKING, t("reaching {0} through {1}", target.host(), hostname));
         Path finalKey = keyPath;
+        String held = agent ? agents.wanted().split(" ", 2)[0] : null;
         worker.execute(() -> {
             char[] secret = typedSecret;
             if (from != null) {
@@ -304,7 +319,8 @@ final class LinkCard extends KuboCard {
                     return;
                 }
             }
-            SshCredentials credentials = finalKey != null ? new SshCredentials.KeyFile(finalKey, secret)
+            SshCredentials credentials = held != null ? new SshCredentials.Agent(held) : finalKey != null
+                    ? new SshCredentials.KeyFile(finalKey, secret)
                     : new SshCredentials.Password(secret);
             AdminReach opened;
             try {

@@ -1,6 +1,6 @@
 package com.kubo.ui;
 
-import com.kubo.KuboApp;
+import com.kubo.ui.look.Scenery;
 import com.kubo.update.BuildInfo;
 import com.kubo.update.PackageKind;
 import com.kubo.update.Release;
@@ -59,8 +59,7 @@ public final class UpdatePreview {
             return;
         }
         Stage stage = new Stage();
-        Scene scene = new Scene(KuboWindow.install(stage, new StackPane()), 1000, 520, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(new StackPane())), 1000, 520, Color.web("#0a0a0f"));
         stage.setScene(scene);
         BuildInfo build = new BuildInfo(Version.parse("1.8.0").orElseThrow(), kind, "x86_64",
                 kind == PackageKind.UNKNOWN ? null : Path.of("Kubo.exe"));

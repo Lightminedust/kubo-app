@@ -50,15 +50,13 @@ public record Around(boolean root, Firewall wall, boolean guarded, Map<String, L
 
     /** Whether the firewall lets anybody in on this port. */
     public boolean lets(int port) {
-        return wall.rules().stream().anyMatch(rule -> rule.opensToTheWorld(port)) || wall.defaults().letsEverythingIn()
-                && wall.rules().stream().noneMatch(rule -> !rule.action().letsThrough() && !rule.ports().isEmpty() && rule.covers(port));
+        return wall.ruleFor(port).map(rule -> rule.action().letsThrough()).orElse(wall.defaults().letsEverythingIn());
     }
 
     /** The ports the firewall lets anybody in on. */
     public List<Integer> let() {
-        return wall.rules().stream().filter(rule -> rule.action().letsThrough() && !rule.v6()
-                && rule.source().toLowerCase(java.util.Locale.ROOT).startsWith("anywhere")).map(FirewallRule::ports)
-                .flatMap(List::stream).distinct().sorted().toList();
+        return wall.rules().stream().filter(rule -> rule.action().letsThrough() && !rule.v6() && rule.anybody()).map(FirewallRule::ports)
+                .flatMap(List::stream).filter(this::lets).distinct().sorted().toList();
     }
 
     /** Whether the server has an address of the internet: a port open to everybody is then open to the whole world. */

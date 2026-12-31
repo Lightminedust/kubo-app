@@ -3,10 +3,10 @@ package com.kubo.ui.files;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import javafx.animation.AnimationTimer;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 
@@ -45,6 +45,7 @@ final class GhostPage extends Region {
         setMouseTransparent(true);
         setMinSize(0, 0);
         setVisible(false);
+        com.kubo.ui.OnScreen.closing(this, timer::stop);
         sceneProperty().addListener((observable, before, scene) -> {
             if (scene == null) {
                 timer.stop();
@@ -58,7 +59,7 @@ final class GhostPage extends Region {
         setVisible(on);
         if (on) {
             from = -1;
-            canvas.getGraphicsContext2D().clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
+            Brush.of(canvas).clearRect(0, 0, canvas.getWidth(), canvas.getHeight());
             timer.start();
         } else {
             timer.stop();
@@ -96,7 +97,7 @@ final class GhostPage extends Region {
     private void draw(double seconds) {
         double w = getWidth();
         double h = getHeight();
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Brush gc = Brush.of(canvas);
         gc.clearRect(0, 0, w, h);
         if (seconds < SOON || w < GUTTER || h < LINE * 2) {
             return;

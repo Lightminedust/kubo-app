@@ -13,8 +13,8 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.Parts;
 import com.kubo.ui.ScreenSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.scope.Format;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.time.Instant;
@@ -79,7 +79,7 @@ final class ToolSide extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double top = 14 - offset();
         double y = top;
         if (!unread.isEmpty()) {
@@ -103,7 +103,7 @@ final class ToolSide extends SidePane {
     // Nothing is picked
 
     /** Those that came since it is open, and what they opened. */
-    private double added(GraphicsContext gc, double w, double y) {
+    private double added(Brush gc, double w, double y) {
         if (state.added().isEmpty()) {
             return y;
         }
@@ -115,7 +115,7 @@ final class ToolSide extends SidePane {
         return y + 14;
     }
 
-    private double plugged(GraphicsContext gc, Helper helper, double w, double y) {
+    private double plugged(Brush gc, Helper helper, double w, double y) {
         ScreenSigns.Sign sign = ScreenSigns.of(helper.screen());
         String open = t("open {0}", sign.words());
         name(gc, helper, 0, y, w - width(open, FineSigns.SAID) - 14, MapSigns.GREEN, true);
@@ -123,13 +123,13 @@ final class ToolSide extends SidePane {
         return y + ROW + 3;
     }
 
-    private void name(GraphicsContext gc, Helper helper, double x, double y, double wide, Color ink, boolean in) {
+    private void name(Brush gc, Helper helper, double x, double y, double wide, Color ink, boolean in) {
         boolean hot = hit(x - 5, y - 11, wide, 22, () -> hands.pick(helper));
         ToolMap.plug(gc, x + 2, y, ink, in);
         write(gc, helper.title(), x + 25, y, hot ? Color.WHITE : TEXT, FineSigns.STRONG);
     }
 
-    private double useful(GraphicsContext gc, double w, double y) {
+    private double useful(Brush gc, double w, double y) {
         List<Reason> reasons = state.report().reasons().stream().filter(reason -> state.report().offered(reason.helper())).toList();
         head(gc, t("useful here"), reasons.isEmpty() ? MapSigns.GREEN : MapSigns.AMBER, reasons.isEmpty() ? "" : String.valueOf(reasons.size()),
                 w, y);
@@ -157,7 +157,7 @@ final class ToolSide extends SidePane {
         return y + 10;
     }
 
-    private double server(GraphicsContext gc, double w, double y) {
+    private double server(Brush gc, double w, double y) {
         HelpersReport report = state.report();
         head(gc, t("this server"), MapSigns.CYAN, "", w, y);
         wordTo(gc, ScreenSigns.of("packages").words(), w, y, MUTED, () -> hands.open("packages"));
@@ -172,13 +172,13 @@ final class ToolSide extends SidePane {
         return report.free() < 0 ? y : fact(gc, t("space left"), Format.bytes(report.free()), TEXT, w, y);
     }
 
-    private double fact(GraphicsContext gc, String name, String said, Color ink, double w, double y) {
+    private double fact(Brush gc, String name, String said, Color ink, double w, double y) {
         write(gc, name, 0, y, QUIET, FineSigns.LINE);
         return lines(gc, said, NAMES, y, w, ink);
     }
 
     /** Whole, on as many lines as it takes. */
-    private static double lines(GraphicsContext gc, String words, double x, double y, double w, Color ink) {
+    private static double lines(Brush gc, String words, double x, double y, double w, Color ink) {
         for (String line : wrapped(words, FineSigns.LINE, w - x, 12)) {
             write(gc, line, x, y, ink, FineSigns.LINE);
             y += 17;
@@ -188,7 +188,7 @@ final class ToolSide extends SidePane {
 
     // One of them
 
-    private double one(GraphicsContext gc, Helper helper, double w, double y) {
+    private double one(Brush gc, Helper helper, double w, double y) {
         HelpersReport report = state.report();
         HelpersReport.Here here = report.here().get(helper);
         boolean busy = state.busy().contains(helper);
@@ -217,7 +217,7 @@ final class ToolSide extends SidePane {
     }
 
     /** What it would open here: where the first of them is, a step away from it. */
-    private double found(GraphicsContext gc, Reason reason, double w, double y) {
+    private double found(Brush gc, Reason reason, double w, double y) {
         head(gc, t("found here"), MapSigns.AMBER, "", w, y);
         y = lines(gc, ToolWords.reason(reason), 0, y + TITLE, w, MapSigns.AMBER);
         if (reason.found() == Found.OPEN || reason.found() == Found.DISKS) {
@@ -231,7 +231,7 @@ final class ToolSide extends SidePane {
         return y + 14;
     }
 
-    private double itself(GraphicsContext gc, HelpersReport.Here here, double w, double y) {
+    private double itself(Brush gc, HelpersReport.Here here, double w, double y) {
         head(gc, t("this one"), MapSigns.CYAN, "", w, y);
         y += TITLE;
         if (!here.version().isEmpty()) {
@@ -248,7 +248,7 @@ final class ToolSide extends SidePane {
         return y + ROW;
     }
 
-    private double coming(GraphicsContext gc, Helper helper, double w, double y) {
+    private double coming(Brush gc, Helper helper, double w, double y) {
         if (!state.report().offered(helper)) {
             head(gc, t("to install it"), MapSigns.CYAN, "", w, y);
             return lines(gc, t("no package is known for it here"), 0, y + TITLE, w, MapSigns.AMBER);
@@ -260,7 +260,7 @@ final class ToolSide extends SidePane {
     // What is installed
 
     /** Every one that is ticked, what they start, and what comes with them. */
-    private double several(GraphicsContext gc, double w, double y) {
+    private double several(Brush gc, double w, double y) {
         head(gc, t("to install"), MapSigns.CYAN, String.valueOf(state.ticked().size()), w, y);
         y += TITLE;
         for (Helper helper : state.ticked()) {
@@ -279,7 +279,7 @@ final class ToolSide extends SidePane {
     }
 
     /** What starts by itself, and what comes along. */
-    private double brings(GraphicsContext gc, List<Helper> helpers, double w, double y) {
+    private double brings(Brush gc, List<Helper> helpers, double w, double y) {
         List<Helper> starting = helpers.stream().filter(Helper::starts).toList();
         Forecast forecast = state.forecast(helpers);
         List<String> along = forecast == null ? List.of() : forecast.coming().stream()
@@ -306,7 +306,7 @@ final class ToolSide extends SidePane {
         return y + 12;
     }
 
-    private double command(GraphicsContext gc, List<Helper> helpers, double w, double y) {
+    private double command(Brush gc, List<Helper> helpers, double w, double y) {
         String said = HelperService.said(helpers, state.report());
         head(gc, t("command"), MapSigns.CYAN, "", w, y);
         wordTo(gc, t("copy"), w, y, MUTED, () -> hands.copy(said));

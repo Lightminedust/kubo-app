@@ -25,11 +25,11 @@ import com.kubo.ui.LifeLine;
 import com.kubo.ui.LifeLine.Fate;
 import com.kubo.ui.LifeLine.Sign;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.network.AppRoad;
 import com.kubo.ui.network.AppRoad.Stop;
 import com.kubo.ui.network.RoadPicture;
 import javafx.geometry.Point2D;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -100,7 +100,7 @@ final class ServicePicture extends RoadPicture {
     private record Block(double tall, Draw draw) {
 
         private interface Draw {
-            void at(GraphicsContext gc, double left, double right, double y);
+            void at(Brush gc, double left, double right, double y);
         }
     }
 
@@ -236,7 +236,7 @@ final class ServicePicture extends RoadPicture {
     // Its cabinet
 
     @Override
-    protected void title(GraphicsContext gc, double x, double y, double wide) {
+    protected void title(Brush gc, double x, double y, double wide) {
         String name = unit.shortName();
         Font type = Stream.of(TITLE, NAME, SMALL).filter(font -> width(name, font) <= wide - 32).findFirst().orElse(SMALL);
         String title = cut(name, type, wide - 32);
@@ -251,7 +251,7 @@ final class ServicePicture extends RoadPicture {
     }
 
     @Override
-    protected void inside(GraphicsContext gc, double left, double right, double y, double wide) {
+    protected void inside(Brush gc, double left, double right, double y, double wide) {
         double at = y;
         for (Block block : blocks(right - left)) {
             block.draw().at(gc, left, right, at);
@@ -295,7 +295,7 @@ final class ServicePicture extends RoadPicture {
     }
 
     /** What it takes, of what it may take when that was limited. */
-    private void figures(GraphicsContext gc, UnitFacts facts, double cores, double left, double right, double y) {
+    private void figures(Brush gc, UnitFacts facts, double cores, double left, double right, double y) {
         long limit = facts.memoryLimit();
         long total = limit > 0 ? limit : report.host().memory();
         long memory = Math.max(0, facts.memory());
@@ -500,7 +500,7 @@ final class ServicePicture extends RoadPicture {
         if (!real() || masked() || unit.spared() == ServiceUnit.Spared.UNMET) {
             return null;
         }
-        String when = t("if the server restarts");
+        String when = t("if the machine restarts");
         List<Starter> starters = report.starters(unit.name()).stream().filter(one -> one.boot() == BootState.ENABLED).toList();
         boolean held = Lifeline.refusal(Action.DISABLE, unit.name()) != null;
         if (unit.boot() == BootState.ENABLED && unit.spared() != ServiceUnit.Spared.CALLED) {
@@ -539,7 +539,7 @@ final class ServicePicture extends RoadPicture {
     }
 
     @Override
-    protected void under(GraphicsContext gc, double left, double right, double top, double t) {
+    protected void under(Brush gc, double left, double right, double top, double t) {
         if (lives()) {
             LifeLine.draw(this, gc, this::life, left, right, top, t);
         }

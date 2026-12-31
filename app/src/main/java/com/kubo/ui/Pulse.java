@@ -19,7 +19,7 @@ public final class Pulse extends HBox {
             "⠦", "⠧", "⠇", "⠏"};
 
     private final Label spinner = new Label(FRAMES[0]);
-    private final Label text = new Label("waiting for the server");
+    private final Label text = new Label("waiting for the answer");
     private final Timeline spin;
     private boolean running;
     private int frame;
@@ -36,6 +36,7 @@ public final class Pulse extends HBox {
             spinner.setText(FRAMES[frame]);
         }));
         spin.setCycleCount(Timeline.INDEFINITE);
+        OnScreen.only(this, spin);
         // Off screen the spinner stops, so a tile redrawn while it waits leaves no clock behind.
         sceneProperty().addListener((observable, before, scene) -> {
             if (scene == null) {
@@ -58,7 +59,7 @@ public final class Pulse extends HBox {
 
     /** What it says it is waiting for. */
     public void setText(String what) {
-        text.setText(what == null || what.isBlank() ? t("waiting for the server") : what);
+        text.setText(what == null || what.isBlank() ? t("waiting for the answer") : what);
     }
 
     /**

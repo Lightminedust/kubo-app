@@ -17,6 +17,7 @@ import com.kubo.ui.Parts;
 import com.kubo.ui.Pulse;
 import com.kubo.ui.ScreenFrame;
 import com.kubo.ui.Tile;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -81,7 +82,7 @@ public final class HardwareView extends BorderPane {
         this.watch = watch;
         this.hands = hands;
         getStyleClass().addAll("home-body", "tiles");
-        verdict.setStyle("-fx-font-family: Consolas; -fx-font-size: 18px; -fx-font-weight: bold;");
+        Worn.style(verdict, "-fx-font-family: Consolas; -fx-font-size: 18px; -fx-font-weight: bold;");
         besides.getStyleClass().add("home-muted");
         besides.setMinWidth(0);
         Region gap = new Region();
@@ -158,7 +159,7 @@ public final class HardwareView extends BorderPane {
             case FINE -> KuboCard.GREEN;
         };
         verdict.setText(asking ? t("asking the disks") : worst.title());
-        verdict.setStyle("-fx-font-family: Consolas; -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: "
+        Worn.style(verdict, "-fx-font-family: Consolas; -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: "
                 + KuboCard.hex(KuboCard.terminal(colour)) + ";");
         long others = found.stream().skip(1).filter(one -> one.severity() == Finding.Severity.FIX
                 || one.severity() == Finding.Severity.LOOK).count();
@@ -202,7 +203,7 @@ public final class HardwareView extends BorderPane {
         }
         if (!trouble.isEmpty()) {
             Label said = KuboCard.line(Parts.lower(trouble));
-            said.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(said, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
             said.setMinHeight(Region.USE_PREF_SIZE);
             detail.getChildren().add(said);
         }

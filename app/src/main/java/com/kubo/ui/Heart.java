@@ -1,8 +1,9 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
@@ -172,7 +173,7 @@ public class Heart extends Flow {
     // Drawing
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         hits.clear();
         if (sign == null) {
             place();
@@ -232,7 +233,7 @@ public class Heart extends Flow {
         }
     }
 
-    private void moon(GraphicsContext gc, Moon moon, double cx, double cy, int index, int count, double reach,
+    private void moon(Brush gc, Moon moon, double cx, double cy, int index, int count, double reach,
                       double side, double room, double t, double w) {
         double y = cy + (index - (count - 1) / 2.0) * ROW;
         // On the rim of an ellipse: the one in the middle stands the furthest.
@@ -270,7 +271,7 @@ public class Heart extends Flow {
     }
 
     /** The one strand from the heart to a circle; one that holds nothing stops half way. */
-    private void strand(GraphicsContext gc, Moon moon, double cx, double cy, double x, double y, double side,
+    private void strand(Brush gc, Moon moon, double cx, double cy, double x, double y, double side,
                         int index, boolean hot, double t) {
         boolean broken = moon.hold() == Hold.BROKEN;
         boolean quiet = moon.hold() == Hold.QUIET;
@@ -323,7 +324,7 @@ public class Heart extends Flow {
     }
 
     /** The heart: two thin rings, warm on the side that gives it life, cold on the other. */
-    private void core(GraphicsContext gc, double cx, double cy, double t) {
+    private void core(Brush gc, double cx, double cy, double t) {
         boolean up = beat == Beat.RUNS;
         boolean failed = beat == Beat.FAILED;
         Color left = up ? ROSE : failed ? KuboCard.RED : QUIET;
@@ -368,7 +369,7 @@ public class Heart extends Flow {
     }
 
     /** What it is, and under it its state, then what changes it, against the circle they are about. */
-    private void words(GraphicsContext gc, Moon moon, double edge, double y, double room, boolean leftwards) {
+    private void words(Brush gc, Moon moon, double edge, double y, double room, boolean leftwards) {
         String name = cut(moon.name(), LABEL, room);
         write(gc, name, leftwards ? edge - width(name, LABEL) : edge, y - 7, moon.nameColour(), LABEL);
         double verbRoom = moon.verb() == null ? 0 : width(moon.verb(), SMALL) + 10;
@@ -397,7 +398,7 @@ public class Heart extends Flow {
         }
     }
 
-    private static void write(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    private static void write(Brush gc, String words, double x, double y, Color colour, Font font) {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
         gc.setFont(font);

@@ -6,7 +6,7 @@ import com.kubo.logs.SessionHistory.Listed;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.SidePane;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.nio.file.Path;
@@ -93,7 +93,7 @@ final class LogsDays extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = -offset();
         gc.save();
         gc.beginPath();
@@ -105,7 +105,7 @@ final class LogsDays extends SidePane {
         foot(gc, w, h);
     }
 
-    private double calendar(GraphicsContext gc, double w, double top) {
+    private double calendar(Brush gc, double w, double top) {
         write(gc, LogsWords.month(month), 0, top + 12, Color.WHITE, FineSigns.HEAD);
         arrow(gc, w - 42, top + 12, "\u2039", () -> turn(-1), true);
         arrow(gc, w - 14, top + 12, "\u203a", () -> turn(1), month.isBefore(YearMonth.now()));
@@ -146,7 +146,7 @@ final class LogsDays extends SidePane {
     }
 
     /** What was done that day, one rib for a few things, two for more: red as far as they failed. */
-    private void ribs(GraphicsContext gc, List<Listed> there, double middle, double y) {
+    private void ribs(Brush gc, List<Listed> there, double middle, double y) {
         int done = 0;
         int failed = 0;
         boolean read = false;
@@ -179,12 +179,12 @@ final class LogsDays extends SidePane {
         paint();
     }
 
-    private void arrow(GraphicsContext gc, double x, double y, String sign, Runnable act, boolean can) {
+    private void arrow(Brush gc, double x, double y, String sign, Runnable act, boolean can) {
         boolean hot = can && hit(x - 5, y - 12, 24, 24, act);
         write(gc, sign, x, y - 1, !can ? FineSigns.UNDER : hot ? Color.WHITE : MUTED, FineSigns.TITLE);
     }
 
-    private void sessions(GraphicsContext gc, double w, double top) {
+    private void sessions(Brush gc, double w, double top) {
         List<Listed> there = days.getOrDefault(day, List.of());
         head(gc, LogsWords.day(day), MapSigns.CYAN, there.size() == 1 ? t("1 session") : t("{0} sessions", there.size()), w, top + 8);
         double y = top + 34;
@@ -232,7 +232,7 @@ final class LogsDays extends SidePane {
         }
     }
 
-    private static void row(GraphicsContext gc, double x, double y, double wide, double tall, boolean open, boolean hot) {
+    private static void row(Brush gc, double x, double y, double wide, double tall, boolean open, boolean hot) {
         if (open || hot) {
             gc.setFill(open ? MapSigns.faded(MapSigns.CYAN, 0.10) : PICKED);
             gc.fillRoundRect(x, y, wide, tall, 6, 6);
@@ -240,7 +240,7 @@ final class LogsDays extends SidePane {
     }
 
     /** How much is kept, and what lets go of it. */
-    private void foot(GraphicsContext gc, double w, double h) {
+    private void foot(Brush gc, double w, double h) {
         line(gc, 0, h - FOOT + 4, w, h - FOOT + 4, FineSigns.HAIR);
         double y = h - 10;
         int all = book == null ? 0 : book.listed().size();

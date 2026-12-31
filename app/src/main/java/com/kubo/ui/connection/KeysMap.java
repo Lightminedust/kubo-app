@@ -7,7 +7,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -96,7 +96,7 @@ final class KeysMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double top = ABOVE - Math.round(offset());
         for (Row row : rows) {
             double tall = tall(row, w);
@@ -107,7 +107,7 @@ final class KeysMap extends ClickMap {
         }
     }
 
-    private void row(GraphicsContext gc, Row row, double top, double tall, double w) {
+    private void row(Brush gc, Row row, double top, double tall, double w) {
         boolean lit = row.id().equals(chosen);
         boolean hot = row.made() && hit(12, top + 1, w - 24, tall - 2, () -> onPick.accept(row.id()));
         if (row.made() && (lit || hot)) {

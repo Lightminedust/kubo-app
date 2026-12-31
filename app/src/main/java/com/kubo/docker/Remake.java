@@ -238,8 +238,16 @@ public final class Remake {
                 moves.add(new Jobs.Copy(its.from(), stack.name() + "_" + its.name()));
             }
         }
-        return change(new Jobs.ByFile(stack, List.copyOf(services), changed.stream().map(Box::id).toList(), behind), box, written, wishes, copies,
-                moves, back);
+        return change(new Jobs.ByFile(stack, List.copyOf(services), changed.stream().map(Box::id).toList(), behind, false), box, written, wishes,
+                copies, moves, back);
+    }
+
+    /** Made again by Compose from its file as it is, whether that file changed or not. */
+    public static Jobs.Change anew(Yard yard, Stack stack, Box box, boolean back) {
+        Jobs.Change change = byFile(yard, stack, box, List.of(box.container().service()), List.of(), List.of(), List.of(), back);
+        Jobs.ByFile its = (Jobs.ByFile) change.hand();
+        return change(new Jobs.ByFile(its.stack(), its.services(), its.ids(), its.behind(), true), box, List.of(), List.of(), List.of(), List.of(),
+                back);
     }
 
     // As Docker was told
@@ -289,6 +297,14 @@ public final class Remake {
     /** Those that use the network of this one, and lose it when it is made again. */
     public static List<Box> sharing(Yard yard, Box box) {
         return yard.boxes().stream().filter(one -> uses(one, box)).toList();
+    }
+
+    /** Those that were made on this network and are on others: Docker deletes it all the same, and starts them no more from then on. */
+    public static List<Box> madeOn(Yard yard, String id, String network) {
+        return yard.boxes().stream().filter(box -> !box.facts().plugs().isEmpty()).filter(box -> {
+            String mode = box.facts().rights().mode();
+            return mode.equals(network) || mode.length() > 11 && id.startsWith(mode);
+        }).toList();
     }
 
     static boolean uses(Box one, Box its) {

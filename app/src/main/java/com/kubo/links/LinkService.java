@@ -3,7 +3,7 @@ package com.kubo.links;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.OnlyReading;
 import com.kubo.command.RemoteRunner;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.files.ShellQuote;
 
 import java.io.IOException;
@@ -77,9 +77,9 @@ public final class LinkService {
     }
 
     private final RemoteRunner here;
-    private final SshConnection connection;
+    private final ServerConnection connection;
 
-    public LinkService(RemoteRunner here, SshConnection connection) {
+    public LinkService(RemoteRunner here, ServerConnection connection) {
         this.here = Objects.requireNonNull(here, "here");
         this.connection = connection;
     }

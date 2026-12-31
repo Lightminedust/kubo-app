@@ -16,6 +16,8 @@ RUN apt-get update \
  && sed -i 's/^MANAGE_BUILTINS=.*/MANAGE_BUILTINS=no/' /etc/default/ufw \
  && printf 'version: 0.1\nstorage:\n  filesystem:\n    rootdirectory: /var/lib/docker-registry\nhttp:\n  addr: :5000\n' \
     > /etc/docker/registry/config.yml
+# For the home, which opens the github screen on this server too.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY yard.sh serve /usr/local/lib/yard/
 VOLUME /var/lib/docker
 STOPSIGNAL SIGRTMIN+3

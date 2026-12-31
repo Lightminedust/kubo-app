@@ -6,9 +6,9 @@ import com.kubo.model.server.ListeningPort.Protocol;
 import com.kubo.network.GuardCommands;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.FlowPane;
@@ -394,7 +394,7 @@ final class PortCard extends KuboCard {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             double wallX = w * 0.52;
             double portX = w - 118;
             double mid = h / 2;

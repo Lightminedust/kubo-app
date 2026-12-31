@@ -13,8 +13,8 @@ import com.kubo.ui.databases.DataSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.drawn.DrawnMap;
+import com.kubo.ui.look.Brush;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What the settings of a Redis come to: who gets in, how much of the server it may take, what goes once it is full, what is on the disk. */
@@ -51,7 +51,7 @@ final class SetMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -67,7 +67,7 @@ final class SetMap extends DrawnMap {
 
     // Who gets in
 
-    private void people(GraphicsContext gc, double w, double up) {
+    private void people(Brush gc, double w, double up) {
         boolean hot = part(up, 104, w, SetSide.Part.PASSWORD);
         heading(gc, t("who gets in"), hot ? Color.WHITE : MapSigns.AMBER, "", 0, w, up + 10);
         double y = up + WHO + 18;
@@ -106,7 +106,7 @@ final class SetMap extends DrawnMap {
 
     // What it may take
 
-    private void memory(GraphicsContext gc, double w, double y) {
+    private void memory(Brush gc, double w, double y) {
         RedisFacts facts = room.facts();
         long server = Math.max(1, facts.figure("total_system_memory"));
         long most = wish.figure("maxmemory");
@@ -159,7 +159,7 @@ final class SetMap extends DrawnMap {
 
     // What is on the disk
 
-    private void disk(GraphicsContext gc, double w, double y) {
+    private void disk(Brush gc, double w, double y) {
         boolean hot = part(y, 140, w, SetSide.Part.COPIES);
         heading(gc, t("on the disk"), hot ? Color.WHITE : MapSigns.GREEN, "", 0, w, y + 10);
         double middle = y + 62;

@@ -1,5 +1,7 @@
 package com.kubo.ui.files;
 
+import com.kubo.ui.look.Brush;
+
 import java.util.Set;
 import java.util.function.Consumer;
 import javafx.animation.PauseTransition;
@@ -8,7 +10,6 @@ import javafx.geometry.Pos;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.TextArea;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
@@ -52,6 +53,7 @@ public final class YamlPane extends VBox {
         this.insight = insight;
         area.getStyleClass().add("editor-area");
         // The margin and the colours are drawn with this font: the area keeps that very one, whatever a sheet says.
+        // Code keeps its columns in every look, and stays under the coloured copy laid over it.
         area.setStyle("-fx-font-family: \"Consolas\"; -fx-font-size: 13px;");
         area.setWrapText(false);
         overlay = new ShellOverlay(area, FONT, insight.look().cutter(), ScriptLook.WORD);
@@ -209,7 +211,7 @@ public final class YamlPane extends VBox {
 
     private void draw() {
         double high = margin.getHeight();
-        GraphicsContext gc = margin.getGraphicsContext2D();
+        Brush gc = Brush.of(margin);
         gc.clearRect(0, 0, MARGIN, high);
         gc.setFont(NUMBERS);
         gc.setTextAlign(TextAlignment.RIGHT);

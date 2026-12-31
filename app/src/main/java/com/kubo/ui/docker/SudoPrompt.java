@@ -32,6 +32,10 @@ public final class SudoPrompt extends KuboCard {
         this.privilege = privilege;
         this.onCancel = onCancel;
         setPrefWidth(460);
+        if (privilege.access() == com.kubo.privilege.RootAccess.SYSTEM_ASKS) {
+            primary(t("get the rights from {0}", com.kubo.platform.Host.isWindows() ? "Windows" : "macOS"), () -> ask(onReady));
+            return;
+        }
         section(t("your sudo password"), field);
         primary(t("go ahead as root"), () -> submit(verify, onReady));
         if (field.input() instanceof PasswordField input) {
@@ -53,6 +57,25 @@ public final class SudoPrompt extends KuboCard {
         field.input().setDisable(true);
         say(Tone.WORKING, t("asking sudo"));
         verify.accept(privilege.verifyPassword(), entry -> answered(entry, onReady));
+    }
+
+    /** The system asks in a window of its own: what is answered there is waited for. */
+    private void ask(Runnable onReady) {
+        say(Tone.WORKING, t("waiting for your answer"));
+        Thread asking = new Thread(() -> {
+            String why = com.kubo.here.Twin.ask();
+            Platform.runLater(() -> {
+                if (why == null) {
+                    privilege.grant();
+                    say(Tone.DONE, t("accepted"));
+                    onReady.run();
+                } else {
+                    say(Tone.PROBLEM, why.equals(com.kubo.here.Twin.REFUSED) ? t("refused") : why);
+                }
+            });
+        }, "kubo-asks-owner");
+        asking.setDaemon(true);
+        asking.start();
     }
 
     /** What sudo said, told apart: a wrong password, an account sudo will never serve, or no answer at all. */

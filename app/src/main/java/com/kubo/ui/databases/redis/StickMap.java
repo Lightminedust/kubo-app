@@ -18,10 +18,10 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -86,7 +86,7 @@ final class StickMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -101,7 +101,7 @@ final class StickMap extends ClickMap {
 
     // Who is plugged into it
 
-    private void people(GraphicsContext gc, double w, double up) {
+    private void people(Brush gc, double w, double up) {
         Store store = room.held().store();
         Flaw open = room.flaws().stream().filter(one -> one.kind() == Flaw.Kind.OPEN || one.kind() == Flaw.Kind.KNOCKED).findFirst().orElse(null);
         Store.Door wide = store.wide();
@@ -163,7 +163,7 @@ final class StickMap extends ClickMap {
 
     // The stick
 
-    private void stick(GraphicsContext gc, double w, double y, Family was) {
+    private void stick(Brush gc, double w, double y, Family was) {
         RedisFacts facts = room.facts();
         boolean limited = facts.most() > 0;
         Color edge = DataSigns.colour(Store.Kind.REDIS);
@@ -238,7 +238,7 @@ final class StickMap extends ClickMap {
     }
 
     /** Its databases, by their number: only those that hold something, and the one that is open. */
-    private void bases(GraphicsContext gc, double w, double y) {
+    private void bases(Brush gc, double w, double y) {
         List<RedisFacts.Base> all = new ArrayList<>(room.facts().bases());
         if (all.stream().noneMatch(one -> one.index() == room.base())) {
             all.add(new RedisFacts.Base(room.base(), 0, 0));
@@ -266,7 +266,7 @@ final class StickMap extends ClickMap {
 
     // The disk
 
-    private void disk(GraphicsContext gc, double w, double y) {
+    private void disk(Brush gc, double w, double y) {
         RedisFacts facts = room.facts();
         Store store = room.held().store();
         boolean bad = facts.saveFailed() || facts.journalFailed();
@@ -301,7 +301,7 @@ final class StickMap extends ClickMap {
 
     // The families
 
-    private void list(GraphicsContext gc, double w, double h, double y, Family was) {
+    private void list(Brush gc, double w, double h, double y, Family was) {
         double x = write(gc, Words.context("redis", "keys"), 0, y, FineSigns.VIOLET, NAME) + 10;
         String many = room.pattern().equals("*") ? DataWords.brief(room.total()) : room.pattern() + "  " + DataWords.brief(room.read());
         x += write(gc, many, x, y, QUIET, FineSigns.LINE) + 14;
@@ -352,7 +352,7 @@ final class StickMap extends ClickMap {
         }
     }
 
-    private void family(GraphicsContext gc, Family family, double x, double top, double wide, long most, Family was) {
+    private void family(Brush gc, Family family, double x, double top, double wide, long most, Family was) {
         boolean hot = hands != null && hit(x, top, wide, ROW - 6, () -> hands.family(family));
         if (hot) {
             lit = family;
@@ -413,7 +413,7 @@ final class StickMap extends ClickMap {
     }
 
     /** What stands for anything in the name of a family is in its colour. */
-    static void name(GraphicsContext gc, String pattern, double x, double y, double room, Color ink, Color star) {
+    static void name(Brush gc, String pattern, double x, double y, double room, Color ink, Color star) {
         String its = fit(pattern, NAME, room);
         int from = 0;
         for (int i = 0; i <= its.length(); i++) {

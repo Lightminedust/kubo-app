@@ -2,9 +2,8 @@ package com.kubo.ui.services;
 
 import static com.kubo.i18n.Words.t;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.github.GitService;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
@@ -16,6 +15,7 @@ import com.kubo.ui.apps.AppsWindow;
 import com.kubo.ui.github.GitHubScope;
 import com.kubo.ui.github.GitHubWindow;
 import com.kubo.ui.github.RepoGlance;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
@@ -29,7 +29,7 @@ public final class ServicesWindow {
     private final Stage stage = new Stage();
     private final ServicesScope scope;
 
-    public ServicesWindow(SshConnection connection, CommandService commands, RootSession rootSession) {
+    public ServicesWindow(ServerConnection connection, CommandService commands, RootSession rootSession) {
         Privilege privilege = rootSession == null ? null : rootSession.privilege();
         scope = new ServicesScope(new ServiceReader(connection, commands, privilege),
                 new ServiceControl(connection, commands, privilege), connection, commands, rootSession);
@@ -61,9 +61,8 @@ public final class ServicesWindow {
         root.getStyleClass().add("scope-view");
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, root),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(root)),
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + t("services") + " — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "services");
@@ -83,6 +82,11 @@ public final class ServicesWindow {
         Attentive.bind(stage, ServicesScope.ATTENTION, scope::resume);
         stage.show();
         stage.toFront();
+    }
+
+    /** Whoever opened it forgets it then, and its drawings leave the memory with it. */
+    public void whenClosed(Runnable then) {
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, event -> then.run());
     }
 
     public boolean isShowing() {

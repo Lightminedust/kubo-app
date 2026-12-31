@@ -431,7 +431,7 @@ public final class AppsScope extends StackPane {
             if (report.apps().isEmpty()) {
                 // Nothing to be beside of: what the managers say stands in the middle.
                 double only = Math.min(w, 460);
-                listTile.resizeRelocate(Math.round(x + (w - only) / 2), y, only, Math.min(h, list.content(only - FRAME)
+                listTile.resizeRelocate(Math.round(x + (w - only) / 2), y, only, Math.min(h, list.needs(only - FRAME)
                         + FRAME_TALL));
                 return;
             }
@@ -441,7 +441,7 @@ public final class AppsScope extends StackPane {
             // The log is never without its last lines; all of it is one click away.
             double most = h - GAP - Math.max(150, (h - GAP) * 0.25);
             double drawn = appTile.prefHeight(wide);
-            double listed = list.content(side - FRAME) + FRAME_TALL;
+            double listed = list.needs(side - FRAME) + FRAME_TALL;
             boolean low = !find.isVisible() && listed <= Math.min(most, Math.max(drawn, LOW));
             double top = Math.round(Math.min(most, low ? Math.max(drawn, listed) : drawn));
             appTile.resizeRelocate(x + side + GAP, y, wide, top);
@@ -762,10 +762,10 @@ public final class AppsScope extends StackPane {
     }
 
     private void drawList() {
-        double before = list.content(0);
+        double before = list.needs(0);
         Parts.show(find, report.apps().size() >= MANY);
         list.show(report, lives, ports, history);
-        if (before != list.content(0)) {
+        if (before != list.needs(0)) {
             tiles.requestLayout();
         }
     }

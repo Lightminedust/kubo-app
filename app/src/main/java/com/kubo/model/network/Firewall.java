@@ -1,5 +1,7 @@
 package com.kubo.model.network;
 
+import static com.kubo.i18n.Words.t;
+
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -13,7 +15,23 @@ import java.util.Optional;
  * where it cannot read one it says so rather than guessing — claiming "nothing is filtered" on a server that is in
  * fact filtered is the one mistake this screen must not make.
  */
-public record Firewall(Kind kind, State state, List<FirewallRule> rules, Defaults defaults) {
+public record Firewall(Kind kind, State state, List<FirewallRule> rules, Defaults defaults, List<Zone> zones) {
+
+    /**
+     * A zone of firewalld that has somebody in it. Whoever comes is in one only: the one of their address, else the one of
+     * the interface they come by.
+     *
+     * @param links   the interfaces that are in it
+     * @param sources the addresses that are, wherever they come by
+     * @param outside whether it is the one everybody comes by
+     */
+    public record Zone(String name, List<String> links, List<String> sources, boolean outside) {
+
+        public Zone {
+            links = List.copyOf(links);
+            sources = List.copyOf(sources);
+        }
+    }
 
     /**
      * What happens to traffic no rule names. Half the answer to "is this port open", and the half the rule list
@@ -59,10 +77,10 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
 
         /** "v4 + v6", "v4 only", "v6 only". */
         public String families() {
-            if (v4 != null && v6 != null) {
+            if (v4 != null && v6 != null || rule().place().both()) {
                 return "v4 + v6";
             }
-            return v4 != null ? "v4 only" : "v6 only";
+            return v4 != null ? t("v4 only") : t("v6 only");
         }
 
         /** The numbers to delete for this group, highest first: UFW renumbers after each one goes. */
@@ -105,6 +123,10 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         FIREWALLD("FIREWALLD"),
         NFTABLES("NFTABLES"),
         IPTABLES("IPTABLES"),
+        /** The one of Windows, on the computer Kubo runs on: it is asked and told as UFW is. */
+        WINDOWS("WINDOWS"),
+        /** The one of macOS, which lets programs in and not ports: it can be switched, and has no rule Kubo could write. */
+        MAC("MACOS"),
         /** No firewall tool was found at all. */
         NONE("FIREWALL");
 
@@ -144,6 +166,11 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         kind = kind == null ? Kind.NONE : kind;
         rules = List.copyOf(rules == null ? List.of() : rules);
         defaults = defaults == null ? Defaults.unknown() : defaults;
+        zones = List.copyOf(zones == null ? List.of() : zones);
+    }
+
+    public Firewall(Kind kind, State state, List<FirewallRule> rules, Defaults defaults) {
+        this(kind, state, rules, defaults, List.of());
     }
 
     public Firewall(Kind kind, State state, List<FirewallRule> rules) {
@@ -159,7 +186,7 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
     public List<RuleGroup> grouped() {
         java.util.Map<String, FirewallRule[]> byKey = new java.util.LinkedHashMap<>();
         for (FirewallRule rule : rules) {
-            String key = bare(rule.to()) + "|" + rule.action() + "|" + bare(rule.from());
+            String key = bare(rule.to()) + "|" + rule.action() + "|" + bare(rule.from()) + "|" + rule.place().way() + "|" + rule.place().zone();
             FirewallRule[] pair = byKey.computeIfAbsent(key, any -> new FirewallRule[2]);
             if (rule.v6() && pair[1] == null) {
                 pair[1] = rule;
@@ -190,37 +217,34 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
      * how a server ends up reachable only from its provider's console.
      *
      * <p>Safe when the firewall is off, when anything not named is let in anyway, or when another rule still lets
-     * the port through for every family being deleted. Two rules for SSH is common: OpenSSH and 22/tcp both.
+     * the port through for every family being deleted. Two rules for SSH is common: OpenSSH and 22/tcp both. One that
+     * lets it in by a single interface keeps nobody else in.
      */
     public Lockout ifDeleted(RuleGroup doomed, int sshPort) {
         List<FirewallRule> going = doomed.halves();
-        boolean opensIt = going.stream().anyMatch(rule -> rule.action().letsThrough()
-                && !rule.ports().isEmpty() && rule.ports().contains(sshPort));
+        boolean opensIt = going.stream().anyMatch(rule -> rule.action().letsThrough() && rule.covers(sshPort));
         if (!opensIt || !isEnforcing()) {
             return new Lockout(false, "");
         }
         if (defaults.letsEverythingIn()) {
-            return new Lockout(false, "The default lets everything in: " + sshPort + " stays open.");
+            return new Lockout(false, t("The default lets everything in: {0} stays open.", sshPort));
         }
         for (FirewallRule half : going) {
             java.util.Optional<FirewallRule> other = rules.stream()
-                    .filter(rule -> !going.contains(rule) && rule.v6() == half.v6() && rule.action().letsThrough()
-                            && !rule.ports().isEmpty() && rule.ports().contains(sshPort)
-                            && rule.from().toLowerCase(Locale.ROOT).startsWith("anywhere"))
+                    .filter(rule -> !going.contains(rule) && (rule.v6() == half.v6() || rule.place().both())
+                            && rule.action().letsThrough() && rule.covers(sshPort) && rule.anybody())
                     .findFirst();
             if (other.isEmpty() && !half.v6()) {
-                return new Lockout(true, "Nothing else lets " + sshPort + " in: the next SSH connection will be "
-                        + "refused.");
+                return new Lockout(true, t("Nothing else lets {0} in: the next SSH connection will be refused.", sshPort));
             }
             if (other.isEmpty()) {
-                return new Lockout(true, "Nothing else lets " + sshPort + " in over IPv6.");
+                return new Lockout(true, t("Nothing else lets {0} in over IPv6.", sshPort));
             }
         }
         FirewallRule other = rules.stream()
-                .filter(rule -> !going.contains(rule) && rule.action().letsThrough()
-                        && !rule.ports().isEmpty() && rule.ports().contains(sshPort))
+                .filter(rule -> !going.contains(rule) && rule.action().letsThrough() && rule.covers(sshPort) && rule.anybody())
                 .findFirst().orElseThrow();
-        return new Lockout(false, bare(other.to()) + " still lets " + sshPort + " in.");
+        return new Lockout(false, t("{0} still lets {1} in.", bare(other.to()), sshPort));
     }
 
     /** The look did not come back. Not the same thing as nothing being there. */
@@ -253,7 +277,12 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
      * guessing which something is how a server comes back from a reboot with no filtering at all.
      */
     public boolean canBeSwitched() {
-        return kind == Kind.UFW || kind == Kind.FIREWALLD;
+        return takesRules() || kind == Kind.MAC;
+    }
+
+    /** Whether Kubo can change its rules: the two that keep them by themselves, a number or a zone for each. */
+    public boolean takesRules() {
+        return kind == Kind.UFW || kind == Kind.FIREWALLD || kind == Kind.WINDOWS;
     }
 
     /**
@@ -269,9 +298,11 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         if (!isEnforcing()) {
             return new Lockout(false, "");
         }
-        String counted = rules.isEmpty() ? "" : " " + rules.size() + (rules.size() == 1 ? " rule kept." : " rules kept.");
-        return new Lockout(true, "Every listening port opens to the " + (behind ? "local network" : "internet") + "."
-                + counted);
+        // As many as the list shows: the v4 and the v6 half of a rule are one.
+        int kept = grouped().size();
+        String counted = kept == 0 ? "" : " " + (kept == 1 ? t("1 rule kept.") : t("{0} rules kept.", kept));
+        return new Lockout(true, (behind ? t("Every listening port opens to the local network.")
+                : t("Every listening port opens to the internet.")) + counted);
     }
 
     /**
@@ -293,17 +324,18 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         }
         if (rules.isEmpty()) {
             // Switched off, UFW prints no rules, and there is no honest way to promise anything about them.
-            return new Lockout(true, "Rules unreadable while off: port " + sshPort + " may be refused.");
+            return new Lockout(true, t("Rules unreadable while off: port {0} may be refused.", sshPort));
         }
         if (defaults.known() && defaults.letsEverythingIn()) {
-            return new Lockout(false, "The default lets everything in: " + sshPort + " stays open.");
+            return new Lockout(false, t("The default lets everything in: {0} stays open.", sshPort));
         }
-        boolean allowed = rules.stream().anyMatch(rule -> rule.action().letsThrough()
-                && !rule.ports().isEmpty() && rule.ports().contains(sshPort));
+        // An address may be this computer's; an interface is one it did not come by.
+        boolean allowed = rules.stream().anyMatch(rule -> rule.action().letsThrough() && rule.covers(sshPort)
+                && (rule.anybody() || !rule.anySource()));
         if (allowed) {
             return new Lockout(false, "");
         }
-        return new Lockout(true, "Nothing lets port " + sshPort + " in: the next SSH connection will be refused.");
+        return new Lockout(true, t("Nothing lets port {0} in: the next SSH connection will be refused.", sshPort));
     }
 
     /**
@@ -321,11 +353,8 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
     }
 
     /**
-     * The rule that decides this port's fate, if any: the first one naming it.
-     */
-    /**
-     * The rules that let this port in for named addresses only: what makes a port trusted rather than open. Each
-     * address once, v4 and v6 of the same rule counted as one.
+     * The rules that let this port in for some only, by their address or by where they come: what makes a port trusted
+     * rather than open. Each once, v4 and v6 of the same rule counted as one.
      */
     public java.util.List<FirewallRule> trusted(int port) {
         if (!isEnforcing()) {
@@ -334,7 +363,7 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         java.util.List<FirewallRule> found = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (FirewallRule rule : rules) {
-            if (rule.trusts(port) && seen.add(rule.source())) {
+            if (rule.trusts(port) && seen.add(rule.whom())) {
                 found.add(rule);
             }
         }
@@ -346,8 +375,12 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         return rules.stream().filter(rule -> rule.expiresAt() != null && !rule.expiresAt().isAfter(now)).toList();
     }
 
+    /**
+     * The rule that decides this port's fate for whoever comes, if any: the first one about it that is about everybody.
+     * One for an address or for an interface says nothing of the others.
+     */
     public Optional<FirewallRule> ruleFor(int port) {
-        return rules.stream().filter(rule -> !rule.ports().isEmpty() && rule.ports().contains(port)).findFirst();
+        return rules.stream().filter(rule -> rule.anybody() && rule.covers(port)).findFirst();
     }
 
     /**
@@ -359,11 +392,10 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
         if (!isEnforcing()) {
             return false;
         }
-        Optional<FirewallRule> rule = ruleFor(port);
         // With the firewall enforcing and no rule naming the port, the default incoming policy decides. It is
         // deny on every install Kubo has seen, and read when it can be; a server set to let everything in is not
         // blocking anything its rules do not name.
-        return rule.map(found -> !found.opensToTheWorld(port)).orElse(!defaults.letsEverythingIn());
+        return ruleFor(port).map(rule -> !rule.action().letsThrough()).orElse(!defaults.letsEverythingIn());
     }
 
     /**
@@ -384,11 +416,11 @@ public record Firewall(Kind kind, State state, List<FirewallRule> rules, Default
     public String problem() {
         return switch (state) {
             case ACTIVE -> "";
-            case INACTIVE -> title() + " is off.";
-            case ABSENT -> "No firewall.";
-            case UNREADABLE -> title() + ": rules need ROOT.";
-            case UNRECOGNISED -> title() + ": rules unreadable, try ROOT.";
-            case UNCHECKED -> "Firewall not checked.";
+            case INACTIVE -> t("{0} is off.", title());
+            case ABSENT -> t("No firewall.");
+            case UNREADABLE -> t("{0}: rules need ROOT.", title());
+            case UNRECOGNISED -> kind == Kind.MAC ? t("{0}: on, it lets programs in and not ports", title()) : t("{0}: rules unreadable, try ROOT.", title());
+            case UNCHECKED -> t("Firewall not checked.");
         };
     }
 }

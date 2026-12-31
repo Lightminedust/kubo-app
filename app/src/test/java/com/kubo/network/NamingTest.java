@@ -125,10 +125,47 @@ class NamingTest {
     @Test
     @DisplayName("the interfaces that multiply with the containers are told from the real ones")
     void tellsVirtualApart() {
-        assertTrue(Naming.virtual(new Link("vethfb8a471", "UP", "", 1500, List.of())));
-        assertTrue(Naming.virtual(new Link("br-41317674355a", "UP", "", 1500, List.of())));
-        assertFalse(Naming.virtual(MACHINE.links().get(1)));
-        assertFalse(Naming.virtual(MACHINE.links().get(0)));
+        assertTrue(NAMING.virtual(new Link("vethfb8a471", "UP", "", 1500, List.of())));
+        assertTrue(NAMING.virtual(new Link("br-41317674355a", "UP", "", 1500, List.of())));
+        assertFalse(NAMING.virtual(MACHINE.links().get(1)));
+        assertFalse(NAMING.virtual(MACHINE.links().get(0)));
+    }
+
+    @Test
+    @DisplayName("a bridge somebody named is one of Docker's all the same")
+    void knowsABridgeByTheNameItWasGiven() {
+        DockerNetwork shop = new DockerNetwork("7777aaaabbbbcccc", "shop", "bridge", "local", List.of("shop-db"), "10.201.0.0/24",
+                "10.201.0.1", true, java.util.Map.of(), "shop0");
+        DockerNetwork again = new DockerNetwork("8888aaaabbbbcccc", "blog", "bridge", "local", List.of(), "10.201.1.0/24",
+                "10.201.1.1", false, java.util.Map.of(), "br-000011112222");
+        Identity machine = new Identity(List.of(new Link("shop0", "UP", "", 1500, List.of(new Link.Address("10.201.0.1", 24, false))),
+                new Link("br-000011112222", "UP", "", 1500, List.of(new Link.Address("10.201.1.1", 24, false)))), List.of(), null, "");
+        Naming naming = Naming.of(machine, List.of(shop, again));
+        assertEquals("shop", naming.networkName("shop0"));
+        assertEquals(List.of("shop-db"), naming.containersOn("shop0"));
+        assertEquals("blog", naming.networkName("br-000011112222"), "made again under the name its bridge had");
+        assertEquals("Docker shop", naming.place("10.201.0.7"));
+        assertEquals("a Docker network", naming.role(machine.links().get(0)));
+        assertTrue(naming.bridge("shop0"));
+        assertFalse(naming.bridge("eth0"));
+    }
+
+    @Test
+    @DisplayName("a network somebody set apart is told from the one Compose makes")
+    void knowsTheNetworksThatWereSetApart() {
+        assertTrue(network("payments", "bridge", false).apart());
+        assertTrue(network("shop_default", "bridge", true).apart(), "a closed one");
+        assertFalse(network("shop_default", "bridge", false).apart());
+        assertFalse(network("bridge", "bridge", false).apart());
+        assertFalse(network("host", "host", false).apart());
+        assertFalse(network("lan", "macvlan", false).apart(), "who is on it is out there, not inside");
+        assertFalse(network("docker_gwbridge", "bridge", false).apart());
+        Naming naming = Naming.of(Identity.empty(), List.of(network("open", "bridge", false), network("closed", "bridge", true)));
+        assertEquals(List.of("closed", "open"), naming.apart("shop-db").stream().map(DockerNetwork::name).toList());
+    }
+
+    private static DockerNetwork network(String name, String driver, boolean closed) {
+        return new DockerNetwork("id-" + name, name, driver, "local", List.of("shop-db"), "", "", closed, java.util.Map.of());
     }
 
     @Test

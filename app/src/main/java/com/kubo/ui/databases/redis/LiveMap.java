@@ -13,6 +13,7 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
+import com.kubo.ui.look.Brush;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -22,7 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What a Redis is asked as it is asked: which program reads which family of keys, and which one writes it. */
@@ -96,7 +96,7 @@ final class LiveMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double up = -Math.round(offset());
         bar(gc, w, up + 14);
         if (!trouble.isEmpty()) {
@@ -114,7 +114,7 @@ final class LiveMap extends ClickMap {
     }
 
     /** How long is listened to, and how much of it is gone. */
-    private void bar(GraphicsContext gc, double w, double y) {
+    private void bar(Brush gc, double w, double y) {
         double x = 0;
         if (done >= 0) {
             x += write(gc, t("listening"), 0, y, MapSigns.GREEN, NAME) + 14;
@@ -147,7 +147,7 @@ final class LiveMap extends ClickMap {
         }
     }
 
-    private void graph(GraphicsContext gc, List<LivePlan.Tie> ties, double w, double top) {
+    private void graph(Brush gc, List<LivePlan.Tie> ties, double w, double top) {
         List<String> people = names(ties, true, PEOPLE);
         List<String> things = names(ties, false, THINGS);
         double left = 170;
@@ -196,7 +196,7 @@ final class LiveMap extends ClickMap {
         }
     }
 
-    private void thing(GraphicsContext gc, String what, List<LivePlan.Tie> ties, double w, double x, double y) {
+    private void thing(Brush gc, String what, List<LivePlan.Tie> ties, double w, double x, double y) {
         Family family = room.family(what);
         boolean hot = hit(x, y - 13, w - x, 26, () -> only(what), family == null ? null : () -> onFamily.accept(family));
         boolean lit = only.isEmpty() || only.equals(what) || hot;
@@ -225,7 +225,7 @@ final class LiveMap extends ClickMap {
     }
 
     /** The last that were asked, word for word. */
-    private void asked(GraphicsContext gc, double w, double h, double top) {
+    private void asked(Brush gc, double w, double h, double top) {
         List<Heard> all = last();
         if (all.isEmpty()) {
             return;

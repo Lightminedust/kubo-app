@@ -1,6 +1,6 @@
 package com.kubo;
 
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.connection.ConnectionView;
 import com.kubo.ui.scope.ScopeView;
@@ -23,7 +23,8 @@ public final class KuboApp extends Application {
     public static final int HEIGHT = 800;
 
     private Scene scene;
-    private KuboWindow window;
+    /** What the window shows: the connection page, or the servers. */
+    private final javafx.scene.layout.StackPane content = new javafx.scene.layout.StackPane();
     private com.kubo.ui.UpdateController updates;
     private Runnable closeCurrentView = () -> {
     };
@@ -39,9 +40,9 @@ public final class KuboApp extends Application {
         double width = Math.min(WIDTH, screen.getWidth() - 32);
         double height = Math.min(HEIGHT, screen.getHeight() - 48);
 
-        window = KuboWindow.install(stage, new javafx.scene.layout.StackPane());
+        KuboWindow window = KuboWindow.install(stage, com.kubo.ui.look.Scenery.behind(content));
         scene = new Scene(window, width, height, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(STYLESHEET);
+        com.kubo.ui.look.Looks.shared().follow(scene);
 
         stage.setTitle("Kubo");
         stage.setMinWidth(Math.min(1100, width));
@@ -71,11 +72,11 @@ public final class KuboApp extends Application {
         view.setOnLanguage(this::showConnection);
         view.setOnConnected(this::showScope);
         closeCurrentView = view::shutdown;
-        window.setContent(view);
+        content.getChildren().setAll(view);
         return view;
     }
 
-    private void showScope(SshConnection connection) {
+    private void showScope(ServerConnection connection) {
         closeCurrentView.run();
         ServerDeck servers = new ServerDeck(stage, () -> {
             deck = null;
@@ -83,7 +84,7 @@ public final class KuboApp extends Application {
         });
         deck = servers;
         closeCurrentView = servers::shutdown;
-        window.setContent(servers);
+        content.getChildren().setAll(servers);
         servers.start(connection);
     }
 

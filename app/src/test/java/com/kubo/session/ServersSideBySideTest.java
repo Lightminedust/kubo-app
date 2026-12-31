@@ -1,6 +1,8 @@
 package com.kubo.session;
 
 import com.kubo.connection.SavedSession;
+import com.kubo.connection.ServerConnection;
+import com.kubo.connection.ssh.SshTarget;
 import com.kubo.links.Access;
 import com.kubo.links.Link;
 import org.junit.jupiter.api.AfterEach;
@@ -122,5 +124,44 @@ class ServersSideBySideTest {
 
         assertTrue(Servers.all().isEmpty());
         assertFalse(Servers.goesOn());
+    }
+
+    /** A connection that only knows where it leads. */
+    private static ServerConnection to(String account, String host) {
+        return (ServerConnection) java.lang.reflect.Proxy.newProxyInstance(ServerConnection.class.getClassLoader(), new Class<?>[]{
+                ServerConnection.class}, (its, method, args) -> switch (method.getName()) {
+                    case "target" -> new SshTarget(account, host, 22);
+                    case "onState" -> (Runnable) () -> { };
+                    case "equals" -> its == args[0];
+                    case "hashCode" -> System.identityHashCode(its);
+                    default -> method.getReturnType() == boolean.class ? (Object) Boolean.FALSE : null;
+                });
+    }
+
+    @Test
+    void oneSignedInToMeanwhileStandsBesideTheOthersWithNothingBetweenThem() {
+        Servers.setOpener(opener);
+        Server first = Servers.direct(to("deploy", "203.0.113.5"));
+        Servers.saved(List.of(session("1", "deploy", "203.0.113.5", 22, 9, "shop"), session("2", "root", "203.0.113.9", 22, 7, "mail"),
+                session("3", "nell", "203.0.113.9", 22, 5, "mail")));
+        Server waiting = Servers.saved().get(0);
+        List<Server> held = new ArrayList<>();
+
+        Server mail = Servers.join(to("nell", "203.0.113.9"), held::add);
+        assertSame(waiting, mail, "the saved one that waited is that server");
+        assertEquals("nell", mail.saved().username());
+        assertTrue(Servers.saved().isEmpty());
+        assertEquals(List.of(mail), held);
+        assertSame(mail, Servers.shown());
+        assertTrue(first.open() && mail.open() && mail.via() == null && mail.link() == null);
+
+        Server fresh = Servers.join(to("alex", "198.51.100.4"), held::add);
+        assertEquals(List.of(first, mail, fresh), List.copyOf(Servers.all()));
+        Server root = Servers.join(to("root", "198.51.100.4"), held::add);
+        assertTrue(root != fresh && root.open() && fresh.open(), "another account is a server of its own");
+        assertTrue(asked.isEmpty(), "none of them is opened a second time");
+
+        Servers.closed(root);
+        assertTrue(!Servers.all().contains(root) && fresh.open());
     }
 }

@@ -15,6 +15,7 @@ import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.files.BranchCanvas.MenuRequest;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
@@ -552,7 +553,7 @@ final class ActionCard extends KuboCard {
         boolean guarded = !one || subject.isDirectory() && subject.childCount() != 0;
         Label scope = line(scope(subjects));
         Label warning = line(t("cannot be undone"));
-        warning.setStyle("-fx-text-fill: #ff8095;");
+        Worn.style(warning, "-fx-text-fill: #ff8095;");
         VBox box = new VBox(6, scope, warning);
         box.getStyleClass().add("kdanger");
         add(box);

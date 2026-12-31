@@ -8,6 +8,7 @@ import com.kubo.model.files.Account;
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.SpineList;
+import com.kubo.ui.look.Framed;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
@@ -97,6 +98,7 @@ final class ServerCard extends VBox {
         this.owner = owner;
         this.hands = hands;
         getStyleClass().addAll("float-card", "server-card");
+        Framed.on(this);
         setSpacing(10);
 
         Label title = label(name, "card-title");

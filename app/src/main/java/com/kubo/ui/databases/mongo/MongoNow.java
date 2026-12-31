@@ -15,11 +15,11 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** A MongoDB now: what to put right, what can be done with the database that is open, its servers and what it is asked. */
@@ -91,7 +91,7 @@ final class MongoNow extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -108,7 +108,7 @@ final class MongoNow extends SidePane {
         }
     }
 
-    private double faults(GraphicsContext gc, double w, double y) {
+    private double faults(Brush gc, double w, double y) {
         List<BoxFlaw> flaws = room.flaws();
         int all = doors.size() + flaws.size();
         boolean grave = doors.stream().anyMatch(Flaw::grave) || flaws.stream().anyMatch(BoxFlaw::grave);
@@ -135,14 +135,14 @@ final class MongoNow extends SidePane {
         return y + (all == 0 ? FLAW * 0.5 : 0);
     }
 
-    private void fault(GraphicsContext gc, double w, double y, Color ink, String said, String detail, String cure, Runnable act) {
+    private void fault(Brush gc, double w, double y, Color ink, String said, String detail, String cure, Runnable act) {
         FineSigns.dot(gc, 5, y - 7, ink, 3);
         double end = w - wordTo(gc, cure, w, y - 7, MapSigns.DIM, hands == null ? null : act) - 12;
         write(gc, cut(said, FineSigns.LINE, end - 18), 18, y - 7, ink, FineSigns.LINE);
         write(gc, cut(detail, FineSigns.SAID, w - 18), 18, y + 8, QUIET, FineSigns.SAID);
     }
 
-    private double base(GraphicsContext gc, double w, double y) {
+    private double base(Brush gc, double w, double y) {
         long bytes = room.bytes();
         head(gc, room.base(), MapSigns.GREEN, bytes <= 0 ? "" : Figures.bytes(bytes), w, y);
         y += TITLE;
@@ -185,7 +185,7 @@ final class MongoNow extends SidePane {
                 : one.role() == Role.FIRST ? MapSigns.GREEN : MapSigns.CYAN;
     }
 
-    private double set(GraphicsContext gc, double w, double y) {
+    private double set(Brush gc, double w, double y) {
         head(gc, t("its servers"), MapSigns.CYAN, String.valueOf(members().size()), w, y);
         y += TITLE;
         for (Member one : members()) {
@@ -221,7 +221,7 @@ final class MongoNow extends SidePane {
         };
     }
 
-    private void busy(GraphicsContext gc, double w, double y) {
+    private void busy(Brush gc, double w, double y) {
         MongoFacts its = room.facts();
         double all = pace.values().stream().mapToDouble(Double::doubleValue).sum();
         head(gc, t("what it does"), MapSigns.CYAN, its == null || pace.isEmpty() ? "" : t("{0} per second", rate(all)), w, y);

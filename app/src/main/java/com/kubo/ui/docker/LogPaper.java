@@ -2,7 +2,7 @@ package com.kubo.ui.docker;
 
 import com.kubo.model.docker.ComposeFile.Log;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 /** What containers write, drawn as the sheets that are kept of it. */
@@ -37,7 +37,7 @@ final class LogPaper {
      * @param full how much of it is written on, from 0 to 1
      * @param torn it goes on for ever
      */
-    static void sheet(GraphicsContext gc, double x, double y, double scale, Color colour, double full, boolean torn) {
+    static void sheet(Brush gc, double x, double y, double scale, Color colour, double full, boolean torn) {
         double wide = WIDE * scale;
         double tall = TALL * scale;
         double cut = 7 * scale;

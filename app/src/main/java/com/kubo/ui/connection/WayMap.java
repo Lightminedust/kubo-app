@@ -5,7 +5,9 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.connection.Knock;
 import com.kubo.connection.Road;
 import com.kubo.connection.Visits;
+import com.kubo.connection.ssh.SshTarget;
 import com.kubo.github.Git;
+import com.kubo.i18n.Words;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Earth;
 import com.kubo.ui.Figures;
@@ -18,7 +20,7 @@ import com.kubo.ui.connection.WayPlan.Net;
 import com.kubo.ui.connection.WayPlan.Size;
 import com.kubo.ui.connection.WayPlan.Spot;
 import com.kubo.ui.docker.BoxSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -27,6 +29,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,6 +58,12 @@ final class WayMap extends ClickMap {
         void search();
 
         void keys();
+
+        /** This computer itself, as one more server. */
+        void here();
+
+        /** Saves the servers of ~/.ssh/config. */
+        void bring();
     }
 
     /**
@@ -72,8 +81,8 @@ final class WayMap extends ClickMap {
     private static final double PORT = 156;
     private static final double BOX = 232;
     private static final double BOX_WIDE = 34;
-    /** How far to the right those reached through another one stand. */
-    private static final double DEEPER = 90;
+    /** How far from the one it hangs from a server reached through it stands. */
+    private static final double DEEPER = 74;
     private static final double HOUSE = 262;
     private static final double PC = 38;
 
@@ -87,10 +96,14 @@ final class WayMap extends ClickMap {
     private String me = "";
     private String mine = "";
     private String chosen = "";
+    private int bringing;
+    /** Whether this computer is one of the open servers. */
+    private boolean hereOpen;
     /** What is typed for one that is not saved yet; null while the form shows another. */
     private String typed;
     private String moving = "";
     private Passage passage;
+    private Map<String, Integer> ahead = Map.of();
     private boolean opening;
     private Hands hands;
     private WayPlan plan;
@@ -120,6 +133,12 @@ final class WayMap extends ClickMap {
     void computer(String me, String mine) {
         this.me = me;
         this.mine = mine;
+        paint();
+    }
+
+    /** @param open true when it is one of the open servers */
+    void here(boolean open) {
+        hereOpen = open;
         paint();
     }
 
@@ -171,15 +190,25 @@ final class WayMap extends ClickMap {
         paint();
     }
 
-    /** Picks the one drawn first. */
+    /** Where the one it calls so is, or null. */
+    SshTarget target(String id) {
+        return ways.stream().filter(one -> one.id().equals(id)).map(Way::target).findFirst().orElse(null);
+    }
+
+    /** Picks the one drawn first; when all there are is open already, goes to it. */
     void first() {
         chosen = "";
+        List<Way> all = plan().bands().stream().flatMap(band -> band.spots().stream()).map(Spot::way).toList();
+        if (hands != null && !all.isEmpty() && all.stream().noneMatch(Way::fills)) {
+            all.stream().filter(one -> one.sort() != Way.Sort.BETWEEN).findFirst().ifPresent(one -> hands.connect(one.id()));
+            return;
+        }
         step(1);
     }
 
     private void step(int by) {
         List<String> all = plan().bands().stream().flatMap(band -> band.spots().stream()).map(Spot::way)
-                .filter(one -> one.sort() != Way.Sort.BETWEEN).map(Way::id).toList();
+                .filter(Way::fills).map(Way::id).toList();
         int next = all.indexOf(chosen) + by;
         if (hands != null && next >= 0 && next < all.size()) {
             hands.pick(all.get(next));
@@ -190,6 +219,12 @@ final class WayMap extends ClickMap {
 
     private WayPlan plan() {
         return plan(getWidth(), getHeight());
+    }
+
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private WayPlan plan(double w, double h) {
@@ -219,9 +254,10 @@ final class WayMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         WayPlan its = plan(w, h);
         double up = -Math.round(offset());
+        ahead = ahead(its);
         FineSigns.hook(gc, TRUNK, up + PC + 28, up + its.fresh(), NODE - 7, FineSigns.UNDER, 1.4);
         for (int i = its.bands().size() - 1; i >= 0; i--) {
             Band band = its.bands().get(i);
@@ -241,15 +277,18 @@ final class WayMap extends ClickMap {
         fresh(gc, up + its.fresh(), w, t);
     }
 
-    private void computer(GraphicsContext gc, double w, double up) {
-        MapSigns.laptop(gc, TRUNK, up + PC, 78, false, false);
+    private void computer(Brush gc, double w, double up) {
+        boolean hot = hands != null && hit(4, up + 8, 80, 58, hands::here);
+        MapSigns.laptop(gc, TRUNK, up + PC, 78, false, hot);
         double x = 98;
         double left = Math.max(370, Math.round(w * 0.46));
         double name = Math.min(150, width(me, FineSigns.WHO));
         write(gc, cut(me, FineSigns.WHO, name), x, up + 20, Color.WHITE, FineSigns.WHO);
         write(gc, mine, x, up + 39, MUTED, FineSigns.SAID);
         if (hands != null) {
-            word(gc, t("my keys"), x, up + 60, MapSigns.CYAN, hands::keys);
+            String open = hereOpen ? t("show") : t("open");
+            word(gc, open, x, up + 60, MapSigns.CYAN, hands::here);
+            word(gc, t("my keys"), x + width(open, FineSigns.SAID) + 16, up + 60, MapSigns.CYAN, hands::keys);
         }
         double y = up + 18;
         int most = openers.stream().mapToInt(Opener::many).max().orElse(0);
@@ -263,7 +302,7 @@ final class WayMap extends ClickMap {
     }
 
     /** One mark for each server it opens, dim for those it is still asked for something. */
-    private void opener(GraphicsContext gc, Opener one, double left, double y, double w, int most, double room) {
+    private void opener(Brush gc, Opener one, double left, double y, double w, int most, double room) {
         Color colour = one.key() ? FineSigns.VIOLET : MapSigns.CYAN;
         boolean hot = hands != null && hit(left - 200, y - 11, w - left + 200, 22, hands::keys);
         String name = cut(one.name(), FineSigns.SAID, room);
@@ -305,7 +344,7 @@ final class WayMap extends ClickMap {
         };
     }
 
-    private void band(GraphicsContext gc, Band band, double w, double h, double up, double t) {
+    private void band(Brush gc, Band band, double w, double h, double up, double t) {
         double y = up + band.y();
         Net net = band.net();
         Color colour = colour(net.kind());
@@ -332,6 +371,12 @@ final class WayMap extends ClickMap {
         if (net.equals(house) && hands != null && moving.isEmpty()) {
             end -= search(gc, end < w ? end - 8 : end, y, t) + (end < w ? 20 : 12);
         }
+        if (net.kind() == null && hands != null && moving.isEmpty() && bringing > 0) {
+            String words = bringing == 1 ? t("import 1 server") : t("import {0} servers", bringing);
+            double wide = width(words, FineSigns.SAID);
+            word(gc, words, end - wide, y, MapSigns.CYAN, hands::bring);
+            end -= wide + 12;
+        }
         line(gc, x, y, end, y, RULE);
         for (Spot spot : band.spots()) {
             double middle = up + spot.y();
@@ -339,7 +384,7 @@ final class WayMap extends ClickMap {
                 continue;
             }
             // While one is being reached, the others step back.
-            gc.setGlobalAlpha(moving.isEmpty() || moving.equals(spot.way().id()) ? 1 : 0.32);
+            gc.setGlobalAlpha(moving.isEmpty() || moving.equals(spot.way().id()) || ahead.containsKey(spot.way().id()) ? 1 : 0.32);
             switch (spot.size()) {
                 case WHOLE -> whole(gc, spot, middle, w, colour, t);
                 case SMALL -> small(gc, spot, middle);
@@ -349,8 +394,13 @@ final class WayMap extends ClickMap {
         }
     }
 
+    /** How many servers of ~/.ssh/config can be saved here. */
+    void bringing(int many) {
+        bringing = many;
+    }
+
     /** What looks for the servers of this network, and how far it went. */
-    private double search(GraphicsContext gc, double end, double y, double t) {
+    private double search(Brush gc, double end, double y, double t) {
         if (searched < 0) {
             String words = looked ? t("look again") : t("look for servers");
             double wide = width(words, FineSigns.SAID);
@@ -367,7 +417,7 @@ final class WayMap extends ClickMap {
         return wide + 104;
     }
 
-    private void sign(GraphicsContext gc, Net net, double y, Color colour, double t) {
+    private void sign(Brush gc, Net net, double y, Color colour, double t) {
         gc.setFill(WELL);
         gc.fillRect(NODE - 20, y - 14, 40, 28);
         if (net.kind() == null) {
@@ -398,13 +448,37 @@ final class WayMap extends ClickMap {
 
     // The line to a server
 
+    /** Those an attempt goes through before the one it is for, by what the map calls them, and which one of them each is. */
+    private Map<String, Integer> ahead(WayPlan its) {
+        String to = passage == null || passage.phase() == Passage.Phase.IDLE || !passage.goesThrough() ? "" : !moving.isEmpty() ? moving
+                : passage.phase() == Passage.Phase.FAILED ? chosen : "";
+        Map<String, Integer> all = new HashMap<>();
+        for (Band band : to.isEmpty() ? List.<Band>of() : its.bands()) {
+            for (Spot spot : band.spots()) {
+                if (spot.way().id().equals(to)) {
+                    int one = passage.hops() - 1;
+                    for (int at = spot.from(); at >= 0; at = band.spots().get(at).from()) {
+                        all.put(band.spots().get(at).way().id(), Math.max(0, one--));
+                    }
+                }
+            }
+        }
+        return all;
+    }
+
     private Mark mark(Way way, int step) {
+        Integer hop = ahead.get(way.id());
+        if (hop != null) {
+            // Its own line is what the attempt goes through to get past it.
+            return step == Passage.HOST_KEY || step == Passage.BETWEEN ? passage.hop(hop) : step == Passage.SIGN_IN ? null : passage.mark(step);
+        }
+
         return passage == null || !way.id().equals(moving) && !(passage.phase() == Passage.Phase.FAILED && way.id().equals(chosen))
-                || passage.phase() == Passage.Phase.IDLE ? null : passage.mark(step);
+                || passage.phase() == Passage.Phase.IDLE ? null : step == Passage.BETWEEN ? passage.hop(passage.hops()) : passage.mark(step);
     }
 
     /** A piece of the line: quiet, or as far as the attempt that goes through it. */
-    private void piece(GraphicsContext gc, double from, double to, double y, Color colour, Mark mark, double t) {
+    private void piece(Brush gc, double from, double to, double y, Color colour, Mark mark, double t) {
         if (mark == null || mark == Mark.WAITING) {
             FineSigns.cable(gc, Strand.line(from, y, to, y), MapSigns.faded(colour, mark == null ? 0.6 : 0.25), 1.3);
             return;
@@ -423,14 +497,20 @@ final class WayMap extends ClickMap {
      *
      * @param port where the chip of the port starts, or less than 0 for none
      */
-    private void line(GraphicsContext gc, Way way, double from, double sign, double port, double box, double y, Color colour, double t) {
-        Mark key = mark(way, Passage.KEY);
+    private void line(Brush gc, Way way, double from, double sign, double port, double box, double y, Color colour, double t) {
+        // Behind another one, its line starts at that one: it lights once that one is through.
+        Mark key = mark(way, port < 0 && passage != null && passage.goesThrough() ? Passage.BETWEEN : Passage.KEY);
         Mark reach = mark(way, Passage.REACH);
         Mark trust = mark(way, Passage.HOST_KEY);
         Mark in = mark(way, Passage.SIGN_IN);
         Color opens = way.lost() ? FineSigns.FAULT : way.key() ? FineSigns.VIOLET : MapSigns.CYAN;
         piece(gc, from, sign, y, colour, key, t);
-        FineSigns.sign(gc, sign, y, 26, 22, way.key() ? Glyph.Kind.KEY : Glyph.Kind.LOCK, opens, way.kept() || key != null);
+        if (way.sort() == Way.Sort.OPEN || way.sort() == Way.Sort.BRIDGED) {
+            // What signed in there, or would, is not known.
+            FineSigns.cable(gc, Strand.line(sign, y, sign + 26, y), MapSigns.faded(colour, 0.6), 1.3);
+        } else {
+            FineSigns.sign(gc, sign, y, 26, 22, way.key() ? Glyph.Kind.KEY : Glyph.Kind.LOCK, opens, way.kept() || mark(way, Passage.KEY) != null);
+        }
         double end = box - 4;
         Mark door = in != null && in != Mark.WAITING ? in : trust;
         if (port >= 0) {
@@ -440,7 +520,8 @@ final class WayMap extends ClickMap {
                     false);
             piece(gc, port + wide, end - 5, y, colour, door, t);
         } else {
-            Mark both = door != null && door != Mark.WAITING ? door : reach;
+            Mark both = door != null && door != Mark.WAITING ? door : passage != null && passage.goesThrough() ? key == Mark.DONE ? Mark.ACTIVE
+                    : key == null ? null : Mark.WAITING : reach;
             piece(gc, sign + 26, end - 5, y, colour, both, t);
         }
         MapSigns.arrow(gc, end, y, 1, door == null ? MapSigns.faded(colour, 0.9) : Passage.colour(door));
@@ -450,6 +531,19 @@ final class WayMap extends ClickMap {
 
     /** Whether it answers, in words. */
     private static String said(Way way) {
+        switch (way.stand()) {
+            case OPEN -> {
+                return Words.context("state", "open");
+            }
+            case OPENING -> {
+                return t("opening");
+            }
+            case FAILED -> {
+                return way.wrong().isBlank() ? t("no answer") : way.wrong();
+            }
+            case CLOSED -> {
+            }
+        }
         Knock knock = way.knock();
         if (knock == null) {
             return way.asking() ? t("asked") : "";
@@ -498,14 +592,18 @@ final class WayMap extends ClickMap {
     }
 
     private String address(Way way) {
-        if (way.sort() == Way.Sort.FOUND) {
+        if (way.sort() == Way.Sort.FOUND || way.sort() == Way.Sort.BRIDGED) {
             return way.target().host();
+        }
+        if (way.sort() == Way.Sort.LINKED) {
+            // The account is the one its link made: what the link may do is said beside it.
+            return way.target().host() + (way.target().port() == 22 ? "" : ":" + way.target().port());
         }
         return way.target().username() + "@" + way.target().host() + (way.target().port() == 22 ? "" : ":" + way.target().port());
     }
 
     private String act(Way way) {
-        return way.sort() == Way.Sort.BETWEEN ? "" : way.id().equals(moving) ? passage != null && passage.phase() == Passage.Phase.CONNECTED
+        return way.sort() == Way.Sort.BETWEEN || way.stand() == Way.Stand.OPENING ? "" : way.stand() == Way.Stand.OPEN ? t("show") : way.id().equals(moving) ? passage != null && passage.phase() == Passage.Phase.CONNECTED
                 ? t("disconnect") : t("cancel") : way.lost() ? t("find it") : t("connect");
     }
 
@@ -521,7 +619,7 @@ final class WayMap extends ClickMap {
 
     // One of a few: all that is known of it
 
-    private void whole(GraphicsContext gc, Spot spot, double y, double w, Color colour, double t) {
+    private void whole(Brush gc, Spot spot, double y, double w, Color colour, double t) {
         Way way = spot.way();
         double top = Math.round(y - spot.tall() / 2);
         double line = top + 34;
@@ -535,7 +633,8 @@ final class WayMap extends ClickMap {
         line(gc, way, NODE + FineSigns.ROUND, sign, HOUSE - wide - 24, HOUSE, line, colour, t);
         String with = way.key() ? way.with() : t("password");
         write(gc, cut(with, FineSigns.SAID, HOUSE - sign - 12), sign, line + 23, way.lost() ? FineSigns.FAULT : MapSigns.DIM, FineSigns.SAID);
-        write(gc, way.lost() ? t("file not there") : !way.kept() ? t("asked each time") : way.key() ? "" : t("remembered"), sign, line + 38,
+        write(gc, way.lost() ? t("file not there") : !way.kept() ? t("asked each time") : way.agent() ? t("key agent") : way.key() ? ""
+                : t("remembered"), sign, line + 38,
                 way.lost() ? FineSigns.FAULT : QUIET, FineSigns.SMALLEST);
 
         double x = HOUSE + 24;
@@ -556,7 +655,11 @@ final class WayMap extends ClickMap {
         double said = line + 41;
         String answers = said(way);
         double after = x + write(gc, answers, x, said, way.colour(), FineSigns.LINE) + (answers.isEmpty() ? 0 : 14);
-        write(gc, runs(way, FineSigns.LINE, w - 20 - after), after, said, MUTED, FineSigns.LINE);
+        if (way.ties().isEmpty()) {
+            write(gc, runs(way, FineSigns.LINE, w - 20 - after), after, said, MUTED, FineSigns.LINE);
+        } else {
+            ties(gc, way.ties(), after, said, w - 20 - after, FineSigns.LINE);
+        }
         if (way.last() == null) {
             return;
         }
@@ -565,7 +668,7 @@ final class WayMap extends ClickMap {
     }
 
     /** How it was left: when, what had to be repaired then, and its disks. */
-    private void left(GraphicsContext gc, Visits.Visit last, double x, double y, double end) {
+    private void left(Brush gc, Visits.Visit last, double x, double y, double end) {
         LocalDateTime at = LocalDateTime.ofInstant(Instant.ofEpochMilli(last.at()), ZoneId.systemDefault());
         write(gc, t("left {0}", Figures.when(at, LocalDateTime.now())), x, y, MUTED, FineSigns.SAID);
         String faults = faults(last);
@@ -585,13 +688,14 @@ final class WayMap extends ClickMap {
 
     // One of several
 
-    private void row(GraphicsContext gc, Spot spot, Band band, double y, double up, double w, Color colour, double t) {
+    private void row(Brush gc, Spot spot, Band band, double y, double up, double w, Color colour, double t) {
         Way way = spot.way();
         boolean deep = spot.from() >= 0;
-        double box = BOX + (deep ? DEEPER : 0);
+        double rail = deep ? rail(band, band.spots().get(spot.from())) : 0;
+        double box = deep ? rail + DEEPER : BOX;
         boolean lit = way.id().equals(chosen);
         boolean known = way.sort() != Way.Sort.BETWEEN;
-        double back = (deep ? SIGN + DEEPER + 48 : SIGN) - 8;
+        double back = (deep ? rail : SIGN) - 8;
         boolean hot = known && hands != null && hit(back, y - spot.tall() / 2 + 2, w - back, spot.tall() - 4, () -> hands.pick(way.id()),
                 () -> hands.connect(way.id()));
         if (lit || hot) {
@@ -601,40 +705,54 @@ final class WayMap extends ClickMap {
         if (deep) {
             // It hangs from the server it is reached through.
             Spot from = band.spots().get(spot.from());
-            double rail = from.size() == Size.WHOLE ? HOUSE + 44 : BOX + BOX_WIDE / 2;
             double start = up + (from.size() == Size.WHOLE ? from.bottom() : from.y() + 13);
             FineSigns.hook(gc, rail, start, y, rail + FineSigns.ROUND + 1, MapSigns.faded(MapSigns.GREEN, 0.5), 1.3);
-            if (from.size() == Size.WHOLE) {
-                box += 60;
-            }
             line(gc, way, rail + FineSigns.ROUND, rail + 22, -1, box, y, MapSigns.GREEN, t);
         } else {
             FineSigns.hook(gc, NODE, y - 14, y, NODE + FineSigns.ROUND + 1, MapSigns.faded(colour, 0.6), 1.3);
             line(gc, way, NODE + FineSigns.ROUND, SIGN, PORT, box, y, colour, t);
         }
-        MapSigns.rack(gc, box, y, BOX_WIDE, 26, way.colour(), lit || hot, way.sort() != Way.Sort.SAVED);
+        MapSigns.rack(gc, box, y, BOX_WIDE, 26, way.colour(), lit || hot, !way.held());
 
         double name = box + BOX_WIDE + 12;
         boolean wide = w >= 720;
         double answers = wide ? Math.round(w * 0.62) : Math.round(name + (w - name) * 0.52);
         double visit = wide ? Math.round(w * 0.8) : w;
+        // Behind two others there is less room: what is found of it gives way before its name does.
+        answers = Math.max(answers, Math.min(name + Math.ceil(width(way.title(), FineSigns.WHO)) + 14, visit - 60));
+        if (way.sort() == Way.Sort.LINKED || way.sort() == Way.Sort.BRIDGED) {
+            // What joins it to the others is told whole, right after it.
+            answers = Math.min(answers, name + Math.ceil(Math.max(width(way.title(), FineSigns.WHO), width(address(way), FineSigns.SAID))) + 20);
+        }
         String act = act(way);
         double acts = act.isEmpty() ? 0 : width(act, FineSigns.SAID);
         // With nothing found of it, its name has that place too.
-        boolean silent = said(way).isEmpty() && runs(way).isEmpty();
+        boolean silent = said(way).isEmpty() && runs(way).isEmpty() && way.ties().isEmpty();
         double room = (!silent ? answers : wide && way.last() != null ? visit : w - acts) - name - 12;
         write(gc, cut(way.title(), FineSigns.WHO, room), name, y - 8, lit || hot ? Color.WHITE : known ? TEXT : MUTED, FineSigns.WHO);
         String under = way.lost() ? t("file not there") + " · " + way.with() : known ? address(way) : t("not saved");
         write(gc, fit(under, FineSigns.SAID, room), name, y + 8, way.lost() ? FineSigns.FAULT : QUIET, FineSigns.SAID);
 
-        double most = (wide ? visit : w - acts) - answers - 14;
-        String runs = runs(way, FineSigns.SMALLEST, most);
+        // Nothing is known of how one of the session was left: what joins it to the others has that place.
+        double most = (wide && way.last() != null ? visit : w - acts) - answers - 14;
+        String runs = way.ties().isEmpty() ? runs(way, FineSigns.SMALLEST, most) : "";
         String said = said(way);
         if (width(said, FineSigns.SAID) > most && way.knock() != null && way.knock().answers()) {
             said = way.knock().millis() + " ms";
         }
-        write(gc, cut(said, FineSigns.SAID, most), answers, runs.isEmpty() ? y : y - 8, way.colour(), FineSigns.SAID);
+        double alpha = gc.getGlobalAlpha();
+        gc.setGlobalAlpha(way.stand() == Way.Stand.OPENING ? Passage.breath(t) : alpha);
+        boolean two = !runs.isEmpty() || !way.ties().isEmpty();
+        write(gc, cut(said, FineSigns.SAID, most), answers, two ? y - 8 : y, way.colour(), FineSigns.SAID);
+        gc.setGlobalAlpha(alpha);
         write(gc, runs, answers, y + 8, QUIET, FineSigns.SMALLEST);
+        if (!said.isEmpty()) {
+            ties(gc, way.ties(), answers, y + 8, most, FineSigns.SMALLEST);
+        } else {
+            for (int i = 0; i < Math.min(2, way.ties().size()); i++) {
+                ties(gc, List.of(way.ties().get(i)), answers, way.ties().size() == 1 ? y : y - 8 + i * 16, most, FineSigns.SAID);
+            }
+        }
         if (wide && way.last() != null) {
             String faults = faults(way.last());
             Map.Entry<String, Double> disk = fullest(way.last());
@@ -655,7 +773,22 @@ final class WayMap extends ClickMap {
         }
     }
 
-    private void small(GraphicsContext gc, Spot spot, double y) {
+    /** What joins it to the open servers, each in the colour of how it stands. */
+    private static void ties(Brush gc, List<Way.Tie> ties, double x, double y, double room, Font font) {
+        double end = x + room;
+        for (Way.Tie tie : ties) {
+            if (x < end) {
+                x += write(gc, cut(tie.words(), font, end - x), x, y, tie.ink(), font) + 12;
+            }
+        }
+    }
+
+    /** Under the machine of one, where those behind it hang from. */
+    private static double rail(Band band, Spot one) {
+        return one.size() == Size.WHOLE ? HOUSE + 44 : (one.from() < 0 ? BOX : rail(band, band.spots().get(one.from())) + DEEPER) + BOX_WIDE / 2;
+    }
+
+    private void small(Brush gc, Spot spot, double y) {
         Way way = spot.way();
         boolean lit = way.id().equals(chosen);
         boolean known = way.sort() != Way.Sort.BETWEEN;
@@ -668,14 +801,14 @@ final class WayMap extends ClickMap {
         MapSigns.rack(gc, spot.x(), y, 24, 20, way.colour(), lit || hot, !known);
         double room = spot.wide() - 40;
         write(gc, whole(way.title(), FineSigns.STRONG, room), spot.x() + 32, y - 7, lit || hot ? Color.WHITE : TEXT, FineSigns.STRONG);
-        String under = way.lost() ? t("file not there") : way.knock() != null && !way.knock().answers() ? said(way) : way.target().username()
+        String under = way.lost() ? t("file not there") : way.stand() != Way.Stand.CLOSED ? said(way) : way.knock() != null && !way.knock().answers() ? said(way) : way.target().username()
                 + "@" + way.target().host();
-        write(gc, fit(under, FineSigns.SMALLEST, room), spot.x() + 32, y + 7, way.lost() || way.knock() != null && !way.knock().answers()
-                ? way.colour() : QUIET, FineSigns.SMALLEST);
+        write(gc, fit(under, FineSigns.SMALLEST, room), spot.x() + 32, y + 7, way.lost() || way.stand() != Way.Stand.CLOSED
+                || way.knock() != null && !way.knock().answers() ? way.colour() : QUIET, FineSigns.SMALLEST);
     }
 
     /** One that is not known yet: what is typed for it takes its place as it is typed. */
-    private void fresh(GraphicsContext gc, double y, double w, double t) {
+    private void fresh(Brush gc, double y, double w, double t) {
         boolean lit = typed != null;
         boolean hot = hands != null && moving.isEmpty() && hit(NODE - 16, y - 16, w - NODE + 16, 32, hands::fresh);
         Color colour = lit || hot ? MapSigns.CYAN : MUTED;
@@ -703,7 +836,7 @@ final class WayMap extends ClickMap {
         }
     }
 
-    private void word(GraphicsContext gc, String words, double x, double y, Color colour, Runnable act) {
+    private void word(Brush gc, String words, double x, double y, Color colour, Runnable act) {
         double wide = width(words, FineSigns.SAID);
         boolean hot = hit(x - 5, y - 10, wide + 10, 20, act);
         write(gc, words, x, y, hot ? Color.WHITE : colour, FineSigns.SAID);

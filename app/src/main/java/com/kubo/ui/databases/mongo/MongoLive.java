@@ -17,12 +17,12 @@ import com.kubo.ui.databases.DataSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.databases.sql.SqlWords;
 import com.kubo.ui.docker.BoxSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** A MongoDB at work: the servers that copy one another, how much of each it is asked, what is being done now, and what took its time. */
@@ -126,7 +126,7 @@ final class MongoLive extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null || room.facts() == null) {
             return;
         }
@@ -151,7 +151,7 @@ final class MongoLive extends ClickMap {
         slows(gc, w, y);
     }
 
-    private void places(GraphicsContext gc, double w, double y) {
+    private void places(Brush gc, double w, double y) {
         MongoFacts its = room.facts();
         if (its.lines() <= 0) {
             write(gc, t("it does not say how it is"), 0, y, QUIET, FineSigns.LINE);
@@ -165,7 +165,7 @@ final class MongoLive extends ClickMap {
     }
 
     /** The one that takes what is written, and those that copy it. */
-    private void servers(GraphicsContext gc, double w, double y) {
+    private void servers(Brush gc, double w, double y) {
         List<Member> all = members().stream().sorted(Comparator.comparing((Member one) -> one.role() != Role.FIRST)).toList();
         double each = Math.min(300, w / all.size());
         double bus = y + 58;
@@ -196,7 +196,7 @@ final class MongoLive extends ClickMap {
         }
     }
 
-    private void paces(GraphicsContext gc, double w, double y) {
+    private void paces(Brush gc, double w, double y) {
         double most = Math.max(1, pace.values().stream().mapToDouble(Double::doubleValue).max().orElse(1));
         double each = w / MongoNow.ASKED.size();
         for (int i = 0; i < MongoNow.ASKED.size(); i++) {
@@ -215,7 +215,7 @@ final class MongoLive extends ClickMap {
         }
     }
 
-    private void work(GraphicsContext gc, Work one, double w, double y) {
+    private void work(Brush gc, Work one, double w, double y) {
         Color ink = one.waits() ? FineSigns.FAULT : one.millis() > 5_000 ? MapSigns.AMBER : MapSigns.GREEN;
         FineSigns.node(gc, 7, y, ink, true);
         double at = 21;
@@ -234,7 +234,7 @@ final class MongoLive extends ClickMap {
         }
     }
 
-    private void slows(GraphicsContext gc, double w, double y) {
+    private void slows(Brush gc, double w, double y) {
         double end = write(gc, Words.context("sql", "what takes its time"), 0, y, MapSigns.AMBER, NAME) + 16;
         line(gc, 0, y + 15, w, y + 15, FineSigns.HAIR);
         if (refused) {

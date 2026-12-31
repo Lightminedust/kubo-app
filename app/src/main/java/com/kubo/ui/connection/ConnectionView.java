@@ -2,16 +2,22 @@ package com.kubo.ui.connection;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.connection.AddressBook;
 import com.kubo.connection.Around;
+import com.kubo.connection.Hops;
 import com.kubo.connection.Knock;
 import com.kubo.connection.Reach;
 import com.kubo.connection.Road;
 import com.kubo.connection.SavedSession;
 import com.kubo.connection.SavedSession.Auth;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.SessionStore;
 import com.kubo.connection.SshConfig;
 import com.kubo.connection.Wake;
+import com.kubo.connection.ssh.KnownHosts;
 import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ssh.SshConnection.Answer;
+import com.kubo.connection.ssh.SshConnection.Change;
 import com.kubo.connection.ssh.SshConnection.HostKey;
 import com.kubo.connection.ssh.SshConnectionException;
 import com.kubo.connection.ssh.SshConnectionException.Reason;
@@ -22,6 +28,8 @@ import com.kubo.keys.KeptKeys;
 import com.kubo.keys.KeyReader;
 import com.kubo.keys.KeyRing;
 import com.kubo.library.Greeting;
+import com.kubo.session.Server;
+import com.kubo.session.Servers;
 import com.kubo.ui.Palette;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.StatusLine;
@@ -57,10 +65,12 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -71,7 +81,7 @@ import java.util.stream.Collectors;
 
 /**
  * First screen: this computer, the networks it goes through and every server it can reach, drawn; beside them the way in to the one that is
- * picked, or to a new one.
+ * picked, or to a new one. Opened from a session, it adds a server to those that are open, without a link or a bridge between them.
  */
 public final class ConnectionView extends StackPane {
 
@@ -83,12 +93,13 @@ public final class ConnectionView extends StackPane {
     private static final String METHODS = "Methods accepted by the server: ";
     private static final String CONFIG = "config:";
     private static final String FOUND = "found:";
+    private static final double BACK = 280;
     /** From this many on, a name is found faster than it is looked for. */
     private static final int MANY = 9;
 
     /** A saved server or one of ~/.ssh/config, and what its key file said of it: read once, not each time the map is drawn. */
     private record Held(String id, SavedSession session, SshConfig.Host config, SshTarget target, boolean key, String keyFile, String with,
-                        boolean lost, boolean kept) {
+                        boolean lost, boolean kept, boolean agent) {
     }
 
     private final SessionStore store;
@@ -102,16 +113,24 @@ public final class ConnectionView extends StackPane {
     private final WayMap map = new WayMap();
     private final AccessPane form;
     private final HostKeyPane hostKey = new HostKeyPane();
+    /** It makes room while a server's key is asked about. */
+    private final Tile aboutPlace;
     private final AboutPane about;
     /** The library, the news, help and support, the studio: cards over this screen. */
     private final GemmieSheets gemmie = new GemmieSheets(this);
     private final StatusLine statusLine = new StatusLine();
+    /** The servers that are open already, or null on the first page. */
+    private final Beside beside;
+    private final Runnable back;
+    private SessionPane session;
+    private Button leave;
     private final Tile mapTile;
     private final TextField find = new TextField();
     private final Circle stateDot = new Circle(3.5, DOT_IDLE);
     private final Label portLabel = new Label("port —");
     private final Label tally = new Label();
-    private StackPane keysOverlay;
+    /** The window over this screen, the keys or the import, or null. */
+    private StackPane overlay;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "kubo-ssh");
@@ -124,16 +143,19 @@ public final class ConnectionView extends StackPane {
     private Held chosen;
     /** Set while the saved servers wait for Windows to open their key, so the wait is asked for once. */
     private boolean waitingForSeal;
-    private CompletableFuture<Boolean> hostKeyDecision;
+    private CompletableFuture<Answer> hostKeyDecision;
     private volatile long promptNanos;
     private boolean busy;
-    private SshConnection connection;
-    private Consumer<SshConnection> onConnected;
+    private ServerConnection connection;
+    private Consumer<ServerConnection> onConnected;
     private Runnable onLanguage = () -> { };
     private Runnable check = () -> { };
     // Set when the view closes: a connection finishing afterwards is closed at once instead of being handed over.
     private volatile boolean closed;
     private long attempt;
+    /** The servers in between of what goes on, and the one it is at: -1 before the first, their number once they are behind. */
+    private List<Hops.Between> through = List.of();
+    private int crossed;
 
     public ConnectionView() {
         this(SessionStore.standard());
@@ -148,6 +170,21 @@ public final class ConnectionView extends StackPane {
     }
 
     ConnectionView(SessionStore store, KeyRing ring, Supplier<List<SshConfig.Host>> configHosts, Outside outside) {
+        this(store, ring, configHosts, outside, null);
+    }
+
+    /**
+     * The page beside the servers of the session, to open another one.
+     *
+     * @param back leaves it for the server it was opened from
+     */
+    public static ConnectionView beside(SessionStore store, Runnable back) {
+        return new ConnectionView(store, KeyRing.standard(), SshConfig::standard, new Outside(), back);
+    }
+
+    ConnectionView(SessionStore store, KeyRing ring, Supplier<List<SshConfig.Host>> configHosts, Outside outside, Runnable back) {
+        this.back = back;
+        beside = back == null ? null : new Beside(this::sessionMoved, this::notOpened);
         this.store = store;
         this.ring = ring;
         this.configHosts = configHosts;
@@ -185,22 +222,44 @@ public final class ConnectionView extends StackPane {
         portLabel.getStyleClass().setAll("label", "term-fact");
         tally.getStyleClass().add("home-muted");
         statusLine.fact("ssh");
-        BorderPane workspace = new BorderPane(new Pair(mapTile, access, new Tile(t("about"), about).accent("tile-cyan")));
+        Server from = beside == null ? null : Beside.from();
+        if (beside == null) {
+            aboutPlace = new Tile(t("about"), about).accent("tile-cyan");
+        } else if (from != null) {
+            session = new SessionPane(from, beside, screen -> {
+                back.run();
+                from.openScreen(screen);
+            });
+            aboutPlace = new Tile(from.name(), session).accent("tile-cyan");
+        } else {
+            aboutPlace = null;
+        }
+        BorderPane workspace = new BorderPane(new Pair(mapTile, access, aboutPlace));
         workspace.setTop(header());
         workspace.setBottom(statusLine);
         workspace.getStyleClass().add("connection-workspace");
         getChildren().add(workspace);
+        if (back != null) {
+            setOnKeyPressed(event -> {
+                if (event.getCode() == KeyCode.ESCAPE && overlay == null && !busy) {
+                    event.consume();
+                    back.run();
+                }
+            });
+        }
         // Enter is for what lies over this screen, while something does.
         getChildren().addListener((ListChangeListener<Node>) change -> form.leads(getChildren().size() == 1));
 
         outside.home();
         read();
         first();
-        Palette.offer(this::paletteEntries);
+        if (beside == null) {
+            Palette.offer(this::paletteEntries);
+        }
     }
 
     /** Receives the open connection once the "connected" state has been shown; the receiver then owns it. */
-    public void setOnConnected(Consumer<SshConnection> onConnected) {
+    public void setOnConnected(Consumer<ServerConnection> onConnected) {
         this.onConnected = onConnected;
     }
 
@@ -233,27 +292,30 @@ public final class ConnectionView extends StackPane {
         closed = true;
         gemmie.close();
         outside.close();
-        if (keysOverlay != null) {
-            hideKeys();
+        if (beside != null) {
+            beside.close();
+        }
+        if (overlay != null) {
+            hide();
         }
         if (connection != null) {
             connection.close();
             connection = null;
         }
         if (hostKeyDecision != null) {
-            hostKeyDecision.complete(false);
+            hostKeyDecision.complete(Answer.REFUSE);
         }
         worker.shutdownNow();
     }
 
     /** The bar across the top, the way tmux keeps one; under it what this screen has besides connecting. */
     private VBox header() {
-        Label window = new Label(t("connect"));
+        Label window = new Label(beside == null ? t("connect") : t("another server"));
         window.getStyleClass().add("term-window");
         HBox state = new HBox(8, stateDot, portLabel);
         state.setAlignment(Pos.CENTER_LEFT);
         state.getStyleClass().add("term-block");
-        HBox bar = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("connect"), window, null, languages(), state);
+        HBox bar = new com.kubo.ui.HeadBar(com.kubo.ui.ScreenSigns.of("connect"), window, null, beside == null ? new Node[]{languages(), state} : new Node[]{state});
 
         Button support = action(t("help and support"), gemmie::support);
         support.getStyleClass().add("redis-action-lit");
@@ -262,10 +324,20 @@ public final class ConnectionView extends StackPane {
         divider.setMinSize(1, 14);
         divider.setMaxSize(1, 14);
         tally.setMinWidth(USE_PREF_SIZE);
-        HBox row = new HBox(18, action(t("new connection"), this::fresh), action(t("my keys"), this::showKeys), action(t("re-read"), this::reread),
-                find, gap(), action(t("library"), gemmie::library), action(t("what's new"), () -> gemmie.news(GemmieSheets.version())), support,
-                divider,
-                tally);
+        HBox row = new HBox(18, action(t("new connection"), this::fresh), action(t("my keys"), this::showKeys),
+                action(t("import servers"), this::showImport), action(t("re-read"), this::reread), find, gap());
+        if (beside == null) {
+            row.getChildren().addAll(action(t("library"), gemmie::library), action(t("what's new"), () -> gemmie.news(GemmieSheets.version())),
+                    support, divider);
+        } else {
+            leave = action(leaving(), back);
+            leave.setMaxWidth(BACK);
+            leave.setMinWidth(Region.USE_COMPUTED_SIZE);
+            leave.setMnemonicParsing(false);
+            leave.getStyleClass().add("redis-action-lit");
+            row.getChildren().add(0, leave);
+        }
+        row.getChildren().add(tally);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().addAll("home-nav", "redis-actions");
         return new VBox(bar, row);
@@ -313,11 +385,8 @@ public final class ConnectionView extends StackPane {
     }
 
     private static String computer() {
-        String name = System.getenv("COMPUTERNAME");
-        if (name == null || name.isBlank()) {
-            name = System.getenv("HOSTNAME");
-        }
-        return name == null || name.isBlank() ? t("this computer") : name.toLowerCase(Locale.ROOT);
+        String name = com.kubo.here.HereConnection.name();
+        return name.equals("localhost") ? t("this computer") : name;
     }
 
     // What the map shows
@@ -342,14 +411,21 @@ public final class ConnectionView extends StackPane {
         for (SavedSession one : sessions) {
             boolean key = one.auth() == Auth.KEY;
             Reach.Asks asks = Reach.asks(one);
-            all.add(new Held(one.id(), one, null, one.target(), key, one.keyFile(), key ? keyName(one.keyFile()) : "", asks == Reach.Asks.KEY_FILE,
-                    asks == Reach.Asks.NOTHING));
+            boolean agent = one.auth() == Auth.AGENT;
+            all.add(new Held(one.id(), one, null, one.target(), key || agent, one.keyFile(), agent ? agentName(one) : key ? keyName(one.keyFile())
+                    : "", asks == Reach.Asks.KEY_FILE, asks == Reach.Asks.NOTHING, agent));
         }
-        for (SshConfig.Host host : configHosts()) {
+        // A place for code opens no session: it is no server of this map.
+        for (SshConfig.Host host : SshConfig.servers(configHosts()).stream().map(SshConfig.Server::host).filter(one -> !one.forge()).toList()) {
             if (sessions.stream().noneMatch(one -> one.target().equals(host.target()))) {
-                boolean key = !host.identityFile().isEmpty() && isFile(host.identityFile());
+                boolean key = host.opensWithFile();
+                String held = key ? null : host.byAgent();
+                if (held != null) {
+                    all.add(new Held(CONFIG + host.alias(), null, host, host.target(), true, held, t("key agent"), false, true, true));
+                    continue;
+                }
                 all.add(new Held(CONFIG + host.alias(), null, host, host.target(), key, key ? host.identityFile() : "",
-                        key ? keyName(host.identityFile()) : "", false, key && !locked(host.identityFile())));
+                        key ? keyName(host.identityFile()) : "", false, key && !locked(host.identityFile()), false));
             }
         }
         held = List.copyOf(all);
@@ -365,9 +441,11 @@ public final class ConnectionView extends StackPane {
                 }
             }
         }
-        for (SshTarget one : between()) {
-            outside.look(one);
-            outside.ask(one, false);
+        for (Between one : between()) {
+            outside.look(one.target());
+            if (one.before().isEmpty()) {
+                outside.ask(one.target(), false);
+            }
         }
         long remembered = sessions.stream().filter(SavedSession::remembersSecret).count();
         tally.setText(sessions.isEmpty() ? "" : (sessions.size() == 1 ? t("1 saved") : t("{0} saved", sessions.size()))
@@ -378,6 +456,43 @@ public final class ConnectionView extends StackPane {
         if (!store.problem().isEmpty()) {
             say(StatusLine.Mode.ERROR, t("failed"), store.problem());
         }
+    }
+
+    // The session it is opened from
+
+    private void sessionMoved() {
+        if (!closed) {
+            leave.setText(leaving());
+            draw();
+            if (session != null) {
+                session.paint();
+            }
+        }
+    }
+
+    /** The server the way back leads to. */
+    private static String leaving() {
+        Server shown = Servers.shown();
+        return shown == null ? t("‹ back") : "‹ " + shown.name();
+    }
+
+    /** Goes to one that is open, or that a link leads to. */
+    private void enter(Server server) {
+        if (busy || connection != null || server.state() == Server.State.OPENING) {
+            return;
+        }
+        if (!server.open()) {
+            say(StatusLine.Mode.BUSY, t("working"), t("opening {0}", server.name()));
+        }
+        beside.enter(server);
+    }
+
+    private void notOpened(Server server) {
+        say(StatusLine.Mode.ERROR, t("failed"), server.name() + (server.problem().isBlank() ? "" : "  ·  " + server.problem()));
+    }
+
+    private Server open(SshTarget target) {
+        return beside == null || target == null ? null : Beside.signedIn(target);
     }
 
     /** A new one is waited for: those that are known are one click away on the map. */
@@ -403,8 +518,9 @@ public final class ConnectionView extends StackPane {
                 ways.add(way);
             }
         }
-        for (SshTarget one : wanted.isEmpty() ? between() : List.<SshTarget>of()) {
-            ways.add(new Way("between:" + one, Way.Sort.BETWEEN, one.host(), one, true, "", true, false, "", 0, outside.roadTo(one),
+        for (Between between : wanted.isEmpty() ? between() : List.<Between>of()) {
+            SshTarget one = between.target();
+            ways.add(new Way("between:" + one, Way.Sort.BETWEEN, one.host(), one, true, "", true, false, between.before(), 0, outside.roadTo(one),
                     outside.asking(one), outside.at(one), outside.left(one)));
         }
         Road house = outside.plugged();
@@ -415,7 +531,9 @@ public final class ConnectionView extends StackPane {
         }
         map.computer(me, house == null ? "" : house.own());
         map.house(house == null || !wanted.isEmpty() ? null : house.net(), outside.searched(), outside.seen() != null);
-        map.show(ways, openers(), !store.ready());
+        map.bringing((int) held.stream().filter(one -> one.config() != null && one.config().note().isEmpty()).count());
+        map.here(beside != null && Servers.computer().open());
+        map.show(beside == null ? ways : beside.with(ways, outside, wanted), openers(), !store.ready());
         choose();
     }
 
@@ -445,20 +563,27 @@ public final class ConnectionView extends StackPane {
         String title = session == null ? one.config().alias() : session.title();
         return new Way(one.id(), session == null ? Way.Sort.CONFIG : Way.Sort.SAVED, title, to, one.key(), one.with(), one.kept(), one.lost(),
                 session == null ? one.config().jump() : session.jump(), session == null ? 0 : session.lastUsedMillis(), outside.roadTo(to),
-                outside.asking(to), outside.at(to), outside.left(to));
+                outside.asking(to), outside.at(to), outside.left(to), one.agent());
     }
 
     /** The servers others are reached through and that are not known by themselves. */
-    private List<SshTarget> between() {
-        List<SshTarget> all = new ArrayList<>();
+    private List<Between> between() {
+        List<Between> all = new ArrayList<>();
         for (Held one : held) {
-            SshTarget jump = one.session() == null ? null : WayPlan.jump(one.session().jump(), one.session().username());
-            if (jump != null && held.stream().noneMatch(other -> WayPlan.address(other.target()).equals(WayPlan.address(jump)))
-                    && all.stream().noneMatch(other -> WayPlan.address(other).equals(WayPlan.address(jump)))) {
-                all.add(jump);
+            List<SshTarget> hops = one.session() == null ? List.of() : one.session().hops();
+            for (int i = 0; i < hops.size(); i++) {
+                String place = WayPlan.address(hops.get(i));
+                if (held.stream().noneMatch(other -> WayPlan.address(other.target()).equals(place))
+                        && all.stream().noneMatch(other -> WayPlan.address(other.target()).equals(place))) {
+                    all.add(new Between(hops.get(i), Hops.text(hops.subList(0, i))));
+                }
             }
         }
         return all;
+    }
+
+    /** @param before the servers that lead to it, or empty */
+    private record Between(SshTarget target, String before) {
     }
 
     /** What this computer signs in with, and how many servers each opens. */
@@ -503,12 +628,10 @@ public final class ConnectionView extends StackPane {
         });
     }
 
-    private static boolean isFile(String file) {
-        try {
-            return Files.isRegularFile(Path.of(file));
-        } catch (InvalidPathException notOne) {
-            return false;
-        }
+    /** What the key of an agent is called: as here when it is one of the keys of this computer, else as in the agent. */
+    private String agentName(SavedSession session) {
+        return mine().stream().filter(one -> one.fingerprint().equals(session.agentKey())).map(KeyRing.Entry::name).findFirst()
+                .orElseGet(() -> session.agentKeyName().isEmpty() ? t("key agent") : session.agentKeyName());
     }
 
     private static boolean locked(String file) {
@@ -522,13 +645,16 @@ public final class ConnectionView extends StackPane {
         }
         configCache = null;
         outside.again();
+        if (beside != null) {
+            beside.readBridges();
+        }
         read();
         for (Held one : held) {
             if (one.session() != null && one.session().jump().isEmpty()) {
                 outside.ask(one.target(), true);
             }
         }
-        between().forEach(one -> outside.ask(one, true));
+        between().stream().filter(one -> one.before().isEmpty()).forEach(one -> outside.ask(one.target(), true));
         look();
         draw();
     }
@@ -537,6 +663,16 @@ public final class ConnectionView extends StackPane {
 
     private void pick(String id) {
         if (busy || connection != null) {
+            return;
+        }
+        Server open = beside == null ? null : beside.of(id);
+        if (open != null) {
+            enter(open);
+            return;
+        }
+        Server near = beside == null ? null : beside.bridgedTo(id);
+        if (near != null) {
+            bridged(id, near);
             return;
         }
         if (id.startsWith(FOUND)) {
@@ -556,8 +692,13 @@ public final class ConnectionView extends StackPane {
         chosen = one;
         if (one.session() != null) {
             form.fill(one.session());
+        } else if (one.agent()) {
+            form.freshByAgent(one.target().toString(), one.config().jump(), one.keyFile());
         } else {
             form.fresh(one.target().toString(), one.config().jump(), one.keyFile());
+        }
+        if (one.config() != null) {
+            form.jumpKey(one.config().jumpKey());
         }
         rest();
         if (one.config() != null && !one.config().note().isEmpty()) {
@@ -565,6 +706,22 @@ public final class ConnectionView extends StackPane {
         }
         look();
         draw();
+    }
+
+    /** One at the other end of a bridge: only its address is known, and who can reach it. */
+    private void bridged(String id, Server near) {
+        SshTarget at = map.target(id);
+        if (at == null) {
+            return;
+        }
+        chosen = null;
+        Road road = outside.roadTo(at);
+        boolean straight = road != null && road.kind() != Road.Kind.ELSEWHERE && road.kind() != Road.Kind.UNKNOWN;
+        form.fresh("@" + at.host(), straight ? "" : Hops.text(List.of(Beside.target(near))), "");
+        rest();
+        look();
+        draw();
+        form.askTarget();
     }
 
     /** Empties the form for a server that is not saved yet. */
@@ -582,7 +739,8 @@ public final class ConnectionView extends StackPane {
 
     /** Nothing goes on: the steps are dark again. */
     private void rest() {
-        passage.setKey(form.auth() == Auth.KEY);
+        passage.setWith(form.auth());
+        passage.setThrough(form.between().hops().stream().map(Hops.Between::title).toList());
         passage.reset();
         form.wakes(false);
         form.problem("", List.of());
@@ -647,6 +805,22 @@ public final class ConnectionView extends StackPane {
         }
 
         @Override
+        public void here() {
+            if (beside != null) {
+                enter(Servers.computer());
+                return;
+            }
+            if (!busy && connection == null && onConnected != null) {
+                onConnected.accept(com.kubo.here.HereConnection.open());
+            }
+        }
+
+        @Override
+        public void bring() {
+            showImport();
+        }
+
+        @Override
         public void search() {
             outside.search();
         }
@@ -668,7 +842,7 @@ public final class ConnectionView extends StackPane {
             if (chosen != null) {
                 SshTarget target = form.parsed();
                 boolean same = target != null && (chosen.session() != null ? chosen.session().sameAs(target, form.auth(),
-                        form.auth() == Auth.KEY ? form.keyFile() : null) : target.equals(chosen.target()));
+                        signs(form.auth())) : target.equals(chosen.target()));
                 if (!same) {
                     chosen = null;
                     form.letGo();
@@ -678,13 +852,18 @@ public final class ConnectionView extends StackPane {
             if (passage.phase() != Passage.Phase.IDLE || form.saysProblem()) {
                 rest();
             }
-            passage.setKey(form.auth() == Auth.KEY);
+            passage.setWith(form.auth());
             if (settled) {
                 look();
             } else {
                 seen();
             }
             ConnectionView.this.choose();
+        }
+
+        @Override
+        public void agents(java.util.function.Consumer<com.kubo.keys.KeyAgents.Look> heard) {
+            outside.agents(heard);
         }
 
         @Override
@@ -708,8 +887,38 @@ public final class ConnectionView extends StackPane {
         }
 
         @Override
+        public List<AddressBook.Known> known() {
+            List<AddressBook.Known> all = new ArrayList<>();
+            for (Held one : held) {
+                String name = one.session() == null ? one.config().alias() : one.session().title();
+                all.add(new AddressBook.Known(one.id(), name.equals(one.target().host()) ? "" : name, one.target().username(), one.target().host(),
+                        one.target().port()));
+            }
+            for (SshConfig.Server one : SshConfig.servers(configHosts())) {
+                SshTarget its = one.host().target();
+                one.also().forEach(name -> all.add(new AddressBook.Known(CONFIG + one.host().alias(), name, its.username(), its.host(), its.port())));
+            }
+            found().forEach(one -> all.add(new AddressBook.Known(FOUND + one.host(), one.name(), "", one.host(), SshTarget.DEFAULT_PORT)));
+            return all;
+        }
+
+        @Override
+        public void take(String id) {
+            ConnectionView.this.pick(id);
+            // Straight to what is still to be typed, if anything is.
+            if (chosen != null && !chosen.kept() && !chosen.lost()) {
+                form.askSecret();
+            }
+        }
+
+        @Override
         public List<SavedSession> others() {
             return store.ready() ? store.list() : List.of();
+        }
+
+        @Override
+        public List<Hops.Between> hops(String said, String user) {
+            return Hops.read(said, user, held.stream().map(Held::session).filter(Objects::nonNull).toList(), configHosts());
         }
 
         @Override
@@ -806,6 +1015,10 @@ public final class ConnectionView extends StackPane {
         if (busy || connection != null) {
             return;
         }
+        if (beside != null && beside.of(id) != null) {
+            enter(beside.of(id));
+            return;
+        }
         if (chosen == null || !chosen.id().equals(id)) {
             pick(id);
         }
@@ -834,13 +1047,30 @@ public final class ConnectionView extends StackPane {
             form.askTarget();
             return;
         }
-        SshTarget jump = WayPlan.jump(form.jump(), target.username());
-        if (jump == null && !form.jump().isEmpty()) {
+        Server already = open(target);
+        if (already != null) {
+            enter(already);
+            return;
+        }
+        List<Hops.Between> hops = form.hops();
+        if (hops == null) {
             form.problem(t("jump host: user@host or user@host:port"), List.of());
             return;
         }
+        Hops.Between lost = form.between().lost();
+        if (lost != null) {
+            form.problem(lost.title() + "  ·  " + t("file not there"), List.of(access(lost)));
+            return;
+        }
+        Hops.Between silent = form.between().missing();
+        if (silent != null) {
+            form.problem(silent.by().auth() == Auth.PASSWORD ? t("type the password for {0}", silent.title())
+                    : t("type the passphrase of {0}", keyName(silent.by().keyFile())), List.of());
+            form.between().ask(silent);
+            return;
+        }
         Auth auth = form.auth();
-        String keyFile = auth == Auth.KEY ? form.keyFile() : null;
+        String keyFile = signs(auth);
         boolean typed = form.typed();
         // What is kept is used when nothing was typed, for exactly this server, account and key. Looked up here when the
         // list is open; otherwise away from this thread, which may wait.
@@ -859,18 +1089,22 @@ public final class ConnectionView extends StackPane {
                 form.problem(t("not a path: {0}", keyFile), List.of());
                 return;
             }
-        } else if (!typed && stored == null && !lookLater) {
+        } else if (auth == Auth.PASSWORD && !typed && stored == null && !lookLater) {
             form.problem(t("type the password"), List.of());
             form.askSecret();
             return;
         }
         boolean save = form.saves();
         boolean remember = form.keepsSecret();
+        List<HopRows.Keep> keeps = form.between().keeps();
+        Map<String, char[]> secrets = form.between().take();
+        Map<String, char[]> hopSecrets = new HashMap<>();
+        keeps.stream().filter(HopRows.Keep::secret).forEach(one -> hopSecrets.put(one.by().id(), secrets.get(one.by().id()).clone()));
         // The fields hold Strings we cannot wipe; at least they drop them as soon as the secret is copied.
         char[] typedSecret = form.take().toCharArray();
         char[] toRemember = remember && typedSecret.length > 0 ? typedSecret.clone() : null;
 
-        begin(target);
+        begin(target, hops);
         promptNanos = 0;
         long started = System.nanoTime();
         long thisAttempt = ++attempt;
@@ -885,6 +1119,8 @@ public final class ConnectionView extends StackPane {
                 }
             } catch (IOException e) {
                 wipe(toRemember);
+                hopSecrets.values().forEach(ConnectionView::wipe);
+                secrets.values().forEach(ConnectionView::wipe);
                 Platform.runLater(() -> {
                     if (!closed && thisAttempt == attempt) {
                         over();
@@ -896,15 +1132,22 @@ public final class ConnectionView extends StackPane {
                 });
                 return;
             }
-            SshCredentials credentials = auth == Auth.KEY ? new SshCredentials.KeyFile(finalKeyPath, secret) : new SshCredentials.Password(secret);
-            SshConnection opened;
+            SshCredentials credentials = switch (auth) {
+                case KEY -> new SshCredentials.KeyFile(finalKeyPath, secret);
+                case AGENT -> new SshCredentials.Agent(keyFile.split(" ", 2)[0]);
+                case PASSWORD -> new SshCredentials.Password(secret);
+            };
+            ServerConnection opened;
             try {
-                opened = SshConnection.open(target, credentials, this::askHostKey, step -> Platform.runLater(() -> step(thisAttempt, step)), jump);
+                opened = SshConnection.open(target, credentials, asking, step -> Platform.runLater(() -> step(thisAttempt, step)),
+                        Reach.route(hops, store, secrets, hop -> Platform.runLater(() -> crossed(thisAttempt, hop))));
             } catch (SshConnectionException e) {
+                credentials.wipe();
                 wipe(toRemember);
+                hopSecrets.values().forEach(ConnectionView::wipe);
                 Platform.runLater(() -> {
                     if (!closed && thisAttempt == attempt) {
-                        failed(target, jump != null, e);
+                        failed(target, hops, e);
                     }
                 });
                 return;
@@ -912,6 +1155,7 @@ public final class ConnectionView extends StackPane {
             if (closed) {
                 // The window closed while connecting: nobody will use this connection.
                 wipe(toRemember);
+                hopSecrets.values().forEach(ConnectionView::wipe);
                 opened.close();
                 return;
             }
@@ -919,13 +1163,26 @@ public final class ConnectionView extends StackPane {
             String saveProblem = null;
             if (save) {
                 try {
-                    store.remember(target, auth, keyFile, remember, toRemember, jump == null ? "" : jump.toString());
+                    // Of the keys of an agent, the one that opened it: the others are not tried again next time.
+                    String opens = opened.agentKey().map(SavedSession::agentKey).orElse(keyFile);
+                    // Those in between first: the one that was asked for is the last used.
+                    for (HopRows.Keep one : keeps) {
+                        if (one.by() == null) {
+                            // Of the same agent, another key may be the one that opened it.
+                            store.remember(one.hop().target(), auth, auth == Auth.AGENT ? "" : opens, remember, toRemember, one.before());
+                        } else {
+                            store.remember(one.hop().target(), one.by().auth(), one.by().auth() == Auth.PASSWORD ? null : one.by().keyFile(),
+                                    one.secret(), hopSecrets.get(one.by().id()), one.before());
+                        }
+                    }
+                    store.remember(target, auth, opens, remember, toRemember, Hops.text(hops.stream().map(Hops.Between::target).toList()));
                 } catch (IOException e) {
                     saveProblem = t("the session was not saved: {0}", e.getMessage());
                 }
             }
             wipe(toRemember);
-            if (save && jump == null) {
+            hopSecrets.values().forEach(ConnectionView::wipe);
+            if (save && hops.isEmpty()) {
                 Wake.learn(opened, target, store);
             }
             String problem = saveProblem;
@@ -943,7 +1200,16 @@ public final class ConnectionView extends StackPane {
         });
     }
 
-    private void connected(SshConnection opened, SshTarget target, long took, String problem) {
+    /** What a session keeps of what signs in: the key file, the key of an agent, or null for a password. */
+    private String signs(Auth auth) {
+        return switch (auth) {
+            case KEY -> form.keyFile();
+            case AGENT -> form.agentKey();
+            case PASSWORD -> null;
+        };
+    }
+
+    private void connected(ServerConnection opened, SshTarget target, long took, String problem) {
         connection = opened;
         busy = false;
         hideHostKey();
@@ -964,7 +1230,7 @@ public final class ConnectionView extends StackPane {
         pause.play();
     }
 
-    private void handOver(SshConnection opened) {
+    private void handOver(ServerConnection opened) {
         // It may have been closed again meanwhile.
         if (onConnected == null || connection != opened) {
             return;
@@ -986,13 +1252,16 @@ public final class ConnectionView extends StackPane {
 
     // What goes on
 
-    private void begin(SshTarget target) {
+    private void begin(SshTarget target, List<Hops.Between> hops) {
         busy = true;
+        through = hops;
+        crossed = -1;
         form.problem("", List.of());
         form.wakes(false);
         form.busy(t("connecting"));
         map.moving(current());
-        passage.begin(form.auth() == Auth.KEY);
+        passage.setThrough(hops.stream().map(Hops.Between::title).toList());
+        passage.begin(form.auth());
         stateDot.setFill(DOT_BUSY);
         say(StatusLine.Mode.BUSY, t("working"), t("opening a connection to {0}", target));
     }
@@ -1001,7 +1270,7 @@ public final class ConnectionView extends StackPane {
     private void over() {
         busy = false;
         if (hostKeyDecision != null) {
-            hostKeyDecision.complete(false);
+            hostKeyDecision.complete(Answer.REFUSE);
             hostKeyDecision = null;
         }
         hideHostKey();
@@ -1017,16 +1286,35 @@ public final class ConnectionView extends StackPane {
         if (closed || thisAttempt != attempt || !busy) {
             return;
         }
+        if (crossed >= 0 && crossed < through.size()) {
+            // Still on the way: the sign in is to one of those in between.
+            form.busy(step == SshConnection.Step.AGENT_SIGNING ? t("waiting for the agent") : t("signing in to {0}", through.get(crossed).title()));
+            return;
+        }
         passage.reach(switch (step) {
             case READING_THE_KEY -> Passage.KEY;
             case REACHING_THE_SERVER -> Passage.REACH;
-            case AUTHENTICATING -> Passage.SIGN_IN;
+            case AUTHENTICATING, AGENT_SIGNING -> Passage.SIGN_IN;
         });
         form.busy(switch (step) {
             case READING_THE_KEY -> t("unlocking the key");
             case REACHING_THE_SERVER -> t("reaching the server");
             case AUTHENTICATING -> t("signing in");
+            case AGENT_SIGNING -> t("waiting for the agent");
         });
+    }
+
+    /** It got to one of those in between, or past the last of them. */
+    private void crossed(long thisAttempt, int hop) {
+        if (closed || thisAttempt != attempt || !busy) {
+            return;
+        }
+        crossed = hop;
+        if (hop < through.size()) {
+            passage.between(hop);
+        } else {
+            form.busy(t("reaching the server"));
+        }
     }
 
     /**
@@ -1036,7 +1324,7 @@ public final class ConnectionView extends StackPane {
     private void stop() {
         attempt++;
         if (connection != null) {
-            SshConnection closing = connection;
+            ServerConnection closing = connection;
             connection = null;
             worker.execute(closing::close);
         }
@@ -1049,15 +1337,27 @@ public final class ConnectionView extends StackPane {
         }
     }
 
-    private void failed(SshTarget target, boolean through, SshConnectionException failure) {
+    private void failed(SshTarget asked, List<Hops.Between> hops, SshConnectionException failure) {
         over();
         stateDot.setFill(DOT_ALERT);
         Reason reason = failure.reason();
+        // Where it stopped: one of those in between, or the server itself.
+        int stop = -1;
+        for (int i = 0; i < hops.size() && stop < 0; i++) {
+            stop = hops.get(i).target().equals(failure.at()) ? i : -1;
+        }
+        Hops.Between at = stop < 0 ? null : hops.get(stop);
+        SshTarget target = at == null ? asked : at.target();
+        // What does not answer to another server says nothing of what this computer reaches.
+        boolean through = !hops.isEmpty() && stop != 0;
         String words = switch (reason) {
             case KEY_UNREADABLE -> t("key unreadable");
+            case AGENT_WITHOUT_KEY -> t("no key to sign with");
+            case AGENT_REFUSED -> t("not signed");
             case UNREACHABLE -> t("no answer");
             case HOST_KEY_REJECTED -> t("host key rejected");
             case HOST_KEY_CHANGED -> t("host key changed");
+            case HOST_KEY_REVOKED -> t("host key revoked");
             case AUTH_FAILED -> t("sign-in refused");
         };
         if (reason == Reason.UNREACHABLE && !through) {
@@ -1077,13 +1377,21 @@ public final class ConnectionView extends StackPane {
                 outside.hear(target, new Knock(found, -1, ""));
             }
         }
-        passage.failed(switch (reason) {
-            case KEY_UNREADABLE -> Passage.KEY;
-            case UNREACHABLE -> Passage.REACH;
-            case HOST_KEY_REJECTED, HOST_KEY_CHANGED -> Passage.HOST_KEY;
-            case AUTH_FAILED -> Passage.SIGN_IN;
-        }, words);
-        if (reason != Reason.UNREACHABLE && reason != Reason.KEY_UNREADABLE && !through && outside.at(target) != null
+        if (!hops.isEmpty() && (through || at != null) && !(stop == 0 && reason == Reason.UNREACHABLE)
+                && (at != null || reason == Reason.UNREACHABLE)) {
+            // The one before is the one that did not reach it.
+            boolean past = reason == Reason.UNREACHABLE;
+            passage.failedAt(!past ? stop : stop < 0 ? hops.size() - 1 : stop - 1, past, past ? t("does not reach") : words);
+        } else {
+            passage.failed(switch (reason) {
+                case KEY_UNREADABLE, AGENT_WITHOUT_KEY -> Passage.KEY;
+                case UNREACHABLE -> Passage.REACH;
+                case HOST_KEY_REJECTED, HOST_KEY_CHANGED, HOST_KEY_REVOKED -> Passage.HOST_KEY;
+                case AUTH_FAILED, AGENT_REFUSED -> Passage.SIGN_IN;
+            }, words);
+        }
+        if (reason != Reason.UNREACHABLE && reason != Reason.KEY_UNREADABLE && reason != Reason.AGENT_WITHOUT_KEY && !through
+                && outside.at(target) != null
                 && !outside.at(target).answers()) {
             // It did answer: what was found of it a while ago is no longer so.
             outside.ask(target, true);
@@ -1091,23 +1399,25 @@ public final class ConnectionView extends StackPane {
         String said = failure.getMessage() == null ? "" : failure.getMessage();
         // Said already, unless there is more to it than the word.
         String detail = switch (reason) {
-            case HOST_KEY_CHANGED, HOST_KEY_REJECTED -> "";
+            case HOST_KEY_CHANGED, HOST_KEY_REJECTED, HOST_KEY_REVOKED -> "";
             // Through another one, it matters which of the two did not answer.
-            case UNREACHABLE -> through ? lower(said) : failure.met() == SshConnectionException.Met.NO_NAME
+            case UNREACHABLE -> through ? t("{0} does not reach {1}", hops.get(stop < 0 ? hops.size() - 1 : stop - 1).title(),
+                    target.host() + ":" + target.port()) : failure.met() == SshConnectionException.Met.NO_NAME
                     || failure.met() == SshConnectionException.Met.REFUSAL
                     || failure.met() == SshConnectionException.Met.SILENCE ? "" : lower(said);
             case AUTH_FAILED -> accepts(said);
             case KEY_UNREADABLE -> lower(said);
+            case AGENT_WITHOUT_KEY, AGENT_REFUSED -> said;
         };
-        wrong(words + (detail.isBlank() ? "" : "  ·  " + detail), cures(reason, said.toLowerCase(Locale.ROOT)));
+        wrong(through && reason == Reason.UNREACHABLE ? detail : (at == null ? "" : at.title() + "  ·  ")
+                + (reason == Reason.HOST_KEY_REVOKED ? said : words)
+                + (detail.isBlank() ? "" : "  ·  " + detail), at == null ? cures(reason, said.toLowerCase(Locale.ROOT)) : cures(reason, at));
+        if (at != null) {
+            return;
+        }
         switch (reason) {
             case UNREACHABLE -> form.wakes(failure.met() != SshConnectionException.Met.REFUSAL && sleeper() != null);
-            case AUTH_FAILED, KEY_UNREADABLE -> form.askSecret();
-            case HOST_KEY_CHANGED -> {
-                if (!failure.host().isBlank()) {
-                    changedKey(target, failure);
-                }
-            }
+            case AUTH_FAILED, KEY_UNREADABLE, AGENT_WITHOUT_KEY -> form.askSecret();
             default -> {
             }
         }
@@ -1126,8 +1436,40 @@ public final class ConnectionView extends StackPane {
         return all.isEmpty() ? "" : t("the server takes: {0}", all);
     }
 
+    /** What can be done about one of those in between. */
+    private List<Cure> cures(Reason reason, Hops.Between at) {
+        List<Cure> all = new ArrayList<>();
+        if (reason == Reason.AUTH_FAILED || reason == Reason.KEY_UNREADABLE || reason == Reason.AGENT_WITHOUT_KEY) {
+            all.add(access(at));
+        }
+        held.stream().filter(one -> one.session() != null && one.target().equals(at.target())).findFirst()
+                .ifPresent(one -> all.add(new Cure(t("open {0}", at.title()), () -> pick(one.id()))));
+        return all;
+    }
+
+    private Cure access(Hops.Between one) {
+        return new Cure(t("sign in to {0} another way", one.title()), () -> form.askAccess(one));
+    }
+
     /** What can be done about it, from here. */
     private List<Cure> cures(Reason reason, String detail) {
+        if (form.auth() == Auth.AGENT) {
+            List<Cure> all = new ArrayList<>();
+            // One key was asked for: another one of the agent may be the right one.
+            if (!form.agentKey().isEmpty() && (reason == Reason.AUTH_FAILED || reason == Reason.AGENT_WITHOUT_KEY)) {
+                all.add(new Cure(t("try any of them"), () -> {
+                    form.agent("");
+                    attempt();
+                }));
+            }
+            if (reason == Reason.AUTH_FAILED && (detail.contains("password") || detail.contains("keyboard-interactive"))) {
+                all.add(new Cure(t("sign in with a password"), () -> {
+                    form.signWith(Auth.PASSWORD);
+                    form.askSecret();
+                }));
+            }
+            return all;
+        }
         boolean key = form.auth() == Auth.KEY;
         if (reason == Reason.KEY_UNREADABLE) {
             return List.of(new Cure(t("another key"), () -> {
@@ -1156,111 +1498,101 @@ public final class ConnectionView extends StackPane {
 
     // The key a server shows
 
-    /** Called by the SSH layer on its own thread; blocks it until the user trusts or rejects the server. */
-    private boolean askHostKey(HostKey key) {
-        if (closed) {
-            return false;
+    /** Asked by the SSH layer on a thread of its own, which waits until the user trusts or refuses the server. */
+    private final SshConnection.HostKeyPrompt asking = new SshConnection.HostKeyPrompt() {
+        @Override
+        public boolean trust(HostKey key) {
+            List<KnownHosts.Kept> others = KnownHosts.standard().others(key);
+            return answer(decision -> showHostKey(key, others, decision)) != Answer.REFUSE;
         }
-        CompletableFuture<Boolean> decision = new CompletableFuture<>();
+
+        @Override
+        public Answer changed(Change change) {
+            return answer(decision -> showChanged(change, decision));
+        }
+    };
+
+    private Answer answer(Consumer<CompletableFuture<Answer>> ask) {
+        if (closed) {
+            return Answer.REFUSE;
+        }
+        CompletableFuture<Answer> decision = new CompletableFuture<>();
         long shownAt = System.nanoTime();
-        Platform.runLater(() -> showHostKey(key, decision));
+        Platform.runLater(() -> ask.accept(decision));
         try {
             return decision.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return Answer.REFUSE;
         } catch (ExecutionException e) {
-            return false;
+            return Answer.REFUSE;
         } finally {
             promptNanos += System.nanoTime() - shownAt;
         }
     }
 
-    private void showHostKey(HostKey key, CompletableFuture<Boolean> decision) {
-        if (closed || !busy) {
-            // Given up on meanwhile.
-            decision.complete(false);
-            return;
+    private void showHostKey(HostKey key, List<KnownHosts.Kept> others, CompletableFuture<Answer> decision) {
+        if (asks(decision)) {
+            hostKey.unknown(key, others, this::settle);
+            say(StatusLine.Mode.BUSY, t("working"), t("unknown host key"));
         }
-        hostKeyDecision = decision;
-        hostKey.unknown(key, () -> settle(true), () -> settle(false));
-        form.setVisible(false);
-        hostKey.setVisible(true);
-        passage.reach(Passage.HOST_KEY);
-        stateDot.setFill(DOT_ALERT);
-        say(StatusLine.Mode.BUSY, t("working"), t("unknown host key"));
     }
 
-    private void settle(boolean trusted) {
+    /**
+     * A server that answers with another key than the ones it is known by. Nothing goes on until somebody says whether it was reinstalled:
+     * otherwise another machine answers in its place, and what signs in would be given to it.
+     */
+    private void showChanged(Change change, CompletableFuture<Answer> decision) {
+        if (asks(decision)) {
+            passage.changed(t("another key"));
+            hostKey.changed(change, this::settle);
+            say(StatusLine.Mode.ERROR, t("stopped"), t("host key changed"));
+        }
+    }
+
+    /** Makes room for a question; false when the attempt was given up meanwhile. */
+    private boolean asks(CompletableFuture<Answer> decision) {
+        if (closed || !busy) {
+            decision.complete(Answer.REFUSE);
+            return false;
+        }
+        hostKeyDecision = decision;
+        form.setVisible(false);
+        hostKey.setVisible(true);
+        about(false);
+        if (!through.isEmpty() && crossed < through.size()) {
+            // The key of the next one on the way.
+            passage.asked(Math.min(crossed + 1, through.size() - 1));
+        } else {
+            passage.reach(Passage.HOST_KEY);
+        }
+        stateDot.setFill(DOT_ALERT);
+        return true;
+    }
+
+    private void settle(Answer answer) {
         if (hostKeyDecision != null) {
-            hostKeyDecision.complete(trusted);
+            hostKeyDecision.complete(answer);
             hostKeyDecision = null;
         }
         hideHostKey();
-        if (trusted) {
+        if (answer != Answer.REFUSE) {
             passage.trusted();
             stateDot.setFill(DOT_BUSY);
+            say(StatusLine.Mode.BUSY, t("working"), t("signing in"));
+        }
+    }
+
+    private void about(boolean shown) {
+        if (aboutPlace != null) {
+            Sheet.show(aboutPlace, shown);
         }
     }
 
     private void hideHostKey() {
         hostKey.setVisible(false);
         form.setVisible(true);
-    }
-
-    /**
-     * A server that answered with another key than the one trusted. Refused, as it must be; and since the trusted keys are sealed and cannot
-     * be edited by hand, the one way past it is here: for a server that was reinstalled.
-     */
-    private void changedKey(SshTarget target, SshConnectionException failure) {
-        form.setVisible(false);
-        hostKey.setVisible(true);
-        String name = failure.host();
-        Consumer<HostKey> show = known -> hostKey.changed(name, known, failure.shown(), () -> forget(name), () -> {
-            hideHostKey();
-            look();
-        });
-        show.accept(null);
-        outside.trusted(target, all -> {
-            // The one of the same sort: a server is known by several.
-            HostKey known = all == null || all.isEmpty() ? null : all.stream().filter(one -> failure.shown() != null
-                    && one.algorithm().equals(failure.shown().algorithm())).findFirst().orElse(all.get(0));
-            if (known != null && hostKey.isVisible() && !busy) {
-                show.accept(known);
-            }
-        });
-    }
-
-    private void forget(String name) {
-        hostKey.still(true);
-        say(StatusLine.Mode.BUSY, t("working"), t("forgetting {0}", name));
-        worker.execute(() -> {
-            String said;
-            boolean done;
-            try {
-                done = SshConnection.forgetHostKey(name) > 0;
-                said = done ? t("old key of {0} forgotten", name) : t("no key kept for {0}", name);
-            } catch (IOException e) {
-                done = false;
-                said = t("not forgotten: {0}", lower(e.getMessage()));
-            }
-            boolean forgotten = done;
-            String words = said;
-            Platform.runLater(() -> {
-                if (closed) {
-                    return;
-                }
-                hostKey.still(false);
-                if (forgotten) {
-                    hideHostKey();
-                    rest();
-                    look();
-                    quiet(words);
-                } else {
-                    say(StatusLine.Mode.ERROR, t("failed"), words);
-                }
-            });
-        });
+        about(true);
     }
 
     // One that sleeps
@@ -1280,7 +1612,7 @@ public final class ConnectionView extends StackPane {
             return;
         }
         long thisAttempt = ++attempt;
-        begin(session.target());
+        begin(session.target(), List.of());
         passage.reach(Passage.REACH);
         form.busy(t("waking up {0}", session.title()));
         say(StatusLine.Mode.BUSY, t("working"), t("waking up {0}", session.title()));
@@ -1310,23 +1642,31 @@ public final class ConnectionView extends StackPane {
     // Around it
 
     /** Ctrl+K before a session: a new connection, the keys, and every saved session to connect to. */
-    private List<Palette.Entry> paletteEntries() {
+    public List<Palette.Entry> paletteEntries() {
         List<Palette.Entry> all = new ArrayList<>();
         all.add(new Palette.Entry(t("new connection"), "", t("action"), this::fresh));
         all.add(new Palette.Entry(t("my keys"), "", t("screen"), this::showKeys));
-        all.add(new Palette.Entry(t("library"), t("how Kubo works"), t("screen"), gemmie::library));
-        all.add(new Palette.Entry(t("what's new"), "", t("screen"), () -> gemmie.news(GemmieSheets.version())));
-        all.add(new Palette.Entry(t("help and support"), "reddit · youtube · github · mail", t("screen"), gemmie::support));
-        all.add(new Palette.Entry(t("about Gemmie"), "gemmi-e.com/contact", t("screen"), gemmie::support));
+        all.add(new Palette.Entry(t("import servers"), "~/.ssh/config", t("action"), this::showImport));
+        if (beside == null) {
+            all.add(new Palette.Entry(t("library"), t("how Kubo works"), t("screen"), gemmie::library));
+            all.add(new Palette.Entry(t("what's new"), "", t("screen"), () -> gemmie.news(GemmieSheets.version())));
+            all.add(new Palette.Entry(t("help and support"), "reddit · youtube · github · mail", t("screen"), gemmie::support));
+            all.add(new Palette.Entry(t("about Gemmie"), "gemmi-e.com/contact", t("screen"), gemmie::support));
+        }
         for (Held one : held) {
+            if (open(one.target()) != null) {
+                // Offered with the open ones.
+                continue;
+            }
             if (one.session() == null) {
                 all.add(new Palette.Entry(one.config().alias(), one.target() + "  ·  ~/.ssh/config", t("server"), () -> pick(one.id())));
                 continue;
             }
             String address = one.target().username() + "@" + one.target().host() + (one.target().port() == 22 ? "" : ":" + one.target().port());
-            String how = one.key() ? t("with a key") : t("with a password");
-            boolean named = !one.session().name().isBlank();
-            all.add(new Palette.Entry(named ? one.session().name() : address, named ? address + "  ·  " + how : how, t("server"),
+            String how = one.agent() ? t("with an agent") : one.key() ? t("with a key") : t("with a password");
+            String title = one.session().title();
+            boolean named = !title.equals(one.target().host());
+            all.add(new Palette.Entry(named ? title : address, named ? address + "  ·  " + how : how, t("server"),
                     () -> open(one.id())));
         }
         return all;
@@ -1334,41 +1674,69 @@ public final class ConnectionView extends StackPane {
 
     /** The keys of this computer, made, imported, given to servers: a card over the screen. */
     void showKeys() {
-        if (keysOverlay != null || busy) {
+        over(() -> new KeysSheet(ring, store, path -> {
+            hide();
+            form.key(path);
+        }, this::again, this::hide));
+    }
+
+    /** The servers of ~/.ssh/config, or of another file like it, to save at once. */
+    void showImport() {
+        over(() -> {
+            ConfigSheet card = new ConfigSheet(me, store::list, this::bring, this::hide);
+            card.open(SshConfig.FILE);
+            outside.agents(heard -> card.agent(!heard.keys().isEmpty()));
+            return card;
+        });
+    }
+
+    /** Puts a window over this screen, as soon as the saved servers can be read. */
+    private void over(Supplier<Sheet> window) {
+        if (overlay != null || busy) {
             return;
         }
         if (!store.ready()) {
             // Asked for in the moment Windows is still opening the key: the card opens as soon as it has.
-            say(StatusLine.Mode.BUSY, t("working"), t("opening keys"));
+            say(StatusLine.Mode.BUSY, t("working"), t("opening saved servers"));
             store.whenReady(() -> Platform.runLater(() -> {
                 if (!closed) {
                     quiet("");
-                    showKeys();
+                    over(window);
                 }
             }));
             return;
         }
-        KeysSheet card = new KeysSheet(ring, store, path -> {
-            hideKeys();
-            form.key(path);
-        }, this::again, this::hideKeys);
-        keysOverlay = new StackPane(card);
-        keysOverlay.setPadding(new Insets(24));
-        keysOverlay.getStyleClass().add("picker-scrim");
-        getChildren().add(keysOverlay);
+        overlay = new StackPane(window.get());
+        overlay.setPadding(new Insets(24));
+        overlay.getStyleClass().add("picker-scrim");
+        getChildren().add(overlay);
     }
 
-    private void hideKeys() {
-        if (keysOverlay != null) {
-            for (Node one : keysOverlay.getChildren()) {
-                ((KeysSheet) one).close();
+    private void hide() {
+        if (overlay != null) {
+            for (Node one : overlay.getChildren()) {
+                if (one instanceof KeysSheet keys) {
+                    keys.close();
+                }
             }
-            getChildren().remove(keysOverlay);
-            keysOverlay = null;
+            getChildren().remove(overlay);
+            overlay = null;
             if (!closed) {
                 again();
             }
         }
+    }
+
+    private void bring(List<SavedSession> servers) {
+        try {
+            store.bring(servers);
+        } catch (IOException e) {
+            ((Sheet) overlay.getChildren().get(0)).say(Sheet.Tone.PROBLEM, t("not saved: {0}", e.getMessage()));
+            return;
+        }
+        hide();
+        say(StatusLine.Mode.OK, t("done"), servers.size() == 1 ? t("{0} imported", servers.get(0).title())
+                : t("{0} servers imported", servers.size()));
     }
 
     // Words
@@ -1399,7 +1767,17 @@ public final class ConnectionView extends StackPane {
 
     KeysSheet keysForPreview() {
         showKeys();
-        return (KeysSheet) keysOverlay.getChildren().get(0);
+        return (KeysSheet) overlay.getChildren().get(0);
+    }
+
+    ConfigSheet importForPreview(SshConfig.Reading reading) {
+        over(() -> {
+            ConfigSheet card = new ConfigSheet(me, store::list, this::bring, this::hide);
+            card.show(reading);
+            outside.agents(heard -> card.agent(!heard.keys().isEmpty()));
+            return card;
+        });
+        return (ConfigSheet) overlay.getChildren().get(0);
     }
 
     void pickForPreview(String title) {
@@ -1414,6 +1792,20 @@ public final class ConnectionView extends StackPane {
         draw();
     }
 
+    void agentForPreview(String address, String key) {
+        fresh();
+        form.freshByAgent(address, "", key);
+        look();
+        draw();
+    }
+
+    /** Typed by hand, the caret at its end or before its "@". */
+    void hintsForPreview(String typed, boolean account) {
+        applyCss();
+        layout();
+        form.hintsForPreview(typed, account);
+    }
+
     void computerForPreview(String name) {
         me = name;
         draw();
@@ -1424,20 +1816,44 @@ public final class ConnectionView extends StackPane {
     }
 
     Passage beginForPreview() {
-        begin(form.parsed());
+        begin(form.parsed(), form.between().hops());
         return passage;
     }
 
-    void askForPreview(HostKey key) {
-        showHostKey(key, new CompletableFuture<>());
+    void crossedForPreview(int hop) {
+        crossed(attempt, hop);
+    }
+
+    HostKeyTalk askForPreview(HostKey key, List<KnownHosts.Kept> others) {
+        showHostKey(key, others, new CompletableFuture<>());
+        return hostKey.talkForPreview();
+    }
+
+    HostKeyPane changedForPreview(Change change) {
+        showChanged(change, new CompletableFuture<>());
+        return hostKey;
     }
 
     void failForPreview(SshConnectionException failure) {
-        failed(form.parsed(), !form.jump().isEmpty(), failure);
+        failed(form.parsed(), form.between().hops(), failure);
+    }
+
+    void handForPreview(com.kubo.keys.KeyAgent agent, Path file) {
+        form.handForPreview(agent, file);
+    }
+
+    void agentsForPreview() {
+        applyCss();
+        layout();
+        form.agentsInSight();
     }
 
     void asleepForPreview() {
         form.wakes(true);
+    }
+
+    Beside besideForPreview() {
+        return beside;
     }
 
     void findForPreview(String words) {

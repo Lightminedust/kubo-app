@@ -36,6 +36,11 @@ final class MachinePanel extends ScrollPane {
         show(Identity.empty(), Map.of(), Naming.none(), List.of());
     }
 
+    /** It is the computer Kubo runs on, not a server. */
+    void setHere(boolean here) {
+        map.setHere(here);
+    }
+
     /** A click on a container's port: the screen picks that port. */
     void setOnPort(java.util.function.Consumer<Endpoint> onPort) {
         map.setOnPort(onPort);

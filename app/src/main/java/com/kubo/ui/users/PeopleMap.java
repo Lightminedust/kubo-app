@@ -19,8 +19,8 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.users.KnownAccounts;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
@@ -289,7 +289,7 @@ final class PeopleMap extends ClickMap {
 
     /** How tall it is where it may be so tall at most: as what it has to tell, and no more. */
     double tall(double width, double most) {
-        return Math.min(most, Math.ceil(plan(width, most).tall()));
+        return Math.min(most, Math.ceil(dressed(() -> plan(width, most).tall())));
     }
 
     @Override
@@ -316,6 +316,12 @@ final class PeopleMap extends ClickMap {
 
     private static int across(double w, double cell) {
         return Math.max(1, (int) Math.floor((w - FRAME) / cell));
+    }
+
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private Plan plan(double w, double h) {
@@ -483,7 +489,7 @@ final class PeopleMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Plan its = plan(w, h);
         double up = -Math.round(offset());
         Columns columns = Columns.of(w);
@@ -502,7 +508,7 @@ final class PeopleMap extends ClickMap {
     }
 
     /** From the door to each kind, the colour of the nearest one on top. */
-    private void trunk(GraphicsContext gc, Plan its, double up) {
+    private void trunk(Brush gc, Plan its, double up) {
         double from = up + DOOR + 21;
         if (its.shutY() >= 0) {
             gc.setLineDashes(2, 5);
@@ -518,8 +524,16 @@ final class PeopleMap extends ClickMap {
 
     // The internet, and the door
 
-    private void internet(GraphicsContext gc, double w, double up, double t) {
+    private void internet(Brush gc, double w, double up, double t) {
         double y = up + 40;
+        if (report.sshd().absent()) {
+            FineSigns.cable(gc, Flow.Strand.line(TRUNK, y + 22, TRUNK, up + DOOR - 21), MapSigns.CYAN, 1.5);
+            MapSigns.laptop(gc, TRUNK, y, 62, true, false);
+            write(gc, t("its keyboard"), 98, up + 34, MapSigns.CYAN, FineSigns.HEAD);
+            double at = Math.max(250, Math.round(w * 0.33));
+            door(gc, w, up + DOOR, report.failuresRead() && tries.sum() == 0 ? -1 : refused(gc, at, up, w));
+            return;
+        }
         gc.setStroke(MapSigns.faded(MapSigns.MAGENTA, 0.8));
         gc.setLineWidth(1.5);
         gc.strokeLine(TRUNK + 0.5, y + EARTH, TRUNK + 0.5, up + DOOR - 21);
@@ -534,7 +548,7 @@ final class PeopleMap extends ClickMap {
     }
 
     /** Those who were refused at the door in a day. Gives back where they are stopped, or a negative number. */
-    private double refused(GraphicsContext gc, double x, double up, double w) {
+    private double refused(Brush gc, double x, double up, double w) {
         if (!report.failuresRead()) {
             Runnable read = hands == null ? null : hands.read();
             double wide = write(gc, t("refused tries"), x, up + 26, MUTED, FineSigns.LINE);
@@ -583,7 +597,7 @@ final class PeopleMap extends ClickMap {
     }
 
     /** What only root is told: the word that asks for it, when there is one. */
-    private void asRoot(GraphicsContext gc, double x, double y, Runnable read) {
+    private void asRoot(Brush gc, double x, double y, Runnable read) {
         if (read == null) {
             write(gc, t("to read as root"), x, y, QUIET, FineSigns.LINE);
         } else {
@@ -592,11 +606,11 @@ final class PeopleMap extends ClickMap {
     }
 
     /** A word that acts, underlined. Gives back how wide it is. */
-    private double verbAt(GraphicsContext gc, String words, double x, double y, Runnable act) {
+    private double verbAt(Brush gc, String words, double x, double y, Runnable act) {
         return act(gc, words, x, y, MUTED, FineSigns.LINE, act);
     }
 
-    private double act(GraphicsContext gc, String words, double x, double y, Color ink, Font font, Runnable act) {
+    private double act(Brush gc, String words, double x, double y, Color ink, Font font, Runnable act) {
         double wide = Flow.width(words, font);
         boolean hot = hit(x - 6, y - 11, wide + 12, 23, act);
         write(gc, words, x, y, hot ? TEXT : ink, font);
@@ -605,7 +619,7 @@ final class PeopleMap extends ClickMap {
     }
 
     static Color colour(SshdSettings sshd) {
-        return !sshd.readable() ? MUTED : sshd.passwordsAccepted() ? MapSigns.AMBER : MapSigns.GREEN;
+        return !sshd.readable() ? MUTED : sshd.absent() ? MapSigns.CYAN : sshd.passwordsAccepted() ? MapSigns.AMBER : MapSigns.GREEN;
     }
 
     /** What the door takes, in a few words. */
@@ -618,7 +632,7 @@ final class PeopleMap extends ClickMap {
                 "root: with a key");
     }
 
-    private void door(GraphicsContext gc, double w, double y, double cross) {
+    private void door(Brush gc, double w, double y, double cross) {
         SshdSettings sshd = report.sshd();
         Color colour = colour(sshd);
         // The wall stops for everything that stands on it.
@@ -626,8 +640,10 @@ final class PeopleMap extends ClickMap {
         gaps.add(new double[]{TRUNK - 21, TRUNK + 21});
         double x = NODE + 2;
         double from = x - 6;
-        x += write(gc, "ssh " + Routes.port(report), x, y, colour, FineSigns.HEAD) + 12;
-        if (sshd.readable()) {
+        x += write(gc, Routes.door(report), x, y, colour, FineSigns.HEAD) + 12;
+        if (sshd.absent()) {
+            x += write(gc, t("password"), x, y, MUTED, FineSigns.LINE) + 12;
+        } else if (sshd.readable()) {
             x += write(gc, takes(sshd) + " · " + root(sshd), x, y, MUTED, FineSigns.LINE) + 12;
             if (hands != null) {
                 x += verbAt(gc, t("change"), x, y, hands::door);
@@ -645,9 +661,10 @@ final class PeopleMap extends ClickMap {
         int many = report.everyone().size();
         String accounts = many == 1 ? t("1 account") : t("{0} accounts", many);
         double end = w - 22;
-        double server = end - Flow.width(accounts, FineSigns.LINE) - 10 - Flow.width(t("server"), FineSigns.HEAD);
+        String place = sshd.absent() ? com.kubo.here.Here.name() : t("server");
+        double server = end - Flow.width(accounts, FineSigns.LINE) - 10 - Flow.width(place, FineSigns.HEAD);
         if (server > x + 40) {
-            write(gc, t("server"), server, y, MapSigns.CYAN, FineSigns.HEAD);
+            write(gc, place, server, y, MapSigns.CYAN, FineSigns.HEAD);
             writeTo(gc, accounts, end, y, MUTED, FineSigns.LINE);
             gaps.add(new double[]{server - 8, end + 6});
         }
@@ -661,7 +678,7 @@ final class PeopleMap extends ClickMap {
         if (at < w) {
             line(gc, at, y, w, y, FineSigns.WALL);
         }
-        if (hands != null) {
+        if (hands != null && !sshd.absent()) {
             hit(TRUNK - 18, y - 22, 36, 44, hands::door);
         }
         PeopleSigns.gate(gc, TRUNK, y, 40, colour);
@@ -669,7 +686,7 @@ final class PeopleMap extends ClickMap {
 
     // Everybody
 
-    private void block(GraphicsContext gc, Block block, Columns its, double w, double h, double up, double t) {
+    private void block(Brush gc, Block block, Columns its, double w, double h, double up, double t) {
         double y = up + block.y();
         Color colour = colour(block.power());
         FineSigns.node(gc, NODE, y, colour, block.power() != Power.UNREAD);
@@ -721,7 +738,7 @@ final class PeopleMap extends ClickMap {
         }
     }
 
-    private void more(GraphicsContext gc, Block block, double x, double y) {
+    private void more(Brush gc, Block block, double x, double y) {
         act(gc, t("{0} more", block.left()), x, y, MUTED, FineSigns.LINE, () -> {
             whole.add(block.power());
             plan = null;
@@ -729,7 +746,7 @@ final class PeopleMap extends ClickMap {
         });
     }
 
-    private void comings(GraphicsContext gc, Columns its, double y) {
+    private void comings(Brush gc, Columns its, double y) {
         if (!report.signInsFrom().isEmpty()) {
             writeTo(gc, t("sign ins"), its.count(), y, QUIET, FineSigns.SAID);
         } else if (hands != null && hands.read() != null) {
@@ -740,7 +757,7 @@ final class PeopleMap extends ClickMap {
     }
 
     /** The one whose way is looked at, or everybody. */
-    private void row(GraphicsContext gc, Drawn drawn, Columns its, Color colour, double from, double y, double h, double t) {
+    private void row(Brush gc, Drawn drawn, Columns its, Color colour, double from, double y, double h, double t) {
         Person one = drawn.one();
         boolean lit = one.name().equals(chosen);
         gc.setGlobalAlpha(far(one) ? DIM : 1);
@@ -770,7 +787,7 @@ final class PeopleMap extends ClickMap {
         gc.setGlobalAlpha(1);
     }
 
-    private void toRoot(GraphicsContext gc, Drawn drawn, Columns its, double y, double middle, double t) {
+    private void toRoot(Brush gc, Drawn drawn, Columns its, double y, double middle, double t) {
         List<Target.RootWay> ways = drawn.ways();
         boolean free = !ways.isEmpty() && ways.get(0).free();
         boolean shut = drawn.one().reach().entering().isEmpty();
@@ -798,7 +815,7 @@ final class PeopleMap extends ClickMap {
     /** What is left free before a line bends. */
     private static final double ROUND_WORDS = 10;
 
-    private void root(GraphicsContext gc, Columns its, double middle) {
+    private void root(Brush gc, Columns its, double middle) {
         boolean lit = chosen.isEmpty() || all.stream().anyMatch(one -> one.one().name().equals(chosen) && one.power() == Power.ROOT);
         gc.setGlobalAlpha(lit ? 1 : DIM);
         MapSigns.arrow(gc, its.tip(), middle, 1, MapSigns.AMBER);
@@ -814,12 +831,12 @@ final class PeopleMap extends ClickMap {
         gc.setGlobalAlpha(1);
     }
 
-    private static void middle(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    private static void middle(Brush gc, String words, double x, double y, Color colour, Font font) {
         write(gc, words, x - Flow.width(words, font) / 2, y, colour, font);
     }
 
     /** The things somebody gets to, one after the other while there is room. */
-    private void toTargets(GraphicsContext gc, Drawn drawn, Columns its, double y, double w, double t) {
+    private void toTargets(Brush gc, Drawn drawn, Columns its, double y, double w, double t) {
         Color colour = colour(drawn.power());
         boolean lit = drawn.one().name().equals(chosen);
         double to = its.chip() - 7;
@@ -839,7 +856,7 @@ final class PeopleMap extends ClickMap {
         targets(gc, drawn.targets(), its.chip(), y, w);
     }
 
-    private static void targets(GraphicsContext gc, List<Target> targets, double x, double y, double w) {
+    private static void targets(Brush gc, List<Target> targets, double x, double y, double w) {
         double at = x;
         boolean alone = targets.size() == 1;
         for (int i = 0; i < targets.size(); i++) {
@@ -872,7 +889,7 @@ final class PeopleMap extends ClickMap {
         }
     }
 
-    private void small(GraphicsContext gc, Drawn drawn, double x, double y, Color colour, double h, double t) {
+    private void small(Brush gc, Drawn drawn, double x, double y, Color colour, double h, double t) {
         if (y < -30 || y > h + 30) {
             return;
         }
@@ -890,7 +907,7 @@ final class PeopleMap extends ClickMap {
 
     // Who does not get in, and the programs
 
-    private void shut(GraphicsContext gc, Plan its, double w, double up, double t) {
+    private void shut(Brush gc, Plan its, double w, double up, double t) {
         double y = up + its.shutY();
         FineSigns.node(gc, NODE, y, FineSigns.DEAD, false);
         if (!its.shut().isEmpty()) {

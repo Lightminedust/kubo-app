@@ -73,7 +73,7 @@ public record FirewallDoors(boolean on, List<Door> doors, Rest rest) {
      * Every port no rule names.
      *
      * @param open true when the default lets them in, or nothing is enforced
-     * @param from the addresses a rule naming no port lets in to everything
+     * @param from the addresses, and the ways in, a rule naming no port lets in to everything
      */
     public record Rest(boolean open, List<String> from) {
 
@@ -95,8 +95,9 @@ public record FirewallDoors(boolean on, List<Door> doors, Rest rest) {
     public static FirewallDoors of(Firewall firewall, List<FirewallRule> rules, boolean on,
                                    List<Endpoint> endpoints) {
         List<Endpoint> listening = endpoints == null ? List.of() : endpoints;
+        List<FirewallRule> incoming = rules.stream().filter(FirewallRule::comesIn).toList();
         Set<Integer> ports = new TreeSet<>();
-        for (FirewallRule rule : rules) {
+        for (FirewallRule rule : incoming) {
             ports.addAll(rule.ports());
         }
         for (Endpoint endpoint : listening) {
@@ -104,14 +105,14 @@ public record FirewallDoors(boolean on, List<Door> doors, Rest rest) {
                 ports.add(endpoint.port());
             }
         }
-        boolean defaultOpen = firewall.defaults().letsEverythingIn();
+        boolean defaultOpen = incoming.stream().filter(rule -> rule.anybody() && rule.everything()).findFirst()
+                .map(rule -> rule.action().letsThrough()).orElse(firewall.defaults().letsEverythingIn());
 
         List<Door> doors = new ArrayList<>();
         for (int port : ports) {
-            List<FirewallRule> naming = rules.stream()
-                    .filter(rule -> !rule.ports().isEmpty() && rule.ports().contains(port)).toList();
+            List<FirewallRule> about = incoming.stream().filter(rule -> rule.covers(port)).toList();
             Set<String> written = new LinkedHashSet<>();
-            naming.forEach(rule -> written.add(bare(rule.to())));
+            about.stream().filter(rule -> rule.names(port)).forEach(rule -> written.add(bare(rule.to())));
 
             // Who answers: one listening everywhere first, then on a private address, then on loopback only.
             Endpoint holder = best(listening, port);
@@ -122,11 +123,11 @@ public record FirewallDoors(boolean on, List<Door> doors, Rest rest) {
             Entry entry;
             Set<String> from = new LinkedHashSet<>();
             boolean limited = false;
-            FirewallRule deciding = naming.stream().filter(FirewallDoors::fromAnywhere).findFirst().orElse(null);
-            int stop = deciding == null ? naming.size() : naming.indexOf(deciding);
-            for (FirewallRule rule : naming.subList(0, stop)) {
-                if (rule.action().letsThrough()) {
-                    from.add(rule.source());
+            FirewallRule deciding = about.stream().filter(FirewallRule::anybody).findFirst().orElse(null);
+            int stop = deciding == null ? about.size() : about.indexOf(deciding);
+            for (FirewallRule rule : about.subList(0, stop)) {
+                if (rule.action().letsThrough() && rule.names(port)) {
+                    from.add(rule.whom());
                 }
             }
             if (!on) {
@@ -156,9 +157,9 @@ public record FirewallDoors(boolean on, List<Door> doors, Rest rest) {
 
         List<String> everything = new ArrayList<>();
         for (FirewallRule rule : rules) {
-            if (rule.ports().isEmpty() && rule.action().letsThrough() && !fromAnywhere(rule)
-                    && !everything.contains(rule.source())) {
-                everything.add(rule.source());
+            if (rule.everything() && rule.comesIn() && rule.action().letsThrough() && !rule.anybody()
+                    && !everything.contains(rule.whom())) {
+                everything.add(rule.whom());
             }
         }
         return new FirewallDoors(on, doors, new Rest(!on || defaultOpen, everything));
@@ -183,11 +184,6 @@ public record FirewallDoors(boolean on, List<Door> doors, Rest rest) {
             case INTERNAL -> 1;
             case LOCAL -> 0;
         };
-    }
-
-    private static boolean fromAnywhere(FirewallRule rule) {
-        String source = rule.source();
-        return source.isEmpty() || source.toLowerCase(Locale.ROOT).startsWith("anywhere");
     }
 
     /** How a rule names what it covers, without its comment or the (v6) UFW adds. */

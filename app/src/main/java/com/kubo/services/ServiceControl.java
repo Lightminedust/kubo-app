@@ -3,7 +3,7 @@ package com.kubo.services;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.services.Action;
 import com.kubo.model.services.Lifeline;
 import com.kubo.model.services.Removal;
@@ -34,11 +34,11 @@ public final class ServiceControl {
     private static final Duration CHECK = Duration.ofSeconds(20);
     private static final Duration READ = Duration.ofSeconds(45);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
 
-    public ServiceControl(SshConnection connection, CommandService commands, Privilege privilege) {
+    public ServiceControl(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = privilege;

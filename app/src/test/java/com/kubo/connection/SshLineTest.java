@@ -25,6 +25,10 @@ class SshLineTest {
         String home = Path.of(System.getProperty("user.home"), ".ssh/shop").toString();
         assertEquals(new SshLine("deploy@10.0.0.12", home, "jump@bastion.example.com"),
                 SshLine.read("ssh -i ~/.ssh/shop -J jump@bastion.example.com deploy@10.0.0.12"));
+        assertEquals(new SshLine("deploy@10.0.0.12", "", "deploy@front,jump@inner:2200"),
+                SshLine.read("ssh -J deploy@front,jump@inner:2200 deploy@10.0.0.12"));
+        assertEquals(new SshLine("deploy@10.0.0.12", "", "jump@bastion:2222", "bastion.pem"),
+                SshLine.read("ssh -o ProxyCommand=\"ssh -i 'bastion.pem' -W %h:%p -p 2222 jump@bastion\" deploy@10.0.0.12"));
         assertEquals(new SshLine("alex@10.0.0.12:2200", "C:\\my keys\\shop.pem", ""),
                 SshLine.read("ssh.exe -tA -i \"C:\\my keys\\shop.pem\" -o Port=2200 -o StrictHostKeyChecking=no alex@10.0.0.12"));
     }

@@ -17,6 +17,7 @@ import com.kubo.ui.ActionPreview;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Tips;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -1658,7 +1659,7 @@ final class ConfPanel extends VBox {
                 case OUT -> KuboCard.RED;
                 case SAME -> Flow.QUIET;
             };
-            one.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+            Worn.style(one, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
             box.getChildren().add(one);
         }
         return box;

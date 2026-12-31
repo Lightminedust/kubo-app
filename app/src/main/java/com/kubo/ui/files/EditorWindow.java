@@ -1,9 +1,9 @@
 package com.kubo.ui.files;
 
 
-import com.kubo.KuboApp;
 import com.kubo.files.FileBrowser;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -49,9 +49,8 @@ public final class EditorWindow {
         this.editor = editor;
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, editor),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(editor)),
                 Math.min(1180, screen.getWidth() - 80), Math.min(820, screen.getHeight() - 80), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setMinWidth(Math.min(720, screen.getWidth() - 32));
         stage.setMinHeight(Math.min(480, screen.getHeight() - 48));

@@ -14,10 +14,10 @@ import com.kubo.model.docker.Stack.Tool;
 import com.kubo.model.docker.Yard;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** One stack: its file and what that says against what runs, what it takes of the server, its services one by one, and what happened. */
@@ -122,7 +122,7 @@ final class StackRoute extends SideMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (seen == null) {
             return;
         }
@@ -158,7 +158,7 @@ final class StackRoute extends SideMap {
         return seen.yard().boxes().stream().filter(box -> box.id().startsWith(id) || id.startsWith(box.id())).findFirst().orElse(null);
     }
 
-    private void title(GraphicsContext gc, double w, double up) {
+    private void title(Brush gc, double w, double up) {
         double y = up + 8;
         List<Box> own = seen.own();
         long running = own.stream().filter(Box::runs).count();
@@ -204,7 +204,7 @@ final class StackRoute extends SideMap {
     }
 
     /** What all of it takes. */
-    private void block(GraphicsContext gc, double w, double p) {
+    private void block(Brush gc, double w, double p) {
         List<Box> own = seen.own();
         gc.setFill(SHADE);
         gc.fillRoundRect(-6, p, w + 12, BLOCK, 6, 6);
@@ -243,7 +243,7 @@ final class StackRoute extends SideMap {
      *
      * @param service null while the file was not read
      */
-    private void service(GraphicsContext gc, String name, List<Box> its, String image, Service service, double w, double y) {
+    private void service(Brush gc, String name, List<Box> its, String image, Service service, double w, double y) {
         Box box = its.stream().filter(Box::broken).findFirst().orElse(its.isEmpty() ? null : its.get(0));
         boolean hot = box != null && hands != null && hit(0, y - 15, w, 30, () -> hands.open(box));
         Doing doing = seen.doing().get(name);

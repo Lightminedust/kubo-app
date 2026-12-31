@@ -35,7 +35,7 @@ class ServerNewsTest {
     void onlyWhatHappenedSinceIsNewsTheLatestFirst() {
         List<Moment> all = List.of(changed(60, "old"), changed(20, "curl updated"), changed(5, "sudo updated"));
         assertEquals(List.of("sudo updated", "curl updated"), said(ServerNews.of(all, TWO_DAYS_AGO, Duration.ofDays(9), NOW, Set.of())));
-        assertEquals(List.of("sudo updated", "the server restarted", "curl updated"),
+        assertEquals(List.of("sudo updated", "the machine restarted", "curl updated"),
                 said(ServerNews.of(all, TWO_DAYS_AGO, Duration.ofHours(10), NOW, Set.of())));
     }
 

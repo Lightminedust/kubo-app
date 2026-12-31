@@ -238,6 +238,16 @@ public final class Recipe {
         return this;
     }
 
+    /** On these networks and no other, the first of them being the one it is made on; on none when there is none. */
+    public Recipe on(List<String> nets) {
+        Map<String, JsonNode> kept = new LinkedHashMap<>();
+        nets.forEach(net -> kept.put(net, networks.getOrDefault(net, MAPPER.createObjectNode())));
+        networks.clear();
+        networks.putAll(kept);
+        host.put("NetworkMode", nets.isEmpty() ? "none" : nets.get(0));
+        return this;
+    }
+
     public Recipe variables(Map<String, String> all) {
         ArrayNode env = MAPPER.createArrayNode();
         all.forEach((key, value) -> env.add(key + "=" + value));
@@ -393,7 +403,10 @@ public final class Recipe {
         List<Plug> all = new ArrayList<>();
         String home = home();
         networks.forEach((network, end) -> {
-            if (!network.equals(home) && !plain(network)) {
+            if (network.equals("bridge") && !home.equals("bridge")) {
+                // The usual one takes neither names nor an address that is asked for.
+                all.add(new Plug(network, List.of(), ""));
+            } else if (!network.equals(home) && !plain(network)) {
                 all.add(new Plug(network, aliases(end), end.path("IPAMConfig").path("IPv4Address").asText("")));
             }
         });

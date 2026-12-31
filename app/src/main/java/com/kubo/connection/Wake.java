@@ -1,6 +1,5 @@
 package com.kubo.connection;
 
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshTarget;
 
 import java.io.IOException;
@@ -83,7 +82,7 @@ public final class Wake {
     // While it is up
 
     /** Asks an open server for its card and keeps it, beside everything else: nothing waits for it. */
-    public static void learn(SshConnection open, SshTarget target, SessionStore store) {
+    public static void learn(ServerConnection open, SshTarget target, SessionStore store) {
         Thread thread = new Thread(() -> {
             try {
                 store.wakes(target.host(), target.port(), read(open.exec(CARD).output()));

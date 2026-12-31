@@ -37,6 +37,12 @@ class TraceTest {
         assertFalse(Trace.of(row("09:30:01", 812, "exit 12 of 40 done")).ended(), "words of the task that look like it");
     }
 
+    /** Windows ends its programs with numbers of its own, as long as those of its errors. */
+    @Test
+    void aNumberOfWindowsIsReadToo() {
+        assertEquals(0xC000013A, Trace.of(row("09:30:01", 812, "start") + row("09:30:03", 812, "exit 3221225786")).code());
+    }
+
     /** Where nothing is kept, the same words are heard around it. */
     @Test
     void whatIsListenedToIsReadTheSameWay() {

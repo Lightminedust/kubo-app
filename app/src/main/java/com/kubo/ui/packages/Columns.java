@@ -5,8 +5,8 @@ import com.kubo.ui.Figures;
 import com.kubo.ui.Flow;
 import com.kubo.ui.LifeLine;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.packages.PackageWords.Said;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -73,7 +73,7 @@ abstract class Columns extends ClickMap {
 
     interface Painter {
         /** @param y the top of the line, and {@code t} the clock of what moves */
-        void at(GraphicsContext gc, double left, double right, double y, double t);
+        void at(Brush gc, double left, double right, double y, double t);
     }
 
     /** One line in the cabinet. */
@@ -181,7 +181,7 @@ abstract class Columns extends ClickMap {
 
     /** How tall it is at this width, for the screen to give it that much. */
     final double needed(double width) {
-        return content(Math.max(120, width));
+        return needs(Math.max(120, width));
     }
 
     private static double wide(End end) {
@@ -201,6 +201,12 @@ abstract class Columns extends ClickMap {
     private static double tall(Group group, double side) {
         return (group.title().isEmpty() ? 0 : TITLE_TALL) + group.ends().stream().mapToDouble(end -> tall(end, side)).sum()
                 + (group.more().isEmpty() ? 0 : MORE);
+    }
+
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private Plan plan(double w) {
@@ -331,7 +337,7 @@ abstract class Columns extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (scene == null) {
             return;
         }
@@ -383,7 +389,7 @@ abstract class Columns extends ClickMap {
         }
     }
 
-    private void strands(GraphicsContext gc, Plan all, Set<String> lit, double t) {
+    private void strands(Brush gc, Plan all, Set<String> lit, double t) {
         Map<String, Double> left = new HashMap<>();
         Map<String, Double> right = new HashMap<>();
         all.left().forEach(one -> left.put(one.end().key(), one.y()));
@@ -412,7 +418,7 @@ abstract class Columns extends ClickMap {
     }
 
     /** From what was asked for down to what is looked at: each needs the next one. */
-    private void chain(GraphicsContext gc, Plan all, double t) {
+    private void chain(Brush gc, Plan all, double t) {
         for (int i = 0; i < all.left().size(); i++) {
             Placed one = all.left().get(i);
             boolean last = i == all.left().size() - 1;
@@ -425,7 +431,7 @@ abstract class Columns extends ClickMap {
         }
     }
 
-    private static void strand(GraphicsContext gc, double x1, double y1, double x2, double y2, Tie tie, Set<String> lit, boolean on,
+    private static void strand(Brush gc, double x1, double y1, double x2, double y2, Tie tie, Set<String> lit, boolean on,
                                double t, double offset) {
         if (!tie.first() && !on) {
             return;
@@ -439,7 +445,7 @@ abstract class Columns extends ClickMap {
         gc.setGlobalAlpha(1);
     }
 
-    private void cabinet(GraphicsContext gc, Plan all, Set<String> lit, double t) {
+    private void cabinet(Brush gc, Plan all, Set<String> lit, double t) {
         double x = all.cabinet();
         double top = all.top();
         double wide = all.wide();
@@ -470,7 +476,7 @@ abstract class Columns extends ClickMap {
         }
     }
 
-    private void sides(GraphicsContext gc, Plan all, Set<String> lit) {
+    private void sides(Brush gc, Plan all, Set<String> lit) {
         for (Placed one : all.left()) {
             End end = one.end();
             gc.setGlobalAlpha(lit == null || scene.chain() || lit.contains("<" + end.key()) ? 1 : 0.35);
@@ -534,7 +540,7 @@ abstract class Columns extends ClickMap {
      * A word that acts, in a cabinet: {@link #verb} counts from the top of the tile, what is in a cabinet from the top of the
      * whole picture. Gives back how wide it is.
      */
-    protected final double act(GraphicsContext gc, String words, double x, double y, Color colour, Runnable act) {
+    protected final double act(Brush gc, String words, double x, double y, Color colour, Runnable act) {
         gc.save();
         gc.translate(0, offset());
         double wide = verb(gc, words, x, y - offset(), colour, act);
@@ -616,7 +622,7 @@ abstract class Columns extends ClickMap {
     }
 
     /** A name, what is said of it, and how big it is. What has no room is left out, the name last. */
-    static void row(GraphicsContext gc, String name, Color ink, Said said, String size, double sizes, double left,
+    static void row(Brush gc, String name, Color ink, Said said, String size, double sizes, double left,
                             double right, double y) {
         double middle = y + ROW / 2;
         writeTo(gc, size, right, middle, MUTED, SMALL);
@@ -648,7 +654,7 @@ abstract class Columns extends ClickMap {
     }
 
     /** A bar of which nobody knows how far it is. */
-    static void slide(GraphicsContext gc, double x, double y, double wide, double t) {
+    static void slide(Brush gc, double x, double y, double wide, double t) {
         gc.setFill(RULE);
         gc.fillRect(x, y, wide, 2);
         double part = wide * 0.28;

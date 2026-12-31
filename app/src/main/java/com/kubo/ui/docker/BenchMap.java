@@ -18,10 +18,11 @@ import com.kubo.ui.docker.BenchPlan.Entry;
 import com.kubo.ui.docker.BenchPlan.Size;
 import com.kubo.ui.drawn.Crate;
 import com.kubo.ui.drawn.DrawnMap;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -55,13 +56,18 @@ final class BenchMap extends DrawnMap {
     private BenchPlan plan(double w) {
         double h = getHeight();
         if (plan == null || planned != board || plan.w != w || planTall != h) {
-            plan = BenchPlan.of(board, w, h, WALL);
+            plan = Worn.as(this, () -> BenchPlan.of(board, w, h, WALL));
             planned = board;
             planTall = h;
             strands.clear();
             plan.cables.forEach(cable -> strands.put(cable, strand(cable.points())));
         }
         return plan;
+    }
+
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private static Strand strand(double[] p) {
@@ -78,7 +84,7 @@ final class BenchMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (board == null || w < 300) {
             return;
         }
@@ -129,7 +135,7 @@ final class BenchMap extends DrawnMap {
         return board.file().services().stream().flatMap(one -> one.ports().stream()).anyMatch(ComposeFile.Port::here);
     }
 
-    private void trunks(GraphicsContext gc, BenchPlan its, double up, String net, String on) {
+    private void trunks(Brush gc, BenchPlan its, double up, String net, String on) {
         for (int pass = 0; pass < 2; pass++) {
             for (Card card : its.cards) {
                 boolean full = alpha(card, net, on) == 1;
@@ -151,7 +157,7 @@ final class BenchMap extends DrawnMap {
         return entry.port == null ? MapSigns.GREEN : entry.port.here() ? MapSigns.GREEN : MapSigns.AMBER;
     }
 
-    private void way(GraphicsContext gc, Entry entry, double up) {
+    private void way(Brush gc, Entry entry, double up) {
         double[] p = entry.way;
         double from = up + WALL + (entry.port.here() ? 3 : 1);
         Color colour = colour(entry);
@@ -167,7 +173,7 @@ final class BenchMap extends DrawnMap {
         gc.restore();
     }
 
-    private void head(GraphicsContext gc, double w, double up, double t) {
+    private void head(Brush gc, double w, double up, double t) {
         world(gc, up, t, (int) board.file().services().stream().flatMap(one -> one.ports().stream()).filter(port -> !port.here()).count());
         nets(gc, w, up + 15);
         variables(gc, w, up + 41);
@@ -178,7 +184,7 @@ final class BenchMap extends DrawnMap {
                 hands.stack(Part.FLAWS, null));
     }
 
-    private void nets(GraphicsContext gc, double w, double y) {
+    private void nets(Brush gc, double w, double y) {
         List<ComposeFile.Net> all = board.networks();
         write(gc, t("networks"), RIGHT, y, QUIET, FineSigns.SAID);
         double x = SAID;
@@ -207,7 +213,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** Each variable of its .env is a rib: those that are asked for and have no value are red. */
-    private void variables(GraphicsContext gc, double w, double y) {
+    private void variables(Brush gc, double w, double y) {
         List<EnvText.Entry> its = board.draft().env() == null ? List.of() : EnvText.of(board.draft().env()).entries();
         List<ComposeFile.Use> missing = board.draft().missing();
         write(gc, ".env", RIGHT, y, QUIET, FineSigns.SAID);
@@ -234,7 +240,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** What only this server reaches starts at its own wall. */
-    private void wall(GraphicsContext gc, double w, double y) {
+    private void wall(Brush gc, double w, double y) {
         int many = board.file().services().size();
         String file = board.draft().paths().get(0);
         wall(gc, w, y, board.name(), many == 1 ? t("1 program") : t("{0} programs", many), file.substring(file.lastIndexOf('/') + 1),
@@ -250,7 +256,7 @@ final class BenchMap extends DrawnMap {
                 .anyMatch(one -> one.to().equals(to.name()) && one.open() > 0);
     }
 
-    private void cable(GraphicsContext gc, Cable cable, double up, double t, String net, String on) {
+    private void cable(Brush gc, Cable cable, double up, double t, String net, String on) {
         String from = cable.from().service.name();
         String to = cable.to().card.service.name();
         boolean full = net.isEmpty() ? on.isEmpty() || on.equals(from) || on.equals(to) : cable.link().network().equals(net);
@@ -287,7 +293,7 @@ final class BenchMap extends DrawnMap {
                 : box != null && !box.runs() && !box.broken() ? Crate.Look.OFF : Crate.Look.PLAIN;
     }
 
-    private void card(GraphicsContext gc, Card card, double up) {
+    private void card(Brush gc, Card card, double up) {
         Service its = card.service;
         String name = its.name();
         double x = card.x;
@@ -326,7 +332,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** Its name, in smaller letters or on two lines when it is long. Gives back where the next line goes. */
-    private double name(GraphicsContext gc, Card card, double x, double y, double room) {
+    private double name(Brush gc, Card card, double x, double y, double room) {
         String name = card.service.name();
         boolean tiny = card.size == Size.TINY;
         boolean small = card.size.tall == Size.SMALL.tall;
@@ -350,7 +356,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** What it is made from. What does not fit is left out: the kind of its version first, then its version. */
-    private void image(GraphicsContext gc, Card card, double x, double y, double room) {
+    private void image(Brush gc, Card card, double x, double y, double room) {
         String newer = board.newer().get(card.service.name());
         double its = room - (newer == null ? 0 : 14);
         String image = BenchWords.image(card.service);
@@ -378,7 +384,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** What it takes and may take, or how it is when it does not run. */
-    private void third(GraphicsContext gc, Card card, double x, double y, double room, Box box, Crate.Look look) {
+    private void third(Brush gc, Card card, double x, double y, double room, Box box, Crate.Look look) {
         if (card.gone) {
             write(gc, t("taken out"), x, y, FineSigns.FAULT, FineSigns.SAID);
             return;
@@ -403,7 +409,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** What there is room to say when they are few: its cores, and what its file sets. */
-    private void more(GraphicsContext gc, Card card, double x, double y, double room, Box box) {
+    private void more(Brush gc, Card card, double x, double y, double room, Box box) {
         Service its = card.service;
         double cores = box == null ? -1 : box.cores();
         double line = y;
@@ -419,7 +425,7 @@ final class BenchMap extends DrawnMap {
         write(gc, cut(said, FineSigns.SAID, room), x, line, QUIET, FineSigns.SAID);
     }
 
-    private void entry(GraphicsContext gc, Entry entry, double up) {
+    private void entry(Brush gc, Entry entry, double up) {
         double x = entry.x();
         double y = Math.round(entry.y + up);
         Color colour = colour(entry);
@@ -442,7 +448,7 @@ final class BenchMap extends DrawnMap {
         write(gc, words, x + (BenchPlan.PLATE - width(words, FineSigns.SAID)) / 2, y, hot ? Color.WHITE : colour, FineSigns.SAID);
     }
 
-    private void keeps(GraphicsContext gc, Card card, double up) {
+    private void keeps(Brush gc, Card card, double up) {
         double y = card.y + up + card.size.tall;
         if (card.size.lines == 0) {
             signs(gc, card, y);
@@ -490,7 +496,7 @@ final class BenchMap extends DrawnMap {
     }
 
     /** What one of many keeps: a sign each on its lower wall. */
-    private void signs(GraphicsContext gc, Card card, double y) {
+    private void signs(Brush gc, Card card, double y) {
         String name = card.service.name();
         boolean tiny = card.size == Size.TINY;
         int most = (int) ((card.wide - 34) / 19);
@@ -507,7 +513,7 @@ final class BenchMap extends DrawnMap {
         }
     }
 
-    private static void kept(GraphicsContext gc, Give give, double x, double y, double size) {
+    private static void kept(Brush gc, Give give, double x, double y, double size) {
         boolean socket = give.source().endsWith("/docker.sock");
         Color colour = give.nameless() || socket ? MapSigns.AMBER : FineSigns.VIOLET;
         if (give.kind().equals("volume")) {

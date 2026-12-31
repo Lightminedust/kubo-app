@@ -1,13 +1,13 @@
 package com.kubo.ui.network;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.docker.DockerService;
 import com.kubo.network.NetworkService;
 import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -27,13 +27,18 @@ import javafx.stage.Stage;
 public final class NetworkWindow {
 
     private final Stage stage = new Stage();
+    /** Closed while the server was still being asked: its screen is not made any more, nothing would ever stop it. */
+    private boolean closed;
     private final StackPane root = new StackPane();
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession rootSession;
     private NetworkScope scope;
+    /** The editor is asked for before there is a screen to open it in, or a port. */
+    private boolean editing;
+    private int port;
 
-    public NetworkWindow(SshConnection connection, CommandService commands, RootSession rootSession) {
+    public NetworkWindow(ServerConnection connection, CommandService commands, RootSession rootSession) {
         this.connection = connection;
         this.commands = commands;
         this.rootSession = rootSession;
@@ -46,9 +51,8 @@ public final class NetworkWindow {
         root.getChildren().add(opening);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, root),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(root)),
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — Network — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "network");
@@ -56,6 +60,7 @@ public final class NetworkWindow {
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         com.kubo.ui.KuboWindow.maximize(stage);
         stage.setOnHidden(event -> {
+            closed = true;
             if (scope != null) {
                 scope.shutdown();
             }
@@ -71,9 +76,17 @@ public final class NetworkWindow {
             docker.detect();
             NetworkService network = new NetworkService(connection, commands, session.privilege(), docker);
             Platform.runLater(() -> {
+                if (closed) {
+                    return;
+                }
                 scope = new NetworkScope(network, session, connection, commands);
                 root.getChildren().setAll(scope);
                 scope.start();
+                if (editing) {
+                    scope.showWiring();
+                } else if (port > 0) {
+                    scope.showPort(port);
+                }
             });
         }, "kubo-network-detect");
         thread.setDaemon(true);
@@ -103,6 +116,29 @@ public final class NetworkWindow {
         });
         stage.show();
         stage.toFront();
+    }
+
+    /** Opens it on the editor of the networks. */
+    public void showWiring() {
+        show();
+        editing = true;
+        if (scope != null) {
+            scope.showWiring();
+        }
+    }
+
+    /** Opens it on what answers there. */
+    public void showPort(int port) {
+        show();
+        this.port = port;
+        if (scope != null) {
+            scope.showPort(port);
+        }
+    }
+
+    /** Whoever opened it forgets it then, and its drawings leave the memory with it. */
+    public void whenClosed(Runnable then) {
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, event -> then.run());
     }
 
     public boolean isShowing() {

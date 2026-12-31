@@ -50,6 +50,8 @@ final class BranchTree {
     /** How wide a letter is in a name, and in the smaller words beside it, at the usual zoom. */
     private static final double LETTER = 6.1;
     private static final double SMALL_LETTER = 5.5;
+    /** What the ground of a tag takes on both sides of its word. */
+    private static final double TAG = 9;
     /** What the gauge of a column sorted by weight takes. */
     static final double GAUGE = 46;
     static final double LABEL_MIN_FONT = 6;
@@ -545,9 +547,10 @@ final class BranchTree {
         double widest = 0;
         java.time.Instant now = java.time.Instant.now();
         for (RemoteEntry entry : column.visible) {
-            String use = uses.apply(entry).words();
+            PlaceWords.Use what = uses.apply(entry);
+            String use = what.words();
             int name = entry.name().length() + (entry.linkTarget().isEmpty() ? 0 : entry.linkTarget().length() + 3);
-            double row = NAME + name * LETTER + (use.isEmpty() ? 0 : 12 + use.length() * SMALL_LETTER) + 16
+            double row = NAME + name * LETTER + (use.isEmpty() ? 0 : 12 + use.length() * SMALL_LETTER + what.parts().size() * TAG) + 16
                     + RowWords.value(column, entry, now).length() * SMALL_LETTER;
             widest = Math.max(widest, row);
         }
@@ -614,6 +617,14 @@ final class BranchTree {
     }
 
     /** How far the rows of a column reach. */
+    /**
+     * How far a column's rows reach at a zoom. From afar the letters shrink less than the tree: the names take some of
+     * the room of the fibres.
+     */
+    double reach(int column, double zoom) {
+        return lane(column) + GAP * 0.55 * BranchStyle.clamp((0.6 - zoom) / 0.25, 0, 1);
+    }
+
     double lane(int column) {
         return column >= 0 && column < columns.size() ? columns.get(column).lane : LANE;
     }
@@ -677,14 +688,14 @@ final class BranchTree {
     }
 
     /**
-     * Where an entry's row starts and how far it reaches, or null when it is not in the tree.
+     * Where an entry's row starts and which column it is in, or null when it is not in the tree.
      */
     double[] nodePoint(String path) {
         for (int k = columns.size() - 1; k >= 0; k--) {
             Column column = columns.get(k);
             int index = indexOf(column.visible, path);
             if (index >= 0) {
-                return new double[]{columnX(k), nodeY(column, index), column.lane};
+                return new double[]{columnX(k), nodeY(column, index), k};
             }
         }
         return null;
@@ -702,12 +713,12 @@ final class BranchTree {
         for (int k = columns.size() - 1; k >= 0; k--) {
             Column column = columns.get(k);
             double x = columnX(k);
-            if (worldX < x - ROW * 0.8 || worldX > x + column.lane || column.visible.isEmpty()) {
+            if (worldX < x - ROW * 0.8 || worldX > x + reach(k, zoom) || column.visible.isEmpty()) {
                 continue;
             }
             int index = (int) Math.round((worldY - column.top) / ROW);
             if (index >= 0 && index < column.visible.size() && Math.abs(worldY - nodeY(column, index)) <= ROW / 2
-                    && worldX <= x + rowReach(zoom, column.lane)) {
+                    && worldX <= x + rowReach(zoom, reach(k, zoom))) {
                 return new Hit(column.visible.get(index), k);
             }
         }

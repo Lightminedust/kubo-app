@@ -4,6 +4,7 @@ import com.kubo.model.network.Certificate;
 import com.kubo.model.network.Jail;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -108,7 +109,7 @@ final class GuardCard extends KuboCard {
     /** The server did not answer about them, which is not a server without certificates. */
     void unreadCertificates(String why) {
         Label said = line("not read: " + lower(why));
-        said.setStyle("-fx-text-fill: " + hex(RED) + ";");
+        Worn.style(said, "-fx-text-fill: " + hex(RED) + ";");
         certificates.getChildren().setAll(said);
     }
 
@@ -181,7 +182,7 @@ final class GuardCard extends KuboCard {
             }
             Button who = new Button(address);
             who.getStyleClass().add("kchip");
-            who.setStyle("-fx-text-fill: " + hex(RED) + ";");
+            Worn.style(who, "-fx-text-fill: " + hex(RED) + ";");
             who.setFocusTraversable(false);
             who.setMnemonicParsing(false);
             who.setTooltip(new Tooltip("who owns " + address));
@@ -189,7 +190,7 @@ final class GuardCard extends KuboCard {
             Button lift = new Button();
             lift.setGraphic(Glyph.of(Glyph.Kind.CROSS, 10, GREY));
             lift.getStyleClass().add("kchip");
-            lift.setStyle("-fx-background-radius: 0 6 6 0; -fx-border-radius: 0 6 6 0; -fx-padding: 3 7 3 7;");
+            Worn.style(lift, "-fx-background-radius: 0 6 6 0; -fx-border-radius: 0 6 6 0; -fx-padding: 3 7 3 7;");
             lift.setFocusTraversable(false);
             lift.setTooltip(new Tooltip("lift the ban on " + address));
             lift.setOnAction(event -> {
@@ -209,7 +210,7 @@ final class GuardCard extends KuboCard {
         Region section = (Region) lookupBox.getUserData();
         section.setVisible(true);
         section.setManaged(true);
-        lookupLine.setStyle("");
+        Worn.style(lookupLine, "");
         if (!canWhois) {
             // Decided at the click: whether whois is there is known a moment after the card opens, not before.
             lookupLine.setText("no whois");
@@ -254,11 +255,11 @@ final class GuardCard extends KuboCard {
             }
             if (!certificate.caveat().isEmpty()) {
                 Label caveat = line(lower(certificate.caveat()));
-                caveat.setStyle("-fx-text-fill: " + hex(AMBER) + ";");
+                Worn.style(caveat, "-fx-text-fill: " + hex(AMBER) + ";");
                 block.getChildren().add(indented(caveat));
             }
             block.getStyleClass().add("krow");
-            block.setStyle("-fx-padding: 6 8 6 8; -fx-background-color: rgba(255, 255, 255, 0.02);");
+            Worn.style(block, "-fx-padding: 6 8 6 8; -fx-background-color: rgba(255, 255, 255, 0.02);");
             rows.getChildren().add(block);
         }
         return rows;

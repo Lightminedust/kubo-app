@@ -32,6 +32,7 @@ public final class Spinner extends Label {
             setText(FRAMES[frame]);
         }));
         spin.setCycleCount(Timeline.INDEFINITE);
+        OnScreen.only(this, spin);
         sceneProperty().addListener((observable, before, now) -> update());
         visibleProperty().addListener((observable, before, now) -> update());
         update();

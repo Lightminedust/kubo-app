@@ -2,9 +2,10 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
-import com.kubo.KuboApp;
 import com.kubo.ui.ActionPreview.Scene;
 import com.kubo.ui.ActionPreview.Verb;
+import com.kubo.ui.look.Scenery;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.control.Label;
@@ -162,11 +163,11 @@ public final class ActionsPreview {
         grid.setHgap(18);
         grid.setVgap(14);
         grid.setPadding(new javafx.geometry.Insets(16));
-        grid.setStyle("-fx-background-color: #15151d;");
+        Worn.style(grid, "-fx-background-color: #15151d;");
         int index = 0;
         for (Map.Entry<String, Supplier<Scene>> one : scenes.entrySet()) {
             Label title = new Label(one.getKey());
-            title.setStyle("-fx-text-fill: #6b6b80; -fx-font-family: Consolas; -fx-font-size: 10;");
+            Worn.style(title, "-fx-text-fill: #6b6b80; -fx-font-family: Consolas; -fx-font-size: 10;");
             grid.add(new VBox(3, title, ActionPreview.framed(one.getValue().get())), index % 3, index / 3);
             index++;
         }
@@ -183,7 +184,7 @@ public final class ActionsPreview {
         GridPane grid = new GridPane();
         grid.setHgap(18);
         grid.setPadding(new javafx.geometry.Insets(16));
-        grid.setStyle("-fx-background-color: #15151d;");
+        Worn.style(grid, "-fx-background-color: #15151d;");
         for (int i = 0; i < cards.size(); i++) {
             grid.add(new StackPane(cards.get(i)), i, 0);
         }
@@ -197,11 +198,10 @@ public final class ActionsPreview {
     }
 
     private static void write(Region root, Path output, String name) throws IOException {
-        javafx.scene.Scene scene = new javafx.scene.Scene(root, Color.web("#15151d"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        javafx.scene.Scene scene = new javafx.scene.Scene(Scenery.behind(root), Color.web("#15151d"));
         for (int pass = 0; pass < 3; pass++) {
-            root.applyCss();
-            root.layout();
+            root.getScene().getRoot().applyCss();
+            root.getScene().getRoot().layout();
         }
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");

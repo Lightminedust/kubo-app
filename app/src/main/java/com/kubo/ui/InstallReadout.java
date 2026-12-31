@@ -4,11 +4,11 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.tools.InstallProgress;
 import com.kubo.model.tools.InstallProgress.Phase;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.scope.Format;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.layout.HBox;
@@ -239,7 +239,7 @@ public final class InstallReadout extends VBox {
         if (width < 1) {
             return;
         }
-        GraphicsContext gc = bar.getGraphicsContext2D();
+        Brush gc = Brush.of(bar);
         gc.clearRect(0, 0, width, height);
 
         Phase state = progress.phase();

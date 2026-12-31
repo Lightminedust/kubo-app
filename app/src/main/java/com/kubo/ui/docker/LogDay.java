@@ -6,12 +6,12 @@ import com.kubo.i18n.Words;
 import com.kubo.model.docker.LogDigest;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** A day of a log, ten minutes a bar with its errors in red, and under it the errors that come back. */
@@ -28,6 +28,7 @@ final class LogDay extends SideMap {
     private LogDigest digest;
     private List<LogSource.Echo> echoes = List.of();
     private Instant now = Instant.EPOCH;
+    private String uncounted;
     private Instant from;
     private Instant moment;
     private boolean named;
@@ -44,6 +45,8 @@ final class LogDay extends SideMap {
     /** @param low there is no room for what comes back */
     void show(LogSource source, Instant at, boolean low) {
         digest = source.digest();
+        // The same reason is not told twice: the lines under it say it.
+        uncounted = source.uncounted() != null && source.uncounted().equals(source.lost()) ? t("not counted") : source.uncounted();
         echoes = source.echoes();
         named = source.whose() != null && !source.whose().alone();
         from = source.first();
@@ -64,19 +67,19 @@ final class LogDay extends SideMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         bars(gc, w);
         if (!echoes.isEmpty() && !low) {
             echoes(gc, w, TALL + HOURS + 11);
         }
     }
 
-    private void bars(GraphicsContext gc, double w) {
+    private void bars(Brush gc, double w) {
         double pitch = w / BARS;
         double wide = Math.max(1, Math.floor(pitch) - 1.6);
         line(gc, 0, TALL, w, TALL, FineSigns.HAIR);
         if (digest == null) {
-            write(gc, t("counting a day of it"), 0, TALL / 2, QUIET, FineSigns.SAID);
+            write(gc, uncounted == null ? t("counting a day of it") : cut(uncounted, FineSigns.SAID, w), 0, TALL / 2, QUIET, FineSigns.SAID);
         } else if (digest.slots().isEmpty()) {
             write(gc, t("nothing written in a day"), 0, TALL / 2, QUIET, FineSigns.SAID);
         } else {
@@ -122,7 +125,7 @@ final class LogDay extends SideMap {
     }
 
     /** What the lines under it cover. */
-    private void shown(GraphicsContext gc, double w) {
+    private void shown(Brush gc, double w) {
         if (from == null) {
             return;
         }
@@ -137,7 +140,7 @@ final class LogDay extends SideMap {
         gc.strokeRoundRect(Math.round(x0 - 1) + 0.5, 0.5, Math.round(x1 - x0), TALL + 3, 4, 4);
     }
 
-    private void hours(GraphicsContext gc, double w) {
+    private void hours(Brush gc, double w) {
         double y = TALL + 14;
         double end = w - writeTo(gc, BoxWords.hour(now), w, y, MapSigns.CYAN, FineSigns.SMALLEST) - 14;
         String first = t("yesterday") + " " + BoxWords.hour(now);
@@ -156,7 +159,7 @@ final class LogDay extends SideMap {
         }
     }
 
-    private void echoes(GraphicsContext gc, double w, double y) {
+    private void echoes(Brush gc, double w, double y) {
         double x = write(gc, t("what comes back"), 0, y, FineSigns.FAULT, NAME) + 10;
         long errors = digest == null ? 0 : digest.errors();
         write(gc, errors == 1 ? t("1 error") : t("{0} errors", errors), x, y, QUIET, FineSigns.LINE);

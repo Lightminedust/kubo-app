@@ -35,10 +35,10 @@ import com.kubo.ui.LifeLine.Life;
 import com.kubo.ui.LifeLine.Mark;
 import com.kubo.ui.LifeLine.Sign;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.packages.PackageShelves.Pick;
 import com.kubo.ui.packages.PackageShelves.Subject;
 import com.kubo.ui.packages.PackageWords.Said;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.time.LocalDate;
@@ -622,7 +622,7 @@ final class PackagePicture extends Columns {
         }
     }
 
-    private static void block(GraphicsContext gc, List<String> words, double x, double y, double wide, int tall, Color ink, Color text) {
+    private static void block(Brush gc, List<String> words, double x, double y, double wide, int tall, Color ink, Color text) {
         gc.setFill(faded(ink, words.isEmpty() ? 0.03 : 0.1));
         gc.fillRect(x - 6, y, wide + 10, tall * TEXT_LINE + 2);
         gc.setFill(faded(ink, words.isEmpty() ? 0.25 : 0.9));
@@ -1097,7 +1097,7 @@ final class PackagePicture extends Columns {
     }
 
     /** One of those apt has in hand, and how far it is with it. */
-    private static void pack(GraphicsContext gc, AptProgress progress, String pack, boolean over, boolean failed, double left, double right,
+    private static void pack(Brush gc, AptProgress progress, String pack, boolean over, boolean failed, double left, double right,
                              double y) {
         boolean stuck = progress.stuck().containsKey(pack);
         boolean ready = progress.ready(pack) || over && !failed;
@@ -1108,7 +1108,7 @@ final class PackagePicture extends Columns {
     }
 
     /** What it does now, how far it is with it, and a bar of that. */
-    private void stands(GraphicsContext gc, AptProgress progress, boolean over, boolean failed, double left, double right, double y,
+    private void stands(Brush gc, AptProgress progress, boolean over, boolean failed, double left, double right, double y,
                         double t) {
         boolean away = working.away() && !over;
         String words = over ? failed ? t("it did not go to its end") : t("everything is in place") : away
@@ -1119,7 +1119,7 @@ final class PackagePicture extends Columns {
             case FETCHING -> progress.files() == 0 ? t("fetching") : t("fetching {0} of {1}", progress.file(), progress.files());
             case INSTALLING -> t("installing");
             case SERVICES -> t("starting the services again");
-            case SERVER -> t("the server restarts");
+            case SERVER -> t("the machine restarts");
             case DONE -> t("everything is in place");
             case FAILED -> t("it did not go to its end");
         };

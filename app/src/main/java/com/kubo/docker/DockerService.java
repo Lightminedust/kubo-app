@@ -5,7 +5,7 @@ import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.Tunnel;
 import com.kubo.files.ShellQuote;
 import com.kubo.i18n.Words;
@@ -57,7 +57,7 @@ public final class DockerService {
     // The images of a whole stack, over a home connection.
     private static final Duration STACK_TIMEOUT = Duration.ofMinutes(40);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
     private boolean needsRoot;
@@ -69,7 +69,7 @@ public final class DockerService {
     private final Map<String, Tunnel> near = new HashMap<>();
     private final Registry registry = new Registry(this::way);
 
-    public DockerService(SshConnection connection, CommandService commands, Privilege privilege) {
+    public DockerService(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = Objects.requireNonNull(privilege, "privilege");
@@ -371,6 +371,15 @@ public final class DockerService {
             members.sort(null);
             return network.withContainers(members);
         }).toList();
+    }
+
+    /** How each network is made, for whoever knows already which containers are on it. */
+    public List<DockerNetwork> networksMade() {
+        return OnlyReading.of(() -> {
+            List<DockerNetwork> made = DockerCommands.parseNetworkDetails(docker(DockerCommands.NETWORK_DETAILS)
+                    .answered().output());
+            return made.isEmpty() ? DockerCommands.parseNetworks(docker(DockerCommands.NETWORKS).answered().output()) : made;
+        });
     }
 
     /**

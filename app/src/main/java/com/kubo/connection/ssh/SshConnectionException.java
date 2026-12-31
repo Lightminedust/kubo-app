@@ -7,9 +7,15 @@ public final class SshConnectionException extends Exception {
 
     public enum Reason {
         KEY_UNREADABLE,
+        /** No agent answers, or none holds the key that is asked for. */
+        AGENT_WITHOUT_KEY,
+        /** The server knows the key, and the agent did not sign: somebody said no, or let it wait. */
+        AGENT_REFUSED,
         UNREACHABLE,
         HOST_KEY_REJECTED,
         HOST_KEY_CHANGED,
+        /** The key it shows was given up: a line of the known hosts says never to believe it. */
+        HOST_KEY_REVOKED,
         AUTH_FAILED
     }
 
@@ -27,6 +33,7 @@ public final class SshConnectionException extends Exception {
     private final Reason reason;
     private final String host;
     private final SshConnection.HostKey shown;
+    private SshTarget at;
 
     public SshConnectionException(Reason reason, String message) {
         this(reason, message, null);
@@ -37,7 +44,7 @@ public final class SshConnectionException extends Exception {
     }
 
     /**
-     * @param host the server whose key changed, as the trusted keys name it ({@code host}, or {@code [host]:port}
+     * @param host the server whose key changed, as the known hosts name it ({@code host}, or {@code [host]:port}
      *             off port 22); empty for any other failure
      */
     public SshConnectionException(Reason reason, String message, Throwable cause, String host) {
@@ -50,6 +57,19 @@ public final class SshConnectionException extends Exception {
         this.reason = reason;
         this.host = host == null ? "" : host;
         this.shown = shown;
+    }
+
+    /** Says it happened at a server in between. */
+    public SshConnectionException at(SshTarget between) {
+        if (at == null) {
+            at = between;
+        }
+        return this;
+    }
+
+    /** The server in between it stopped at, or null when it was at the one asked for. */
+    public SshTarget at() {
+        return at;
     }
 
     /** The key a server showed instead of the one it is known by, or null. */
@@ -78,7 +98,7 @@ public final class SshConnectionException extends Exception {
         return Met.SILENCE;
     }
 
-    /** The server whose key changed, for {@link SshConnection#forgetHostKey}; empty for any other failure. */
+    /** The server whose key changed or was given up; empty for any other failure. */
     public String host() {
         return host;
     }

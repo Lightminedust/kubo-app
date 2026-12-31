@@ -6,8 +6,9 @@ import com.kubo.model.network.ProbeReading;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.TextAlignment;
 
@@ -148,12 +149,12 @@ final class ProbeMap extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         hits.clear();
         double rowY = 34;
         double serverW = 118;
         double serverRight = PAD + serverW;
-        double gatewayW = Math.max(108, gateway.length() * 6.4 + 24);
+        double gatewayW = Math.max(108, Worn.plain() ? gateway.length() * 6.4 + 24 : width(gateway, LABEL) + 18);
         double gatewayX = Math.max(serverRight + 70, w * 0.34);
         double globeX = Math.max(gatewayX + gatewayW + 90, w * 0.66);
 
@@ -175,7 +176,7 @@ final class ProbeMap extends Flow {
 
         // Somewhere typed: its own road from the server, with the hops on it once traced.
         double targetY = rowY + 66;
-        double targetW = Math.max(130, Math.min(240, target.length() * 7.6 + 24));
+        double targetW = Math.max(130, Math.min(240, Worn.plain() ? target.length() * 7.6 + 24 : width(target, LABEL) + 24));
         double targetX = w - PAD - targetW;
         Result ping = result(PING);
         Result route = result(ROUTE);
@@ -207,7 +208,7 @@ final class ProbeMap extends Flow {
         text(gc, t("internet"), globeX + 16, rowY + 8, QUIET);
         hits.add(new Hit(globeX - 14, rowY - 14, 80, 28, INTERNET));
 
-        String shownTarget = target.isEmpty() ? "?" : fit(target, targetW - 14, 7.6);
+        String shownTarget = target.isEmpty() ? "?" : Worn.plain() ? fit(target, targetW - 14, 7.6) : fit(target, LABEL, targetW - 14);
         Color targetColour = target.isEmpty() ? QUIET : boxColour(worst(ping, route, portState), KuboCard.GREY);
         if (target.isEmpty()) {
             gc.setLineDashes(3, 4);
@@ -223,7 +224,7 @@ final class ProbeMap extends Flow {
         Color doorColour = portState.state() == State.UNTRIED ? QUIET : colourOf(portState.state(), false);
         aligned(gc, door, targetX + targetW, targetY + 28, doorColour, TextAlignment.RIGHT);
         if (portState.state() == State.ASKING) {
-            double knock = targetX + targetW - door.length() * 6.4 - 8 + 4 * Math.sin(t * 6);
+            double knock = targetX + targetW - room(door, 6.4) - 8 + 4 * Math.sin(t * 6);
             spark(gc, knock - 14, targetY + 28, knock, targetY + 28, ASKING);
         }
 
@@ -233,7 +234,7 @@ final class ProbeMap extends Flow {
         double spineTop = rowY + 18;
         text(gc, t("dns"), spineX + 16, dnsTop, QUIET);
         if (!name.isEmpty()) {
-            text(gc, fit(name, w * 0.5, 6.4), spineX + 16 + (t("dns").length() + 2) * 6.4, dnsTop, MUTED);
+            text(gc, cut(name, w * 0.5, 6.4), spineX + 16 + room(t("dns") + "  ", 6.4), dnsTop, MUTED);
         }
         List<String> asked = resolvers.isEmpty() ? List.of("") : resolvers;
         double lastY = dnsTop;
@@ -248,7 +249,7 @@ final class ProbeMap extends Flow {
             gc.fillOval(spineX + 16, y - 2.5, 5, 5);
             String shown = server.isEmpty() ? t("the default resolver") : server;
             text(gc, shown, spineX + 28, y, said.state() == State.UNTRIED ? MUTED : TEXT);
-            double answerX = spineX + 28 + Math.max(16, shown.length() + 2) * 6.4;
+            double answerX = spineX + 28 + Math.max(16 * 6.4, room(shown + "  ", 6.4));
             if (said.state() == State.BAD) {
                 stop(gc, answerX, y, KuboCard.RED);
                 text(gc, said.words(), answerX + 10, y, KuboCard.RED);
@@ -265,7 +266,7 @@ final class ProbeMap extends Flow {
     }
 
     /** A road: quiet until asked, travellers while asked, then the colour of the answer, crossed where it stopped. */
-    private static void road(GraphicsContext gc, double x1, double y1, double x2, double y2, Result result,
+    private static void road(Brush gc, double x1, double y1, double x2, double y2, Result result,
                              double t, double offset) {
         State state = result.state();
         Color colour = colourOf(state, true);
@@ -281,7 +282,7 @@ final class ProbeMap extends Flow {
     }
 
     /** The answer, written over the road it came back on. */
-    private static void said(GraphicsContext gc, Result result, double x, double y) {
+    private static void said(Brush gc, Result result, double x, double y) {
         if (result.words().isEmpty() || result.state() == State.ASKING || result.state() == State.UNTRIED) {
             return;
         }
@@ -289,7 +290,7 @@ final class ProbeMap extends Flow {
     }
 
     /** The traced route: a hop per circle, red from where nothing answers any more. */
-    private void hops(GraphicsContext gc, double x1, double x2, double y, double t) {
+    private void hops(Brush gc, double x1, double x2, double y, double t) {
         int count = hops.size();
         double step = (x2 - x1 - 20) / Math.max(1, count);
         int stopped = -1;
@@ -315,7 +316,7 @@ final class ProbeMap extends Flow {
                 stop(gc, x, y, KuboCard.RED);
                 String words = t("stops here");
                 gc.setFill(WELL);
-                gc.fillRect(x + 8, y - 7, words.length() * 6.4 + 8, 14);
+                gc.fillRect(x + 8, y - 7, room(words, 6.4) + 8, 14);
                 text(gc, words, x + 12, y, KuboCard.RED);
                 break;
             }
@@ -330,14 +331,14 @@ final class ProbeMap extends Flow {
             gc.setLineWidth(1);
             gc.strokeOval(x - 4.5, y - 4.5, 9, 9);
             ProbeReading.Hop hop = hops.get(i);
-            String label = hop.silent() ? "·" : fit(hop.host(), Math.max(40, step * 1.8), 6.4);
+            String label = hop.silent() ? "·" : cut(hop.host(), Math.max(40, step * 1.8), 6.4);
             // Labels take turns above and below, so neighbours do not write over each other.
             aligned(gc, label, x, i % 2 == 0 ? y - 12 : y + 13, hop.silent() ? QUIET : MUTED,
                     TextAlignment.CENTER);
         }
     }
 
-    private static void bend(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
+    private static void bend(Brush gc, double x1, double y1, double x2, double y2, Color colour) {
         gc.setStroke(colour.deriveColor(0, 1, 1, 0.3));
         gc.setLineWidth(1);
         gc.beginPath();
@@ -346,7 +347,7 @@ final class ProbeMap extends Flow {
         gc.stroke();
     }
 
-    private static void elbow(GraphicsContext gc, double x1, double y1, double x2, double y2, State state,
+    private static void elbow(Brush gc, double x1, double y1, double x2, double y2, State state,
                               Color colour, double t, double offset) {
         gc.setStroke(colour.deriveColor(0, 1, 1, state == State.UNTRIED ? 0.3 : 0.6));
         gc.setLineWidth(1);
@@ -359,7 +360,7 @@ final class ProbeMap extends Flow {
         }
     }
 
-    private void hover(GraphicsContext gc) {
+    private void hover(Brush gc) {
         Hit pointed = pointerX < 0 ? null : hitAt(pointerX, pointerY);
         if (pointed != null) {
             gc.setFill(Color.web("#d8d8e2", 0.05));
@@ -392,7 +393,7 @@ final class ProbeMap extends Flow {
         };
     }
 
-    private static void aligned(GraphicsContext gc, String words, double x, double y, Color colour,
+    private static void aligned(Brush gc, String words, double x, double y, Color colour,
                                 TextAlignment align) {
         gc.setFont(SMALL);
         gc.setFill(colour);

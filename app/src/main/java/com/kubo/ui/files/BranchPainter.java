@@ -40,12 +40,14 @@ import com.kubo.ui.files.BranchTree.Column;
 import com.kubo.ui.files.BranchTree.Ghost;
 import com.kubo.ui.files.BranchTree.Hit;
 import com.kubo.ui.files.BranchTree.SortKey;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Letters;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.geometry.VPos;
 import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.WritableImage;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
@@ -93,6 +95,8 @@ final class BranchPainter {
     private static final double HEADER_HEIGHT = BranchCamera.HEADER_HEIGHT;
     /** Where an opened folder's cable opens into fibres: this share of the way from its row to the next column. */
     private static final double SPLICE = 0.1;
+    /** Names are never written smaller. */
+    private static final double LEAST_FONT = 9;
     /** A fibre has reached its row by this share of the row's appearance; the mark lands, then the name is typed. */
     private static final double FIBRE_SHARE = 0.55;
     /** How fast the signal runs along the open path, in pixels a second, and its rest before the next run. */
@@ -116,6 +120,8 @@ final class BranchPainter {
     private final BranchTree tree;
     private final BranchCamera camera;
     private final List<SortChip> chips = new ArrayList<>();
+    /** The names written from afar, where they were in the last picture. */
+    private final List<Name> names = new ArrayList<>();
     private final Map<Integer, Font> labelFonts = new HashMap<>();
     private double clock;
     private Instant now = Instant.now();
@@ -153,6 +159,12 @@ final class BranchPainter {
         this.camera = camera;
     }
 
+    /** What was drawn in another look is not laid down again. */
+    void forget() {
+        cache = null;
+        stableFrames = 0;
+    }
+
     /**
      * The sort control under a screen point, from the last frame drawn.
      */
@@ -165,7 +177,7 @@ final class BranchPainter {
         return null;
     }
 
-    void paint(GraphicsContext gc, double width, double height) {
+    void paint(Brush gc, double width, double height) {
         this.clock = tree.clock;
         this.now = Instant.now();
         this.width = width;
@@ -192,6 +204,7 @@ final class BranchPainter {
             drawTrunk(gc, k);
         }
         drawPath(gc);
+        names.clear();
         for (int k = 0; k < columns.size(); k++) {
             drawRows(gc, k);
         }
@@ -226,7 +239,7 @@ final class BranchPainter {
 
     /** The end of a column's lane: where an opened folder's cable leaves its row. */
     private double port(int k) {
-        return sx(tree.columnX(k) + tree.lane(k));
+        return sx(tree.columnX(k) + tree.reach(k, camera.zoom));
     }
 
     /** Where the cable to column k opens into its entries' fibres. */
@@ -246,12 +259,12 @@ final class BranchPainter {
     }
 
     /** The box of an entry's row on screen: its folder, its name and what stands on its right. */
-    private double[] rowBox(double left, double y, double lane) {
+    private double[] rowBox(double left, double y, int k) {
         double row = ROW * camera.zoom;
-        return new double[]{left - 4, y - row * 0.46, left + lane * camera.zoom - 4, y + row * 0.46};
+        return new double[]{left - 4, y - row * 0.46, port(k) - 4, y + row * 0.46};
     }
 
-    /** Where an entry's row starts on screen, and how far it reaches in the tree's own measure. */
+    /** Where an entry's row starts on screen, and which column it is in. */
     private double[] screenPoint(String path) {
         double[] world = tree.nodePoint(path);
         return world == null ? null : new double[]{sx(world[0]), sy(world[1]), world[2]};
@@ -276,7 +289,7 @@ final class BranchPainter {
     /**
      * A folder's space: a faint field behind its branch, then crop marks and a caption over it.
      */
-    private void drawSpace(GraphicsContext gc, int k, boolean behind, Color color, double alpha, String caption) {
+    private void drawSpace(Brush gc, int k, boolean behind, Color color, double alpha, String caption) {
         double[] bounds = tree.spaceBounds(k);
         double left = Math.max(-4, port(k - 1) - 6);
         double right = Math.min(width + 4, port(k) + 6);
@@ -310,7 +323,7 @@ final class BranchPainter {
     }
 
     /** Crop marks at the four corners of a box: how a space or a row is pointed at. */
-    private static void corners(GraphicsContext gc, double left, double top, double right, double bottom, double arm,
+    private static void corners(Brush gc, double left, double top, double right, double bottom, double arm,
                                 Color color, double alpha) {
         if (alpha <= 0.01) {
             return;
@@ -337,12 +350,12 @@ final class BranchPainter {
     /**
      * A drop onto a folder that is not open: crop marks around its row and the caption beside it.
      */
-    private void drawDropNode(GraphicsContext gc, Color color, String caption) {
+    private void drawDropNode(Brush gc, Color color, String caption) {
         double[] point = screenPoint(dropTarget.path());
         if (point == null) {
             return;
         }
-        double[] box = rowBox(point[0], point[1], point[2]);
+        double[] box = rowBox(point[0], point[1], (int) point[2]);
         corners(gc, box[0], box[1], box[2], box[3], 6, color, 0.95);
         gc.setGlobalAlpha(1);
         gc.setFill(color);
@@ -357,7 +370,7 @@ final class BranchPainter {
     /**
      * Uploads and downloads in progress, and an entry being carried out of the tree.
      */
-    private void drawTransfers(GraphicsContext gc) {
+    private void drawTransfers(Brush gc) {
         for (String folder : incoming) {
             drawStream(gc, folder, true);
         }
@@ -367,7 +380,7 @@ final class BranchPainter {
         if (carried != null) {
             double[] point = screenPoint(carried);
             if (point != null) {
-                double[] box = rowBox(point[0], point[1], point[2]);
+                double[] box = rowBox(point[0], point[1], (int) point[2]);
                 corners(gc, box[0], box[1], box[2], box[3], 6, CODE, 0.9);
             }
         }
@@ -377,7 +390,7 @@ final class BranchPainter {
      * A fibre between an entry and the bottom-left corner, where this computer's card sits, with light running in
      * along it for an upload and out along it for a download.
      */
-    private void drawStream(GraphicsContext gc, String path, boolean inward) {
+    private void drawStream(Brush gc, String path, boolean inward) {
         double[] point = screenPoint(path);
         if (point == null) {
             return;
@@ -398,7 +411,7 @@ final class BranchPainter {
         gc.setStroke(colour.deriveColor(0, 1, 1, 0.45));
         strand.stroke(gc);
         Flow.light(gc, inward ? strand : strand.reversed(), colour, 3, clock, hash(path, 3));
-        double[] box = rowBox(point[0], point[1], point[2]);
+        double[] box = rowBox(point[0], point[1], (int) point[2]);
         corners(gc, box[0], box[1], box[2], box[3], 6, colour, 0.9);
     }
 
@@ -409,7 +422,7 @@ final class BranchPainter {
      * it; once read, the cable to its ferrule, or cut by a cross where the folder refused, or ending on the word
      * that says it is empty.
      */
-    private void drawTrunk(GraphicsContext gc, int k) {
+    private void drawTrunk(Brush gc, int k) {
         Column parentColumn = tree.column(k - 1);
         Column column = tree.column(k);
         int parentIndex = indexOf(parentColumn.visible, parentColumn.openedPath);
@@ -437,7 +450,7 @@ final class BranchPainter {
                 Flow.stop(gc, at, py, ALERT);
             }
             gc.setGlobalAlpha(1);
-            gc.setFont(labelFont(Math.max(LABEL_MIN_FONT, BranchTree.nameSize(camera.zoom)), false));
+            gc.setFont(labelFont(Math.max(LEAST_FONT, BranchTree.nameSize(camera.zoom)), false));
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setTextBaseline(VPos.CENTER);
             gc.setFill(colour);
@@ -460,7 +473,7 @@ final class BranchPainter {
      *
      * @return the sheath's width
      */
-    private double cable(GraphicsContext gc, double x1, double x2, double y, Color colour, int strands,
+    private double cable(Brush gc, double x1, double x2, double y, Color colour, int strands,
                          double alpha) {
         double sheath = (2 + Math.min(6, Math.log(1 + strands) / Math.log(2))) * clamp(camera.zoom, 0.6, 1.2);
         if (x2 - x1 < 1) {
@@ -484,7 +497,7 @@ final class BranchPainter {
      * with light running along it, and where its column will stand a red block says what is read, with a braille
      * spinner and the time it has taken. A folder read quicker than the eye shows only the cable.
      */
-    private void drawLoading(GraphicsContext gc, double px, double py, double spliceX, double nextX, double t,
+    private void drawLoading(Brush gc, double px, double py, double spliceX, double nextX, double t,
                              double scale, String path, Color colour, int counted) {
         double reach = clamp(t / 0.35, 0, 1);
         double reached = 1 - Math.pow(1 - reach, 3);
@@ -520,7 +533,7 @@ final class BranchPainter {
         gc.fillText(Spinner.glyph(t), x, second);
         gc.setFill(MUTED);
         // An archive says how many of its entries are read already.
-        String doing = counted > 0 ? t("{0} entries read", Format.count(counted)) : t("waiting for the server");
+        String doing = counted > 0 ? t("{0} entries read", Format.count(counted)) : t("waiting for the answer");
         gc.fillText(doing, wordX, second);
         gc.setFill(FOLDER_TEXT);
         gc.fillText(String.format(com.kubo.i18n.Words.french() ? Locale.FRANCE : Locale.ROOT, "%.1f s", t),
@@ -532,7 +545,7 @@ final class BranchPainter {
      * signal running from the server root down to where the user is, then resting a moment. It runs under the
      * names, so it is seen between them, along the cables and the fibres.
      */
-    private void drawPath(GraphicsContext gc) {
+    private void drawPath(Brush gc) {
         List<double[]> points = new ArrayList<>();
         gc.setLineDashes();
         for (int k = 0; k < tree.size() - 1; k++) {
@@ -673,7 +686,7 @@ final class BranchPainter {
      * While the view moves, a column unfolds or the hover changes, the fibres are drawn directly, as they always
      * were.
      */
-    private void paintFibres(GraphicsContext gc, double width, double height) {
+    private void paintFibres(Brush gc, double width, double height) {
         double scale = renderScale(gc);
         Fingerprint print = new Fingerprint(width, height, scale);
         eachFibre(print);
@@ -702,7 +715,7 @@ final class BranchPainter {
         }
         cacheCanvas.setWidth(pixelsWide);
         cacheCanvas.setHeight(pixelsHigh);
-        GraphicsContext cg = cacheCanvas.getGraphicsContext2D();
+        Brush cg = Brush.of(cacheCanvas);
         cg.setTransform(1, 0, 0, 1, 0, 0);
         cg.clearRect(0, 0, pixelsWide, pixelsHigh);
         cg.setTransform(scale, 0, 0, scale, 0, 0);
@@ -715,13 +728,13 @@ final class BranchPainter {
         return cacheCanvas.snapshot(parameters, sameSize ? cache : null);
     }
 
-    private static double renderScale(GraphicsContext gc) {
+    private static double renderScale(Brush gc) {
         Scene scene = gc.getCanvas().getScene();
         Window window = scene == null ? null : scene.getWindow();
         return window == null ? 1 : Math.max(1, window.getRenderScaleX());
     }
 
-    private static FibreSink pen(GraphicsContext gc) {
+    private static FibreSink pen(Brush gc) {
         return (x1, y1, x2, y2, progress, from, to, alpha, width) -> strokeFibre(gc, x1, y1, x2, y2, progress,
                 from == null ? to : new LinearGradient(x1, 0, x2, 0, false, CycleMethod.NO_CYCLE,
                         new Stop(0, from), new Stop(1, to)), alpha, width);
@@ -778,7 +791,7 @@ final class BranchPainter {
     }
 
     /** A fibre, drawn only part of the way while it is still growing out of its ferrule. */
-    private static void strokeFibre(GraphicsContext gc, double x1, double y1, double x2, double y2, double progress,
+    private static void strokeFibre(Brush gc, double x1, double y1, double x2, double y2, double progress,
                                     Paint paint, double alpha, double width) {
         gc.setStroke(paint);
         gc.setGlobalAlpha(alpha);
@@ -813,21 +826,35 @@ final class BranchPainter {
 
     // The rows
 
-    private void drawRows(GraphicsContext gc, int k) {
+    private void drawRows(Brush gc, int k) {
         Column column = tree.column(k);
         double zoom = camera.zoom;
         double x = spine(k);
-        if (x + column.lane * zoom < -20 || x > width + 40) {
+        if (port(k) < -20 || x > width + 40) {
             return;
         }
         double row = ROW * zoom;
         double scale = signScale();
         double fontSize = BranchTree.nameSize(zoom);
-        boolean labels = fontSize >= LABEL_MIN_FONT;
+        // From afar only some names are written, large enough to be read; the others are the end of their line.
+        double tall = nameTall(gc);
+        boolean thin = row < tall;
+        fontSize = Math.max(fontSize, LEAST_FONT);
+        double letter = textWidth("nnnnnnnnnn", labelFont(fontSize, false)) / 10;
+        double letters = (port(k) - 4 - x - nameLeft()) / letter;
+        boolean[] written = RowNames.written(column.visible.size(), (int) Math.ceil(tall / row), i -> {
+            String path = column.visible.get(i).path();
+            return path.equals(column.openedPath) || path.equals(selectedPath);
+        }, i -> tree.opens(column.visible.get(i)), i -> {
+            // A long one may be cut, never a short one.
+            int length = column.visible.get(i).name().length();
+            return length <= letters || letters > 11 && length * 0.6 < letters;
+        });
         RowFonts fonts = new RowFonts(fontSize, labelFont(fontSize, false), labelFont(fontSize, true),
                 labelFont(Math.max(LABEL_MIN_FONT, fontSize * 0.9), false));
         double nameX = x + nameLeft();
-        double laneEnd = port(k) - 10;
+        double laneEnd = port(k) - (thin ? 4 : 10);
+        double beyond = k + 1 < tree.size() ? spine(k + 1) - 8 : width;
         Column next = k + 1 < tree.size() ? tree.column(k + 1) : null;
         gc.setTextBaseline(VPos.CENTER);
 
@@ -859,7 +886,7 @@ final class BranchPainter {
             // The fibre arrives, the folder appears at its end, then the name is typed.
             double landed = k == 0 ? 1 : clamp((progress - FIBRE_SHARE + 0.05) / 0.2, 0, 1);
 
-            if (hover && labels) {
+            if (hover && !thin) {
                 gc.setGlobalAlpha(1);
                 gc.setFill(HOVER_BAND);
                 gc.fillRect(x - 4, y - row * 0.46, laneEnd + 6 - (x - 4), row * 0.92);
@@ -869,24 +896,42 @@ final class BranchPainter {
                 FolderSign.draw(gc, x, y, scale, colour, BACKGROUND, opened ? FolderSign.State.OPEN
                         : entry.isDirectory() ? FolderSign.State.CLOSED : FolderSign.State.PACKED, landed);
             }
-            if (labels && progress > 0.6) {
+            if (progress > 0.6 && written[i]) {
                 boolean busy = entry.path().equals(measuringPath) || opened && next != null && next.refreshing
                         || column.weighing && entry.isDirectory() && entry.readable();
-                drawLabel(gc, column, entry, nameX, laneEnd, y, fonts, progress, i == front, opened, selected, hover,
+                drawLabel(gc, k, entry, nameX, thin && (opened || selected) ? beyond : laneEnd, y, tall, fonts, progress, i == front, opened, selected, hover,
                         busy, heaviest);
             }
             Double born = column.born.get(entry.path());
             if (born != null && clock - born < 1.4) {
                 // Just created, copied or moved here.
-                double[] box = rowBox(x, y, column.lane);
+                double[] box = rowBox(x, y, k);
                 corners(gc, box[0], box[1], box[2], box[3], 5, CODE, 1 - (clock - born) / 1.4);
             }
             if (menuTarget != null && !menuTarget.onSpace() && entry.path().equals(menuTarget.entry().path())) {
-                double[] box = rowBox(x, y, column.lane);
+                double[] box = rowBox(x, y, k);
                 corners(gc, box[0], box[1], box[2], box[3], 6, FOLDER, 0.95);
             }
         }
-        drawGhosts(gc, column, x, nameX, fonts.plain(), labels);
+        drawGhosts(gc, column, x, nameX, fonts.plain(), !thin);
+    }
+
+    /** The least room from one name to the next: those made of dots have a single small size, the others are written down to this one. */
+    private static double nameTall(Brush gc) {
+        return gc.style().letters() == Letters.DOTS ? 10.6 : LEAST_FONT * 1.16;
+    }
+
+    /** The entry whose name is written at a point of the screen, where the names are taller than their rows. */
+    BranchTree.Hit nameAt(double x, double y) {
+        for (Name name : names) {
+            if (x >= name.left() && x <= name.right() && Math.abs(y - name.y()) <= name.half()) {
+                return name.hit();
+            }
+        }
+        return null;
+    }
+
+    private record Name(BranchTree.Hit hit, double left, double right, double y, double half) {
     }
 
     /** The fonts of a column's rows at the zoom of the moment. */
@@ -917,13 +962,15 @@ final class BranchPainter {
      * video; opened, it is in bold over the line of the open path. What a row has no room for is left out rather than
      * cut, the name last of all.
      */
-    private void drawLabel(GraphicsContext gc, Column column, RemoteEntry entry, double nameX, double laneEnd, double y,
+    private void drawLabel(Brush gc, int k, RemoteEntry entry, double nameX, double laneEnd, double y, double least,
                            RowFonts fonts, double progress, boolean cursor, boolean opened, boolean selected,
                            boolean hover, boolean busy, double heaviest) {
         double fontSize = fonts.size();
         double row = ROW * camera.zoom;
+        boolean thin = row < least;
+        Column column = tree.column(k);
         boolean denied = entry.isDirectory() && !entry.readable();
-        String value = busy ? Spinner.glyph(clock) : RowWords.value(column, entry, now);
+        String value = busy ? Spinner.glyph(clock) : thin ? "" : RowWords.value(column, entry, now);
         Font font = opened || selected ? fonts.bold() : fonts.plain();
         String whole = entry.name().replace('\n', ' ');
         double valueWidth = textWidth(value, fonts.small());
@@ -948,12 +995,15 @@ final class BranchPainter {
         double letter = name.isEmpty() ? fontSize * 0.55 : fullWidth / name.length();
         double nameWidth = typed >= name.length() ? fullWidth : typed * letter;
         double wordsEnd = nameX + nameWidth;
+        if (thin) {
+            names.add(new Name(new BranchTree.Hit(entry, k), nameX - 4, wordsEnd + 4, y, least / 2));
+        }
 
         if (opened || selected) {
             // The open path's line runs under the row: it stops at the words.
             gc.setGlobalAlpha(1);
             gc.setFill(selected ? SELECTION : BACKGROUND);
-            double tall = Math.min(row, fontSize * 1.56);
+            double tall = Math.max(fontSize * 1.45, Math.min(row, fontSize * 1.56));
             gc.fillRect(nameX - 4, y - tall / 2, nameWidth + 8, tall);
         }
         double faint = entry.isHidden() && !selected && !opened && !hover ? 0.7 : 1;
@@ -977,7 +1027,7 @@ final class BranchPainter {
             gc.fillRect(nameX + nameWidth + 1, y - fontSize * 0.5, letter * 0.85, fontSize);
         }
         double after = clamp((progress - 0.85) / 0.15, 0, 1);
-        if (after <= 0) {
+        if (after <= 0 || thin && value.isEmpty()) {
             return;
         }
         double free = nameX + room;
@@ -987,7 +1037,7 @@ final class BranchPainter {
         }
         PlaceWords.Use use = opened ? tree.use(entry).opened() : tree.use(entry);
         if (!use.words().isEmpty()) {
-            aside(gc, use.words(), wordsEnd + 12, free, y, fonts.small(), use.colour(), after * 0.85, opened);
+            tags(gc, use, wordsEnd + 12, free, y, Math.min(row - 4, least + 2), fonts.small(), after, opened);
         }
         if (!value.isEmpty()) {
             if (opened) {
@@ -1022,7 +1072,7 @@ final class BranchPainter {
      *
      * @return where the row's words end
      */
-    private double aside(GraphicsContext gc, String text, double left, double end, double y, Font font, Color colour,
+    private double aside(Brush gc, String text, double left, double end, double y, Font font, Color colour,
                          double alpha, boolean over) {
         double wide = textWidth(text, font);
         if (left + wide > end) {
@@ -1041,9 +1091,44 @@ final class BranchPainter {
     }
 
     /**
+     * What a row is for: each thing on a ground of its own colour, as many as fit whole.
+     *
+     * @return where they end
+     */
+    private double tags(Brush gc, PlaceWords.Use use, double left, double end, double y, double tall, Font font,
+                        double alpha, boolean over) {
+        if (!use.tagged()) {
+            return aside(gc, use.words(), left, end, y, font, use.colour(), alpha, over);
+        }
+        double at = left;
+        for (String word : use.parts()) {
+            double wide = Math.ceil(textWidth(word, font)) + 8;
+            if (at + wide > end) {
+                break;
+            }
+            double x = Math.round(at);
+            // Letters made of dots stand lower than their middle.
+            double top = Math.round(y - tall / 2) + (gc.style().letters() == Letters.DOTS ? 2 : 0);
+            if (over) {
+                gc.setGlobalAlpha(1);
+                gc.setFill(BACKGROUND);
+                gc.fillRect(x - 4, top, wide + 8, Math.round(tall));
+            }
+            gc.setGlobalAlpha(alpha * 0.24);
+            gc.setFill(use.colour());
+            gc.fillRect(x, top, wide, Math.round(tall));
+            gc.setGlobalAlpha(alpha);
+            gc.setFont(font);
+            gc.fillText(word, x + 4, y);
+            at = x + wide + 5;
+        }
+        return at;
+    }
+
+    /**
      * Deleted or moved away: the name is struck through in red and fades.
      */
-    private void drawGhosts(GraphicsContext gc, Column column, double x, double nameX, Font font, boolean labels) {
+    private void drawGhosts(Brush gc, Column column, double x, double nameX, Font font, boolean labels) {
         column.ghosts.removeIf(ghost -> clock - ghost.start() > 1.0);
         for (Ghost ghost : column.ghosts) {
             double t = (clock - ghost.start()) / 1.0;
@@ -1079,9 +1164,11 @@ final class BranchPainter {
             return name;
         }
         int most = Math.clamp((int) Math.floor(room / (whole / name.length())), 3, name.length() - 1);
-        String cut = cutMiddle(name, most);
+        // Made of dots, the three of an ellipsis run into a line.
+        String gap = Worn.letters(font).getFamily().equals("VT323") ? ".." : "…";
+        String cut = cutMiddle(name, most).replace("…", gap);
         while (most > 3 && textWidth(cut, font) > room) {
-            cut = cutMiddle(name, --most);
+            cut = cutMiddle(name, --most).replace("…", gap);
         }
         return cut;
     }
@@ -1101,7 +1188,7 @@ final class BranchPainter {
      * Sticky column titles over a plain band: the folder's name and what it is for, how many entries it has, and its
      * own order, the one in force in inverse video.
      */
-    private void drawHeaders(GraphicsContext gc) {
+    private void drawHeaders(Brush gc) {
         chips.clear();
         gc.setGlobalAlpha(1);
         gc.setFill(BACKGROUND);
@@ -1140,9 +1227,11 @@ final class BranchPainter {
             PlaceWords.Use what = k <= 1 || spine(k - 1) >= 0 ? PlaceWords.Use.NONE : tree.use(column.directory).opened();
             String use = column.tag != null ? column.tag : what.words();
             if (!use.isEmpty() && titleEnd + textWidth(use, SMALL_FONT) < titleX + titleRoom) {
-                gc.setFont(SMALL_FONT);
-                gc.setFill(column.tag != null ? ARCHIVE : what.colour());
-                gc.fillText(use, titleEnd, 30);
+                gc.setTextBaseline(VPos.CENTER);
+                tags(gc, column.tag != null ? new PlaceWords.Use(use, ARCHIVE) : what, titleEnd, titleX + titleRoom, 26, 14,
+                        SMALL_FONT, 1, false);
+                gc.setTextBaseline(VPos.BASELINE);
+                gc.setGlobalAlpha(1);
             }
 
             gc.setFont(SMALL_FONT);
@@ -1238,8 +1327,8 @@ final class BranchPainter {
     /**
      * When zoomed too far out for names, the entry under the cursor still says its name and what it weighs.
      */
-    private void drawHoverName(GraphicsContext gc) {
-        if (hovered == null || BranchTree.nameSize(camera.zoom) >= LABEL_MIN_FONT || mouseX < 0) {
+    private void drawHoverName(Brush gc) {
+        if (hovered == null || ROW * camera.zoom >= nameTall(gc) || mouseX < 0) {
             return;
         }
         String name = hovered.entry().name().replace('\n', ' ');

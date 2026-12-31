@@ -13,8 +13,8 @@ import com.kubo.ui.docker.EngineHands.Part;
 import com.kubo.ui.docker.EngineHands.View;
 import com.kubo.ui.drawn.Crate;
 import com.kubo.ui.drawn.DrawnMap;
+import com.kubo.ui.look.Brush;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Docker itself drawn with what it gives to each container it makes from now on, and those it runs already with what they were given. */
@@ -52,7 +52,7 @@ final class EngineMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (view == null || w < 300) {
             return;
         }
@@ -85,7 +85,7 @@ final class EngineMap extends DrawnMap {
         now(gc, 60, y + NOW - 8, all - 60);
     }
 
-    private void head(GraphicsContext gc, double w, double up) {
+    private void head(Brush gc, double w, double up) {
         boolean answers = view.now().answers();
         write(gc, "docker", RIGHT, up + 15, QUIET, FineSigns.SAID);
         if (answers) {
@@ -103,7 +103,7 @@ final class EngineMap extends DrawnMap {
                 hands == null ? null : to(Part.FLAWS));
     }
 
-    private void docker(GraphicsContext gc, double x, double y) {
+    private void docker(Brush gc, double x, double y) {
         EngineFile file = view.file();
         Crate.draw(gc, x, y, DOCKER, 120, MapSigns.HOUSE, Crate.Look.PLAIN, false);
         write(gc, "docker", x + 13, y + 20, TEXT, FineSigns.WHO);
@@ -120,7 +120,7 @@ final class EngineMap extends DrawnMap {
     }
 
     /** What every container gets that is made from now on, unless its own file says otherwise. */
-    private void next(GraphicsContext gc, double x, double y, double wide) {
+    private void next(Brush gc, double x, double y, double wide) {
         EngineFile file = view.file();
         Crate.draw(gc, x, y, wide, NEXT, MapSigns.CYAN, Crate.Look.OFF, false);
         write(gc, t("each new container"), x + 14, y + 20, TEXT, FineSigns.WHO);
@@ -136,13 +136,13 @@ final class EngineMap extends DrawnMap {
         }
     }
 
-    private void row(GraphicsContext gc, String name, String said, boolean usual, double x, double y, double room, Part part) {
+    private void row(Brush gc, String name, String said, boolean usual, double x, double y, double room, Part part) {
         boolean hot = hands != null && hit(x - 6, y - 10, room + 10, 20, to(part));
         write(gc, name, x, y, QUIET, FineSigns.SAID);
         write(gc, cut(said, FineSigns.LINE, room - 118), x + 118, y, hot ? Color.WHITE : usual ? MUTED : TEXT, FineSigns.LINE);
     }
 
-    private void log(GraphicsContext gc, double x, double y, double room) {
+    private void log(Brush gc, double x, double y, double room) {
         Log log = view.file().log();
         boolean hot = hands != null && hit(x - 6, y - 10, room + 10, LogPaper.TALL * PAPER + 30, to(Part.LOG));
         write(gc, Words.context("container", "log"), x, y, hot ? Color.WHITE : MapSigns.CYAN, FineSigns.STRONG);
@@ -173,7 +173,7 @@ final class EngineMap extends DrawnMap {
     }
 
     /** Whom its ports open to when they do not say. */
-    private void out(GraphicsContext gc, double x, double y) {
+    private void out(Brush gc, double x, double y) {
         String at = view.file().opensAt();
         boolean all = at.isEmpty() || at.equals("0.0.0.0");
         Color colour = all ? MapSigns.AMBER : MapSigns.GREEN;
@@ -194,7 +194,7 @@ final class EngineMap extends DrawnMap {
     }
 
     /** Those that run: they keep what they were made with. */
-    private void now(GraphicsContext gc, double x, double y, double wide) {
+    private void now(Brush gc, double x, double y, double wide) {
         List<Runs> all = view.now().runs();
         if (all.isEmpty()) {
             return;

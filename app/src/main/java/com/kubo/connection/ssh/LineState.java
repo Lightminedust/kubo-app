@@ -33,7 +33,7 @@ public record LineState(Stage stage, LinkLoss.Cause cause, String said, Instant 
         since = since == null ? Instant.now() : since;
     }
 
-    static LineState up(Duration trip) {
+    public static LineState up(Duration trip) {
         return new LineState(Stage.UP, null, "", Instant.now(), 0, null, trip);
     }
 

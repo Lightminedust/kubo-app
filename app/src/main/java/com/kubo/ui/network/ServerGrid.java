@@ -21,7 +21,8 @@ import java.util.function.IntPredicate;
  * Where each program of a server stands on its map, in columns and rows, before anything is measured. A program
  * nobody calls is in the first column, what it calls in the next one, and so on: every call goes to the right. What
  * only the server reaches stands beside who calls it; what is reached from outside, or held back, stays under its own
- * heading. A program that talks to nobody comes last under its heading, where there is room.
+ * heading, and so does who is on a network that was set apart. A program that talks to nobody comes last under its
+ * heading, where there is room.
  *
  * <p>A call follows the rows, and goes up or down between two columns only, where nothing is written. Calls from one
  * program, or to one, share the same lane there, and no lane ever holds calls that have neither end in common: what is
@@ -95,7 +96,8 @@ final class ServerGrid {
 
         /** Whether it stands beside who calls it rather than under its heading. */
         private boolean beside() {
-            return group.kind().inside() && !callers.isEmpty();
+            return group.kind().inside() && !callers.isEmpty() && (group.of() == null || callers.stream().allMatch(from ->
+                    from.group == group));
         }
 
         private int port() {
@@ -279,7 +281,7 @@ final class ServerGrid {
     private void group(int index, boolean folded) {
         Group group = lines.groups().get(index);
         List<Unit> mine = units.stream().filter(unit -> unit.group == group && !unit.beside()).toList();
-        if (mine.isEmpty() && group.of() == null) {
+        if (mine.isEmpty() && group.way() == null) {
             // Every one of them stands beside who calls it.
             return;
         }
@@ -290,7 +292,7 @@ final class ServerGrid {
         for (Unit unit : mine.stream().sorted(Comparator.comparing(unit -> !unit.heading)).toList()) {
             if (unit.heading) {
                 rows += place(unit, heading) - 1;
-            } else if (unit.talks || group.of() != null) {
+            } else if (unit.talks || group.way() != null) {
                 rows += place(unit, heading + 1 + rows);
             } else {
                 quiet.addAll(unit.places);
@@ -557,6 +559,12 @@ final class ServerGrid {
 
     List<Route> routes() {
         return routes;
+    }
+
+    /** Whether it stands beside who calls it, and not on a row of its own under its heading. */
+    boolean beside(Place place) {
+        Unit unit = unitOf.get(place);
+        return unit != null && unit.beside();
     }
 
     /** Whether this line calls, or is called. */

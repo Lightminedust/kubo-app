@@ -7,6 +7,7 @@ import com.kubo.ui.KuboCard;
 import com.kubo.ui.ListSelect;
 import com.kubo.ui.Stat;
 import com.kubo.ui.Tile;
+import com.kubo.ui.look.Worn;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -296,14 +297,15 @@ final class BlockedScreen extends VBox {
         Region square = new Region();
         square.setMinSize(10, 10);
         square.setMaxSize(10, 10);
-        square.setStyle("-fx-background-color: " + KuboCard.hex(colour) + ";");
+        Worn.style(square, "-fx-background-color: " + KuboCard.hex(colour) + ";");
         Label name = new Label(blocked.address());
         name.getStyleClass().add("kpanel-name");
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        Label state = new Label("●  " + (blocked.active() ? "blocked" : "let go"));
+        Label state = new Label();
+        Worn.follow(state, style -> state.setText(style.letters().dot() + "  " + (blocked.active() ? "blocked" : "let go")));
         state.getStyleClass().add("home-muted");
-        state.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(state, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         HBox head = new HBox(10, square, name, gap, state);
         head.setAlignment(Pos.CENTER_LEFT);
         detail.getChildren().add(head);
@@ -383,6 +385,8 @@ final class BlockedScreen extends VBox {
         Row() {
             ListSelect.dragAcross(this);
             getStyleClass().add("redis-row");
+            // As wide as the list, and no more: what is said last is cut before the list has to be moved across.
+            setPrefWidth(0);
         }
 
         @Override
@@ -412,12 +416,12 @@ final class BlockedScreen extends VBox {
             double share = Math.max(0.06, blocked.times() / (double) most);
             fill.setMinSize(90 * share, 4);
             fill.setMaxSize(90 * share, 4);
-            fill.setStyle("-fx-background-radius: 2; -fx-background-color: " + KuboCard.hex(colour) + ";");
+            Worn.style(fill, "-fx-background-radius: 2; -fx-background-color: " + KuboCard.hex(colour) + ";");
             javafx.scene.layout.StackPane bar = new javafx.scene.layout.StackPane(track, fill);
             javafx.scene.layout.StackPane.setAlignment(fill, Pos.CENTER_LEFT);
             Label times = new Label(blocked.times() == 1 ? "once" : blocked.times() + "×");
             times.getStyleClass().add("redis-row-ttl");
-            times.setStyle(blocked.repeatOffender() ? "-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";" : "");
+            Worn.style(times, blocked.repeatOffender() ? "-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";" : "");
             times.setMinWidth(40);
             HBox often = new HBox(8, bar, times);
             often.setAlignment(Pos.CENTER_LEFT);
@@ -466,7 +470,7 @@ final class BlockedScreen extends VBox {
         text.setWrapText(true);
         text.setMinWidth(0);
         if (colour != null) {
-            text.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+            Worn.style(text, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         }
         HBox.setHgrow(text, Priority.ALWAYS);
         HBox row = new HBox(10, name, text);

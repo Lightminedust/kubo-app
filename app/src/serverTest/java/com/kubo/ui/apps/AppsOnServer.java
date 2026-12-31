@@ -22,7 +22,6 @@ import static com.kubo.ui.files.ScreenDriver.staysOver;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
@@ -39,6 +38,7 @@ import com.kubo.session.Servers;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -198,7 +198,7 @@ public final class AppsOnServer {
         check("a reload that it goes on answering", over(root(stage), t("reload"), "02b-reload").contains(
                 t("answers throughout, a call under way may be cut")));
         check("a stop, that it would not even come back with the server", over(root(stage), t("stop"), "02c-stop").contains(
-                t("no answer on {0}, even after the server restarts", ":3000")));
+                t("no answer on {0}, even after the machine restarts", ":3000")));
         check("what a button says stays while the screen is read again", staysOver(root(stage), t("restart"), () -> {
             again();
             return null;
@@ -248,7 +248,7 @@ public final class AppsOnServer {
         check("a reload answers throughout, but for the call under way with each process, as its button says",
                 reloaded.longest() < 200 && reloaded.lost() <= 2);
         check("a stop says it is back with the server", over(root(stage), t("stop"), "06a-stop").contains(
-                t("no answer on {0} until the server restarts", ":3000")));
+                t("no answer on {0} until the machine restarts", ":3000")));
     }
 
     /** How many calls had no answer, and for how many milliseconds nobody had one. */
@@ -307,7 +307,7 @@ public final class AppsOnServer {
         check("the stopped one stays stopped", app("shop-old").state() == App.State.STOPPED);
         pressDrawn(root(stage), LIST, "shop-api");
         // A container is told when the computer under it started, not itself.
-        String word = machine ? t("server restarted") : t("{0} restarted", "pm2");
+        String word = machine ? t("machine restarted") : t("{0} restarted", "pm2");
         waitFor("its life says why it started again", () -> picture().contains(word), 10_000);
         waitFor("who comes to it", () -> picture().contains("nginx"), 30_000);
         shot(stage, "08-server-restarted");
@@ -500,8 +500,7 @@ public final class AppsOnServer {
             StackPane around = new StackPane();
             around.getStyleClass().add("scope-view");
             around.getChildren().add(AppsMini.open(connection, commands, rights, "shop-api", null, made::close));
-            Scene scene = new Scene(around, 1200, 720, Color.web("#050508"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            Scene scene = new Scene(Scenery.behind(around), 1200, 720, Color.web("#050508"));
             made.setScene(scene);
             made.show();
             return made;

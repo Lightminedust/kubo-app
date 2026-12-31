@@ -1,3 +1,27 @@
+=== 2.1.0 | 2026-12-31
+# Kubo 2.1.0
+@ a desktop, and your keys in Pageant
+
+## the desktop
+Once connected, Kubo opens on a desktop: the time, the machine, what there is to do, and every screen one click away.
+
+![The desktop: the machine, what there is to do, every screen](desktop.png)
+
+- **to do**: a port open to the internet, a failed service, a full disk, updates waiting
+- **the background speaks**: a service that stops or somebody who signs in is written on it, when it happens
+- **look**: thirteen backgrounds, or a picture of yours. Each one is a theme, and every window wears it
+
+![The same desktop with another background](desktop-fuji.png)
+
+## pageant
+Kubo signs in with the keys Pageant holds. On the connection page, set `opens with` to `agent`: the keys are listed, take one or let Kubo try them all.
+
+![The keys Pageant holds, on the connection page](connection-pageant.png)
+
+- Kubo never has the key: Pageant signs what the server asks for, or refuses
+- the key chosen is remembered with the server
+- Pageant 0.75 or later is needed
+
 === 2.0.0 | 2026-12-27
 # Kubo 2.0.0
 @ every screen redrawn, databases, keys, git, a line that opens again

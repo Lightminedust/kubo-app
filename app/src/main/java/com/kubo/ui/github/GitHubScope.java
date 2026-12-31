@@ -18,6 +18,8 @@ import com.kubo.ui.Parts;
 import com.kubo.ui.PathPicker;
 import com.kubo.ui.Pulse;
 import com.kubo.ui.Tile;
+import com.kubo.ui.look.Worn;
+import javafx.scene.canvas.Canvas;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
@@ -40,7 +42,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
 
 import java.net.URI;
 import java.time.Instant;
@@ -1248,7 +1249,7 @@ public final class GitHubScope extends StackPane {
             boolean refused = notRepositoryWhy.contains("dubious ownership");
             Label said = muted(refused ? t("belongs to another account") : notRepository);
             if (refused) {
-                said.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
+                Worn.style(said, "-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
             }
             FlowPane actions = actions(action(t("clone a repository here"), "apps-lit", () -> cloneInto(notRepository)),
                     action(t("files"), null, () -> hands.openFiles(notRepository, true)));
@@ -1281,7 +1282,7 @@ public final class GitHubScope extends StackPane {
         line.setMinWidth(0);
         line.setTextOverrun(javafx.scene.control.OverrunStyle.LEADING_ELLIPSIS);
         if (other && git != null && !git.elevated()) {
-            line.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
+            Worn.style(line, "-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
         }
         Button files = action(t("files"), "apps-inline", () -> hands.openFiles(repo.path(), true));
         show(files, borrower == null);
@@ -1304,7 +1305,7 @@ public final class GitHubScope extends StackPane {
             if (repo.stashes() > 0) {
                 Label stashed = muted(repo.stashes() == 1 ? t("1 change set aside") : t("{0} changes set aside",
                         repo.stashes()));
-                stashed.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
+                Worn.style(stashed, "-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
                 known.getChildren().add(stashed);
             }
             detail.getChildren().add(known);
@@ -1343,7 +1344,7 @@ public final class GitHubScope extends StackPane {
 
         if (!actionNote.isEmpty()) {
             Label note = KuboCard.line(actionNote);
-            note.setStyle("-fx-text-fill: " + KuboCard.hex(actionNoteBad ? KuboCard.RED : KuboCard.GREEN) + ";");
+            Worn.style(note, "-fx-text-fill: " + KuboCard.hex(actionNoteBad ? KuboCard.RED : KuboCard.GREEN) + ";");
             detail.getChildren().add(note);
         }
         if (acting || !live.isEmpty()) {
@@ -1604,7 +1605,7 @@ public final class GitHubScope extends StackPane {
         } else {
             for (Git.Summary summary : here) {
                 Label at = muted(summary.path() + "  ·  " + t(summary.state().word()));
-                at.setStyle("-fx-text-fill: " + KuboCard.hex(colour(summary.state())) + ";");
+                Worn.style(at, "-fx-text-fill: " + KuboCard.hex(colour(summary.state())) + ";");
                 HBox row = new HBox(10, Glyph.of(Glyph.Kind.SERVER, 13, KuboCard.terminal(KuboCard.GREEN)), at,
                         action(t("open"), "apps-inline", () -> open(summary.path())));
                 row.setAlignment(Pos.CENTER_LEFT);
@@ -1672,7 +1673,7 @@ public final class GitHubScope extends StackPane {
         kinds.forEach((kind, count) -> {
             Label said = new Label(kindCount(kind, count));
             said.getStyleClass().add("redis-row-ttl");
-            said.setStyle("-fx-text-fill: " + KuboCard.hex(colour(kind)) + ";");
+            Worn.style(said, "-fx-text-fill: " + KuboCard.hex(colour(kind)) + ";");
             summary.getChildren().add(said);
         });
         panelBody.getChildren().add(summary);
@@ -1714,17 +1715,17 @@ public final class GitHubScope extends StackPane {
     private Node folderRow(String folder, List<Git.Change> changes, boolean open) {
         java.util.Map<Git.Kind, Long> kinds = new java.util.EnumMap<>(Git.Kind.class);
         changes.forEach(change -> kinds.merge(change.kind(), 1L, Long::sum));
-        javafx.scene.canvas.Canvas bar = new javafx.scene.canvas.Canvas(96, 6);
-        javafx.scene.canvas.GraphicsContext gc = bar.getGraphicsContext2D();
-        gc.setFill(Color.web("#1c1c24"));
-        gc.fillRect(0, 2, 96, 2);
-        double x = 0;
-        for (java.util.Map.Entry<Git.Kind, Long> kind : kinds.entrySet()) {
-            double wide = Math.max(2, 96.0 * kind.getValue() / changes.size());
-            gc.setFill(colour(kind.getKey()));
-            gc.fillRect(x, 2, wide - 1, 2);
-            x += wide;
-        }
+        Canvas bar = Worn.still(new Canvas(96, 6), gc -> {
+            gc.setFill(Color.web("#1c1c24"));
+            gc.fillRect(0, 2, 96, 2);
+            double x = 0;
+            for (java.util.Map.Entry<Git.Kind, Long> kind : kinds.entrySet()) {
+                double wide = Math.max(2, 96.0 * kind.getValue() / changes.size());
+                gc.setFill(colour(kind.getKey()));
+                gc.fillRect(x, 2, wide - 1, 2);
+                x += wide;
+            }
+        });
         Label name = new Label((open ? "▾  " : "▸  ") + (folder.equals(".") ? t("at the root") : folder + "/"));
         name.getStyleClass().add("fetch-value");
         name.setMinWidth(0);
@@ -1762,7 +1763,7 @@ public final class GitHubScope extends StackPane {
         Color colour = colour(change.kind());
         Label letter = new Label(letter(change.kind()));
         letter.getStyleClass().add("ktile-title");
-        letter.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(letter, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         letter.setMinWidth(16);
         String shown = inFolder ? change.file().substring(change.file().lastIndexOf('/') + 1) : change.file();
         Label file = new Label(shown);
@@ -1787,7 +1788,7 @@ public final class GitHubScope extends StackPane {
         row.setPadding(new Insets(4, 8, 4, inFolder ? 30 : 8));
         row.getStyleClass().add("kmenu-item");
         if (change.file().equals(diffFile)) {
-            row.setStyle("-fx-background-color: " + KuboCard.rgba(colour, 0.10) + ";");
+            Worn.style(row, "-fx-background-color: " + KuboCard.rgba(colour, 0.10) + ";");
         }
         row.setCursor(Cursor.HAND);
         row.setOnMouseClicked(event -> {
@@ -1803,14 +1804,15 @@ public final class GitHubScope extends StackPane {
 
     /** Whether it goes in the next commit: a small square, half full when only some of a folder does. */
     private static Node tick(boolean all, boolean some, Runnable act) {
-        javafx.scene.canvas.Canvas box = new javafx.scene.canvas.Canvas(13, 13);
-        javafx.scene.canvas.GraphicsContext gc = box.getGraphicsContext2D();
-        Color colour = some ? com.kubo.ui.MapSigns.GREEN : com.kubo.ui.FineSigns.DEAD;
-        com.kubo.ui.FineSigns.box(gc, 0, 0, 13, 13, colour, 0.1, colour, 1.2);
-        if (some) {
-            gc.setFill(colour);
-            gc.fillRect(4, all ? 4 : 6, 5, all ? 5 : 1.5);
-        }
+        Canvas box = Worn.still(new Canvas(13, 13), gc -> {
+            gc.fine();
+            Color colour = some ? com.kubo.ui.MapSigns.GREEN : com.kubo.ui.FineSigns.DEAD;
+            com.kubo.ui.FineSigns.box(gc, 0, 0, 13, 13, colour, 0.1, colour, 1.2);
+            if (some) {
+                gc.setFill(colour);
+                gc.fillRect(4, all ? 4 : 6, 5, all ? 5 : 1.5);
+            }
+        });
         StackPane around = new StackPane(box);
         around.setPadding(new Insets(3));
         around.setCursor(Cursor.HAND);
@@ -1858,7 +1860,7 @@ public final class GitHubScope extends StackPane {
     private Node diffBox(Git.Change change) {
         VBox box = new VBox(1);
         box.setPadding(new Insets(8, 10, 8, 10));
-        box.setStyle("-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
+        Worn.style(box, "-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
         if (change.kind() == Git.Kind.UNTRACKED) {
             box.getChildren().addAll(muted(t("not in git")), KuboCard.smallQuiet(t("open"), () ->
                     hands.openFiles(repo.path() + "/" + change.file(), false)));
@@ -1887,9 +1889,9 @@ public final class GitHubScope extends StackPane {
                 break;
             }
             Label label = new Label(line.isEmpty() ? " " : line);
-            label.getStyleClass().add("mono");
+            label.getStyleClass().addAll("mono", "diff-line");
             label.setMinWidth(0);
-            label.setStyle("-fx-text-fill: " + (line.startsWith("+") ? "#35e0a1" : line.startsWith("-") ? "#ff5a6e"
+            Worn.style(label, "-fx-text-fill: " + (line.startsWith("+") ? "#35e0a1" : line.startsWith("-") ? "#ff5a6e"
                     : line.startsWith("@@") ? "#35e8ff" : line.startsWith("fatal:") ? "#ffb347" : "#8a8ca0") + ";");
             box.getChildren().add(label);
         }
@@ -1935,21 +1937,25 @@ public final class GitHubScope extends StackPane {
         Region line = new Region();
         line.setMinWidth(2);
         line.setMaxWidth(2);
-        line.setStyle("-fx-background-color: " + KuboCard.rgba(colour, hollow ? 0.35 : 0.25) + ";");
+        Worn.style(line, "-fx-background-color: " + KuboCard.rgba(colour, hollow ? 0.35 : 0.25) + ";");
         line.setMaxHeight(last ? 18 : Double.MAX_VALUE);
-        Circle dot = new Circle(4.5);
-        dot.setFill(hollow ? Color.web("#06060b") : colour);
-        dot.setStroke(colour);
-        dot.setStrokeWidth(1.6);
+        Canvas dot = Worn.still(new Canvas(12, 12), brush -> {
+            brush.fine();
+            brush.setFill(hollow ? Color.web("#06060b") : colour);
+            brush.fillOval(1.5, 1.5, 9, 9);
+            brush.setStroke(colour);
+            brush.setLineWidth(1.6);
+            brush.strokeOval(1.5, 1.5, 9, 9);
+        });
         StackPane rail = new StackPane(line, dot);
         rail.setMinWidth(16);
         rail.setMaxWidth(16);
         StackPane.setAlignment(line, last ? Pos.TOP_CENTER : Pos.CENTER);
         StackPane.setAlignment(dot, Pos.TOP_CENTER);
-        StackPane.setMargin(dot, new Insets(6, 0, 0, 0));
+        StackPane.setMargin(dot, new Insets(5.2, 0, 0, 0));
         Label hash = new Label(commit.hash());
         hash.getStyleClass().add("mono");
-        hash.setStyle("-fx-text-fill: " + KuboCard.hex(colour == FAINT ? KuboCard.GREY : colour) + ";");
+        Worn.style(hash, "-fx-text-fill: " + KuboCard.hex(colour == FAINT ? KuboCard.GREY : colour) + ";");
         hash.setMinWidth(66);
         Label subject = new Label(commit.subject());
         subject.getStyleClass().add("fetch-value");
@@ -2557,7 +2563,7 @@ public final class GitHubScope extends StackPane {
                 this::hideOverlay);
         card.setPrefWidth(580);
         Label said = KuboCard.line("gh: " + lower(why == null ? t("no answer") : why));
-        said.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
+        Worn.style(said, "-fx-text-fill: " + KuboCard.hex(KuboCard.AMBER) + ";");
         Label key = KuboCard.mono(publicKey);
         key.setWrapText(true);
         card.add(said);
@@ -2859,7 +2865,7 @@ public final class GitHubScope extends StackPane {
         Region square = new Region();
         square.setMinSize(10, 10);
         square.setMaxSize(10, 10);
-        square.setStyle("-fx-background-color: " + KuboCard.hex(colour) + ";");
+        Worn.style(square, "-fx-background-color: " + KuboCard.hex(colour) + ";");
         Label title = new Label(name);
         title.getStyleClass().add("kpanel-name");
         title.setMinWidth(0);
@@ -2868,7 +2874,7 @@ public final class GitHubScope extends StackPane {
         Label word = new Label("●  " + state);
         word.getStyleClass().add("home-muted");
         word.setMinWidth(Region.USE_PREF_SIZE);
-        word.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(word, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         HBox head = new HBox(10, square, title, gap, word);
         head.setAlignment(Pos.CENTER_LEFT);
         head.setPadding(new Insets(0, 0, 4, 0));
@@ -2893,7 +2899,7 @@ public final class GitHubScope extends StackPane {
         text.setWrapText(true);
         text.setMinWidth(0);
         if (colour != null) {
-            text.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+            Worn.style(text, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         }
         HBox.setHgrow(text, Priority.ALWAYS);
         text.setMaxWidth(Double.MAX_VALUE);

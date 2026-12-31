@@ -1,5 +1,6 @@
 package com.kubo.ui.network;
 
+import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.PortMapping;
 import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
@@ -38,10 +39,11 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
 
     /**
      * What the lines are gathered under, from the top: the ways in that go round the firewall, the ports it stands
-     * in front of from the most exposed to the least, what listens on nothing, what only the server reaches.
+     * in front of from the most exposed to the least, what listens on nothing, what only the server reaches, each
+     * network of Docker somebody set apart, then what is on the others.
      */
     enum Kind {
-        MEMBERS, TUNNEL, EXPOSED, OPEN, LAN, TRUSTED, UNREAD, SHIELDED, CALLERS, PRIVATE, LOCAL, DOCKER;
+        MEMBERS, TUNNEL, EXPOSED, OPEN, LAN, TRUSTED, UNREAD, SHIELDED, CALLERS, PRIVATE, LOCAL, NETWORK, DOCKER;
 
         /** Its ports are reached through the firewall. */
         boolean ported() {
@@ -131,8 +133,16 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
     record Several(List<Program> programs) {
     }
 
+    /** Who is on a network too and stands elsewhere on the map: one of them, or the last of a long list together. */
+    record Also(List<Program> programs) {
+
+        Also {
+            programs = List.copyOf(programs);
+        }
+    }
+
     /**
-     * @param of    the tunnel or the private network these lines are of, null for ports
+     * @param of    the tunnel, the private network or the network of Docker these lines are of, null for ports
      * @param right whether they are on the right: what nobody comes to from outside
      */
     record Group(Kind kind, Object of, boolean right, List<Line> lines) {
@@ -143,6 +153,11 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
 
         Group(Kind kind, Object of, List<Line> lines) {
             this(kind, of, kind.inside(), lines);
+        }
+
+        /** The way in from outside they are of, a tunnel or a private network, null for anything else. */
+        Object way() {
+            return kind == Kind.MEMBERS || kind == Kind.TUNNEL ? of : null;
         }
     }
 
@@ -175,6 +190,8 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
 
     /** The most lines of programs that only call, and of what is called at one kind of place. */
     private static final int MOST_CALLERS = 8;
+    /** The most of those that talk to nobody, or stand elsewhere, that are named under a network. */
+    private static final int MOST_ON = 10;
     private static final int MOST_OUT = 5;
     private static final int MOST_PASSAGES = 6;
 
@@ -188,12 +205,24 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
         return place.line() < 0 ? null : groups.get(place.group()).lines().get(place.line());
     }
 
+    /** The first line of a program where it is drawn with its ports, null when it has none. */
+    Line of(Program program) {
+        return groups.stream().flatMap(group -> group.lines().stream()).filter(line -> !(line.what() instanceof Also)
+                && program.equals(line.program())).findFirst().orElse(null);
+    }
+
+    /** The same for a line that may only name it. */
+    Line real(Line line) {
+        Line found = line != null && line.what() instanceof Also && line.program() != null ? of(line.program()) : null;
+        return found == null ? line : found;
+    }
+
     /** The line of what answers on a port, null when it has none. */
     Place at(Program program, int port) {
         for (int i = 0; i < groups.size(); i++) {
             for (int j = 0; j < groups.get(i).lines().size(); j++) {
                 Line line = groups.get(i).lines().get(j);
-                if (line.port() == port && program.equals(line.program())) {
+                if (line.port() == port && program.equals(line.program()) && !(line.what() instanceof Also)) {
                     return new Place(i, j);
                 }
             }
@@ -397,8 +426,9 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
             });
             Set<Program> placed = new HashSet<>();
             map.listening().forEach(endpoint -> placed.add(programs.of(endpoint)));
-            List<Line> within = within(placed);
+            List<Line> within = new ArrayList<>(within(placed));
             within.forEach(line -> placed.add(line.program()));
+            List<Group> networks = networks(placed, within);
             List<Line> callers = callers(placed);
             if (!callers.isEmpty()) {
                 groups.add(new Group(Kind.CALLERS, null, callers));
@@ -408,10 +438,86 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
                     groups.add(new Group(kind, null, together(all)));
                 }
             });
+            groups.addAll(networks);
             if (!within.isEmpty()) {
                 groups.add(new Group(Kind.DOCKER, null, within));
             }
             return groups;
+        }
+
+        /**
+         * The networks somebody set apart, each with everybody who is on it, those that lead out first. A port stands under
+         * the network it is called by, who listens on nothing under the one it calls by, and under their other networks
+         * they are named: a call never leaves the network it goes by.
+         *
+         * @param placed who has a line already, and then who gets one here
+         * @param within the ports only their network reaches: those that stand here are taken from it
+         */
+        private List<Group> networks(Set<Program> placed, List<Line> within) {
+            Set<Program> doors = new HashSet<>();
+            map.listening().forEach(endpoint -> doors.add(programs.of(endpoint)));
+            Map<DockerNetwork, List<Line>> under = new LinkedHashMap<>();
+            Map<DockerNetwork, List<Line>> quiet = new LinkedHashMap<>();
+            map.naming().apart().filter(network -> !network.containers().isEmpty()).sorted(Comparator.comparing(
+                    DockerNetwork::internal)).forEach(network -> {
+                        under.put(network, new ArrayList<>());
+                        quiet.put(network, new ArrayList<>());
+                    });
+            for (Line line : List.copyOf(within)) {
+                home(line.program(), line.port()).ifPresent(network -> {
+                    under.get(network).add(line);
+                    within.remove(line);
+                });
+            }
+            under.keySet().stream().flatMap(network -> network.containers().stream()).distinct().sorted().map(Program::container)
+                    .filter(placed::add).forEach(program -> home(program, 0).ifPresent(network -> {
+                        boolean calls = asks.stream().anyMatch(ask -> ask.from().equals(program));
+                        (calls ? under : quiet).get(network).add(alone(program));
+                    }));
+            List<Group> groups = new ArrayList<>();
+            under.forEach((network, lines) -> {
+                List<Line> others = quiet.get(network);
+                Set<Program> here = new HashSet<>();
+                lines.forEach(line -> here.add(line.program()));
+                others.forEach(line -> here.add(line.program()));
+                List<Line> named = network.containers().stream().sorted().map(Program::container).filter(one ->
+                        !here.contains(one)).map(one -> new Line(new Also(List.of(one)), one, 0, List.of())).toList();
+                // Who comes in by a port of the server calls from there: its way goes on.
+                List<Line> calling = named.stream().filter(line -> !doors.contains(line.program()) && asks.stream().anyMatch(ask ->
+                        ask.from().equals(line.program()) && ask.to() != null && lines.stream().anyMatch(to -> to.port() > 0
+                                && to.port() == ask.to().port() && to.program().equals(ask.to().program())))).toList();
+                named.stream().filter(line -> !calling.contains(line)).forEach(others::add);
+                lines.addAll(0, calling);
+                int shown = others.size() > MOST_ON ? MOST_ON - 1 : others.size();
+                lines.addAll(others.subList(0, shown));
+                if (shown < others.size()) {
+                    lines.add(line(new Also(others.subList(shown, others.size()).stream().map(Line::program).toList())));
+                }
+                groups.add(new Group(Kind.NETWORK, network, lines));
+            });
+            return groups;
+        }
+
+        /** The network it stands under: one it shares with who it talks to, else the first it is on, the closed ones before. */
+        private Optional<DockerNetwork> home(Program program, int port) {
+            Set<String> with = new HashSet<>();
+            for (Ask ask : asks) {
+                Object other = port == 0 ? ask.from().equals(program) && ask.to() != null ? ask.to().program() : null
+                        : ask.to() != null && ask.to().program().equals(program) && ask.to().port() == port ? ask.from() : null;
+                if (other instanceof Program one && one.kind() == ServiceOwner.Kind.DOCKER) {
+                    with.add(one.name());
+                }
+            }
+            List<DockerNetwork> its = map.naming().apart(program.name());
+            return its.stream().filter(network -> network.containers().stream().anyMatch(with::contains)).findFirst()
+                    .or(() -> its.stream().findFirst());
+        }
+
+        /** Somebody whose ports nobody was seen calling: the first of them says what it is. */
+        private Line alone(Program program) {
+            int port = map.naming().portsOf(program.name()).stream().filter(one -> !one.protocol().equalsIgnoreCase("udp"))
+                    .mapToInt(PortMapping::containerPort).min().orElse(0);
+            return new Line(port == 0 ? program : new Within(program, port), program, port, List.of());
         }
 
         /** The lines of whoever takes part, and of nobody else: the ports people are on, and those of who calls. */
@@ -627,8 +733,8 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
         private List<Link> links(List<Group> groups, List<Out> outs) {
             Map<List<Object>, Link> links = new LinkedHashMap<>();
             for (Ask ask : asks) {
-                Place from = from(groups, ask.from());
                 Place to = ask.to() == null ? null : to(groups, ask.to());
+                Place from = from(groups, ask.from(), to);
                 int out = ask.out() == null ? -1 : out(outs, ask.out());
                 if (from != null && (to != null && !to.equals(from) || out >= 0)) {
                     links.merge(java.util.Arrays.asList(from, to, out), new Link(from, to, out, ask.count()),
@@ -638,12 +744,28 @@ record ServerLines(List<Group> groups, List<Link> links, List<Out> outs) {
             return List.copyOf(links.values());
         }
 
+        /** Where a call starts: on the network it goes by when that one names who makes it, else where they are drawn. */
+        private Place from(List<Group> groups, Object who, Place to) {
+            Group its = to == null ? null : groups.get(to.group());
+            for (int i = 0; its != null && i < its.lines().size(); i++) {
+                Line line = its.lines().get(i);
+                if (line.what() instanceof Also && who.equals(line.program()) && map.listening().stream().noneMatch(port ->
+                        programs.of(port).equals(who))) {
+                    return new Place(to.group(), i);
+                }
+            }
+            return from(groups, who);
+        }
+
         /** The first line of who calls: what is reached from outside before what is not. */
         private Place from(List<Group> groups, Object who) {
             for (int i = 0; i < groups.size(); i++) {
                 Group group = groups.get(i);
                 for (int j = 0; j < group.lines().size(); j++) {
                     Line line = group.lines().get(j);
+                    if (line.what() instanceof Also) {
+                        continue;
+                    }
                     if (who.equals(line.program()) || line.program() == null && who.equals(line.what())
                             && !who.equals(group.of()) || line.what() instanceof Several several
                             && who instanceof Program one && several.programs().contains(one)) {

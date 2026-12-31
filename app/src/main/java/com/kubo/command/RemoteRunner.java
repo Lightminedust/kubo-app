@@ -1,6 +1,6 @@
 package com.kubo.command;
 
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 
@@ -27,12 +27,12 @@ public final class RemoteRunner {
 
     private final Wire wire;
     /** Null when the wire is a test's. */
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final CommandService.Origin origin;
 
-    public RemoteRunner(SshConnection connection, CommandService commands, RootSession root,
+    public RemoteRunner(ServerConnection connection, CommandService commands, RootSession root,
                         CommandService.Origin origin) {
         this(connection::exec, connection, commands, root, origin);
     }
@@ -41,7 +41,7 @@ public final class RemoteRunner {
         this(wire, null, commands, root, origin);
     }
 
-    private RemoteRunner(Wire wire, SshConnection connection, CommandService commands, RootSession root,
+    private RemoteRunner(Wire wire, ServerConnection connection, CommandService commands, RootSession root,
                          CommandService.Origin origin) {
         this.connection = connection;
         this.wire = Objects.requireNonNull(wire, "wire");

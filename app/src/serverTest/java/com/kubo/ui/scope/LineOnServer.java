@@ -15,7 +15,6 @@ import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandEntry;
 import com.kubo.connection.ssh.BadLine;
 import com.kubo.connection.ssh.LineState.Stage;
@@ -36,6 +35,7 @@ import com.kubo.ui.files.FilesDriver;
 import com.kubo.ui.files.ScreenDriver;
 import com.kubo.ui.server.ServerPage;
 import com.kubo.ui.logs.StreamWindow;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.shell.TopWindow;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -191,10 +191,9 @@ public final class LineOnServer {
             javafx.stage.Stage stage = new javafx.stage.Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 767, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> ENDED.set(true));
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(connection);
             return stage;
@@ -611,7 +610,7 @@ public final class LineOnServer {
             }
         });
         waitFor("it is found again by itself", () -> server.line().up() && !lost(), 180_000);
-        waitFor("with the time it started", () -> texts(root(main)).contains(words("the server restarted at {0}")), 20_000);
+        waitFor("with the time it started", () -> texts(root(main)).contains(words("the machine restarted at {0}")), 20_000);
         Thread.sleep(500);
         shot(main, "machine-back");
         waitFor("and its board is read", () -> !reading() && silences() == 0, 90_000);
@@ -671,8 +670,10 @@ public final class LineOnServer {
         return there != null && !there.isDisabled() && there.isVisible();
     }
 
+    /** The page that holds what was read of the server, whether it or the tiles are in front. */
     private static ServerPage health() {
-        return (ServerPage) find(root(main), "ServerPage");
+        javafx.scene.Node view = find(root(main), "ScopeView");
+        return view == null ? null : (ServerPage) of(view, "page");
     }
 
     @SuppressWarnings("unchecked")

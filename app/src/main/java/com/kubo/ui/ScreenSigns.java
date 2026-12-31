@@ -21,6 +21,7 @@ public final class ScreenSigns {
     private static final Map<String, Sign> ALL = new LinkedHashMap<>();
 
     static {
+        put("desktop", Glyph.Kind.TILES, MapSigns.HOUSE);
         put("server", Glyph.Kind.SERVER, MapSigns.GREEN);
         put("files", Glyph.Kind.FOLDER, MapSigns.SAPPHIRE);
         put("services", Glyph.Kind.PULSE, MapSigns.GREEN);

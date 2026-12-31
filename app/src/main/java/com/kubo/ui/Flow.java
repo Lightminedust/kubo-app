@@ -1,8 +1,10 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
+
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
@@ -72,6 +74,13 @@ public abstract class Flow extends Pane {
         clock = moves ? new LiveTimer(this, LiveTimer.AMBIENT, seconds -> paint()) : null;
         if (moves) {
             clock.start();
+        } else {
+            // Painted while it was in no window, it had no look: again once it is in one, even at the same size.
+            sceneProperty().addListener((observable, before, now) -> {
+                if (now != null) {
+                    paint();
+                }
+            });
         }
     }
 
@@ -101,7 +110,10 @@ public abstract class Flow extends Pane {
         }
         double w = canvas.getWidth() - 2 * beyond();
         double h = canvas.getHeight();
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Worn.as(this, () -> paint(Brush.of(canvas), w, h));
+    }
+
+    private void paint(Brush gc, double w, double h) {
         gc.clearRect(0, 0, canvas.getWidth(), h);
         // Not laid out yet. Narrow is fine: the machine on the network screen is drawn in a column.
         if (w < 120 || h < 20) {
@@ -117,7 +129,7 @@ public abstract class Flow extends Pane {
     }
 
     /** @param t seconds, for the light running along the lines */
-    protected abstract void paint(GraphicsContext gc, double w, double h, double t);
+    protected abstract void paint(Brush gc, double w, double h, double t);
 
     // The pieces
 
@@ -125,7 +137,7 @@ public abstract class Flow extends Pane {
     public static final double LIGHT_SPEED = 110;
 
     /** A line that goes through: a strand of fibre, with light running along it when something goes through. */
-    public static void path(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
+    public static void path(Brush gc, double x1, double y1, double x2, double y2, Color colour,
                             boolean flowing, double t, double offset) {
         double cx = (x1 + x2) / 2;
         fibre(gc, Strand.cubic(x1, y1, cx, y1, cx, y2, x2, y2), colour, flowing, t, offset);
@@ -135,13 +147,13 @@ public abstract class Flow extends Pane {
      * A line that goes over something rather than through it, such as traffic Docker sends around a firewall: a
      * curve raised to {@code over}, with light running along it when something goes through.
      */
-    public static void arc(GraphicsContext gc, double x1, double y1, double x2, double y2, double over,
+    public static void arc(Brush gc, double x1, double y1, double x2, double y2, double over,
                            Color colour, boolean flowing, double t, double offset) {
         fibre(gc, Strand.quad(x1, y1, (x1 + x2) / 2, over, x2, y2), colour, flowing, t, offset);
     }
 
     /** A line that the change on screen would make: dashed, with no light until it exists. */
-    public static void proposed(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
+    public static void proposed(Brush gc, double x1, double y1, double x2, double y2, Color colour) {
         gc.setStroke(colour.deriveColor(0, 1, 1, 0.7));
         gc.setLineWidth(1);
         gc.setLineDashes(3, 4);
@@ -157,7 +169,7 @@ public abstract class Flow extends Pane {
      * A strand of fibre: a faint sheath, a thin core, and when something goes through, pulses of light running along
      * the core. The longer the strand, the more pulses on it at once.
      */
-    public static void fibre(GraphicsContext gc, Strand strand, Color colour, boolean flowing, double t,
+    public static void fibre(Brush gc, Strand strand, Color colour, boolean flowing, double t,
                              double offset) {
         gc.setLineDashes();
         gc.setStroke(colour.deriveColor(0, 1, 1, flowing ? 0.09 : 0.05));
@@ -172,7 +184,7 @@ public abstract class Flow extends Pane {
     }
 
     /** Pulses of light running along a line at one speed, spread evenly; offset moves them along, 0 to 1. */
-    public static void light(GraphicsContext gc, Along line, Color colour, int count, double t, double offset) {
+    public static void light(Brush gc, Along line, Color colour, int count, double t, double offset) {
         double length = line.length();
         if (length < 4) {
             return;
@@ -196,10 +208,10 @@ public abstract class Flow extends Pane {
      * fading to nothing along its tail. It is one stroke with its light in a gradient, so no seam shows where the
      * pieces of a curve meet. What is outside the line is not drawn, so a pulse comes in and goes out at the ends.
      */
-    public static void pulse(GraphicsContext gc, Along line, double head, double tail, Color colour) {
+    public static void pulse(Brush gc, Along line, double head, double tail, Color colour) {
         double from = Math.max(0, head - tail);
         double to = Math.min(line.length(), head);
-        if (to - from < 0.5) {
+        if (to - from < 0.5 || gc.pulse(line, head, colour)) {
             return;
         }
         double[] start = line.at(from);
@@ -229,7 +241,7 @@ public abstract class Flow extends Pane {
     }
 
     /** A short straight pulse that ends at x, y coming from fromX, fromY: light on a line the caller draws. */
-    public static void spark(GraphicsContext gc, double fromX, double fromY, double x, double y, Color colour) {
+    public static void spark(Brush gc, double fromX, double fromY, double x, double y, Color colour) {
         Strand line = Strand.line(fromX, fromY, x, y);
         pulse(gc, line, line.length(), line.length(), colour);
     }
@@ -276,6 +288,14 @@ public abstract class Flow extends Pane {
 
         public static Strand cubic(double x1, double y1, double ax, double ay, double bx, double by, double x2,
                                    double y2) {
+            if (Worn.square() && ay == y1 && by == y2) {
+                double turn = Math.round((ax + bx) / 2);
+                return bent(0, x1, y1, turn, y1, turn, y2, x2, y2);
+            }
+            if (Worn.square() && ax == x1 && bx == x2) {
+                double turn = Math.round((ay + by) / 2);
+                return bent(0, x1, y1, x1, turn, x2, turn, x2, y2);
+            }
             int steps = 26;
             double[] xs = new double[steps + 1];
             double[] ys = new double[steps + 1];
@@ -289,6 +309,9 @@ public abstract class Flow extends Pane {
         }
 
         public static Strand quad(double x1, double y1, double cx, double cy, double x2, double y2) {
+            if (Worn.square() && (cx == x1 && cy == y2 || cx == x2 && cy == y1)) {
+                return of(new double[]{x1, cx, x2}, new double[]{y1, cy, y2});
+            }
             int steps = 22;
             double[] xs = new double[steps + 1];
             double[] ys = new double[steps + 1];
@@ -307,6 +330,15 @@ public abstract class Flow extends Pane {
          */
         public static Strand bent(double round, double... points) {
             int last = points.length / 2 - 1;
+            if (Worn.square()) {
+                double[] xs = new double[last + 1];
+                double[] ys = new double[last + 1];
+                for (int i = 0; i <= last; i++) {
+                    xs[i] = points[2 * i];
+                    ys[i] = points[2 * i + 1];
+                }
+                return new Strand(xs, ys);
+            }
             List<Strand> parts = new ArrayList<>();
             double x = points[0];
             double y = points[1];
@@ -334,6 +366,10 @@ public abstract class Flow extends Pane {
 
         /** One of several that leave together and part from one another at the stem, each flat where it arrives. */
         public static Strand fan(double x1, double y1, double stem, double x2, double y2) {
+            if (Worn.square()) {
+                double turn = Math.round((stem + x2) / 2);
+                return bent(0, x1, y1, turn, y1, turn, y2, x2, y2);
+            }
             int steps = 26;
             double[] xs = new double[steps + 2];
             double[] ys = new double[steps + 2];
@@ -428,7 +464,7 @@ public abstract class Flow extends Pane {
         }
 
         /** Draws the whole line in the stroke set. */
-        public void stroke(GraphicsContext gc) {
+        public void stroke(Brush gc) {
             gc.strokePolyline(xs, ys, xs.length);
         }
 
@@ -448,7 +484,7 @@ public abstract class Flow extends Pane {
     }
 
     /** Where a line is stopped: a cross. */
-    public static void stop(GraphicsContext gc, double x, double y, Color colour) {
+    public static void stop(Brush gc, double x, double y, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1.2);
         gc.strokeLine(x - 4, y - 4, x + 4, y + 4);
@@ -456,12 +492,12 @@ public abstract class Flow extends Pane {
     }
 
     /** A sign, in the hairline every drawing uses. */
-    public static void sign(GraphicsContext gc, Glyph.Kind kind, double x, double y, double size, Color colour) {
+    public static void sign(Brush gc, Glyph.Kind kind, double x, double y, double size, Color colour) {
         Glyph.drawThin(gc, kind, x, y, size, colour);
     }
 
     /** Where a decision is taken: an upright bar, a sign on top. */
-    public static void wall(GraphicsContext gc, double x, double top, double bottom, Color colour, Glyph.Kind sign,
+    public static void wall(Brush gc, double x, double top, double bottom, Color colour, Glyph.Kind sign,
                             boolean dashed) {
         gc.setFill(colour.deriveColor(0, 1, 1, dashed ? 0.04 : 0.1));
         gc.fillRoundRect(x - 3, top, 6, bottom - top, 6, 6);
@@ -478,7 +514,7 @@ public abstract class Flow extends Pane {
     }
 
     /** The thing reached: a rounded box, its name, a quiet line under it. */
-    public static void box(GraphicsContext gc, double x, double y, double width, double height, Color colour,
+    public static void box(Brush gc, double x, double y, double width, double height, Color colour,
                            String name, String under) {
         gc.setFill(WELL);
         gc.fillRoundRect(x, y, width, height, 8, 8);
@@ -500,19 +536,19 @@ public abstract class Flow extends Pane {
     }
 
     /** A word beside a sign, the way the left of every drawing names where things come from. */
-    public static void source(GraphicsContext gc, Glyph.Kind sign, double x, double y, Color colour, String words) {
+    public static void source(Brush gc, Glyph.Kind sign, double x, double y, Color colour, String words) {
         sign(gc, sign, x + 2, y - 9, 18, colour);
         text(gc, words, x + 30, y, MUTED);
     }
 
     /** A dot and a word: one of several things on a side. */
-    public static void dot(GraphicsContext gc, double x, double y, Color colour, String words) {
+    public static void dot(Brush gc, double x, double y, Color colour, String words) {
         gc.setFill(colour);
         gc.fillOval(x - 2.5, y - 2.5, 5, 5);
         text(gc, words, x + 10, y, colour);
     }
 
-    public static void text(GraphicsContext gc, String words, double x, double y, Color colour) {
+    public static void text(Brush gc, String words, double x, double y, Color colour) {
         gc.setFont(SMALL);
         gc.setFill(colour);
         gc.setTextAlign(TextAlignment.LEFT);
@@ -520,9 +556,24 @@ public abstract class Flow extends Pane {
         gc.fillText(words, x, y);
     }
 
+    /** How much room small words take: so much for each letter in those of Kubo, as measured in the others. */
+    protected static double room(String words, double letter) {
+        return Worn.plain() ? words.length() * letter : width(words, SMALL);
+    }
+
+    /** Small words cut to the room there is, counted the same way. */
+    protected static String cut(String words, double room, double letter) {
+        return Worn.plain() ? fit(words, room, letter) : fit(words, SMALL, room);
+    }
+
+    /** How wide a tag with these words is. */
+    public static double tagWidth(String words) {
+        return Worn.plain() ? 22 + words.length() * 6.4 : 26 + width(words, SMALL);
+    }
+
     /** A small rounded tag, such as a timer over a box. */
-    public static void tag(GraphicsContext gc, double x, double y, Color colour, Glyph.Kind sign, String words) {
-        double width = 22 + words.length() * 6.4;
+    public static void tag(Brush gc, double x, double y, Color colour, Glyph.Kind sign, String words) {
+        double width = tagWidth(words);
         gc.setFill(colour.deriveColor(0, 1, 1, 0.18));
         gc.fillRoundRect(x - 4, y - 9, width, 18, 9, 9);
         if (sign != null) {
@@ -541,10 +592,11 @@ public abstract class Flow extends Pane {
         if (words == null || words.isEmpty()) {
             return 0;
         }
-        Map<String, Double> known = WIDTHS.computeIfAbsent(font, key -> new HashMap<>());
+        Font its = Worn.letters(font);
+        Map<String, Double> known = WIDTHS.computeIfAbsent(its, key -> new HashMap<>());
         Double wide = known.get(words);
         if (wide == null) {
-            RULER.setFont(font);
+            RULER.setFont(its);
             RULER.setText(words);
             wide = RULER.getLayoutBounds().getWidth();
             if (known.size() >= KEPT) {

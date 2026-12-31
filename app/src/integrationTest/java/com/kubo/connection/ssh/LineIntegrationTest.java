@@ -307,6 +307,22 @@ class LineIntegrationTest {
     }
 
     @Test
+    void aServerBehindABastionComesBackThroughItWithBothAccesses() throws Exception {
+        try (TestServer gate = new TestServer(temp.resolve("gate.ser"), 0, null, "jump", "gate word");
+             BadLine line = new BadLine(gate.port());
+             SshConnection connection = SshConnection.open(server.target(), new SshCredentials.Password(TestServer.PASSWORD.toCharArray()),
+                     prompted::add, temp.resolve("known_hosts"), step -> { }, new Route(List.of(new Route.Hop(
+                             new SshTarget("jump", "127.0.0.1", line.port()), new SshCredentials.Password("gate word".toCharArray())))))) {
+            connection.keepOpen();
+            assertEquals("one", connection.exec("echo one").output().strip());
+            line.cut();
+            assertEquals("two", connection.exec("echo two").output().strip());
+            assertEquals(List.of("jump:gate word", "jump:gate word"), gate.offered, "signed in to twice, with its own password");
+            assertEquals(2, prompted.size(), "nobody is asked again");
+        }
+    }
+
+    @Test
     void aServerReachedThroughAnotherComesBackWithIt() throws Exception {
         try (TestServer behind = new TestServer(temp.resolve("behind.ser"), 0, null); SshConnection first = open(true);
              SshConnection second = SshConnection.openThrough(first, new SshTarget(TestServer.USER, "127.0.0.1", behind.port()),

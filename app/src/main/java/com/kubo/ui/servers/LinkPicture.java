@@ -4,6 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.links.Access;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Pane;
@@ -93,7 +94,7 @@ final class LinkPicture extends Pane {
 
         Label key = new Label(stage == Stage.CUT ? t("removed") : t("key ed25519"));
         key.getStyleClass().add("jv-count");
-        key.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(key, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         Label only = new Label(seen.isBlank() ? "" : t("only from {0}", seen));
         only.getStyleClass().add("jv-count");
         VBox words = new VBox(18, key, only);
@@ -103,7 +104,7 @@ final class LinkPicture extends Pane {
         getChildren().add(words);
         if (stage == Stage.CUT) {
             Label cut = new Label("×");
-            cut.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + "; -fx-font-size: 16px;");
+            Worn.style(cut, "-fx-text-fill: " + KuboCard.hex(colour) + "; -fx-font-size: 16px;");
             cut.relocate((x1 + x2) / 2 - 4, y - 12);
             getChildren().add(cut);
             words.getChildren().remove(key);
@@ -114,7 +115,7 @@ final class LinkPicture extends Pane {
                                  boolean framed) {
         Label title = new Label(name);
         title.getStyleClass().add("jv-plain");
-        title.setStyle("-fx-text-fill: #f4f4f7; -fx-font-weight: bold;");
+        Worn.style(title, "-fx-text-fill: #f4f4f7; -fx-font-weight: bold;");
         title.setMaxWidth(width - 16);
         Label line = new Label(under);
         line.getStyleClass().add("jv-count");
@@ -123,13 +124,13 @@ final class LinkPicture extends Pane {
         if (access != null) {
             Label rights = new Label("[ " + ServersMap.access(access) + " ]");
             rights.getStyleClass().add("jv-count");
-            rights.setStyle("-fx-text-fill: " + KuboCard.hex(ServersMap.colour(access)) + ";");
+            Worn.style(rights, "-fx-text-fill: " + KuboCard.hex(ServersMap.colour(access)) + ";");
             box.getChildren().add(rights);
         }
         for (String path : paths.size() > 3 ? paths.subList(0, 3) : paths) {
             Label folder = new Label(path);
             folder.getStyleClass().add("jv-count");
-            folder.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.AMBER)) + ";");
+            Worn.style(folder, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.AMBER)) + ";");
             folder.setMaxWidth(width - 16);
             box.getChildren().add(folder);
         }
@@ -140,7 +141,7 @@ final class LinkPicture extends Pane {
         }
         box.setPrefWidth(width);
         box.setMaxWidth(width);
-        box.setStyle("-fx-border-color: " + (framed ? "#d8d8e2" : "#3a3a4a") + "; -fx-border-width: 1;"
+        Worn.style(box, "-fx-border-color: " + (framed ? "#d8d8e2" : "#3a3a4a") + "; -fx-border-width: 1;"
                 + " -fx-padding: 6 8 6 8;");
         return box;
     }

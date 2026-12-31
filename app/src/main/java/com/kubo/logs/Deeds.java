@@ -68,7 +68,7 @@ public final class Deeds {
     /** What scripts sent on the standard input are known by: they are named after a "#". */
     private static final String NAMED = "sh -s  # kubo ";
     private static final Map<String, String> SCRIPTS = Map.of("machine", "machine", "use", "processor, memory, network", "ports", "listening ports",
-            "vitals", "machine", "updates", "packages", "space", "disk", "trust", "links between servers");
+            "vitals", "machine", "updates", "packages", "space", "disk", "trust", "links between servers", "pulse", "machine");
 
     /** "500 entries" or "(500)", where Kubo names what it did to more than it could name. */
     private static final Pattern SEVERAL = Pattern.compile("(?<=^(?:mv|rm)[^\n]{0,20}? )(\\d+) entries\\b|\\((\\d+)\\)$");
@@ -848,11 +848,29 @@ public final class Deeds {
         };
     }
 
+    private static final Pattern RICH_PORT = Pattern.compile("\\bport port=\"([^\"]+)\" protocol=\"([^\"]+)\"");
+    private static final Pattern RICH_NAME = Pattern.compile("\\bservice name=\"([^\"]+)\"");
+    private static final Pattern RICH_FROM = Pattern.compile("\\bsource (?:address|ipset|mac)=\"([^\"]+)\"");
+
+    /** A rule in the words of firewalld: what it is about, from where, and whether it lets it in. */
+    private static Found rich(String rule, boolean add) {
+        Matcher port = RICH_PORT.matcher(rule);
+        Matcher name = RICH_NAME.matcher(rule);
+        Matcher from = RICH_FROM.matcher(rule);
+        String what = port.find() ? port.group(1) + "/" + port.group(2) : name.find() ? name.group(1) : "";
+        String who = from.find() ? from.group(1) : "";
+        Found found = did(Sort.DOOR, 64, !add ? "take off the rule" : rule.matches(".*\\baccept\\b.*") ? "allow" : "block",
+                !what.isEmpty() ? what : who.isEmpty() ? "firewall" : who);
+        return what.isEmpty() ? found : told(found, who);
+    }
+
     private static Found firewalld(List<String> words) {
         for (String word : words) {
             if (word.startsWith("--add-") || word.startsWith("--remove-")) {
-                String rule = word.substring(word.indexOf('-', 3) + 1).replace('=', ' ');
-                return did(Sort.DOOR, 64, word.startsWith("--add-") ? "allow" : "take off the rule", rule);
+                boolean add = word.startsWith("--add-");
+                String rule = word.substring(word.indexOf('-', 3) + 1);
+                return rule.startsWith("rich-rule=") ? rich(rule, add) : did(Sort.DOOR, 64, add ? "allow" : "take off the rule",
+                        rule.replace('=', ' '));
             }
         }
         return has(words, "--reload", "--runtime-to-permanent") ? did(Sort.DOOR, 40, "reload", "firewall")

@@ -7,6 +7,7 @@ import com.kubo.model.users.Account;
 import com.kubo.model.users.UsersReport;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Worn;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -142,7 +143,7 @@ final class PasswordCard extends Sheet {
             first.say(password.isEmpty() || score > 1 ? "" : t("easy to guess"), false);
             String colour = score <= 1 ? "#ff5a78" : score == 2 ? "#ffb347" : "#35e0a1";
             for (int i = 0; i < bars.length; i++) {
-                bars[i].setStyle("-fx-background-color: " + (i < score && !password.isEmpty() ? colour : "#1a1a24") + ";");
+                Worn.style(bars[i], "-fx-background-color: " + (i < score && !password.isEmpty() ? colour : "#1a1a24") + ";");
             }
         }
 

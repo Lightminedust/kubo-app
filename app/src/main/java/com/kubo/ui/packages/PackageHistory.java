@@ -13,9 +13,9 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.LifeLine;
 import com.kubo.ui.LifeLine.Sign;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.packages.PackageShelves.Pick;
 import com.kubo.ui.packages.PackageShelves.Subject;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.time.LocalDate;
@@ -111,6 +111,12 @@ final class PackageHistory extends ClickMap {
 
     // Where it all is
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        rows = null;
+    }
+
     private List<Row> rows() {
         if (rows != null && planned == getWidth()) {
             return rows;
@@ -194,7 +200,7 @@ final class PackageHistory extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         bars(gc, w);
         clipUnderHead(gc, w, h);
         List<Row> all = rows();
@@ -213,7 +219,7 @@ final class PackageHistory extends ClickMap {
     }
 
     /** A bar for each day, as tall as what changed then: a day that changed everything does not flatten the others. */
-    private void bars(GraphicsContext gc, double w) {
+    private void bars(Brush gc, double w) {
         double right = w - 8;
         double each = right / Math.max(1, days.size());
         double thick = Math.max(2, Math.min(16, each - 2));
@@ -261,7 +267,7 @@ final class PackageHistory extends ClickMap {
         return PackageWords.day(date, book.report().machine());
     }
 
-    private void row(GraphicsContext gc, Row row, double w) {
+    private void row(Brush gc, Row row, double w) {
         Past past = row.past();
         double y = row.top() - offset() + 11;
         if (row.day()) {

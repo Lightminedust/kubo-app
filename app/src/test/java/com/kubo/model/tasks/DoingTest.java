@@ -232,6 +232,15 @@ class DoingTest {
     }
 
     @Test
+    void aPlaceOnADiskOfWindowsIsReadToo() {
+        assertEquals("backup.ps1", Doing.nameOf("C:\\Jobs\\backup.ps1"));
+        assertEquals("backup.ps1", Doing.nameOf("D:/Jobs/backup.ps1"));
+        assertEquals("/D:/Jobs/backup.ps1", Doing.of("D:\\Jobs\\backup.ps1", "/", "").script());
+        assertEquals("sed", Doing.nameOf("sed -i 's:\\n: :' notes").split(" ")[0], "a colon and what follows it are no disk");
+        assertEquals("sed -i 's:\\n: :' notes", Doing.bare("sed -i 's:\\n: :' notes"));
+    }
+
+    @Test
     void aScriptWhoseNameSaysNothingIsCalledByItsFolderToo() {
         assertEquals("backup/run.sh", Doing.nameOf("/opt/backup/run.sh"));
         assertEquals("shop/scripts/run.sh", Doing.nameOf("/bin/bash /home/deploy/shop/scripts/run.sh"));

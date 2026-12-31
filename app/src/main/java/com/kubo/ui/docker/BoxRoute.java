@@ -23,11 +23,11 @@ import com.kubo.ui.Earth;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 
@@ -261,7 +261,7 @@ final class BoxRoute extends SideMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (seen == null) {
             return;
         }
@@ -278,7 +278,7 @@ final class BoxRoute extends SideMap {
         }
     }
 
-    private void title(GraphicsContext gc, double w, double up) {
+    private void title(Brush gc, double w, double up) {
         Box box = seen.box();
         double y = up + 8;
         String since = since(box);
@@ -308,7 +308,7 @@ final class BoxRoute extends SideMap {
     }
 
     /** Where else it can be looked at. */
-    private void links(GraphicsContext gc, double w, double y) {
+    private void links(Brush gc, double w, double y) {
         Box box = seen.box();
         double x = 0;
         List<Act> all = new ArrayList<>();
@@ -353,7 +353,7 @@ final class BoxRoute extends SideMap {
     }
 
     /** The internet, or whoever is on the same network, and each line that leads to it. */
-    private void ways(GraphicsContext gc, double w, double up, double t) {
+    private void ways(Brush gc, double w, double up, double t) {
         Yard yard = seen.yard();
         boolean home = !yard.around().addresses().isEmpty() && !yard.around().onInternet();
         Color world = home ? MapSigns.CYAN : MapSigns.MAGENTA;
@@ -383,13 +383,13 @@ final class BoxRoute extends SideMap {
         }
     }
 
-    private static void strand(GraphicsContext gc, double from, double to, Color colour) {
+    private static void strand(Brush gc, double from, double to, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1.5);
         gc.strokeLine(X, from, X, to);
     }
 
-    private void addresses(GraphicsContext gc, double w, double y) {
+    private void addresses(Brush gc, double w, double y) {
         double x = X + 26;
         for (int i = 0; i < names.size(); i++) {
             Way one = names.get(i);
@@ -409,7 +409,7 @@ final class BoxRoute extends SideMap {
     }
 
     /** @param in whether it comes before the container, where the lines hang from the internet, or after it */
-    private void row(GraphicsContext gc, Row row, double w, double y, double t, boolean in) {
+    private void row(Brush gc, Row row, double w, double y, double t, boolean in) {
         boolean hot = row.open() != null && hit(X + 14, y - 11, w - X - 14, 22, row.open());
         double x = X + 19;
         double words = in ? row.sign() == Sign.BOX ? X + 62 : X + 68 : X + 74;
@@ -451,7 +451,7 @@ final class BoxRoute extends SideMap {
         write(gc, cut(row.said(), FineSigns.SAID, right - words), words, y, row.ink(), FineSigns.SAID);
     }
 
-    private void networks(GraphicsContext gc, double w, double up) {
+    private void networks(Brush gc, double w, double up) {
         Box box = seen.box();
         double y = up + network();
         List<BoxFacts.Plug> plugs = box.facts().plugs();
@@ -494,7 +494,7 @@ final class BoxRoute extends SideMap {
 
     // Itself
 
-    private void block(GraphicsContext gc, double w, double p) {
+    private void block(Brush gc, double w, double p) {
         Box box = seen.box();
         BoxFacts facts = box.facts();
         gc.setFill(SHADE);
@@ -520,7 +520,7 @@ final class BoxRoute extends SideMap {
         }
     }
 
-    private void image(GraphicsContext gc, Box box, double x, double y, double w) {
+    private void image(Brush gc, Box box, double x, double y, double w) {
         Versions.Found found = seen.found();
         String fresh = found == null ? "" : found.to() != null ? t("go to {0}", found.tag()) : !found.leap().isEmpty() ? t("{0} is out", found.leap())
                 : "";
@@ -538,7 +538,7 @@ final class BoxRoute extends SideMap {
     }
 
     /** What it is set to, each a way to change it. */
-    private void words(GraphicsContext gc, Box box, double x, double y, double w) {
+    private void words(Brush gc, Box box, double x, double y, double w) {
         BoxFacts facts = box.facts();
         boolean back = facts.life().comesBack();
         List<Act> all = new ArrayList<>();
@@ -558,7 +558,7 @@ final class BoxRoute extends SideMap {
         }
     }
 
-    private void memory(GraphicsContext gc, Box box, double y, double w) {
+    private void memory(Brush gc, Box box, double y, double w) {
         long limit = box.facts().rights().memory();
         long all = seen.yard().machine().memory();
         boolean limited = limit > 0 && limit < all;
@@ -577,7 +577,7 @@ final class BoxRoute extends SideMap {
         return t("{0} of {1}", a.length == 2 && b.endsWith(" " + a[1]) ? a[0] : String.join(" ", a), b);
     }
 
-    private void cores(GraphicsContext gc, double y, double w) {
+    private void cores(Brush gc, double y, double w) {
         write(gc, t("cores"), 0, y, MUTED, FineSigns.SAID);
         double[] busy = seen.busy();
         double most = 0.25;
@@ -595,7 +595,7 @@ final class BoxRoute extends SideMap {
     }
 
     /** What is left of one that does not run. */
-    private void ended(GraphicsContext gc, Box box, double y) {
+    private void ended(Brush gc, Box box, double y) {
         BoxFacts.Life life = box.facts().life();
         String said = box.container().state() == ContainerState.CREATED ? t("it was made and never started") : life.finished() == null
                 ? DockerWords.state(box.container().state()) : t("ended {0} ago, code {1}", BoxWords.lasted(life.finished(), seen.yard().at()),
@@ -606,7 +606,7 @@ final class BoxRoute extends SideMap {
         }
     }
 
-    private void outs(GraphicsContext gc, double w, double up, double t) {
+    private void outs(Brush gc, double w, double up, double t) {
         double b = up + block() + BLOCK + 21;
         if (outs.size() > 1) {
             Color colour = outs.get(0).colour();
@@ -619,7 +619,7 @@ final class BoxRoute extends SideMap {
 
     // What it says, what happened to it
 
-    private void log(GraphicsContext gc, double w, double h, double y) {
+    private void log(Brush gc, double w, double h, double y) {
         Box box = seen.box();
         double x = write(gc, Words.context("container", "log"), 0, y, MapSigns.CYAN, NAME) + 14;
         double right = w - wordTo(gc, t("everything"), w, y, MUTED, can(() -> hands.log(box))) - 14;
@@ -660,7 +660,7 @@ final class BoxRoute extends SideMap {
     }
 
     /** A day of it, how much it wrote and how much of that was errors. */
-    private static void hours(GraphicsContext gc, LogDigest digest, Instant now, double x, double bottom, double wide) {
+    private static void hours(Brush gc, LogDigest digest, Instant now, double x, double bottom, double wide) {
         int bars = (int) Math.floor(wide / 4);
         if (bars < 12 || digest.slots().isEmpty()) {
             return;
@@ -684,7 +684,7 @@ final class BoxRoute extends SideMap {
         }
     }
 
-    private void moments(GraphicsContext gc, double w, double h, double y) {
+    private void moments(Brush gc, double w, double h, double y) {
         moments(gc, seen.moments(), seen.yard(), w, y, lines(h), can(() -> hands.past(seen.box())));
     }
 

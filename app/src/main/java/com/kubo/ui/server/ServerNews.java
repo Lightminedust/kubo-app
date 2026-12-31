@@ -36,7 +36,7 @@ final class ServerNews {
                 && (one.from().isEmpty() || !mine.contains(one.from()))).toList());
         if (up != null && now.minus(up).isAfter(from)) {
             since.add(new Moment(now.minus(up).truncatedTo(java.time.temporal.ChronoUnit.MINUTES), Moment.Kind.STARTED,
-                    t("the server restarted"), "", "", ""));
+                    t("the machine restarted"), "", "", ""));
         }
         since.sort(Comparator.comparing(Moment::at).reversed());
         return List.copyOf(since);

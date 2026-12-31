@@ -1,10 +1,11 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -156,7 +157,7 @@ public final class Chain extends VBox {
             if (width < 1 || height < 1) {
                 return;
             }
-            GraphicsContext gc = canvas.getGraphicsContext2D();
+            Brush gc = Brush.of(canvas);
             gc.clearRect(0, 0, width, height);
             double x = 14.5;
             double y = 20;

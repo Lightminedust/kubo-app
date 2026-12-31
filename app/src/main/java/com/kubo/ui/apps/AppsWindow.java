@@ -2,16 +2,16 @@ package com.kubo.ui.apps;
 
 import static com.kubo.i18n.Words.t;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.apps.AppService;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.docker.DockerService;
 import com.kubo.model.network.NetworkMap;
 import com.kubo.network.NetworkService;
 import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -27,10 +27,12 @@ import javafx.stage.Stage;
 public final class AppsWindow {
 
     /** One window per server, so every screen that opens it for that server opens the same one. */
-    private static final java.util.Map<SshConnection, AppsWindow> SHARED = new java.util.IdentityHashMap<>();
+    private static final java.util.Map<ServerConnection, AppsWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
-    private final SshConnection connection;
+    /** Closed while the server was still being asked: its screen is not made any more, nothing would ever stop it. */
+    private boolean closed;
+    private final ServerConnection connection;
     private String wanted;
     private final StackPane root = new StackPane();
     private final StackPane content = new StackPane();
@@ -43,7 +45,7 @@ public final class AppsWindow {
      *
      * @param app the application to pick in it, by key or by name, or null to leave the choice alone
      */
-    public static void open(SshConnection connection, CommandService commands, RootSession rootSession,
+    public static void open(ServerConnection connection, CommandService commands, RootSession rootSession,
                             String app) {
         AppsWindow shared = SHARED.get(connection);
         if (shared == null || !shared.isShowing()) {
@@ -58,14 +60,14 @@ public final class AppsWindow {
     }
 
     /** Closes this server's apps window, when the server is left. */
-    public static void closeShared(SshConnection connection) {
+    public static void closeShared(ServerConnection connection) {
         AppsWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
         }
     }
 
-    public AppsWindow(SshConnection connection, CommandService commands, RootSession rootSession) {
+    public AppsWindow(ServerConnection connection, CommandService commands, RootSession rootSession) {
         this.connection = connection;
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
@@ -74,9 +76,8 @@ public final class AppsWindow {
         stopJournal = journal.follow(commands, CommandService.Origin.APPS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, root),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(root)),
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + com.kubo.i18n.Words.t("apps") + " — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "apps");
@@ -84,6 +85,8 @@ public final class AppsWindow {
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         KuboWindow.maximize(stage);
         stage.setOnHidden(event -> {
+            closed = true;
+            SHARED.remove(connection, this);
             stopJournal.run();
             if (scope != null) {
                 scope.shutdown();
@@ -95,6 +98,9 @@ public final class AppsWindow {
                     : new RootSession(RootAccess.parse(connection.read(RootAccess.DETECT).output()));
             AppService service = new AppService(connection, commands, session.privilege());
             Platform.runLater(() -> {
+                if (closed) {
+                    return;
+                }
                 scope = new AppsScope(service, connection.target().username());
                 scope.setRootSession(session);
                 AppsScope opened = scope;
@@ -135,7 +141,7 @@ public final class AppsWindow {
     }
 
     /** The network of this server, the way its own screen reads it; nothing is asked before the first reading. */
-    public static AppsScope.Roads roads(SshConnection connection, CommandService commands, RootSession session) {
+    public static AppsScope.Roads roads(ServerConnection connection, CommandService commands, RootSession session) {
         return new AppsScope.Roads() {
             private NetworkService network;
 

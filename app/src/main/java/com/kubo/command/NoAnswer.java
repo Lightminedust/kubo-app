@@ -6,7 +6,14 @@ package com.kubo.command;
  */
 public final class NoAnswer extends IllegalStateException {
 
+    private final boolean stopped = Thread.currentThread().isInterrupted();
+
     public NoAnswer(String why) {
         super(why);
+    }
+
+    /** Kubo stopped it itself, because what asked for it was closed: nothing is wrong. */
+    public boolean stopped() {
+        return stopped;
     }
 }

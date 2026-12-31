@@ -1,11 +1,16 @@
 package com.kubo.ui.network;
 
+import com.kubo.ui.Flow;
+import com.kubo.ui.Flow.Strand;
 import com.kubo.ui.LiveTimer;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Turns;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Orientation;
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Pane;
@@ -18,7 +23,6 @@ import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
-import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
 
 import java.util.ArrayDeque;
@@ -245,6 +249,10 @@ final class SiteRoute extends Pane {
     private final Map<String, List<Link>> outgoing = new HashMap<>();
     private double placedWidth = -1;
     private double placedHeight = -1;
+    /** The look it was placed in. */
+    private Style worn;
+    /** How far over the band it goes into each link turns, where lines only do so at right angles. */
+    private final Map<Link, Double> turns = new HashMap<>();
 
     private String hovered;
     /** The node whose way is lit, kept while the light fades after the pointer has left it. */
@@ -471,6 +479,27 @@ final class SiteRoute extends Pane {
         }
     }
 
+    /** Two links between the same bands that have no end in common turn at two heights. */
+    private void turns() {
+        turns.clear();
+        if (!Worn.square()) {
+            return;
+        }
+        Map<List<Integer>, List<Link>> between = new LinkedHashMap<>();
+        for (Link link : graph.links()) {
+            if (placed.get(link.from()) != null && placed.get(link.to()) != null) {
+                between.computeIfAbsent(List.of(placed.get(link.from()).band, placed.get(link.to()).band), key -> new ArrayList<>()).add(link);
+            }
+        }
+        for (List<Link> links : between.values()) {
+            int[] steps = Turns.of(links.stream().mapToDouble(link -> exit(placed.get(link.from()), link.member())[0]).toArray(),
+                    links.stream().mapToDouble(link -> placed.get(link.to()).x).toArray());
+            for (int i = 0; i < steps.length; i++) {
+                turns.put(links.get(i), steps[i] * 6.0 - 9);
+            }
+        }
+    }
+
     /**
      * A band's nodes, each under the leftmost thing that leads to it, so the links cross as little as they can.
      * What nothing leads to keeps the order it was given in.
@@ -570,7 +599,7 @@ final class SiteRoute extends Pane {
                 spot.detailBadgeX = 0;
                 second = width(node.badge(), DETAIL);
             } else {
-                spot.detail = clip(node.detail(), DETAIL, room - badgeWidth);
+                spot.detail = said(node.detail(), room - badgeWidth);
                 second = width(spot.detail, DETAIL);
                 if (badgeBelow) {
                     spot.detailBadge = node.badge();
@@ -581,6 +610,12 @@ final class SiteRoute extends Pane {
         }
         spot.labelWidth = Math.max(first, second);
         spot.clipped = !spot.name.equals(node.name()) || (!node.detail().isEmpty() && !spot.detail.equals(node.detail()));
+    }
+
+    /** The words under a name: without the last of them rather than with half of it. */
+    private static String said(String detail, double room) {
+        int last = detail.lastIndexOf(" \u00b7 ");
+        return last > 0 && width(detail, DETAIL) > room && width(detail.substring(0, last), DETAIL) <= room ? detail.substring(0, last) : clip(detail, DETAIL, room);
     }
 
     private static double memberX(Placed spot, int member) {
@@ -642,17 +677,21 @@ final class SiteRoute extends Pane {
     }
 
     private void paint() {
-        double w = canvas.getWidth();
-        double h = canvas.getHeight();
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Worn.as(this, () -> paint(Brush.of(canvas), canvas.getWidth(), canvas.getHeight()));
+    }
+
+    private void paint(Brush gc, double w, double h) {
         gc.setGlobalAlpha(1);
         gc.setLineDashes((double[]) null);
         gc.clearRect(0, 0, w, h);
         if (graph == null || w < 240 || h < 60) {
             return;
         }
-        if (w != placedWidth || h != placedHeight) {
+        Style its = Worn.in(this);
+        if (w != placedWidth || h != placedHeight || its != worn) {
+            worn = its;
             place(w, h);
+            turns();
         }
         double t = clock();
         double since = t - shownAt;
@@ -691,7 +730,7 @@ final class SiteRoute extends Pane {
         return chain.isEmpty() || chain.contains(key) ? 1 : 1 - 0.8 * focus;
     }
 
-    private void drawBands(GraphicsContext gc, double w, double since) {
+    private void drawBands(Brush gc, double w, double since) {
         for (int b = 0; b < bands.size(); b++) {
             Band band = bands.get(b);
             if (b % 2 == 1) {
@@ -711,7 +750,7 @@ final class SiteRoute extends Pane {
             boolean counted = band.layer() != Layer.NGINX && band.layer() != Layer.MACHINE && band.count() > 0;
             gc.setGlobalAlpha(in * 0.9);
             gc.setFont(BAND);
-            gc.setFill(KEY);
+            gc.setNamed(KEY);
             gc.setTextAlign(TextAlignment.LEFT);
             gc.fillText(band.layer().title, 16 - (1 - in) * 6, counted ? mid - 7 : mid);
             if (counted) {
@@ -730,7 +769,7 @@ final class SiteRoute extends Pane {
         }
     }
 
-    private void drawLinks(GraphicsContext gc, double since, double t) {
+    private void drawLinks(Brush gc, double since, double t) {
         boolean flowing = graph.on() && !graph.broken();
         double fade = graph.on() ? 1 : 0.5;
         for (Link link : graph.links()) {
@@ -757,34 +796,29 @@ final class SiteRoute extends Pane {
             if (broken) {
                 gc.setLineDashes(4, 5);
             }
-            curve(gc, from, to, grow);
+            Strand way = Worn.square() ? way(from, to, bands.get(b.band).top() + turns.getOrDefault(link, 0.0)) : null;
+            if (way != null) {
+                way.upTo(grow).stroke(gc);
+            } else {
+                curve(gc, from, to, grow);
+            }
             gc.setLineDashes((double[]) null);
             if (grow >= 1 && flowing && !broken) {
-                particles(gc, from, to, top, bottom, t, link, fade * dim);
+                particles(gc, way != null ? way : sampled(from, to), top, bottom, t, link, fade * dim);
             }
         }
     }
 
     /** Pulses of light running down a link, the requests it carries, each a little behind the other. */
-    private static void particles(GraphicsContext gc, double[] from, double[] to, Color top, Color bottom, double t,
-                                  Link link, double alpha) {
+    private static void particles(Brush gc, Strand strand, Color top, Color bottom, double t, Link link, double alpha) {
         double seed = (link.hashCode() & 0xffff) / 65535.0;
-        int steps = 24;
-        double[] xs = new double[steps + 1];
-        double[] ys = new double[steps + 1];
-        for (int i = 0; i <= steps; i++) {
-            double[] at = point(from, to, i / (double) steps);
-            xs[i] = at[0];
-            ys[i] = at[1];
-        }
-        com.kubo.ui.Flow.Strand strand = com.kubo.ui.Flow.Strand.of(xs, ys);
-        double tail = com.kubo.ui.Flow.tail(strand.length());
+        double tail = Flow.tail(strand.length());
         double cycle = strand.length() + tail;
         // Two pulses of light down the link, the requests it carries, each a little behind the other.
         for (int k = 0; k < 2; k++) {
             double phase = (t / TRAVEL + seed + k * 0.5) % 1;
             gc.setGlobalAlpha(alpha);
-            com.kubo.ui.Flow.pulse(gc, strand, phase * cycle, tail, top.interpolate(bottom, phase));
+            Flow.pulse(gc, strand, phase * cycle, tail, top.interpolate(bottom, phase));
         }
     }
 
@@ -795,7 +829,7 @@ final class SiteRoute extends Pane {
         return new double[]{spot.x, spot.y + spot.halfHeight + 1};
     }
 
-    private void drawNode(GraphicsContext gc, Placed spot, double since, double t) {
+    private void drawNode(Brush gc, Placed spot, double since, double t) {
         double in = ease((since - spot.band * STAGGER) / NODE_IN);
         if (in <= 0) {
             return;
@@ -836,7 +870,12 @@ final class SiteRoute extends Pane {
                 }
             }
             case POOL -> pool(gc, spot, scale, colour, alpha);
-            case FOLDER -> folder(gc, x, y, scale, colour, alpha);
+            case FOLDER -> {
+                gc.save();
+                gc.fine();
+                folder(gc, x, y, scale, colour, alpha);
+                gc.restore();
+            }
             case REDIRECT -> {
                 ring(gc, x, y, 7 * scale, colour);
                 arrow(gc, x - 3 * scale, y, x + 3.4 * scale, y, 2.4 * scale);
@@ -852,7 +891,12 @@ final class SiteRoute extends Pane {
                 gc.setLineDashes((double[]) null);
                 arrow(gc, x - 1 * scale, y + 1 * scale, x + 5 * scale, y - 5 * scale, 2.4 * scale);
             }
-            case PROGRAM -> program(gc, x, y, scale, colour, alpha);
+            case PROGRAM -> {
+                gc.save();
+                gc.fine();
+                program(gc, x, y, scale, colour, alpha);
+                gc.restore();
+            }
             case MACHINE -> machine(gc, x, y, scale, colour, alpha, t);
         }
 
@@ -877,7 +921,7 @@ final class SiteRoute extends Pane {
     }
 
     /** Where a request falls: a ring going out from the mark, and a dashed drop to a cross under it. */
-    private static void dead(GraphicsContext gc, double x, double bottom, double radius, double alpha, double t) {
+    private static void dead(Brush gc, double x, double bottom, double radius, double alpha, double t) {
         Color red = State.BROKEN.colour;
         double phase = (t * 0.6) % 1;
         double r = radius + 3 + phase * 11;
@@ -888,7 +932,7 @@ final class SiteRoute extends Pane {
         drop(gc, x, bottom, alpha);
     }
 
-    private static void drop(GraphicsContext gc, double x, double bottom, double alpha) {
+    private static void drop(Brush gc, double x, double bottom, double alpha) {
         Color red = State.BROKEN.colour;
         gc.setGlobalAlpha(alpha * 0.8);
         gc.setStroke(red);
@@ -899,7 +943,7 @@ final class SiteRoute extends Pane {
         cross(gc, x, bottom + 21, 2.8);
     }
 
-    private void drawLabel(GraphicsContext gc, Placed spot, double alpha, double in, boolean hot) {
+    private void drawLabel(Brush gc, Placed spot, double alpha, double in, boolean hot) {
         if (spot.labelWidth <= 0) {
             return;
         }
@@ -929,7 +973,7 @@ final class SiteRoute extends Pane {
         }
     }
 
-    private void drawNote(GraphicsContext gc, double w, double since) {
+    private void drawNote(Brush gc, double w, double since) {
         if (graph.note().isEmpty() || countIn(Layer.PATHS) > 0) {
             return;
         }
@@ -949,7 +993,7 @@ final class SiteRoute extends Pane {
     }
 
     /** The whole name of the thing pointed at, when the room beside it cut it short. */
-    private void drawTip(GraphicsContext gc, double w) {
+    private void drawTip(Brush gc, double w) {
         Placed spot = hovered == null ? null : placed.get(hovered);
         if (spot == null || !spot.clipped) {
             return;
@@ -983,7 +1027,7 @@ final class SiteRoute extends Pane {
 
     // Marks
 
-    private static void ring(GraphicsContext gc, double x, double y, double r, Color colour) {
+    private static void ring(Brush gc, double x, double y, double r, Color colour) {
         gc.setFill(DARK);
         gc.fillOval(x - r, y - r, r * 2, r * 2);
         gc.setStroke(colour);
@@ -991,7 +1035,7 @@ final class SiteRoute extends Pane {
     }
 
     /** A name on the internet: a small globe. */
-    private static void globe(GraphicsContext gc, double x, double y, double r, Color colour) {
+    private static void globe(Brush gc, double x, double y, double r, Color colour) {
         ring(gc, x, y, r, colour);
         double alpha = gc.getGlobalAlpha();
         gc.setGlobalAlpha(alpha * 0.7);
@@ -1002,7 +1046,7 @@ final class SiteRoute extends Pane {
         gc.setLineWidth(1.3);
     }
 
-    private void nginx(GraphicsContext gc, double x, double y, double r, Color colour, double alpha, double t) {
+    private void nginx(Brush gc, double x, double y, double r, Color colour, double alpha, double t) {
         boolean serving = graph.on() && !graph.broken();
         if (serving) {
             double swell = r + 5 + 1.6 * Math.sin(t * 2.1);
@@ -1032,7 +1076,7 @@ final class SiteRoute extends Pane {
         gc.setLineWidth(1.3);
     }
 
-    private static void hexagon(GraphicsContext gc, double x, double y, double r) {
+    private static void hexagon(Brush gc, double x, double y, double r) {
         gc.beginPath();
         for (int i = 0; i < 6; i++) {
             double angle = Math.toRadians(-90 + 60 * i);
@@ -1048,7 +1092,7 @@ final class SiteRoute extends Pane {
     }
 
     /** A pool: a dashed capsule with one dot per server, lit when something answers on it. */
-    private static void pool(GraphicsContext gc, Placed spot, double scale, Color colour, double alpha) {
+    private static void pool(Brush gc, Placed spot, double scale, Color colour, double alpha) {
         double halfWidth = spot.halfWidth * scale;
         double halfHeight = spot.halfHeight * scale;
         double x = spot.x;
@@ -1097,7 +1141,7 @@ final class SiteRoute extends Pane {
         gc.setLineWidth(1.3);
     }
 
-    private static void folder(GraphicsContext gc, double x, double y, double scale, Color colour, double alpha) {
+    private static void folder(Brush gc, double x, double y, double scale, Color colour, double alpha) {
         double w = 9 * scale;
         double h = 7 * scale;
         gc.beginPath();
@@ -1120,7 +1164,7 @@ final class SiteRoute extends Pane {
     }
 
     /** A program: a small window with a prompt in it. */
-    private static void program(GraphicsContext gc, double x, double y, double scale, Color colour, double alpha) {
+    private static void program(Brush gc, double x, double y, double scale, Color colour, double alpha) {
         double r = 8 * scale;
         gc.setFill(DARK);
         gc.fillRoundRect(x - r, y - r, r * 2, r * 2, 5, 5);
@@ -1138,7 +1182,7 @@ final class SiteRoute extends Pane {
     }
 
     /** This machine: a small rack, its lights blinking out of step. */
-    private static void machine(GraphicsContext gc, double x, double y, double scale, Color colour, double alpha,
+    private static void machine(Brush gc, double x, double y, double scale, Color colour, double alpha,
                                 double t) {
         double w = 15 * scale;
         double h = 11 * scale;
@@ -1165,13 +1209,13 @@ final class SiteRoute extends Pane {
         gc.setLineWidth(1.3);
     }
 
-    private static void cross(GraphicsContext gc, double x, double y, double r) {
+    private static void cross(Brush gc, double x, double y, double r) {
         gc.setStroke(State.BROKEN.colour);
         gc.strokeLine(x - r, y - r, x + r, y + r);
         gc.strokeLine(x - r, y + r, x + r, y - r);
     }
 
-    private static void arrow(GraphicsContext gc, double x1, double y1, double x2, double y2, double head) {
+    private static void arrow(Brush gc, double x1, double y1, double x2, double y2, double head) {
         gc.strokeLine(x1, y1, x2, y2);
         double angle = Math.atan2(y2 - y1, x2 - x1);
         gc.strokeLine(x2, y2, x2 - head * Math.cos(angle - 0.6), y2 - head * Math.sin(angle - 0.6));
@@ -1194,7 +1238,7 @@ final class SiteRoute extends Pane {
     // Geometry
 
     /** An S from one mark down to the next, drawn as far as it has grown. */
-    private static void curve(GraphicsContext gc, double[] from, double[] to, double grown) {
+    private static void curve(Brush gc, double[] from, double[] to, double grown) {
         gc.beginPath();
         gc.moveTo(from[0], from[1]);
         if (grown >= 1) {
@@ -1212,6 +1256,27 @@ final class SiteRoute extends Pane {
             }
         }
         gc.stroke();
+    }
+
+    /** The same with a right angle at each turn: down, across just over the band it goes into, and down. */
+    private static Strand way(double[] from, double[] to, double turn) {
+        if (Math.abs(from[0] - to[0]) < 6) {
+            return Strand.line(to[0], from[1], to[0], to[1]);
+        }
+        double level = Math.round(Math.max(from[1] + 3, Math.min(to[1] - 3, turn)));
+        return Strand.of(new double[]{from[0], from[0], to[0], to[0]}, new double[]{from[1], level, level, to[1]});
+    }
+
+    private static Strand sampled(double[] from, double[] to) {
+        int steps = 24;
+        double[] xs = new double[steps + 1];
+        double[] ys = new double[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            double[] at = point(from, to, i / (double) steps);
+            xs[i] = at[0];
+            ys[i] = at[1];
+        }
+        return Strand.of(xs, ys);
     }
 
     private static double[] point(double[] from, double[] to, double s) {
@@ -1232,9 +1297,7 @@ final class SiteRoute extends Pane {
     }
 
     private static double width(String text, Font font) {
-        Text measure = new Text(text);
-        measure.setFont(font);
-        return measure.getLayoutBounds().getWidth();
+        return Flow.width(text, font);
     }
 
     private static String clip(String text, Font font, double room) {

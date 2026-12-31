@@ -3,11 +3,12 @@ package com.kubo.ui;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.files.KeyMaterial;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.FlowPane;
@@ -153,7 +154,7 @@ public final class KeyFileView extends VBox {
     private static Node lifetime(KeyMaterial.Cert cert, Instant now, Color tone) {
         double width = 520;
         Canvas canvas = new Canvas(width, 44);
-        GraphicsContext g = canvas.getGraphicsContext2D();
+        Brush g = Brush.of(canvas);
         double left = 6;
         double right = width - 6;
         double y = 16;
@@ -243,13 +244,13 @@ public final class KeyFileView extends VBox {
     private static Node head(String name, String state, Color tone) {
         Label title = new Label(name);
         title.getStyleClass().add("jv-key");
-        title.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.GREEN)) + "; -fx-font-weight: bold;");
+        Worn.style(title, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.GREEN)) + "; -fx-font-weight: bold;");
         title.setMinWidth(0);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         Label said = new Label(state);
         said.getStyleClass().add("jv-count");
-        said.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(tone)) + ";");
+        Worn.style(said, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(tone)) + ";");
         said.setMinWidth(Region.USE_PREF_SIZE);
         HBox head = new HBox(10, title, gap, said);
         head.setAlignment(Pos.CENTER_LEFT);

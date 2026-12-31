@@ -10,6 +10,7 @@ import com.kubo.docker.ReadyMade;
 import com.kubo.i18n.Words;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.drawn.PartRows;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -102,7 +103,7 @@ public final class PersonSide extends PartRows<PersonSide.Part> {
                             }
                         }
                     });
-                    pick.setStyle("-fx-text-fill: " + com.kubo.ui.KuboCard.hex(PeopleMap.ink(now)) + ";");
+                    Worn.style(pick, "-fx-text-fill: " + com.kubo.ui.KuboCard.hex(PeopleMap.ink(now)) + ";");
                     all.add(line(name, pick));
                 }
             }

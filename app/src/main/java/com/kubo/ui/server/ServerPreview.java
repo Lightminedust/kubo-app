@@ -1,5 +1,6 @@
 package com.kubo.ui.server;
 
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -53,11 +54,10 @@ public final class ServerPreview {
         then.accept(page);
         StackPane holder = new StackPane(page);
         holder.getStyleClass().add("scope-view");
-        Scene scene = new Scene(holder, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
-        holder.applyCss();
-        holder.layout();
-        holder.layout();
+        Scene scene = new Scene(Scenery.behind(holder), width, height, Color.web("#050508"));
+        holder.getScene().getRoot().applyCss();
+        holder.getScene().getRoot().layout();
+        holder.getScene().getRoot().layout();
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());

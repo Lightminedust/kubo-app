@@ -7,6 +7,7 @@ import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import javafx.animation.PauseTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -196,7 +197,7 @@ final class GoToCard extends KuboCard {
             HBox.setHgrow(path, Priority.ALWAYS);
             Label state = Parts.quiet(PlaceWords.state(place));
             state.setMinWidth(Region.USE_PREF_SIZE);
-            state.setStyle("-fx-text-fill: " + hex(PlaceWords.colour(place)) + ";");
+            Worn.style(state, "-fx-text-fill: " + hex(PlaceWords.colour(place)) + ";");
             HBox node = row(place.path(), title, path, state);
             found.add(new Row(node, place.path(), true));
             nodes.add(node);
@@ -206,7 +207,7 @@ final class GoToCard extends KuboCard {
 
     private HBox row(String path, Node... parts) {
         HBox row = Parts.row(parts);
-        row.setStyle("-fx-padding: 4 8 4 8;");
+        Worn.style(row, "-fx-padding: 4 8 4 8;");
         row.setOnMouseClicked(event -> go(path));
         return row;
     }

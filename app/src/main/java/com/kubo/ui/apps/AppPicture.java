@@ -14,10 +14,10 @@ import com.kubo.model.apps.Manager;
 import com.kubo.ui.Figures;
 import com.kubo.ui.LifeLine;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.network.AppRoad;
 import com.kubo.ui.network.AppRoad.Stop;
 import com.kubo.ui.network.RoadPicture;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -225,7 +225,7 @@ final class AppPicture extends RoadPicture {
             case SAVE -> t("save the list");
             case BOOT -> t("start pm2 at boot");
         };
-        return new LifeLine.Fate(t("if the server restarts"), AppWords.sign(then.fate()), AppWords.ink(app, then),
+        return new LifeLine.Fate(t("if the machine restarts"), AppWords.sign(then.fate()), AppWords.ink(app, then),
                 AppWords.after(app, then), note, verb, hands == null ? null : then.cure() == AfterRestart.Cure.SAVE
                 ? hands::saveList : hands::boot);
     }
@@ -236,14 +236,14 @@ final class AppPicture extends RoadPicture {
     }
 
     @Override
-    protected void under(GraphicsContext gc, double left, double right, double top, double t) {
+    protected void under(Brush gc, double left, double right, double top, double t) {
         LifeLine.draw(this, gc, this::life, left, right, top, t);
     }
 
     // Its cabinet
 
     @Override
-    protected void title(GraphicsContext gc, double x, double y, double wide) {
+    protected void title(Brush gc, double x, double y, double wide) {
         Color ink = ink();
         int count = app.processes().size();
         boolean changes = hands != null && app.manager() == Manager.PM2 && app.cluster() && app.online() > 0;
@@ -271,7 +271,7 @@ final class AppPicture extends RoadPicture {
     }
 
     @Override
-    protected void inside(GraphicsContext gc, double left, double right, double y, double wide) {
+    protected void inside(Brush gc, double left, double right, double y, double wide) {
         switch (detail(wide)) {
             case WHOLE -> {
                 if (still()) {
@@ -293,7 +293,7 @@ final class AppPicture extends RoadPicture {
     }
 
     /** One process: what it takes of the processor and of the memory, each with its last minutes. */
-    private void alone(GraphicsContext gc, AppProcess process, double left, double right, double y) {
+    private void alone(Brush gc, AppProcess process, double left, double right, double y) {
         long limit = process.rules().memory();
         long total = limit > 0 ? limit : report().memoryTotal();
         double share = total <= 0 ? 0 : process.memory() / (double) total;
@@ -303,7 +303,7 @@ final class AppPicture extends RoadPicture {
     }
 
     /** Each process on its line. */
-    private void rows(GraphicsContext gc, double left, double right, double y) {
+    private void rows(Brush gc, double left, double right, double y) {
         List<AppProcess> all = app().processes();
         double number = all.stream().mapToDouble(one -> width("#" + one.number(), SMALL)).max().orElse(0) + 10;
         double percents = width("100 %", SMALL) + 10;
@@ -334,7 +334,7 @@ final class AppPicture extends RoadPicture {
     }
 
     /** The same on two columns, without what is past. */
-    private void pairs(GraphicsContext gc, double left, double right, double y) {
+    private void pairs(Brush gc, double left, double right, double y) {
         List<AppProcess> all = app().processes();
         int half = (all.size() + 1) / 2;
         double wide = (right - left - 18) / 2;
@@ -363,7 +363,7 @@ final class AppPicture extends RoadPicture {
     }
 
     /** Too many for a line each: a bar for each, side by side, for the processor and for the memory. */
-    private void shares(GraphicsContext gc, double left, double right, double y) {
+    private void shares(Brush gc, double left, double right, double y) {
         List<AppProcess> all = app().processes();
         double label = Math.max(width(t("processor"), SMALL), width(t("memory"), SMALL)) + 12;
         double values = Math.max(width(Figures.percent(888), NAME), width(Figures.bytes(app().memory()), NAME)) + 12;
@@ -420,7 +420,7 @@ final class AppPicture extends RoadPicture {
     }
 
     /** The line of a process, which shows what it writes. True under the pointer. */
-    private boolean pickable(GraphicsContext gc, AppProcess process, double x, double y, double wide, double tall) {
+    private boolean pickable(Brush gc, AppProcess process, double x, double y, double wide, double tall) {
         boolean hot = hands() != null && written >= 0 && hit(x, y, wide, tall, () -> hands().process(process.number()));
         if (process.number() == written || hot) {
             gc.setFill(process.number() == written ? PICKED : HOVER);

@@ -11,10 +11,10 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataSigns;
 import com.kubo.ui.databases.DataWords;
+import com.kubo.ui.look.Brush;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** The keys that are called alike: when they go, how big each is, and since when nobody asked for it. */
@@ -102,7 +102,7 @@ final class FamilyMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (family == null) {
             return;
         }
@@ -121,7 +121,7 @@ final class FamilyMap extends ClickMap {
     }
 
     /** From now on the left to never on the right, how many go in each part of the time. */
-    private void axis(GraphicsContext gc, double w, Color colour) {
+    private void axis(Brush gc, double w, Color colour) {
         int[] many = new int[ENDS.length + 1];
         family.keys().forEach(key -> many[part(key)]++);
         int most = Math.max(1, java.util.Arrays.stream(many).max().orElse(1));
@@ -166,7 +166,7 @@ final class FamilyMap extends ClickMap {
         line(gc, (many.length - 1) * each + 40, base + 2, w - 6, base + 2, MUTED);
     }
 
-    private void orders(GraphicsContext gc, double w) {
+    private void orders(Brush gc, double w) {
         double y = LIST;
         double x = write(gc, part < 0 ? Words.context("redis", "all of them") : t("{0} of them", DataWords.brief(keys.size())), 0, y,
                 FineSigns.VIOLET, NAME) + 14;
@@ -203,7 +203,7 @@ final class FamilyMap extends ClickMap {
         line(gc, 0, y + 14, w, y + 14, FineSigns.HAIR);
     }
 
-    private void rows(GraphicsContext gc, double w, double h, Color colour) {
+    private void rows(Brush gc, double w, double h, Color colour) {
         int columns = columns(w);
         int lines = (int) Math.ceil((double) keys.size() / columns);
         double wide = (w - (columns - 1) * GAP) / columns;
@@ -222,7 +222,7 @@ final class FamilyMap extends ClickMap {
         }
     }
 
-    private void key(GraphicsContext gc, Key key, String[] fixed, double x, double y, double wide, long most, Color colour) {
+    private void key(Brush gc, Key key, String[] fixed, double x, double y, double wide, long most, Color colour) {
         double middle = y + ROW / 2;
         boolean hot = onKey != null && middle > head() && hit(x, y, wide, ROW, () -> onKey.accept(key));
         if (hot) {
@@ -244,7 +244,7 @@ final class FamilyMap extends ClickMap {
     }
 
     /** What they all have in their name is told in a lower voice than what sets one apart. */
-    private static void name(GraphicsContext gc, String name, String[] fixed, double x, double y, double room, boolean hot) {
+    private static void name(Brush gc, String name, String[] fixed, double x, double y, double room, boolean hot) {
         String its = fit(name, FineSigns.LINE, room);
         int at = 0;
         for (int i = 0; i < fixed.length && at < its.length(); i++) {

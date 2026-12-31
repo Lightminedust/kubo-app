@@ -23,12 +23,22 @@ final class PlaceWords {
      * Words beside a name.
      *
      * @param within true when they are about something further down, which says it itself once the folder is open
+     * @param tagged true when each is brought out as a tag: what somebody put there, not what every Linux has
      */
-    record Use(String words, Color colour, boolean within) {
+    record Use(String words, Color colour, boolean within, boolean tagged) {
         static final Use NONE = new Use("", Color.TRANSPARENT);
 
         Use(String words, Color colour) {
             this(words, colour, false);
+        }
+
+        Use(String words, Color colour, boolean within) {
+            this(words, colour, within, true);
+        }
+
+        /** Each thing said, apart: "git", "node". */
+        List<String> parts() {
+            return words.isEmpty() ? List.of() : List.of(words.split(" {2,}"));
         }
 
         /** What is left to say of a folder whose content is on screen beside it. */
@@ -74,13 +84,13 @@ final class PlaceWords {
         }
         String system = system(entry.path());
         if (!system.isEmpty()) {
-            return new Use(system, BranchStyle.MUTED);
+            return new Use(system, BranchStyle.MUTED, false, false);
         }
         if (!under.isEmpty()) {
-            return new Use(inside(under), BranchStyle.LOCAL.deriveColor(0, 0.7, 0.75, 1), true);
+            return new Use(inside(under), BranchStyle.LOCAL, true);
         }
         return entry.holds().isEmpty() ? Use.NONE
-                : new Use(entry.holds().replace(" ", "  "), BranchStyle.CODE.deriveColor(0, 0.8, 0.75, 1));
+                : new Use(entry.holds().replace(" ", "  "), BranchStyle.CODE);
     }
 
     /** One use in full: "service shop-api stopped", "node on port 3000". */

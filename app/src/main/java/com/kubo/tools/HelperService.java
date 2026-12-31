@@ -6,7 +6,7 @@ import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.OnlyReading;
 import com.kubo.command.Script;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.packages.Forecast;
 import com.kubo.model.packages.Job;
 import com.kubo.model.tools.Helper;
@@ -42,11 +42,11 @@ public final class HelperService {
             .collect(Collectors.joining(" ")) + "\n" + Script.of(HelperService.class, "look.sh");
     private static final String SAID = "command -v of the programs kubo works with, and what they would open";
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
 
-    public HelperService(SshConnection connection, CommandService commands, RootSession root) {
+    public HelperService(ServerConnection connection, CommandService commands, RootSession root) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.root = root;

@@ -3,6 +3,7 @@ package com.kubo.ui.network;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.i18n.Words;
+import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
@@ -18,7 +19,12 @@ import com.kubo.model.network.Voice.Between;
 import com.kubo.model.server.ListeningPort.Protocol;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Earth;
+import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.ProgramSign;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.network.PortLines.From;
 import com.kubo.ui.network.PortLines.Name;
 import com.kubo.ui.network.PortLines.Other;
@@ -26,7 +32,6 @@ import com.kubo.ui.network.PortLines.Path;
 import com.kubo.ui.network.PortLines.Row;
 import com.kubo.ui.network.PortLines.Wall;
 import com.kubo.ui.network.ServerLines.Out;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
@@ -84,9 +89,10 @@ final class PortMap extends ClickMap {
     /**
      * What is written of one thing: its port, its name on as many lines as it takes, what is under it.
      *
+     * @param sign what it is for, null when nobody knows
      * @param talk whose words are drawn beside it
      */
-    private record Piece(Row row, String chip, Color colour, List<String> name, List<Site> sites, List<String> under,
+    private record Piece(Row row, String chip, Color colour, Glyph.Kind sign, List<String> name, List<Site> sites, List<String> under,
                          List<Between> talk) {
     }
 
@@ -103,18 +109,19 @@ final class PortMap extends ClickMap {
     }
 
     /** What is written of the thing itself. */
-    private record Self(String plate, boolean numbered, Color colour, List<String> name, List<String> under,
+    private record Self(String plate, boolean numbered, Color colour, Glyph.Kind sign, List<String> name, List<String> under,
                         List<Beside> others, int rows, int hidden) {
     }
 
     /**
      * Everything laid out for one size of the tile.
      *
-     * @param left where the names start
-     * @param end  where the words have to end
-     * @param away what is outside, by the kind of place it is at
+     * @param signs where the signs before the names start, or the names when there is none
+     * @param left  where the names start
+     * @param end   where the words have to end
+     * @param away  what is outside, by the kind of place it is at
      */
-    private record Look(double w, double h, Detail detail, double left, double end, List<Comer> comers, List<Piece> beside,
+    private record Look(double w, double h, Detail detail, double signs, double left, double end, List<Comer> comers, List<Piece> beside,
                         List<Piece> steps, Self self, List<Piece> here, List<List<Piece>> away, PortPlan plan) {
 
         /** In the order of the picture. */
@@ -155,6 +162,8 @@ final class PortMap extends ClickMap {
     private Map<Between, Voice> voices = Map.of();
     private String you = "";
     private Look look;
+    /** What its words were measured in. */
+    private Style worn;
     /** Whether every one of a long list is shown, and not as many as there is room for. */
     private boolean unfolded;
     private double since = -1;
@@ -244,7 +253,7 @@ final class PortMap extends ClickMap {
                     && a.socket().bindAddress().equals(b.socket().bindAddress());
         }
         return one instanceof Out a && other instanceof Out b ? a.port() == b.port() && a.where() == b.where()
-                : one.equals(other);
+                : one instanceof DockerNetwork a && other instanceof DockerNetwork b ? a.name().equals(b.name()) : one.equals(other);
     }
 
     // What there is to say
@@ -256,18 +265,24 @@ final class PortMap extends ClickMap {
 
     /** With as much said of each as there is room for. */
     private Look look(double w, double h) {
-        if (look == null || look.w() != w || look.h() != h) {
-            Look one = laid(w, h, 0, Detail.WHOLE, MANY_COMERS);
-            for (Detail detail : Detail.values()) {
-                one = one.plan().tall() <= h + 1 ? one : laid(w, h, 0, detail, MOST_COMERS);
-            }
-            if (one.plan().tall() > h + 1) {
-                // What moves its words aside is only there when it does not fit.
-                one = unfolded ? laid(w, h, 8, Detail.LEAST, MOST_COMERS) : folded(one);
-            }
-            look = one;
+        Style its = Worn.in(this);
+        if (look == null || look.w() != w || look.h() != h || worn != its) {
+            worn = its;
+            look = Worn.as(this, () -> fitted(w, h));
         }
         return look;
+    }
+
+    private Look fitted(double w, double h) {
+        Look one = laid(w, h, 0, Detail.WHOLE, MANY_COMERS);
+        for (Detail detail : Detail.values()) {
+            one = one.plan().tall() <= h + 1 ? one : laid(w, h, 0, detail, MOST_COMERS);
+        }
+        if (one.plan().tall() > h + 1) {
+            // What moves its words aside is only there when it does not fit.
+            one = unfolded ? laid(w, h, 8, Detail.LEAST, MOST_COMERS) : folded(one);
+        }
+        return one;
     }
 
     private Look laid(double w, double h, double aside, Detail detail, int most) {
@@ -276,14 +291,17 @@ final class PortMap extends ClickMap {
                 .orElse(0);
         double plates = Stream.concat(Stream.of(told.port()), path.steps().stream().map(step -> step.row().port()))
                 .filter(port -> port > 0).mapToDouble(port -> MapSigns.port(String.valueOf(port)) + 8).max().orElse(0);
-        double left = Math.max(PortPlan.CHIP + Math.max(chips, 40), PortPlan.PLATE + plates) + PortPlan.BESIDE;
+        double signs = Math.max(PortPlan.CHIP + Math.max(chips, 40), PortPlan.PLATE + plates) + PortPlan.BESIDE;
+        boolean signed = signOf(told) != null || Stream.of(path.first().callers(), told.called(), told.away(), path.steps()
+                .stream().map(PortLines.Step::row).toList()).flatMap(List::stream).anyMatch(row -> signOf(row) != null);
+        double left = signs + (signed ? ProgramSign.WIDE : 0);
         double end = w - aside;
         double room = end - left;
         List<Piece> steps = new ArrayList<>();
         for (int i = 0; i < path.steps().size(); i++) {
             steps.add(piece(path.steps().get(i).row(), to(path.steps().get(i).row(), after(i)), room, detail, true));
         }
-        return planned(new Look(w, h, detail, left, end, comers(most), path.first().callers().stream().map(row -> piece(row,
+        return planned(new Look(w, h, detail, signs, left, end, comers(most), path.first().callers().stream().map(row -> piece(row,
                 to(row, path.first()), room, detail, true)).toList(), steps, self(room), told.called().stream()
                 .map(row -> piece(row, from(row), room, detail, false)).toList(), shores(told.away().stream()
                 .map(row -> piece(row, from(row), room, detail, false)).toList()), null));
@@ -300,7 +318,7 @@ final class PortMap extends ClickMap {
                 !(told.what() instanceof Out), new PortPlan.Asked(self.name().size(), self.under().size(), self.rows() == 0
                 ? 0 : self.rows() * 20 + 4, 0), new PortPlan.Shore(asked(all, all.here()), hues(all.here())), all.away()
                 .stream().map(shore -> new PortPlan.Shore(asked(all, shore), hues(shore))).toList());
-        return new Look(all.w(), all.h(), all.detail(), all.left(), all.end(), all.comers(), all.beside(), all.steps(), self,
+        return new Look(all.w(), all.h(), all.detail(), all.signs(), all.left(), all.end(), all.comers(), all.beside(), all.steps(), self,
                 all.here(), all.away(), new PortPlan(wishes, all.h()));
     }
 
@@ -332,7 +350,7 @@ final class PortMap extends ClickMap {
             for (int i = 0; i < kept.length; i++) {
                 cut.add(busiest(lists.get(i), kept[i]));
             }
-            now = planned(new Look(whole.w(), whole.h(), whole.detail(), whole.left(), whole.end(), whole.comers(),
+            now = planned(new Look(whole.w(), whole.h(), whole.detail(), whole.signs(), whole.left(), whole.end(), whole.comers(),
                     cut.get(0), whole.steps(), whole.self(), cut.get(1), cut.subList(2, cut.size()), null));
         }
         return now;
@@ -348,7 +366,7 @@ final class PortMap extends ClickMap {
                 .forEach(piece -> stay.add(piece.row().what()));
         List<Piece> shown = new ArrayList<>(all.stream().filter(piece -> stay.contains(piece.row().what())).toList());
         Fold fold = new Fold(all.size() - kept);
-        shown.add(new Piece(new Row(fold, List.of(), 0, List.of(), 0), "", all.get(all.size() - 1).colour(),
+        shown.add(new Piece(new Row(fold, List.of(), 0, List.of(), 0), "", all.get(all.size() - 1).colour(), null,
                 List.of(t("{0} more", fold.hidden())), List.of(), List.of(), List.of()));
         return shown;
     }
@@ -411,10 +429,21 @@ final class PortMap extends ClickMap {
             }
         } else if (calls && row.what() instanceof Edge.Passage passage) {
             under.add(tunnelOf(passage));
+        } else if (told.what() instanceof DockerNetwork && row.what() instanceof Endpoint door) {
+            under.addAll(wrapped(door.port() + " · " + NetworkTree.reachOf(door), SMALL, room, 2));
         }
         double wave = detail == Detail.LEAST && !talk.isEmpty() ? SMALL_WAVE * PITCH + 6 : 0;
         return new Piece(row, row.port() > 0 ? String.valueOf(row.port()) : "", !calls && row.what() instanceof Edge.Passage
-                ? MUTED : colourOf(row.what()), wrapped(said, LABEL, room - wave, 2), sites, under, talk);
+                ? MUTED : colourOf(row.what()), signOf(row), wrapped(said, LABEL, room - wave, 2), sites, under, talk);
+    }
+
+    private Glyph.Kind signOf(Row row) {
+        return row.what() instanceof Out out ? ServerMap.signOf(out) : row.who().isEmpty() ? null : ServerMap.signOf(row.what(),
+                row.who().get(0), map.naming());
+    }
+
+    private Glyph.Kind signOf(PortLines its) {
+        return its.what() instanceof Out out ? ServerMap.signOf(out) : ServerMap.signOf(its.what(), its.program(), map.naming());
     }
 
     private String nameOf(Row row) {
@@ -451,7 +480,8 @@ final class PortMap extends ClickMap {
             return map.edge().cut(passage) ? MUTED : map.edge().privates().stream().anyMatch(one -> one.serves()
                     .contains(passage)) ? MapSigns.SAPPHIRE : NetworkTree.TUNNEL;
         }
-        return what instanceof ServerLines.Within ? MapSigns.VIOLET : what instanceof Edge.Private ? MapSigns.SAPPHIRE
+        return what instanceof ServerLines.Within || what instanceof DockerNetwork ? MapSigns.VIOLET
+                : what instanceof Edge.Private ? MapSigns.SAPPHIRE
                 : what instanceof Edge.Tunnel tunnel ? tunnel.cut() ? MUTED : NetworkTree.TUNNEL : MUTED;
     }
 
@@ -528,18 +558,30 @@ final class PortMap extends ClickMap {
                 under.addAll(wrapped(network.name(), SMALL, room, 2));
             }
             under.add(network.link());
+        } else if (what instanceof DockerNetwork network) {
+            plate = network.subnet().isEmpty() ? network.driver() : network.subnet();
+            int many = network.containers().size();
+            name = many == 0 ? t("no container") : many == 1 ? t("1 container") : t("{0} containers", many);
+            under.addAll(network.gateway().isEmpty() ? List.of() : wrapped(t("gateway") + " " + network.gateway(), SMALL, room, 2));
         } else {
             Program program = told.program();
             name = program == null ? "" : NetworkTree.name(program, map.naming());
-            under.add(what instanceof ServerLines.Within ? t("docker network") : kindOf(program));
+            under.add(what instanceof ServerLines.Within ? networkOf(program, map.naming()) : kindOf(program));
             if (program != null && program.kind() == ServiceOwner.Kind.DOCKER && !program.name().equals(name)) {
                 under.addAll(wrapped(program.name(), SMALL, room, 2));
             }
         }
         double fits = 2 * PortPlan.CHIP;
         String shown = width(plate, SMALL) > fits ? cut(plate, SMALL, fits) : plate;
-        return beside(new Self(shown, numbered(), colourOf(what), wrapped(name, TITLE, room, 3), under, List.of(), 0, 0),
+        return beside(new Self(shown, numbered(), colourOf(what), signOf(told), wrapped(name, TITLE, room, 3), under, List.of(), 0, 0),
                 room);
+    }
+
+    /** The network a container is reached on: by its name when somebody set it apart. */
+    static String networkOf(Program program, Naming naming) {
+        List<DockerNetwork> apart = program == null ? List.of() : naming.apart(program.name());
+        return apart.isEmpty() ? t("docker network") : apart.stream().map(DockerNetwork::name).collect(
+                java.util.stream.Collectors.joining(" · "));
     }
 
     private String publisher(Edge.Passage passage) {
@@ -611,7 +653,7 @@ final class PortMap extends ClickMap {
             placed.remove(placed.size() - 1);
             hidden++;
         }
-        return new Self(self.plate(), self.numbered(), self.colour(), self.name(), self.under(), placed, placed.isEmpty() ? 0
+        return new Self(self.plate(), self.numbered(), self.colour(), self.sign(), self.name(), self.under(), placed, placed.isEmpty() ? 0
                 : placed.get(placed.size() - 1).row() + 1, hidden);
     }
 
@@ -640,13 +682,15 @@ final class PortMap extends ClickMap {
         List<FirewallRule> trusted = firewall.trusted(port);
         if (wall == Wall.SOME && !trusted.isEmpty()) {
             FirewallRule first = trusted.get(0);
-            return trusted.size() == 1 ? t("only {0}", first.source() + left(first)) : t("only {0} addresses", trusted.size());
+            return t("only {0}", trusted.size() == 1 ? first.whom() + left(first)
+                    : FirewallFlow.some(trusted.stream().map(FirewallRule::whom).toList()));
         }
         return firewall.ruleFor(port).map(rule -> switch (rule.action()) {
             case ALLOW -> t("allowed");
             case LIMIT -> t("limited");
             case DENY, REJECT, OTHER -> t("denied");
-        } + " · " + t("rule {0}", rule.index())).orElse(wall == Wall.SHUT ? t("no rule lets it in") : t("no rule"));
+        } + " · " + (rule.place().zone().isEmpty() ? t("rule {0}", rule.index()) : t("zone {0}", rule.place().zone())))
+                .orElse(wall == Wall.SHUT ? t("no rule lets it in") : t("no rule"));
     }
 
     /** How long a rule Kubo opened for a time still holds. */
@@ -659,7 +703,7 @@ final class PortMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (told == null) {
             return;
         }
@@ -718,11 +762,11 @@ final class PortMap extends ClickMap {
     }
 
     private static Color mixed(Color colour, double strength) {
-        return WELL.interpolate(colour, strength);
+        return Worn.over(colour, strength);
     }
 
     /** Where one kind of place ends and another begins. */
-    private static void edge(GraphicsContext gc, Look now, double y, Color colour, String words) {
+    private static void edge(Brush gc, Look now, double y, Color colour, String words) {
         line(gc, 0, y, now.w(), y, mixed(colour, HORIZON));
         if (!words.isEmpty()) {
             MapSigns.onEdge(gc, words, PortPlan.CHIP + 6, y, colour, HEADING);
@@ -756,7 +800,7 @@ final class PortMap extends ClickMap {
         };
     }
 
-    private void sky(GraphicsContext gc, Look now, double t) {
+    private void sky(Brush gc, Look now, double t) {
         PortPlan.Spot spot = now.plan().sky();
         if (spot == null) {
             return;
@@ -805,7 +849,7 @@ final class PortMap extends ClickMap {
         }
     }
 
-    private static void small(GraphicsContext gc, double x, double y, double scale, Runnable draw) {
+    private static void small(Brush gc, double x, double y, double scale, Runnable draw) {
         gc.save();
         gc.translate(x, y);
         gc.scale(scale, scale);
@@ -814,7 +858,7 @@ final class PortMap extends ClickMap {
     }
 
     /** The edge of the server and the firewall on it: on the way, or beside what goes round it. */
-    private void door(GraphicsContext gc, Look now) {
+    private void door(Brush gc, Look now) {
         double y = now.plan().door();
         if (y < 0) {
             return;
@@ -878,7 +922,7 @@ final class PortMap extends ClickMap {
         return step.chip().isEmpty() ? 4 : MapSigns.PORT / 2;
     }
 
-    private void way(GraphicsContext gc, Look now, double t, double done) {
+    private void way(Brush gc, Look now, double t, double done) {
         PortPlan plan = now.plan();
         double x = PortPlan.TRUNK;
         Color first = colourOf(now, 0);
@@ -910,7 +954,7 @@ final class PortMap extends ClickMap {
     }
 
     /** Where the line arrives on each of those that stand on it. */
-    private void arrivals(GraphicsContext gc, Look now) {
+    private void arrivals(Brush gc, Look now) {
         boolean comes = now.plan().sky() != null && path.wall() != Wall.SHUT && path.wall() != Wall.UNREAD;
         for (int i = comes || !now.beside().isEmpty() ? 0 : 1; i <= now.steps().size(); i++) {
             double x = PortPlan.TRUNK;
@@ -921,14 +965,14 @@ final class PortMap extends ClickMap {
     }
 
     /** Whoever else calls the first of them. */
-    private void beside(GraphicsContext gc, Look now, double t, double done) {
+    private void beside(Brush gc, Look now, double t, double done) {
         Color colour = colourOf(now, 0);
         for (int i = 0; i < now.beside().size(); i++) {
             Piece piece = now.beside().get(i);
             if (piece.row().what() instanceof Fold) {
                 continue;
             }
-            Strand strand = Strand.bent(PortPlan.ROUND, now.plan().from(i, piece.chip().isEmpty() ? now.left() - 12
+            Strand strand = Strand.bent(PortPlan.ROUND, now.plan().from(i, piece.chip().isEmpty() ? now.signs() - 12
                     : PortPlan.CHIP, top(now, 0)));
             strand(gc, strand.upTo(done), colour, under(now.plan().beside().get(i)) ? LIT : PLAIN, false);
             if (done >= 1) {
@@ -938,7 +982,7 @@ final class PortMap extends ClickMap {
     }
 
     /** What the thing itself calls: whatever is pointed at is over the others. */
-    private void calls(GraphicsContext gc, Look now, List<Piece> called, double t, double done) {
+    private void calls(Brush gc, Look now, List<Piece> called, double t, double done) {
         PortPlan plan = now.plan();
         List<Integer> order = new ArrayList<>();
         for (int i = called.size() - 1; i >= 0; i--) {
@@ -948,17 +992,22 @@ final class PortMap extends ClickMap {
         }
         order.sort(Comparator.comparing(i -> under(plan.called().get(i))));
         for (int i : order) {
-            strand(gc, Strand.bent(PortPlan.ROUND, plan.to(i, PortPlan.CHIP - 2)).upTo(done), called.get(i).colour(),
+            strand(gc, Strand.bent(PortPlan.ROUND, plan.to(i, reached(now, called.get(i)) - 2)).upTo(done), called.get(i).colour(),
                     under(plan.called().get(i)) ? LIT : PLAIN, false);
         }
         for (int i : done < 1 ? List.<Integer>of() : order) {
-            double[] line = plan.to(i, PortPlan.CHIP);
+            double[] line = plan.to(i, reached(now, called.get(i)));
             exchange(gc, Strand.bent(PortPlan.ROUND, line), called.get(i).colour(), called.get(i), t, i * 0.37 + 0.2);
             MapSigns.arrow(gc, line[4], line[5], 1, called.get(i).colour());
         }
     }
 
-    private static void strand(GraphicsContext gc, Strand strand, Color colour, double strength, boolean dashed) {
+    /** Where the line to it ends: at its port, or at its name when it has none. */
+    private static double reached(Look now, Piece piece) {
+        return piece.chip().isEmpty() ? now.signs() - 5 : PortPlan.CHIP;
+    }
+
+    private static void strand(Brush gc, Strand strand, Color colour, double strength, boolean dashed) {
         gc.setLineDashes();
         if (!dashed) {
             gc.setStroke(mixed(colour, strength * 0.2));
@@ -975,7 +1024,7 @@ final class PortMap extends ClickMap {
     }
 
     /** Light on a line while something goes through: what is asked goes with the arrow, what is answered comes back. */
-    private void exchange(GraphicsContext gc, Strand strand, Color colour, Piece piece, double t, double offset) {
+    private void exchange(Brush gc, Strand strand, Color colour, Piece piece, double t, double offset) {
         Voice voice = voice(piece.talk());
         if (voice == null) {
             if (piece.row().count() > 0) {
@@ -994,12 +1043,12 @@ final class PortMap extends ClickMap {
     // Who calls and who is called
 
     /** On the line itself. */
-    private void step(GraphicsContext gc, Look now, int index) {
+    private void step(Brush gc, Look now, int index) {
         Piece piece = now.steps().get(index);
         PortPlan.Spot spot = now.plan().steps().get(index);
         boolean hot = pointed(gc, now, piece, spot, 0);
         if (!piece.chip().isEmpty()) {
-            MapSigns.port(gc, piece.chip(), PortPlan.PLATE, spot.y(), now.left() - PortPlan.BESIDE - PortPlan.PLATE,
+            MapSigns.port(gc, piece.chip(), PortPlan.PLATE, spot.y(), now.signs() - PortPlan.BESIDE - PortPlan.PLATE,
                     piece.colour(), false, false, hot);
         } else {
             source(gc, piece, PortPlan.TRUNK, spot.y(), hot);
@@ -1008,19 +1057,19 @@ final class PortMap extends ClickMap {
     }
 
     /** Beside the line, or under what it is called by. */
-    private void row(GraphicsContext gc, Look now, Piece piece, PortPlan.Spot spot, boolean calls) {
+    private void row(Brush gc, Look now, Piece piece, PortPlan.Spot spot, boolean calls) {
         boolean hot = pointed(gc, now, piece, spot, PortPlan.CHIP - 4);
         if (!piece.chip().isEmpty()) {
-            MapSigns.port(gc, piece.chip(), PortPlan.CHIP, spot.y(), now.left() - PortPlan.BESIDE - PortPlan.CHIP,
+            MapSigns.port(gc, piece.chip(), PortPlan.CHIP, spot.y(), now.signs() - PortPlan.BESIDE - PortPlan.CHIP,
                     piece.colour(), false, false, hot);
         } else if (calls && !(piece.row().what() instanceof Fold)) {
-            source(gc, piece, now.left() - 12, spot.y(), hot);
+            source(gc, piece, now.signs() - 12, spot.y(), hot);
         }
         words(gc, now, piece, spot, hot, calls ? colourOf(now, 0) : piece.colour());
     }
 
     /** What has no port to start from: a program that only calls, or a way in. */
-    private static void source(GraphicsContext gc, Piece piece, double x, double y, boolean hot) {
+    private static void source(Brush gc, Piece piece, double x, double y, boolean hot) {
         Object what = piece.row().what();
         if (what instanceof Edge.Passage || what instanceof Edge.Tunnel || what instanceof Edge.Private) {
             MapSigns.mouth(gc, x, y, piece.colour(), hot);
@@ -1029,7 +1078,7 @@ final class PortMap extends ClickMap {
         }
     }
 
-    private boolean pointed(GraphicsContext gc, Look now, Piece piece, PortPlan.Spot spot, double left) {
+    private boolean pointed(Brush gc, Look now, Piece piece, PortPlan.Spot spot, double left) {
         double gap = now.detail() == Detail.LEAST ? 2 : 4;
         double top = spot.top() - gap;
         double tall = spot.bottom() - spot.top() + 2 * gap;
@@ -1049,11 +1098,14 @@ final class PortMap extends ClickMap {
     }
 
     /** @param talks the colour of what they say */
-    private void words(GraphicsContext gc, Look now, Piece piece, PortPlan.Spot spot, boolean hot, Color talks) {
+    private void words(Brush gc, Look now, Piece piece, PortPlan.Spot spot, boolean hot, Color talks) {
         double x = now.left();
         double y = spot.y();
         List<Program> who = piece.row().who();
         boolean plain = !(piece.row().what() instanceof Fold) && (who.isEmpty() || who.get(0).known());
+        if (piece.sign() != null) {
+            ProgramSign.draw(gc, piece.sign(), now.signs(), y, piece.colour());
+        }
         double end = name(gc, piece.name(), x, y, hot ? TEXT : plain ? MapSigns.DIM : MUTED, LABEL);
         y += (piece.name().size() - 1) * PortPlan.NAME;
         boolean least = now.detail() == Detail.LEAST && !piece.talk().isEmpty();
@@ -1087,7 +1139,7 @@ final class PortMap extends ClickMap {
     }
 
     /** Gives back where its last line ends. */
-    private static double name(GraphicsContext gc, List<String> lines, double x, double y, Color colour, Font font) {
+    private static double name(Brush gc, List<String> lines, double x, double y, Color colour, Font font) {
         double end = x;
         for (String line : lines) {
             end = x + write(gc, line, x, y, colour, font);
@@ -1109,7 +1161,7 @@ final class PortMap extends ClickMap {
      * @param count how many connections were open at the last reading of the whole server, for when nobody listens
      * @param none  what is said when there is not one
      */
-    private static void talk(GraphicsContext gc, Look now, double x, double top, double tall, Voice voice, int count,
+    private static void talk(Brush gc, Look now, double x, double top, double tall, Voice voice, int count,
                              String none, Color colour) {
         List<String> said = said(voice, count, none, now.detail());
         if (voice == null) {
@@ -1131,13 +1183,13 @@ final class PortMap extends ClickMap {
     }
 
     /** The same at the end of a name, the last moments only. */
-    private static void small(GraphicsContext gc, Look now, double y, Voice voice, Color colour) {
+    private static void small(Brush gc, Look now, double y, Voice voice, Color colour) {
         if (voice != null) {
             wave(gc, voice, now.end() - SMALL_WAVE * PITCH, SMALL_WAVE, PITCH, Math.round(y) + 0.5, 6, colour);
         }
     }
 
-    private static void wave(GraphicsContext gc, Voice voice, double x, int bars, double pitch, double axis, double tall,
+    private static void wave(Brush gc, Voice voice, double x, int bars, double pitch, double axis, double tall,
                              Color colour) {
         List<Voice.Beat> beats = voice.beats().subList(voice.beats().size() - bars, voice.beats().size());
         boolean calls = voice.calls();
@@ -1159,7 +1211,7 @@ final class PortMap extends ClickMap {
         }
     }
 
-    private static void bar(GraphicsContext gc, double x, double axis, double wide, double tall, boolean over, Color colour) {
+    private static void bar(Brush gc, double x, double axis, double wide, double tall, boolean over, Color colour) {
         if (tall > 0) {
             double shown = Math.max(1.5, tall);
             gc.setFill(colour);
@@ -1206,17 +1258,17 @@ final class PortMap extends ClickMap {
 
     // The thing itself
 
-    private static void ground(GraphicsContext gc, Look now) {
+    private static void ground(Brush gc, Look now) {
         PortPlan.Spot spot = now.plan().self();
         gc.setFill(PICKED);
         gc.fillRoundRect(0, spot.top() - 5, now.end(), spot.bottom() - spot.top() + 10, 8, 8);
     }
 
-    private void self(GraphicsContext gc, Look now) {
+    private void self(Brush gc, Look now) {
         Self self = now.self();
         PortPlan.Spot spot = now.plan().self();
         double left = PortPlan.PLATE;
-        double wide = now.left() - PortPlan.BESIDE - left;
+        double wide = now.signs() - PortPlan.BESIDE - left;
         double tall = PortPlan.PLATE_TALL;
         double top = spot.y() - tall / 2;
         gc.setFill(WELL);
@@ -1235,6 +1287,9 @@ final class PortMap extends ClickMap {
                 : self.colour(), font);
         double x = now.left();
         double y = spot.y();
+        if (self.sign() != null) {
+            ProgramSign.draw(gc, self.sign(), now.signs(), y, self.colour());
+        }
         name(gc, self.name(), x, y, TEXT, TITLE);
         y += (self.name().size() - 1) * PortPlan.NAME + (PortPlan.NAME + PortPlan.WORDS) / 2 + 1;
         for (String words : self.under()) {

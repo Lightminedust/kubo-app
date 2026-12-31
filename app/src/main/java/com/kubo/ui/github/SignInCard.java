@@ -10,8 +10,8 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Brush;
 import javafx.application.Platform;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.paint.Color;
@@ -50,7 +50,7 @@ final class SignInCard extends Sheet {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             double y = 50;
             double left = 52;
             double right = w - 52;
@@ -76,7 +76,7 @@ final class SignInCard extends Sheet {
             under(gc, "github.com", right, w);
         }
 
-        private static void under(GraphicsContext gc, String words, double x, double w) {
+        private static void under(Brush gc, String words, double x, double w) {
             double wide = width(words, FineSigns.LINE);
             FineSigns.text(gc, words, Math.max(2, Math.min(w - wide - 2, x - wide / 2)), 86, MUTED, FineSigns.LINE);
         }

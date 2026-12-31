@@ -13,6 +13,7 @@ import com.kubo.model.network.WhoisSummary;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -213,7 +214,7 @@ final class ConnectionsCard extends KuboCard {
 
         Label port = new Label(String.valueOf(traffic.port()));
         port.getStyleClass().add("kport");
-        port.setStyle("-fx-border-color: " + hex(colour) + "; -fx-text-fill: " + hex(colour) + ";");
+        Worn.style(port, "-fx-border-color: " + hex(colour) + "; -fx-text-fill: " + hex(colour) + ";");
         Label name = new Label(title(traffic));
         name.getStyleClass().add("ktile-title");
         Label who = new Label(said(traffic));
@@ -242,7 +243,7 @@ final class ConnectionsCard extends KuboCard {
         });
         VBox block = new VBox(8, head);
         block.getStyleClass().add("kblock");
-        block.setStyle("-fx-border-color: " + rgba(colour, 0.35) + " " + rgba(colour, 0.15) + " " + rgba(colour, 0.15)
+        Worn.style(block, "-fx-border-color: " + rgba(colour, 0.35) + " " + rgba(colour, 0.15) + " " + rgba(colour, 0.15)
                 + " " + hex(colour) + ";");
         block.setPadding(new Insets(10, 12, 10, 12));
         if (open) {
@@ -316,7 +317,7 @@ final class ConnectionsCard extends KuboCard {
         double share = Math.max(0.08, party.count() / (double) Math.max(1, most));
         fill.setMaxSize(80 * share, 4);
         fill.setPrefSize(80 * share, 4);
-        fill.setStyle("-fx-background-color: " + hex(colour) + "; -fx-background-radius: 2;");
+        Worn.style(fill, "-fx-background-color: " + hex(colour) + "; -fx-background-radius: 2;");
         StackPane.setAlignment(fill, Pos.CENTER_LEFT);
         bar.getChildren().addAll(track, fill);
         bar.setMinWidth(80);

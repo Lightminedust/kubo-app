@@ -95,7 +95,7 @@ record ActionStory(String says, Color ink, List<Mark> marks, List<Lane> lanes, i
     // The verbs
 
     private static ActionStory start(Scene scene) {
-        String says = Boolean.FALSE.equals(scene.back()) ? t("runs until the server restarts")
+        String says = Boolean.FALSE.equals(scene.back()) ? t("runs until the machine restarts")
                 : Boolean.TRUE.equals(scene.back()) ? t("starts now, and with the server")
                 : scene.at().isEmpty() ? t("starts now") : t("starts now, answers on {0}", scene.at());
         double up = CLICK + (scene.back() == null ? 0.19 : 0.15);
@@ -111,10 +111,10 @@ record ActionStory(String says, Color ink, List<Mark> marks, List<Lane> lanes, i
         String says = cut ? t("cut at once, what it was writing is lost") : asks ? t("its system closes everything, then turns off")
                 : scene.back() == null ? at.isEmpty() ? t("stopped until it is started again")
                         : t("no answer on {0} until it is started again", at)
-                : scene.back() ? at.isEmpty() ? t("stopped until the server restarts")
-                        : t("no answer on {0} until the server restarts", at)
-                : at.isEmpty() ? t("stopped, even after the server restarts")
-                        : t("no answer on {0}, even after the server restarts", at);
+                : scene.back() ? at.isEmpty() ? t("stopped until the machine restarts")
+                        : t("no answer on {0} until the machine restarts", at)
+                : at.isEmpty() ? t("stopped, even after the machine restarts")
+                        : t("no answer on {0}, even after the machine restarts", at);
         double down = asks ? CLICK + 0.19 : CLICK;
         List<Piece> pieces = new ArrayList<>(List.of(before(scene, CLICK)));
         if (asks) {
@@ -177,7 +177,7 @@ record ActionStory(String says, Color ink, List<Mark> marks, List<Lane> lanes, i
         List<Piece> pieces = new ArrayList<>(List.of(before(scene, CLICK), new Piece(CLICK, back ? LATER : 1, State.GONE,
                 word("gone"))));
         Scene shown = back ? scene : scene.back(null);
-        return later(shown, back ? t("gone, but back when the server restarts") : t("deleted for good"), RED, pieces);
+        return later(shown, back ? t("gone, but back when the machine restarts") : t("deleted for good"), RED, pieces);
     }
 
     private static ActionStory recreate(Scene scene) {
@@ -217,7 +217,7 @@ record ActionStory(String says, Color ink, List<Mark> marks, List<Lane> lanes, i
     private static ActionStory boot(Scene scene) {
         boolean on = scene.verb() == Verb.BOOT_ON;
         Piece now = new Piece(0, LATER, scene.running() ? State.RUNS : State.STOPPED, word(scene.running() ? "running" : "stopped"));
-        return later(scene.back(on), t("nothing changes before the server restarts"), on ? GREEN : AMBER, List.of(now));
+        return later(scene.back(on), t("nothing changes before the machine restarts"), on ? GREEN : AMBER, List.of(now));
     }
 
     private static ActionStory once(Scene scene) {

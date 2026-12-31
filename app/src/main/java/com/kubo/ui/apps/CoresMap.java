@@ -9,8 +9,8 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.LifeLine;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import javafx.geometry.Orientation;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -152,7 +152,7 @@ final class CoresMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Slots slots = slots(w);
         double top = TOP + 0.5;
         double tall = box(slots);
@@ -189,7 +189,7 @@ final class CoresMap extends ClickMap {
     }
 
     /** One core, with the processes that share it. */
-    private void slot(GraphicsContext gc, Slots slots, int core, double x, double y) {
+    private void slot(Brush gc, Slots slots, int core, double x, double y) {
         boolean hot = only.isEmpty() && core + 1 != crew.wanted() && hit(x, y, slots.wide(), slots.tall(),
                 () -> onWant.accept(core + 1));
         if (hot) {
@@ -210,7 +210,7 @@ final class CoresMap extends ClickMap {
         }
     }
 
-    private void process(GraphicsContext gc, int index, double x, double y, double wide, double tall) {
+    private void process(Brush gc, int index, double x, double y, double wide, double tall) {
         boolean leaves = index < crew.leaving();
         AppProcess its = index < crew.present().size() ? crew.present().get(index) : null;
         Color ink = leaves ? MapSigns.ALERT : its == null ? MapSigns.GREEN : its.online() ? MapSigns.CYAN : AppWords.ink(its);
@@ -242,7 +242,7 @@ final class CoresMap extends ClickMap {
     }
 
     /** The port they answer on, and the line from it to each of them: they share it. */
-    private void rails(GraphicsContext gc, Slots slots, double y, double t) {
+    private void rails(Brush gc, Slots slots, double y, double t) {
         if (crew.port() <= 0) {
             return;
         }
@@ -293,7 +293,7 @@ final class CoresMap extends ClickMap {
     }
 
     /** What changes the number, under the cores. */
-    private void choices(GraphicsContext gc, double left, double right, double y) {
+    private void choices(Brush gc, double left, double right, double y) {
         double x = left;
         int wanted = crew.wanted();
         if (wanted > 1) {
@@ -315,8 +315,8 @@ final class CoresMap extends ClickMap {
 
     // What it means for the server
 
-    private void facts(GraphicsContext gc, double w, double y) {
-        double label = Math.max(width(t("if the server restarts"), SMALL), width(t("processor"), SMALL)) + 16;
+    private void facts(Brush gc, double w, double y) {
+        double label = Math.max(width(t("if the machine restarts"), SMALL), width(t("processor"), SMALL)) + 16;
         long total = report.memoryTotal();
         long used = report.memoryUsed();
         int present = crew.present().size();
@@ -355,7 +355,7 @@ final class CoresMap extends ClickMap {
         writeTo(gc, of, w - 2, second, MUTED, SMALL);
 
         double third = second + FACT;
-        write(gc, t("if the server restarts"), 0, third, MUTED, SMALL);
+        write(gc, t("if the machine restarts"), 0, third, MUTED, SMALL);
         double line = Math.round(third) + 0.5;
         LifeLine.dotted(gc, label, label + 40, line, after.ink());
         LifeLine.sign(gc, AppWords.sign(after.fate()), label + 48, line, after.ink());
@@ -369,7 +369,7 @@ final class CoresMap extends ClickMap {
         return report.coreLoads().stream().mapToDouble(Double::doubleValue).average().orElse(0);
     }
 
-    private static void gauge(GraphicsContext gc, double x, double y, double wide, double share, Color colour) {
+    private static void gauge(Brush gc, double x, double y, double wide, double share, Color colour) {
         double top = Math.round(y) - 2;
         gc.setFill(RULE);
         gc.fillRect(Math.round(x), top, wide, 5);

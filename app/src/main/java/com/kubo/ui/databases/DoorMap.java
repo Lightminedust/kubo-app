@@ -15,10 +15,10 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.sql.SqlWords;
 import com.kubo.ui.docker.BoxSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Who comes to a server of databases, by which port, and which databases it has: what stands over all that is in the one that is open. */
@@ -80,14 +80,14 @@ public abstract class DoorMap extends ClickMap {
         return BASES + lines(w).size() * BASE + 4;
     }
 
-    protected final void over(GraphicsContext gc, double w, double up) {
+    protected final void over(Brush gc, double w, double up) {
         people(gc, w, up);
         drawn(gc, w, up);
     }
 
     // Who comes in
 
-    private void people(GraphicsContext gc, double w, double up) {
+    private void people(Brush gc, double w, double up) {
         Store store = in.held().store();
         Flaw open = in.flaws().stream().filter(one -> one.kind() == Flaw.Kind.OPEN || one.kind() == Flaw.Kind.KNOCKED).findFirst().orElse(null);
         Store.Door wide = store.wide();
@@ -202,7 +202,7 @@ public abstract class DoorMap extends ClickMap {
         return lines;
     }
 
-    private void drawn(GraphicsContext gc, double w, double up) {
+    private void drawn(Brush gc, double w, double up) {
         double chip = FineSigns.chip(String.valueOf(in.held().store().port()));
         double trunk = 40 + chip / 2;
         List<List<Placed>> lines = lines(w);
@@ -258,7 +258,7 @@ public abstract class DoorMap extends ClickMap {
     }
 
     /** A word that ends at the edge. */
-    protected final void word(GraphicsContext gc, String words, double right, double y, Runnable act) {
+    protected final void word(Brush gc, String words, double right, double y, Runnable act) {
         double wide = width(words, FineSigns.SAID);
         boolean hot = hit(right - wide - 5, y - 10, wide + 10, 21, act);
         write(gc, words, right - wide, y, hot ? Color.WHITE : MUTED, FineSigns.SAID);

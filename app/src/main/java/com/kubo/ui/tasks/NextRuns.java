@@ -7,7 +7,7 @@ import com.kubo.model.tasks.TasksReport;
 import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.layout.Region;
 
 import java.time.Instant;
@@ -56,7 +56,7 @@ public final class NextRuns extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         ZoneId own = report.zone(settings);
         if (schedule == null || own == null) {
             return;

@@ -10,8 +10,8 @@ import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
 import com.kubo.connection.Road;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.SessionStore;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.files.FileBrowser;
 import com.kubo.files.ShellQuote;
 import com.kubo.hardware.HardwareWords;
@@ -46,6 +46,7 @@ import com.kubo.ui.Stat;
 import com.kubo.ui.Tile;
 import com.kubo.ui.Tips;
 import com.kubo.ui.connection.Reaching;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
@@ -210,13 +211,18 @@ public final class ServersScope extends ScreenFrame {
         this.runner = runner;
         this.store = store;
         this.lookout = Lookout.join(store, watcher);
-        SshConnection connection = server.connection();
+        ServerConnection connection = server.connection();
         this.links = new LinkService(runner, connection);
         setWho(connection == null ? "" : connection.target().toString());
         lookAll = action(t("look at them all"), lookout::lookAtAll);
         addActions(linksTab, trustTab, separator(), lookAll, action(t("try them"), this::tryAll),
-                action(t("re-read"), this::reread), action(t("link a server"), this::link),
-                action(t("new bridge"), () -> newBridge(server, null)));
+                action(t("re-read"), this::reread));
+        if (server.computer()) {
+            // It is the one in the middle: what it reaches is told, and is opened from its own page.
+            picked = new ServersMap.Machine(Network.PC);
+        } else {
+            addActions(action(t("link a server"), this::link), action(t("new bridge"), () -> newBridge(server, null)));
+        }
         light(linksTab, linksTab, trustTab);
 
         javafx.scene.layout.StackPane mapStack = new javafx.scene.layout.StackPane(map);
@@ -356,7 +362,7 @@ public final class ServersScope extends ScreenFrame {
         trailStops.clear();
         // Every server: the links of this one, and the places of who enters where.
         java.util.Set<CommandService> heard = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        for (Server one : Servers.all()) {
+        for (Server one : Servers.others()) {
             one.stateProperty().addListener(stateChanged);
             watched.add(one);
             CommandService journal = one == server ? commands : one.commands();
@@ -426,7 +432,7 @@ public final class ServersScope extends ScreenFrame {
         if (picked != null) {
             picked = refind(picked);
         }
-        drawClosed(read);
+        drawClosed(server.computer() ? null : read);
         drawMap();
         drawDetail();
         Parts.show(lookAll, !trustShown && Servers.saved().stream().anyMatch(one -> !lookout.watched(one)
@@ -446,7 +452,7 @@ public final class ServersScope extends ScreenFrame {
 
     /** The servers of the session, then the ones saved on this computer that are not part of it. */
     private static List<Server> everyone() {
-        List<Server> all = new ArrayList<>(Servers.all());
+        List<Server> all = new ArrayList<>(Servers.others());
         all.addAll(Servers.saved());
         return all;
     }
@@ -454,7 +460,7 @@ public final class ServersScope extends ScreenFrame {
     /** The same thing in what was just read, or null when it is gone. */
     private ServersMap.Item refind(ServersMap.Item was) {
         if (was instanceof ServersMap.Out out) {
-            for (Server one : Servers.all()) {
+            for (Server one : Servers.others()) {
                 Links read = one.links();
                 if (read == null) {
                     continue;
@@ -520,7 +526,7 @@ public final class ServersScope extends ScreenFrame {
         if (read != null && !read.root() && read.in().stream().anyMatch(Peer::closed)) {
             said.add(t("rights of the accounts coming in"));
         }
-        List<String> noRoot = Servers.all().stream().filter(one -> one.open() && one.connection() != null
+        List<String> noRoot = Servers.others().stream().filter(one -> one.open() && one.connection() != null
                 && !elevated(one)).map(Server::name).toList();
         if (!noRoot.isEmpty()) {
             said.add(t("bridges of {0}", String.join(", ", noRoot)));
@@ -540,7 +546,7 @@ public final class ServersScope extends ScreenFrame {
         closedBox.getChildren().add(row);
         for (Map.Entry<Server, String> trouble : bridgeTroubles.entrySet()) {
             Label why = KuboCard.line(trouble.getKey().name() + "  ·  " + Parts.lower(trouble.getValue()));
-            why.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(why, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
             closedBox.getChildren().add(why);
         }
         Parts.show(closedBox, true);
@@ -549,7 +555,7 @@ public final class ServersScope extends ScreenFrame {
     private void drawMap() {
         List<Server> session = new ArrayList<>();
         List<Server> waiting = new ArrayList<>(Servers.saved());
-        for (Server one : Servers.all()) {
+        for (Server one : Servers.others()) {
             // A saved server keeps its place among the others until it is open.
             if (one.via() == null && one.saved() != null && !live(one)) {
                 waiting.add(one);
@@ -748,14 +754,14 @@ public final class ServersScope extends ScreenFrame {
         if (link == null) {
             return null;
         }
-        for (Server one : Servers.all()) {
+        for (Server one : Servers.others()) {
             if (one.link() == link) {
                 return one;
             }
         }
         Server owner = network == null ? null : network.owners.get(link);
         Server via = owner == null ? server : owner;
-        for (Server one : Servers.all()) {
+        for (Server one : Servers.others()) {
             if (one.via() == via && one.link() != null && one.link().name().equals(link.name())
                     && one.link().dir().equals(link.dir())) {
                 return one;
@@ -834,7 +840,7 @@ public final class ServersScope extends ScreenFrame {
         Server one = serverOf(link);
         if (one != null && one.state() == Server.State.FAILED && !one.problem().isBlank()) {
             Label problem = KuboCard.line(Parts.lower(one.problem()));
-            problem.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(problem, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
             detail.getChildren().add(problem);
         }
 
@@ -862,7 +868,7 @@ public final class ServersScope extends ScreenFrame {
         boolean here = owner == server;
         if (link.keyShared() && here) {
             Label said = KuboCard.line(t("its key: others can read it"));
-            said.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(said, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
             Region gap = new Region();
             HBox.setHgrow(gap, Priority.ALWAYS);
             HBox row = new HBox(10, Glyph.of(Glyph.Kind.CROSS, 11, KuboCard.terminal(KuboCard.RED)), said, gap,
@@ -1212,7 +1218,7 @@ public final class ServersScope extends ScreenFrame {
             String why = lookout.silent(one) != null ? lookout.silent(one) : failure == null ? "" : failure.words();
             if (!why.isEmpty() && !lookout.reaching(one)) {
                 Label said = KuboCard.line(why);
-                said.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(failure != null && failure.calm()
+                Worn.style(said, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(failure != null && failure.calm()
                         ? KuboCard.AMBER : KuboCard.RED)) + ";");
                 detail.getChildren().add(said);
                 if (failure != null && failure.why() == Reaching.Why.CALLED) {
@@ -1316,7 +1322,7 @@ public final class ServersScope extends ScreenFrame {
         for (Server one : direct) {
             ServersMap.State now = state(one);
             List<Label> row = reaches.add(one.name(), Network.under(one), ServersMap.word(now));
-            row.get(2).setStyle("-fx-text-fill: " + KuboCard.hex(ServersMap.colour(now)) + ";");
+            Worn.style(row.get(2), "-fx-text-fill: " + KuboCard.hex(ServersMap.colour(now)) + ";");
             FactTable.leads(row, () -> pick(new ServersMap.Machine(network.idOf(one))));
             if (one.connection() != null || one.saved() != null) {
                 var target = one.connection() != null ? one.connection().target() : one.saved().target();
@@ -1325,10 +1331,12 @@ public final class ServersScope extends ScreenFrame {
                         false, ""));
             }
         }
-        FlowPane verbs = new FlowPane(10, 8);
-        verbs.getChildren().addAll(KuboCard.small(t("link a server"), this::link),
-                KuboCard.smallQuiet(t("new bridge"), () -> newBridge(server, null)));
-        detail.getChildren().add(verbs);
+        if (!server.computer()) {
+            FlowPane verbs = new FlowPane(10, 8);
+            verbs.getChildren().addAll(KuboCard.small(t("link a server"), this::link),
+                    KuboCard.smallQuiet(t("new bridge"), () -> newBridge(server, null)));
+            detail.getChildren().add(verbs);
+        }
         commands(lines);
     }
 
@@ -1673,7 +1681,7 @@ public final class ServersScope extends ScreenFrame {
 
     private static Label red(String words) {
         Label label = KuboCard.line(words);
-        label.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+        Worn.style(label, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
         return label;
     }
 
@@ -1738,7 +1746,7 @@ public final class ServersScope extends ScreenFrame {
         Bridge.State now = joined.state();
         Label name = KuboCard.mono(joined.iface() + "  " + joined.nameA() + " ⇄ " + joined.nameB());
         Label state = KuboCard.line(Network.word(now));
-        state.setStyle("-fx-text-fill: " + KuboCard.hex(Network.colour(now)) + ";");
+        Worn.style(state, "-fx-text-fill: " + KuboCard.hex(Network.colour(now)) + ";");
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox row = new HBox(10, name, gap, state);
@@ -2186,6 +2194,11 @@ public final class ServersScope extends ScreenFrame {
         }
     }
 
+    /** Opens the card that builds a bridge from this server. */
+    void newBridge() {
+        newBridge(server, null);
+    }
+
     /** Opens the card that builds a bridge, with these two servers picked when they can be. */
     private void newBridge(Server first, Server second) {
         if (closed || (server.connection() == null && !preview)) {
@@ -2195,7 +2208,7 @@ public final class ServersScope extends ScreenFrame {
             bridgeCard.dispose();
         }
         List<BridgeCard.Candidate> candidates = new ArrayList<>();
-        for (Server one : Servers.all()) {
+        for (Server one : Servers.others()) {
             if (one.connection() == null && !preview) {
                 continue;
             }
@@ -2206,7 +2219,7 @@ public final class ServersScope extends ScreenFrame {
         }
         Server other = second;
         if (other == null) {
-            other = Servers.all().stream().filter(one -> one != first && elevated(one)).findFirst().orElse(null);
+            other = Servers.others().stream().filter(one -> one != first && elevated(one)).findFirst().orElse(null);
         }
         bridgeCard = new BridgeCard(candidates, first, other, worker, new BridgeCard.Hands() {
             @Override
@@ -2383,7 +2396,7 @@ public final class ServersScope extends ScreenFrame {
                 differs = true;
             }
         }
-        boolean newOpen = Servers.all().stream().anyMatch(one -> one.open() && !placeServers.containsValue(one));
+        boolean newOpen = Servers.others().stream().anyMatch(one -> one.open() && !placeServers.containsValue(one));
         if (differs || newOpen) {
             if (trustShown) {
                 readTrust();
@@ -2403,7 +2416,7 @@ public final class ServersScope extends ScreenFrame {
         }
         trustReading = true;
         begin(t("reading keys and doors"));
-        List<Server> all = List.copyOf(Servers.all());
+        List<Server> all = List.copyOf(Servers.others());
         worker.execute(() -> {
             List<TrustGraph.Place> places = new ArrayList<>();
             Map<String, Server> ids = new LinkedHashMap<>();
@@ -2412,7 +2425,7 @@ public final class ServersScope extends ScreenFrame {
                 Server one = all.get(i);
                 String id = "s" + i;
                 ids.put(id, one);
-                SshConnection connection = one.connection();
+                ServerConnection connection = one.connection();
                 CommandService journal = one == server ? commands : one.commands();
                 if (!one.open() || connection == null || journal == null) {
                     places.add(new TrustGraph.Place(id, one.name(), false, null, List.of(), "", "",
@@ -2667,7 +2680,7 @@ public final class ServersScope extends ScreenFrame {
                 : String.join(", ", holders.stream().map(this::holderName).toList());
         Label name = KuboCard.mono(who);
         if (holders.isEmpty()) {
-            name.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(name, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
         }
         List<String> said = new ArrayList<>();
         said.add(TrustMap.brief(door.key().type(), door.fingerprint()));
@@ -2760,13 +2773,13 @@ public final class ServersScope extends ScreenFrame {
         Label name = KuboCard.mono(entry.account() + "@" + placeName(entry.place()));
         String power = TrustMap.word(entry.power());
         Label reach = KuboCard.line(power.isEmpty() ? t("ordinary account") : power);
-        reach.setStyle("-fx-text-fill: " + KuboCard.hex(TrustMap.colour(entry.power())) + ";");
+        Worn.style(reach, "-fx-text-fill: " + KuboCard.hex(TrustMap.colour(entry.power())) + ";");
         HBox top = new HBox(10, name, reach);
         top.setAlignment(Pos.BASELINE_LEFT);
         VBox words = new VBox(2, top);
         if (!way.open()) {
             Label shut = KuboCard.line(t(way.shut()));
-            shut.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(shut, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
             words.getChildren().add(shut);
         }
         words.setMinWidth(0);
@@ -2934,7 +2947,7 @@ public final class ServersScope extends ScreenFrame {
         String[][] sent = {{"web-01", "sh -s  # kubo links: read", "42"}, {"web-01", "sh -s  # kubo bridge read", "180"},
                 {"db-01", "sh -s  # kubo bridge read", "212"}, {"db-01", "wg show wg-kubo0", "9"}};
         for (String[] one : sent) {
-            Server at = Servers.all().stream().filter(s -> s.name().equals(one[0])).findFirst().orElse(server);
+            Server at = Servers.others().stream().filter(s -> s.name().equals(one[0])).findFirst().orElse(server);
             told(at, new CommandEntry(java.time.Instant.parse("2026-12-08T09:20:00Z"), one[1],
                     one[1].contains("bridge") || one[1].startsWith("wg"), 0, "", "",
                     java.time.Duration.ofMillis(Long.parseLong(one[2]))));
@@ -3039,7 +3052,7 @@ public final class ServersScope extends ScreenFrame {
     void showTrustForPreview(TrustGraph made, String pick) {
         preview = true;
         placeServers.clear();
-        List<Server> all = Servers.all();
+        List<Server> all = Servers.others();
         for (int i = 0; i < all.size(); i++) {
             placeServers.put("s" + i, all.get(i));
         }

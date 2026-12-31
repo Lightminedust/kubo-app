@@ -1,6 +1,6 @@
 package com.kubo.tasks;
 
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,9 +29,9 @@ final class TaskHistory {
     private static final long BACK = 60;
 
     /** What an account sees, then what root sees. */
-    private static final Map<SshConnection, TaskHistory[]> ALL = new WeakHashMap<>();
+    private static final Map<ServerConnection, TaskHistory[]> ALL = new WeakHashMap<>();
 
-    static TaskHistory of(SshConnection connection, boolean root) {
+    static TaskHistory of(ServerConnection connection, boolean root) {
         synchronized (ALL) {
             return ALL.computeIfAbsent(connection, key -> new TaskHistory[]{new TaskHistory(), new TaskHistory()})[root ? 1 : 0];
         }

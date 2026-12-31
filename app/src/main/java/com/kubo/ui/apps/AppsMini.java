@@ -6,7 +6,7 @@ import com.kubo.apps.AppCommands;
 import com.kubo.apps.AppService;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.apps.App;
 import com.kubo.model.apps.AppsReport;
 import com.kubo.model.apps.Lives;
@@ -120,7 +120,7 @@ public final class AppsMini extends KuboCard {
      * @param network the network as the screen under the card has read it, or null to read it for the card
      * @param onClose puts the card away
      */
-    public static AppsMini open(SshConnection connection, CommandService commands, RootSession root, String focus,
+    public static AppsMini open(ServerConnection connection, CommandService commands, RootSession root, String focus,
                                 Supplier<NetworkMap> network, Runnable onClose) {
         AppService service = new AppService(connection, commands, root == null ? null : root.privilege());
         AppsScope.Roads roads = network != null ? new AppsScope.Roads() {
@@ -209,7 +209,7 @@ public final class AppsMini extends KuboCard {
         double inner = wide - 48;
         double drawn = picture.needed(side ? inner - LIST - 24 : inner) + 34;
         list.bare(!side);
-        double listed = list.content(LIST);
+        double listed = list.needs(LIST);
         boolean both = side && logLines != null && room >= drawn + LINES;
         if (!report.apps().isEmpty() && (beside == null || beside != side)) {
             beside = side;

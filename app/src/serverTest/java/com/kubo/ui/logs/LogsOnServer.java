@@ -17,7 +17,6 @@ import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.RemoteRunner;
 import com.kubo.connection.ssh.SshConnection;
@@ -30,6 +29,7 @@ import com.kubo.ui.KuboWindow;
 import com.kubo.ui.SaveCard;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import com.kubo.vault.SealedFile;
 import com.kubo.vault.Vault;
@@ -133,10 +133,9 @@ public final class LogsOnServer {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 767, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(connection);
             return stage;

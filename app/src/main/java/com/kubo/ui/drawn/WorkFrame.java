@@ -112,13 +112,18 @@ public abstract class WorkFrame extends HBox {
 
     /** A word on the frame of the drawing. */
     protected final void tab(String word, boolean on, Runnable act) {
+        tabs.getChildren().add(word(word, on, act));
+    }
+
+    /** One of the words that choose what a frame shows. */
+    public static Button word(String word, boolean on, Runnable act) {
         Button tab = new Button(word);
         tab.getStyleClass().setAll("button", on ? "bench-tab-on" : "bench-tab");
         tab.setMnemonicParsing(false);
         tab.setMinWidth(Region.USE_PREF_SIZE);
         tab.setFocusTraversable(false);
         tab.setOnAction(event -> act.run());
-        tabs.getChildren().add(tab);
+        return tab;
     }
 
     /** Something went wrong, or nothing did when there are no words. */
@@ -140,14 +145,20 @@ public abstract class WorkFrame extends HBox {
 
     /** What was changed cannot be written any more: one starts over. */
     protected final void over(Runnable again) {
-        over.setOnAction(event -> again.run());
-        Sheet.show(over, true);
+        over(again, true);
         Sheet.show(foot, true);
+    }
+
+    /** @param shown whether there is something to start over */
+    protected final void over(Runnable again, boolean shown) {
+        over.setOnAction(event -> again.run());
+        Sheet.show(over, shown);
     }
 
     /** @param many how many things are not as they were; @param broken it cannot be read as it is */
     protected final void foot(int many, boolean touched, boolean back, boolean broken, String verb) {
-        count.setText(!touched || broken ? "" : many <= 1 ? t("1 change") : t("{0} changes", many));
+        count.setText(!touched || broken || many < 0 ? "" : many <= 1 ? t("1 change") : t("{0} changes", many));
+        Sheet.show(count, !count.getText().isEmpty());
         Sheet.show(undo, back);
         apply.setText(verb);
         Sheet.show(apply, touched && !broken);

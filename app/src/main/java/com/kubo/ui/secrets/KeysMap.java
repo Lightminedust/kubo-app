@@ -11,7 +11,7 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -22,7 +22,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 
 /**
  * Every key and token of a server on its own wire: who holds it, who may read its file, what else protects it, and the place it
@@ -197,7 +196,7 @@ final class KeysMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (read == null) {
             return;
         }
@@ -232,7 +231,7 @@ final class KeysMap extends ClickMap {
     }
 
     /** The server, how well it keeps them, and what each part of the wires is. */
-    private void top(GraphicsContext gc, double w, Columns at) {
+    private void top(Brush gc, double w, Columns at) {
         MapSigns.rack(gc, 0, 21, 34, 30, MapSigns.GREEN, true, false);
         double x = 48;
         double name = write(gc, cut(server.isEmpty() ? t("this server") : server, FineSigns.HEAD, 190), x, 12, TEXT, FineSigns.HEAD);
@@ -267,7 +266,7 @@ final class KeysMap extends ClickMap {
         write(gc, Words.context("key", "opens"), at.place(), y, QUIET, FineSigns.SMALLEST);
     }
 
-    private void writeAll(GraphicsContext gc, double w) {
+    private void writeAll(Brush gc, double w) {
         String words = "\u2039 " + t("all of them");
         double wide = width(words, FineSigns.SAID);
         boolean hot = hit(w - wide - 6, 2, wide + 12, 20, () -> hands.only(Only.ALL));
@@ -289,7 +288,7 @@ final class KeysMap extends ClickMap {
         return (int) all.stream().filter(one -> in(one, only)).count();
     }
 
-    private double figure(GraphicsContext gc, double x, int count, String words, Color ink, Only which) {
+    private double figure(Brush gc, double x, int count, String words, Color ink, Only which) {
         double number = width(String.valueOf(count), FineSigns.WHO);
         double wide = number + 7 + width(words, FineSigns.LINE);
         boolean on = only == which;
@@ -303,7 +302,7 @@ final class KeysMap extends ClickMap {
         return x + wide + 26;
     }
 
-    private void holder(GraphicsContext gc, String who, int many, double w, double y, Columns at) {
+    private void holder(Brush gc, String who, int many, double w, double y, Columns at) {
         double middle = y + 15;
         boolean itself = who.isEmpty();
         Color ink = itself ? MapSigns.GREEN : who.equals("root") ? MapSigns.MAGENTA : MapSigns.CYAN;
@@ -343,7 +342,7 @@ final class KeysMap extends ClickMap {
     }
 
     /** One of them, from its name to what it opens. */
-    private void row(GraphicsContext gc, Secret one, double w, double y, Columns at) {
+    private void row(Brush gc, Secret one, double w, double y, Columns at) {
         double middle = y + ROW / 2 - 2;
         boolean lit = one == picked;
         boolean hot = hit(SIGN - 4, y, w - SIGN + 4, ROW - 4, () -> hands.pick(lit ? null : one));
@@ -375,14 +374,14 @@ final class KeysMap extends ClickMap {
         gc.restore();
     }
 
-    private static void cable(GraphicsContext gc, double from, double to, double y, Color ink, double wide) {
+    private static void cable(Brush gc, double from, double to, double y, Color ink, double wide) {
         if (to - from > 3) {
             FineSigns.cable(gc, Strand.line(from, y, to, y), ink, wide);
         }
     }
 
     /** Something on the way: closed by a lock, or open. Gives back where its words end. */
-    private double station(GraphicsContext gc, KeysWords.Guard its, double x, double y, double to, Secret certificate) {
+    private double station(Brush gc, KeysWords.Guard its, double x, double y, double to, Secret certificate) {
         boolean shut = its.sign() == Glyph.Kind.LOCK;
         FineSigns.box(gc, x, y - 9, 20, 18, its.ink(), shut ? 0.13 : 0.03, faded(its.ink(), shut ? 0.95 : 0.6), 1);
         Glyph.drawThin(gc, its.sign(), Math.round(x + 4), Math.round(y - 6), 12, its.ink());
@@ -406,7 +405,7 @@ final class KeysMap extends ClickMap {
     }
 
     /** The place at the end of the wire, or a wire that ends nowhere when it is not known. */
-    private void place(GraphicsContext gc, Secret one, double from, double x, double w, double y, Color wire, double wide) {
+    private void place(Brush gc, Secret one, double from, double x, double w, double y, Color wire, double wide) {
         List<String> places = one.places();
         if (places.isEmpty()) {
             FineSigns.dashed(gc, Strand.line(from, y, x - 8, y), faded(QUIET, 0.7), 1);
@@ -429,7 +428,7 @@ final class KeysMap extends ClickMap {
     }
 
     /** What the account may not open: unknown, and not empty. */
-    private void closed(GraphicsContext gc, double w, double y) {
+    private void closed(Brush gc, double w, double y) {
         double middle = y + 15;
         FineSigns.sign(gc, TRUNK - 14, middle, 28, 24, Glyph.Kind.LOCK, MapSigns.AMBER, false);
         double x = SIGN + 4 + write(gc, t("not read"), SIGN + 4, middle, MapSigns.AMBER, FineSigns.HEAD) + 10;

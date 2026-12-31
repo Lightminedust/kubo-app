@@ -1,11 +1,11 @@
 package com.kubo.ui.logs;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.Attentive;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import com.kubo.vault.Vault;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -35,9 +35,8 @@ public final class LogsWindow {
     public LogsWindow(Supplier<Vault> vault, Supplier<String> unsealed, Supplier<Path> current, CommandService commands) {
         view = new LogsView(vault, unsealed, current, commands);
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, view), Math.min(1280, screen.getWidth() - 60), Math.min(820, screen.getHeight() - 60),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(view)), Math.min(1280, screen.getWidth() - 60), Math.min(820, screen.getHeight() - 60),
                 Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo \u2014 " + t("logs"));
         stage.setMinWidth(Math.min(1080, screen.getWidth() - 32));
@@ -64,6 +63,11 @@ public final class LogsWindow {
         Attentive.bind(stage, "LOGS");
         stage.show();
         stage.toFront();
+    }
+
+    /** Whoever opened it forgets it then, and its drawings leave the memory with it. */
+    public void whenClosed(Runnable then) {
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, event -> then.run());
     }
 
     public boolean isShowing() {

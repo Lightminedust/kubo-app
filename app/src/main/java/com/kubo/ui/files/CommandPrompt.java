@@ -142,6 +142,7 @@ public final class CommandPrompt extends VBox {
         runningAnimation = new Timeline(new KeyFrame(Duration.millis(300), event ->
                 runningLabel.setText(frames[frame[0]++ % frames.length])));
         runningAnimation.setCycleCount(Timeline.INDEFINITE);
+        com.kubo.ui.OnScreen.only(this, runningAnimation);
         setDirectory(directory);
 
         if (browser != null) {

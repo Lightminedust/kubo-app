@@ -89,7 +89,9 @@ public final class GitCommands {
      * path the server prints is ever put back into a command by Kubo.
      */
     public static String find() {
-        return "find " + SEARCHED + " -maxdepth 4 -type d -name .git -prune -print 2>/dev/null | head -n "
+        // Where homes are not in /home, as on the computer Kubo runs on, the account's own is looked in too.
+        return "set -- " + SEARCHED + "; case \"$HOME\" in ''|/home/*|/root|/root/*|/) ;; *) set -- \"$@\" \"$HOME\";; esac; "
+                + "find \"$@\" -maxdepth 4 -type d -name .git -prune -print 2>/dev/null | head -n "
                 + MOST_FOUND + " | while IFS= read -r g; do r=\"${g%/.git}\"; "
                 + "printf '@@repo\\t%s\\n' \"$r\"; "
                 + "printf 'owner\\t%s\\n' \"$(stat -c %U \"$r\" 2>/dev/null)\"; "

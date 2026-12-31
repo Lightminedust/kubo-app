@@ -7,11 +7,16 @@ import com.kubo.command.CommandService;
 import com.kubo.logs.Deeds;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Looks;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.beans.InvalidationListener;
+import javafx.beans.WeakInvalidationListener;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.stage.Window;
@@ -31,7 +36,10 @@ public final class Traffic extends Region {
     private static final double STEP = 4;
     private static final double TALL = 28;
 
-    private record Beat(long millis, Color ink) {
+    /** What a command was: one that only read, one that did something, one that failed at it, one that did not run. */
+    private enum Kind { READ, DID, FAILED, LOST }
+
+    private record Beat(long millis, Kind kind) {
     }
 
     private final Canvas canvas = new Canvas();
@@ -41,6 +49,8 @@ public final class Traffic extends Region {
     private Window watched;
     private Runnable leave = () -> { };
     private boolean hot;
+    private boolean dressed;
+    private final InvalidationListener looks = observable -> draw();
 
     public Traffic() {
         getChildren().add(canvas);
@@ -53,6 +63,7 @@ public final class Traffic extends Region {
         setVisible(false);
         setManaged(false);
         soon.setOnFinished(event -> draw());
+        Worn.follow(this, style -> draw());
         setCursor(Cursor.HAND);
         setOnMouseEntered(event -> over(true));
         setOnMouseExited(event -> over(false));
@@ -70,6 +81,13 @@ public final class Traffic extends Region {
                 scene.windowProperty().addListener((window, was, now) -> find());
             }
         });
+    }
+
+    /** It follows the look the user chose. */
+    void dressed() {
+        dressed = true;
+        Looks.shared().nowProperty().addListener(new WeakInvalidationListener(looks));
+        draw();
     }
 
     private void over(boolean on) {
@@ -128,16 +146,19 @@ public final class Traffic extends Region {
     }
 
     private void add(CommandEntry entry) {
-        boolean acts = Deeds.of(entry.command()).acts();
-        beats.addLast(new Beat(entry.duration().toMillis(), !entry.ran() ? MapSigns.AMBER : !acts ? MapSigns.faded(MapSigns.CYAN, 0.42)
-                : entry.success() ? MapSigns.GREEN : FineSigns.FAULT));
+        beats.addLast(new Beat(entry.duration().toMillis(), !entry.ran() ? Kind.LOST : !Deeds.of(entry.command()).acts() ? Kind.READ : entry.success() ? Kind.DID : Kind.FAILED));
         while (beats.size() > BARS) {
             beats.removeFirst();
         }
     }
 
     private void draw() {
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Worn.as(this, this::drawn);
+    }
+
+    private void drawn() {
+        Style style = dressed ? Looks.shared().style() : Style.KUBO;
+        Brush gc = Brush.of(canvas);
         gc.clearRect(0, 0, canvas.getWidth(), TALL);
         gc.setTextBaseline(javafx.geometry.VPos.CENTER);
         double x = (BARS - beats.size()) * STEP;
@@ -147,15 +168,20 @@ public final class Traffic extends Region {
         for (Beat beat : beats) {
             // From a few milliseconds to ten seconds in fourteen steps of height.
             double tall = Math.max(2, Math.min(14, 14 * Math.log10(1 + beat.millis() / 6.0) / Math.log10(1 + 10_000 / 6.0)));
-            gc.setFill(hot ? beat.ink().deriveColor(0, 1, 1, 1.6) : beat.ink());
+            Color ink = switch (beat.kind()) {
+                case READ -> MapSigns.faded(dressed ? style.ink() : MapSigns.CYAN, dressed ? 0.55 : 0.42);
+                case DID -> style.good();
+                case FAILED -> style.fix();
+                case LOST -> style.look();
+            };
+            gc.setFill(hot ? ink.deriveColor(0, 1, 1, 1.6) : ink);
             gc.fillRect(x, foot - tall, STEP - 1.5, tall);
             x += STEP;
         }
         if (!beats.isEmpty()) {
             long last = beats.getLast().millis();
             FineSigns.text(gc, last < 1000 ? last + " ms" : String.format(java.util.Locale.ROOT, "%.1f s", last / 1000.0), BARS * STEP + 8,
-                    TALL / 2 + 1,
-                    hot ? Color.WHITE : MapSigns.MUTED, FineSigns.SAID);
+                    TALL / 2 + 1, hot ? Color.WHITE : style.quiet(), style.plain(11.5));
         }
     }
 }

@@ -9,10 +9,10 @@ import com.kubo.databases.mongo.MongoText;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What goes through each stage of a pipeline: a pipe that narrows where documents are left out, and widens where one becomes many. */
@@ -53,7 +53,7 @@ final class StepsMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double up = -Math.round(offset());
         long most = Math.max(1, steps.stream().mapToLong(Step::count).max().orElse(1));
         double before = 0;

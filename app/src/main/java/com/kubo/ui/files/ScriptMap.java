@@ -9,8 +9,8 @@ import com.kubo.shell.ScriptReading.Role;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.scene.text.TextAlignment;
@@ -135,7 +135,7 @@ final class ScriptMap extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         rows.clear();
         if (subjects.isEmpty()) {
             return;

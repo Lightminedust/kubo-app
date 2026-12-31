@@ -29,6 +29,12 @@ class TaskCommandsTest {
     }
 
     @Test
+    void aLineAloneKeepsWhatIsSetForIt() {
+        assertEquals("LEVEL=\"it's 9\"\n* * * * * backup 100\\%\n",
+                TaskCommands.alone(job("nell", "backup 100\\%", Map.of("LEVEL", "it's 9"))));
+    }
+
+    @Test
     void aNameFromTheServerIsCheckedBeforeItIsSent() {
         String bad = "x; rm -rf ~";
         refused(() -> TaskCommands.runNow(job(bad, "true", Map.of()), "cron-x", HOST, true));

@@ -9,12 +9,10 @@ import static com.kubo.ui.files.ScreenDriver.fieldOf;
 import static com.kubo.ui.files.ScreenDriver.find;
 import static com.kubo.ui.files.ScreenDriver.fx;
 import static com.kubo.ui.files.ScreenDriver.note;
-import static com.kubo.ui.files.ScreenDriver.press;
 import static com.kubo.ui.files.ScreenDriver.root;
 import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
 import com.kubo.connection.ssh.SshTarget;
@@ -24,6 +22,7 @@ import com.kubo.model.network.NetworkMap;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.scene.Parent;
@@ -83,19 +82,18 @@ public final class EdgeOnVm {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 735, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(session);
             return stage;
         });
         Server server = fx(Servers::first);
-        waitFor("signed in", () -> button(root(main), t("network")) != null && server.root() != null, 40_000);
+        waitFor("signed in", () -> server.root() != null, 40_000);
 
         // As the plain account: the router and the private network, the tunnels only said to run.
-        press(root(main), t("network"));
+        act(() -> server.openScreen("network"));
         Parent[] scope = new Parent[1];
         waitFor("the network was read", () -> {
             scope[0] = scopeOf();

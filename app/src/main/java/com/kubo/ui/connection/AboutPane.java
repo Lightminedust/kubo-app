@@ -10,9 +10,9 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.gemmie.Gemmie;
 import com.kubo.ui.gemmie.GemmieMark;
+import com.kubo.ui.look.Brush;
 import com.kubo.update.BuildInfo;
 import com.kubo.update.PackageKind;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -84,7 +84,9 @@ final class AboutPane extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
+        gc.save();
+        gc.named();
         gc.setFill(MapSigns.ALERT);
         gc.fillRect(0, 4, 32, 24);
         write(gc, "K_", 16 - width("K_", FineSigns.HEAD) / 2, 16, WELL, FineSigns.HEAD);
@@ -103,10 +105,11 @@ final class AboutPane extends ClickMap {
         }
         rail(gc, w);
         links(gc, w);
+        gc.restore();
     }
 
     /** Every version on one line, the last ones when there is no room for all. */
-    private void rail(GraphicsContext gc, double w) {
+    private void rail(Brush gc, double w) {
         double y = 45;
         int all = Math.max(1, Math.min(versions.size() + (found.isEmpty() ? 0 : 1), (int) (w / EVERY)));
         int own = all - (found.isEmpty() ? 0 : 1);
@@ -143,13 +146,13 @@ final class AboutPane extends ClickMap {
     }
 
     /** A version without the zero at its end, which says nothing. */
-    private static void label(GraphicsContext gc, String version, double x, double y, Color colour) {
+    private static void label(Brush gc, String version, double x, double y, Color colour) {
         String words = version.endsWith(".0") && version.indexOf('.') != version.lastIndexOf('.') ? version.substring(0, version.length() - 2)
                 : version;
         write(gc, words, x - width(words, FineSigns.SMALLEST) / 2, y, colour, FineSigns.SMALLEST);
     }
 
-    private void links(GraphicsContext gc, double w) {
+    private void links(Brush gc, double w) {
         double y = 84;
         double x = 0;
         for (Link link : LINKS) {

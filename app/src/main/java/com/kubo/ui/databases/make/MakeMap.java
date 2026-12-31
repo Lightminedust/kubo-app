@@ -17,10 +17,10 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataSigns;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.Earth;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What is being made: who will reach it and by which port, what it is, what it may take, and where its data will be. */
@@ -66,7 +66,7 @@ final class MakeMap extends ClickMap {
         return !working && !made && hit(x, y, wide, tall, () -> onPart.accept(part));
     }
 
-    private void way(GraphicsContext gc, Strand strand, Color colour, double t, double shift) {
+    private void way(Brush gc, Strand strand, Color colour, double t, double shift) {
         if (made) {
             FineSigns.cable(gc, strand, MapSigns.faded(colour, 0.85), 1.5);
         } else {
@@ -75,7 +75,7 @@ final class MakeMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (store == null) {
             return;
         }
@@ -93,7 +93,7 @@ final class MakeMap extends ClickMap {
 
     // Who reaches it
 
-    private void reach(GraphicsContext gc, Asked its, double t) {
+    private void reach(Brush gc, Asked its, double t) {
         boolean all = its.reach() == Reach.EVERYBODY;
         boolean here = its.reach() != Reach.PROJECT;
         String port = String.valueOf(its.port());
@@ -140,7 +140,7 @@ final class MakeMap extends ClickMap {
 
     // What it is
 
-    private void image(GraphicsContext gc, Asked its, Color colour) {
+    private void image(Brush gc, Asked its, Color colour) {
         double x = ENGINE + WIDE / 2;
         BoxSigns.layers(gc, x, 36, 44, 4, made ? 4 : 0, FineSigns.VIOLET);
         way(gc, Strand.line(x, 48, x, MIDDLE - 42), FineSigns.VIOLET, 0, 0);
@@ -149,7 +149,7 @@ final class MakeMap extends ClickMap {
         write(gc, image, x + 32, 27, hot ? Color.WHITE : FineSigns.VIOLET, FineSigns.LINE);
     }
 
-    private void said(GraphicsContext gc, Asked its, double w, Color colour) {
+    private void said(Brush gc, Asked its, double w, Color colour) {
         double room = w - KEPT - 20 - SAID;
         String name = its.flavour().named() ? its.base() : store.home().own() ? this.its.project() : its.service();
         boolean hot = at(SAID - 6, MIDDLE - 42, room, 24, its.flavour().named() ? Part.BASE : Part.NAME);
@@ -175,7 +175,7 @@ final class MakeMap extends ClickMap {
     }
 
     /** What it may take of the memory of the server. */
-    private void limit(GraphicsContext gc, Asked its) {
+    private void limit(Brush gc, Asked its) {
         boolean hot = at(ENGINE - 6, MIDDLE + 44, WIDE + 12, 38, Part.MEMORY);
         int ribs = 16;
         double share = its.memory() == 0 ? 1 : memory > 0 ? (double) its.memory() / memory : 0.4;
@@ -188,7 +188,7 @@ final class MakeMap extends ClickMap {
         write(gc, said, ENGINE + Math.max(0, (WIDE - width(said, FineSigns.SAID)) / 2), MIDDLE + 68, hot ? TEXT : QUIET, FineSigns.SAID);
     }
 
-    private void kept(GraphicsContext gc, Asked its, double w, Color colour) {
+    private void kept(Brush gc, Asked its, double w, Color colour) {
         double x = w - KEPT;
         boolean hot = at(x - 6, MIDDLE - 26, KEPT, 54, Part.DATA);
         way(gc, Strand.line(x - 18, MIDDLE, x - 4, MIDDLE), colour, 0, 0);

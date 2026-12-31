@@ -19,6 +19,7 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.drawn.PartRows;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -177,7 +178,7 @@ final class BoxSide extends PartRows<BoxSide.Part> {
         name.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(name, Priority.ALWAYS);
         Label kind = quiet(its.kinds().size() > 1 ? String.join(" ", its.kinds().keySet().stream().limit(2).toList()) : its.kind());
-        kind.setStyle("-fx-text-fill: " + KuboCard.hex(MongoWords.ink(its.kind())) + ";");
+        Worn.style(kind, "-fx-text-fill: " + KuboCard.hex(MongoWords.ink(its.kind())) + ";");
         HBox row = new HBox(8);
         row.setAlignment(Pos.CENTER_LEFT);
         if (deep > 0) {

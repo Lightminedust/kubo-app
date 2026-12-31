@@ -8,6 +8,7 @@ import com.kubo.github.GitHubService;
 import com.kubo.github.GitService;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -125,7 +126,7 @@ final class CloneCard extends KuboCard {
         keyBox.setMinWidth(0);
         add(keyBox);
         progress.getStyleClass().add("kblock");
-        progress.setStyle("-fx-border-color: " + rgba(GREEN, 0.25) + " " + rgba(GREEN, 0.12) + " "
+        Worn.style(progress, "-fx-border-color: " + rgba(GREEN, 0.25) + " " + rgba(GREEN, 0.12) + " "
                 + rgba(GREEN, 0.12) + " " + hex(GREEN) + "; -fx-padding: 8 10 8 10;");
         progress.setVisible(false);
         progress.setManaged(false);
@@ -207,10 +208,10 @@ final class CloneCard extends KuboCard {
         }
         if (destination.full()) {
             as.setText(t("the folder is not empty"));
-            as.setStyle("-fx-text-fill: " + hex(RED) + ";");
+            Worn.style(as, "-fx-text-fill: " + hex(RED) + ";");
             return;
         }
-        as.setStyle("");
+        Worn.style(as, "");
         as.setText(t("belongs to {0}", destination.as()));
     }
 
@@ -313,7 +314,7 @@ final class CloneCard extends KuboCard {
     private void showKeyByHand(String name, String publicKey, String why) {
         keyBox.getChildren().clear();
         Label said = line("gh: " + (why == null ? t("no answer") : why.toLowerCase(java.util.Locale.ROOT)));
-        said.setStyle("-fx-text-fill: " + hex(AMBER) + ";");
+        Worn.style(said, "-fx-text-fill: " + hex(AMBER) + ";");
         Label key = mono(publicKey);
         key.setWrapText(true);
         Button copy = small(t("copy"), () -> {

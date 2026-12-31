@@ -1,7 +1,7 @@
 package com.kubo.ui.shell;
 
-import com.kubo.KuboApp;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -18,16 +18,20 @@ public final class LocalShellWindow {
 
     public LocalShellWindow() {
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, console),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(console)),
                 Math.min(1180, screen.getWidth() - 60), Math.min(760, screen.getHeight() - 60),
                 Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + com.kubo.platform.LocalShell.title() + " — Local PC");
         stage.setMinWidth(Math.min(760, screen.getWidth()));
         stage.setMinHeight(Math.min(480, screen.getHeight()));
         com.kubo.ui.KuboWindow.maximize(stage);
         stage.setOnHidden(event -> console.shutdown());
+    }
+
+    /** Whoever opened it forgets it then, and its drawings leave the memory with it. */
+    public void whenClosed(Runnable then) {
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, event -> then.run());
     }
 
     public boolean isShowing() {

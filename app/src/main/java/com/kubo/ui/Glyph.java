@@ -1,7 +1,9 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
+
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
@@ -16,7 +18,8 @@ public final class Glyph {
     public enum Kind {
         KEY, USER, SHIELD, SHIELD_CHECK, GLOBE, CLOCK, LOCK, CHECK, CROSS, TERMINAL, PORT, PULSE, WRENCH, LINK,
         TRASH, PLUS, PACKAGE, FOLDER, FILE, PEOPLE, BOX, LOG, EYE, ARROWS, SERVER, LAPTOP, RESTART, DOWNLOAD,
-        BRANCH, COMMIT, MAIL, POWER, DATABASE, WINDOW, CRATES, LINKED
+        BRANCH, COMMIT, MAIL, POWER, DATABASE, WINDOW, CRATES, LINKED,
+        TILES, PICTURE
     }
 
     private Glyph() {
@@ -24,38 +27,37 @@ public final class Glyph {
 
     /** A sign alone, on its own canvas. */
     public static Canvas of(Kind kind, double size, Color colour) {
-        Canvas canvas = new Canvas(size, size);
-        draw(canvas.getGraphicsContext2D(), kind, 0, 0, size, colour);
-        return canvas;
+        return Worn.still(new Canvas(size, size), gc -> draw(gc, kind, 0, 0, size, colour));
     }
 
     /** A sign in a rounded square tinted with its colour: the badge cards and tiles open with. */
     public static Canvas badge(Kind kind, double size, Color colour) {
-        Canvas canvas = new Canvas(size, size);
-        GraphicsContext gc = canvas.getGraphicsContext2D();
-        gc.setFill(colour.deriveColor(0, 1, 1, 0.13));
-        gc.fillRoundRect(0, 0, size, size, size * 0.3, size * 0.3);
-        gc.setStroke(colour.deriveColor(0, 1, 1, 0.55));
-        gc.setLineWidth(1);
-        gc.strokeRoundRect(0.5, 0.5, size - 1, size - 1, size * 0.3, size * 0.3);
-        double inner = size * 0.56;
-        draw(gc, kind, (size - inner) / 2, (size - inner) / 2, inner, colour);
-        return canvas;
+        return Worn.still(new Canvas(size, size), gc -> {
+            gc.setFill(colour.deriveColor(0, 1, 1, 0.13));
+            gc.fillRoundRect(0, 0, size, size, size * 0.3, size * 0.3);
+            gc.setStroke(colour.deriveColor(0, 1, 1, 0.55));
+            gc.setLineWidth(1);
+            gc.strokeRoundRect(0.5, 0.5, size - 1, size - 1, size * 0.3, size * 0.3);
+            double inner = size * 0.56;
+            draw(gc, kind, (size - inner) / 2, (size - inner) / 2, inner, colour);
+        });
     }
 
     /** Draws a sign in the square at x, y of this size. */
-    public static void draw(GraphicsContext gc, Kind kind, double x, double y, double s, Color colour) {
+    public static void draw(Brush gc, Kind kind, double x, double y, double s, Color colour) {
         draw(gc, kind, x, y, s, colour, Math.max(1.2, s / 11));
     }
 
     /** The same sign in a hairline, for the drawings, where a heavy sign outweighs the lines around it. */
-    public static void drawThin(GraphicsContext gc, Kind kind, double x, double y, double s, Color colour) {
+    public static void drawThin(Brush gc, Kind kind, double x, double y, double s, Color colour) {
         draw(gc, kind, x, y, s, colour, 1);
     }
 
-    private static void draw(GraphicsContext gc, Kind kind, double x, double y, double s, Color colour,
-                             double width) {
+    /** The same sign, its lines this wide. */
+    public static void draw(Brush gc, Kind kind, double x, double y, double s, Color colour,
+                            double width) {
         gc.save();
+        gc.sign();
         gc.translate(x, y);
         gc.setStroke(colour);
         gc.setFill(colour);
@@ -130,9 +132,21 @@ public final class Glyph {
                         new double[]{c, c, s * 0.16, s * 0.84, c, c}, 6);
             }
             case WRENCH -> {
-                gc.strokeOval(s * 0.5, s * 0.08, s * 0.4, s * 0.4);
-                gc.strokeLine(s * 0.56, s * 0.42, s * 0.12, s * 0.86);
-                gc.setFill(Color.TRANSPARENT);
+                // An open spanner: its jaws to the upper right, its handle down to the left.
+                gc.translate(c, c);
+                gc.rotate(45);
+                gc.beginPath();
+                gc.moveTo(s * 0.11, s * 0.44);
+                gc.lineTo(s * 0.11, -s * 0.06);
+                gc.arc(0, -s * 0.29, s * 0.26, s * 0.26, -65, 130);
+                gc.lineTo(s * 0.11, -s * 0.33);
+                gc.lineTo(-s * 0.11, -s * 0.33);
+                gc.lineTo(-s * 0.11, -s * 0.525);
+                gc.arc(0, -s * 0.29, s * 0.26, s * 0.26, 115, 130);
+                gc.lineTo(-s * 0.11, s * 0.44);
+                gc.arc(0, s * 0.44, s * 0.11, s * 0.11, 180, 180);
+                gc.closePath();
+                gc.stroke();
             }
             case LINK -> {
                 gc.strokeRoundRect(s * 0.06, s * 0.36, s * 0.48, s * 0.28, s * 0.28, s * 0.28);
@@ -252,6 +266,16 @@ public final class Glyph {
                 gc.strokeLine(s * 0.34, c, s * 0.66, c);
                 gc.fillOval(s * 0.14, s * 0.28, s * 0.1, s * 0.1);
                 gc.fillOval(s * 0.76, s * 0.28, s * 0.1, s * 0.1);
+            }
+            case TILES -> {
+                for (int i = 0; i < 4; i++) {
+                    gc.strokeRoundRect(s * (i % 2 == 0 ? 0.08 : 0.55), s * (i < 2 ? 0.08 : 0.55), s * 0.37, s * 0.37, s * 0.12, s * 0.12);
+                }
+            }
+            case PICTURE -> {
+                gc.strokeRoundRect(s * 0.06, s * 0.12, s * 0.88, s * 0.76, s * 0.12, s * 0.12);
+                gc.strokeOval(s * 0.22, s * 0.26, s * 0.16, s * 0.16);
+                gc.strokePolyline(new double[]{s * 0.08, s * 0.36, s * 0.48, s * 0.68, s * 0.92}, new double[]{s * 0.76, s * 0.54, s * 0.66, s * 0.42, s * 0.68}, 5);
             }
             case LAPTOP -> {
                 gc.strokeRoundRect(s * 0.16, s * 0.18, s * 0.68, s * 0.46, s * 0.08, s * 0.08);

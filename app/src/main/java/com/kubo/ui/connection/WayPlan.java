@@ -1,5 +1,6 @@
 package com.kubo.ui.connection;
 
+import com.kubo.connection.Hops;
 import com.kubo.connection.Road;
 import com.kubo.connection.ssh.SshTarget;
 
@@ -36,8 +37,9 @@ record WayPlan(double w, List<Band> bands, double fresh, double tall) {
      * @param x    where it starts, for a small one
      * @param wide how wide it is, for a small one
      * @param from the place of the one it hangs from in its band, or -1 for the network itself
+     * @param deep how many servers it is behind, as it is drawn
      */
-    record Spot(Way way, Size size, int from, double x, double y, double wide, double tall) {
+    record Spot(Way way, Size size, int from, int deep, double x, double y, double wide, double tall) {
         double top() {
             return y - tall / 2;
         }
@@ -52,7 +54,19 @@ record WayPlan(double w, List<Band> bands, double fresh, double tall) {
     }
 
     /** One with those reached through it. */
-    private record Branch(Way way, List<Way> behind) {
+    private record Branch(Way way, List<Branch> behind) {
+        int many() {
+            return 1 + behind.stream().mapToInt(Branch::many).sum();
+        }
+
+        long recent() {
+            return Math.max(way.used(), behind.stream().mapToLong(Branch::recent).max().orElse(0));
+        }
+
+        void into(List<Way> all) {
+            all.add(way);
+            behind.forEach(one -> one.into(all));
+        }
     }
 
     /** Under what this computer is and the keys it has. */
@@ -62,6 +76,8 @@ record WayPlan(double w, List<Band> bands, double fresh, double tall) {
     private static final double AFTER = 34;
     private static final double SMALLS = 34;
     private static final double CELL = 186;
+    /** Behind more servers than that, one stands under the nearest there is room for. */
+    static final int DEEPEST = 3;
     /** The last ones used stay on lines of their own when there are too many for all. */
     private static final int KEPT = 4;
 
@@ -96,39 +112,35 @@ record WayPlan(double w, List<Band> bands, double fresh, double tall) {
         Map<Way, List<Way>> behind = new LinkedHashMap<>();
         Set<Way> hung = new HashSet<>();
         for (Way one : all) {
-            Way through = one.jump().isEmpty() ? null : through(one, named);
-            // One level only: a server behind a server behind a server stands under the nearest one that has a line of its own.
-            while (through != null && !through.jump().isEmpty() && through(through, named) != null && through(through, named) != one) {
-                through = through(through, named);
+            Way through = through(one, named);
+            Set<Way> seen = new HashSet<>(Set.of(one));
+            for (Way next = through; next != null; next = through(next, named)) {
+                if (!seen.add(next)) {
+                    // Each through the other: they stand side by side.
+                    through = null;
+                    break;
+                }
             }
-            if (through != null && through != one && through.jump().isEmpty()) {
+            if (through != null) {
                 behind.computeIfAbsent(through, key -> new ArrayList<>()).add(one);
                 hung.add(one);
             }
         }
         Map<Net, List<Branch>> nets = new LinkedHashMap<>();
-        all.stream().filter(one -> !hung.contains(one)).sorted(Comparator.comparing((Way one) -> one.sort() == Way.Sort.CONFIG)
-                .thenComparing(one -> one.road() == null || one.road().kind() == Road.Kind.UNKNOWN).thenComparing(one -> -recent(one, behind)))
-                .forEach(one -> nets.computeIfAbsent(net(one), key -> new ArrayList<>()).add(new Branch(one, behind.getOrDefault(one, List.of()))));
+        all.stream().filter(one -> !hung.contains(one)).map(one -> branch(one, behind)).sorted(Comparator.comparing((Branch one) ->
+                one.way().sort() == Way.Sort.CONFIG).thenComparing(one -> one.way().road() == null || one.way().road().kind() == Road.Kind.UNKNOWN)
+                .thenComparing(one -> -one.recent())).forEach(one -> nets.computeIfAbsent(net(one.way()), key -> new ArrayList<>()).add(one));
         return nets;
     }
 
-    private static long recent(Way one, Map<Way, List<Way>> behind) {
-        return Math.max(one.used(), behind.getOrDefault(one, List.of()).stream().mapToLong(Way::used).max().orElse(0));
+    private static Branch branch(Way one, Map<Way, List<Way>> behind) {
+        return new Branch(one, behind.getOrDefault(one, List.of()).stream().map(next -> branch(next, behind)).toList());
     }
 
+    /** The server it is reached from: the last of those in between. */
     private static Way through(Way one, Map<String, Way> named) {
-        SshTarget jump = jump(one.jump(), one.target().username());
-        return jump == null ? null : named.get(address(jump));
-    }
-
-    /** The server a jump names, or null when it cannot be read. */
-    static SshTarget jump(String jump, String user) {
-        try {
-            return jump.isEmpty() ? null : SshTarget.parse(jump.contains("@") ? jump : user + "@" + jump);
-        } catch (IllegalArgumentException unreadable) {
-            return null;
-        }
+        List<SshTarget> hops = Hops.targets(one.jump(), one.target().username());
+        return hops.isEmpty() ? null : named.get(address(hops.get(hops.size() - 1)));
     }
 
     static String address(SshTarget one) {
@@ -154,32 +166,21 @@ record WayPlan(double w, List<Band> bands, double fresh, double tall) {
         double y = FIRST;
         for (Map.Entry<Net, List<Branch>> net : nets.entrySet()) {
             List<Branch> branches = net.getValue();
-            int many = branches.stream().mapToInt(one -> 1 + one.behind().size()).sum();
+            int many = branches.stream().mapToInt(Branch::many).sum();
             List<Spot> spots = new ArrayList<>();
             List<Way> small = new ArrayList<>();
             double top = y + UNDER;
             for (Branch branch : branches) {
                 if (step == 3 && many > KEPT + 2 && spots.size() >= KEPT) {
-                    small.add(branch.way());
-                    small.addAll(branch.behind());
+                    branch.into(small);
                     continue;
                 }
-                int parent = spots.size();
-                Size size = size(branch.way(), step);
-                double tall = tall(branch.way(), size);
-                spots.add(new Spot(branch.way(), size, -1, LEFT, top + tall / 2, w - LEFT, tall));
-                top += tall + (size == Size.WHOLE ? 16 : 0);
-                for (Way one : branch.behind()) {
-                    Size its = size == Size.WHOLE ? Size.ROW : size;
-                    double high = tall(one, its);
-                    spots.add(new Spot(one, its, parent, LEFT, top + high / 2, w - LEFT, high));
-                    top += high;
-                }
+                top = stand(branch, size(branch.way(), step), -1, 0, top, w, spots);
             }
             int across = Math.max(1, (int) Math.floor((w - LEFT) / CELL));
             double wide = (w - LEFT) / across;
             for (int i = 0; i < small.size(); i++) {
-                spots.add(new Spot(small.get(i), Size.SMALL, -1, LEFT + i % across * wide, top + 6 + (i / across + 0.5) * SMALLS, wide - 8,
+                spots.add(new Spot(small.get(i), Size.SMALL, -1, 0, LEFT + i % across * wide, top + 6 + (i / across + 0.5) * SMALLS, wide - 8,
                         SMALLS - 2));
             }
             top += small.isEmpty() ? 0 : 6 + Math.ceil(small.size() / (double) across) * SMALLS;
@@ -188,6 +189,18 @@ record WayPlan(double w, List<Band> bands, double fresh, double tall) {
         }
         double fresh = bands.isEmpty() ? FIRST : y;
         return new WayPlan(w, bands, fresh, fresh + 24);
+    }
+
+    /** One, then those behind it. @return where the next one starts */
+    private static double stand(Branch branch, Size size, int from, int deep, double top, double w, List<Spot> spots) {
+        int at = spots.size();
+        double tall = tall(branch.way(), size);
+        spots.add(new Spot(branch.way(), size, from, deep, LEFT, top + tall / 2, w - LEFT, tall));
+        double next = top + tall + (size == Size.WHOLE ? 16 : 0);
+        for (Branch one : branch.behind()) {
+            next = stand(one, size == Size.WHOLE ? Size.ROW : size, deep < DEEPEST ? at : from, Math.min(deep + 1, DEEPEST), next, w, spots);
+        }
+        return next;
     }
 
     private static Size size(Way one, int step) {

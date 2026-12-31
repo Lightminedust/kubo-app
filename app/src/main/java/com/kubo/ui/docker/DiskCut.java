@@ -6,10 +6,10 @@ import com.kubo.model.docker.DockerDisk;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What Docker takes on the disk, on the bar the screen shows it with, and what is about to go lifted out of it. */
@@ -78,7 +78,7 @@ final class DiskCut extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         long gone = taken.stream().mapToLong(Slice::size).sum();
         long kept = stays.values().stream().mapToLong(Long::longValue).sum();
         double all = Math.max(1, kept + gone);

@@ -19,11 +19,11 @@ import com.kubo.ui.github.file.FlowPlan.Box;
 import com.kubo.ui.github.file.FlowPlan.Chip;
 import com.kubo.ui.github.file.FlowPlan.Lead;
 import com.kubo.ui.github.file.FlowPlan.Row;
+import com.kubo.ui.look.Brush;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** A workflow drawn as what GitHub does with it: what starts it, the jobs one after the other, and in each the steps it goes through. */
@@ -49,6 +49,12 @@ final class FlowMap extends DrawnMap {
         this.job = job == null ? "" : job.key();
         this.step = step == null ? -1 : step.index();
         paint();
+    }
+
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private FlowPlan plan(double w) {
@@ -79,7 +85,7 @@ final class FlowMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (view == null || w < 300) {
             return;
         }
@@ -114,7 +120,7 @@ final class FlowMap extends DrawnMap {
 
     // The whole of it
 
-    private void head(GraphicsContext gc, double w, double up, double t) {
+    private void head(Brush gc, double w, double up, double t) {
         Workflow flow = view.flow();
         int ways = flow.starts().size();
         world(gc, up, t, ways > 0, "github", ways == 0 ? t("nothing starts it") : ways == 1 ? t("1 thing starts it")
@@ -139,7 +145,7 @@ final class FlowMap extends DrawnMap {
     }
 
     /** An empty file: what it may become, those the repository looks like first. */
-    private void ready(GraphicsContext gc, double w, double up) {
+    private void ready(Brush gc, double w, double up) {
         List<WorkflowMade> all = WorkflowMade.of(view.seen().names());
         double wide = Math.min(280, (w - 60 - 2 * 18) / 3);
         write(gc, t("start with"), 60, up + TOP - 6, QUIET, FineSigns.SAID);
@@ -157,7 +163,7 @@ final class FlowMap extends DrawnMap {
 
     // What starts it
 
-    private void starts(GraphicsContext gc, FlowPlan its) {
+    private void starts(Brush gc, FlowPlan its) {
         double shift = -Math.round(slide());
         double up = -Math.round(offset());
         if (its.chips.isEmpty()) {
@@ -201,7 +207,7 @@ final class FlowMap extends DrawnMap {
         }
     }
 
-    private static void sign(GraphicsContext gc, Chip one) {
+    private static void sign(Brush gc, Chip one) {
         Glyph.Kind kind = switch (one.start().event()) {
             case "push", "create", "delete" -> Glyph.Kind.COMMIT;
             case "pull_request", "pull_request_target", "merge_group" -> Glyph.Kind.BRANCH;
@@ -217,7 +223,7 @@ final class FlowMap extends DrawnMap {
 
     // One job
 
-    private void box(GraphicsContext gc, Box box, double x, double y) {
+    private void box(Brush gc, Box box, double x, double y) {
         Job its = box.job();
         boolean on = its.key().equals(job);
         double wide = box.wide();
@@ -284,7 +290,7 @@ final class FlowMap extends DrawnMap {
         gc.restore();
     }
 
-    private void row(GraphicsContext gc, Box box, Row row, double x, double y, double end) {
+    private void row(Brush gc, Box box, Row row, double x, double y, double end) {
         Step its = row.step();
         Job of = box.job();
         double middle = y + FlowPlan.ROW / 2;

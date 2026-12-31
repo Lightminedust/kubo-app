@@ -1,7 +1,7 @@
 package com.kubo.ui;
 
 import com.kubo.ui.Flow.Strand;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 import javafx.scene.shape.StrokeLineCap;
@@ -40,15 +40,15 @@ public final class FineSigns {
     private FineSigns() {
     }
 
-    private static Font plain(double size) {
+    public static Font plain(double size) {
         return Flow.mapFont(FontWeight.NORMAL, size);
     }
 
-    private static Font bold(double size) {
+    public static Font bold(double size) {
         return Flow.mapFont(FontWeight.BOLD, size);
     }
 
-    public static void box(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, double fill, Color edge, double line) {
+    public static void box(Brush gc, double x, double y, double wide, double tall, Color colour, double fill, Color edge, double line) {
         gc.setFill(MapSigns.faded(colour, fill));
         gc.fillRoundRect(x, y, wide, tall, 7, 7);
         gc.setStroke(edge);
@@ -62,7 +62,7 @@ public final class FineSigns {
     }
 
     /** @param y the middle of it */
-    public static void chip(GraphicsContext gc, double x, double y, double wide, double tall, String words, Color colour, boolean lit) {
+    public static void chip(Brush gc, double x, double y, double wide, double tall, String words, Color colour, boolean lit) {
         double top = Math.round(y - tall / 2);
         box(gc, x, top, wide, tall, colour, lit ? 0.38 : 0.13, colour, 1.2);
         if (!words.isEmpty()) {
@@ -71,18 +71,18 @@ public final class FineSigns {
     }
 
     /** A sign in a frame: a key, a password. */
-    public static void sign(GraphicsContext gc, double x, double y, double wide, double tall, Glyph.Kind kind, Color colour, boolean live) {
+    public static void sign(Brush gc, double x, double y, double wide, double tall, Glyph.Kind kind, Color colour, boolean live) {
         double top = Math.round(y - tall / 2);
         box(gc, x, top, wide, tall, colour, live ? 0.13 : 0.06, MapSigns.faded(colour, live ? 1 : 0.6), 1.2);
         Glyph.drawThin(gc, kind, Math.round(x + (wide - 14) / 2), Math.round(y - 7), 14, MapSigns.faded(colour, live ? 1 : 0.7));
     }
 
-    public static void folder(GraphicsContext gc, double x, double y, Color colour) {
+    public static void folder(Brush gc, double x, double y, Color colour) {
         Glyph.drawThin(gc, Glyph.Kind.FOLDER, Math.round(x), Math.round(y - 7), 14, colour);
     }
 
     /** Where several of the same kind leave from. */
-    public static void node(GraphicsContext gc, double x, double y, Color colour, boolean open) {
+    public static void node(Brush gc, double x, double y, Color colour, boolean open) {
         gc.setFill(Flow.WELL);
         gc.fillOval(x - 5.5, y - 5.5, 11, 11);
         gc.setStroke(colour);
@@ -97,19 +97,19 @@ public final class FineSigns {
         }
     }
 
-    public static void dot(GraphicsContext gc, double x, double y, Color colour, double r) {
+    public static void dot(Brush gc, double x, double y, Color colour, double r) {
         gc.setFill(colour);
         gc.fillOval(x - r, y - r, 2 * r, 2 * r);
     }
 
-    public static void plus(GraphicsContext gc, double x, double y, Color colour) {
+    public static void plus(Brush gc, double x, double y, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1.2);
         gc.strokeLine(x - 5.5, y, x + 5.5, y);
         gc.strokeLine(x, y - 5.5, x, y + 5.5);
     }
 
-    public static void cable(GraphicsContext gc, Strand strand, Color colour, double wide) {
+    public static void cable(Brush gc, Strand strand, Color colour, double wide) {
         gc.setStroke(colour);
         gc.setLineWidth(wide);
         gc.setLineCap(StrokeLineCap.BUTT);
@@ -117,14 +117,14 @@ public final class FineSigns {
         gc.setLineCap(StrokeLineCap.SQUARE);
     }
 
-    public static void dashed(GraphicsContext gc, Strand strand, Color colour, double wide) {
+    public static void dashed(Brush gc, Strand strand, Color colour, double wide) {
         gc.setLineDashes(3, 4);
         cable(gc, strand, colour, wide);
         gc.setLineDashes();
     }
 
     /** Down, then along, with a turn between: how somebody hangs from what they are of. */
-    public static void hook(GraphicsContext gc, double x, double from, double y, double to, Color colour, double wide) {
+    public static void hook(Brush gc, double x, double from, double y, double to, Color colour, double wide) {
         double round = Math.min(ROUND, Math.max(1, y - from));
         gc.setStroke(colour);
         gc.setLineWidth(wide);
@@ -148,7 +148,7 @@ public final class FineSigns {
      * @param bottom where they stand
      * @param from   the first of them that was read: those before are not drawn at all
      */
-    public static void bars(GraphicsContext gc, double x, double bottom, int[] values, int from, Color colour, double wide, double gap,
+    public static void bars(Brush gc, double x, double bottom, int[] values, int from, Color colour, double wide, double gap,
                      double tall) {
         int most = 4;
         for (int value : values) {
@@ -166,7 +166,7 @@ public final class FineSigns {
         }
     }
 
-    public static double text(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    public static double text(Brush gc, String words, double x, double y, Color colour, Font font) {
         gc.setFont(font);
         gc.setFill(colour);
         gc.fillText(words, x, y);
@@ -174,7 +174,7 @@ public final class FineSigns {
     }
 
     /** A circle that nothing fills: the look of something that is not there. */
-    public static void ring(GraphicsContext gc, double x, double y, double r, Color colour) {
+    public static void ring(Brush gc, double x, double y, double r, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1.2);
         gc.setLineDashes(2, 3);

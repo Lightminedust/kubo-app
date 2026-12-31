@@ -148,6 +148,7 @@ class DockerDiskTest {
         List<DockerNetwork> networks = DockerCommands.parseNetworkDetails("""
                 [{"Name":"gemmie","Id":"n1","Driver":"bridge","Scope":"local","Internal":true,
                   "IPAM":{"Config":[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"}]},
+                  "Options":{"com.docker.network.bridge.name":"shop0"},
                   "Containers":{"abc":{"Name":"api","IPv4Address":"172.18.0.4/16"}}},
                  {"Name":"host","Id":"n2","Driver":"host","Scope":"local","Internal":false,
                   "IPAM":{"Config":null},"Containers":{}}]
@@ -157,6 +158,7 @@ class DockerDiskTest {
         assertEquals("172.18.0.0/16", networks.get(0).subnet());
         assertTrue(networks.get(0).internal());
         assertEquals("172.18.0.4", networks.get(0).addresses().get("api"));
+        assertTrue(networks.get(0).carriedBy("shop0"));
         assertEquals("", networks.get(1).subnet());
         assertTrue(DockerCommands.parseNetworkDetails("permission denied").isEmpty());
     }

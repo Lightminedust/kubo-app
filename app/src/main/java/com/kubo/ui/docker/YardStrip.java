@@ -5,9 +5,9 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.List;
 import javafx.geometry.VPos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextAlignment;
@@ -105,7 +105,7 @@ public final class YardStrip extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         if (stops.isEmpty()) {
             return;
         }
@@ -130,7 +130,7 @@ public final class YardStrip extends Flow {
         }
     }
 
-    private void tie(GraphicsContext gc, Tie tie, double from, double to, int index, double t) {
+    private void tie(Brush gc, Tie tie, double from, double to, int index, double t) {
         if (to - from < 8) {
             return;
         }
@@ -154,7 +154,7 @@ public final class YardStrip extends Flow {
         }
     }
 
-    private void stop(GraphicsContext gc, Stop stop, double x, int index, double t) {
+    private void stop(Brush gc, Stop stop, double x, int index, double t) {
         boolean waits = at >= 0 && index > at + 1;
         Color colour = MapSigns.faded(stop.colour(), waits ? 0.45 : 1);
         switch (stop.sign()) {
@@ -186,11 +186,11 @@ public final class YardStrip extends Flow {
         }
     }
 
-    private static void glyph(GraphicsContext gc, Glyph.Kind kind, double x, double size, Color colour) {
+    private static void glyph(Brush gc, Glyph.Kind kind, double x, double size, Color colour) {
         Glyph.drawThin(gc, kind, Math.round(x - size / 2), Math.round(MIDDLE - size / 2), size, colour);
     }
 
-    private static void middle(GraphicsContext gc, String words, double x, double y, double room, Color ink, Font font) {
+    private static void middle(Brush gc, String words, double x, double y, double room, Color ink, Font font) {
         String told = fit(words, font, room);
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setTextBaseline(VPos.CENTER);

@@ -1,5 +1,6 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.scene.Cursor;
 import javafx.scene.control.Label;
@@ -76,9 +77,9 @@ public final class Stat extends VBox {
     /** A count the way a terminal prints one: a number in the terminal's colour for it, in a plain box. */
     private void paint() {
         Color shown = zero ? Color.web("#5c5e72") : KuboCard.terminal(colour);
-        number.setStyle("-fx-text-fill: " + KuboCard.hex(shown) + ";");
-        words.setStyle(lit ? "-fx-text-fill: #e6e6ee;" : "");
-        setStyle("-fx-background-color: " + (lit ? "#13131b" : "#08080d") + "; -fx-border-color: "
+        Worn.style(number, "-fx-text-fill: " + KuboCard.hex(shown) + ";");
+        Worn.style(words, lit ? "-fx-text-fill: #e6e6ee;" : "");
+        Worn.style(this, "-fx-background-color: " + (lit ? "#13131b" : "#08080d") + "; -fx-border-color: "
                 + (lit ? "#d8d8e2" : "#262633") + ";");
     }
 

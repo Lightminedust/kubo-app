@@ -8,21 +8,6 @@ NAMES = {"cockpit": "Cockpit", "webmin": "Webmin", "portainer": "Portainer", "mo
 
 NL = ("not listed", "non indiqué")
 
-# The drawing: what runs on your computer, the way in, what is added to the server, what comes back.
-KUBO_WAY = dict(here="Kubo", line="ssh :22", there=None, back=("maps you can act on", "des cartes sur lesquelles agir"))
-WAYS = {
-    "cockpit": dict(here=("a browser", "un navigateur"), line="https :9090", there="cockpit",
-                    back=("pages of the system", "des pages sur le système")),
-    "webmin": dict(here=("a browser", "un navigateur"), line="https :10000", there="webmin",
-                   back=("forms, module by module", "des formulaires, module par module")),
-    "portainer": dict(here=("a browser", "un navigateur"), line="https :9443", there="portainer", more="agent :9001",
-                      back=("lists of containers", "des listes de conteneurs")),
-    "mobaxterm": dict(here="MobaXterm", line="ssh :22", there=None,
-                      back=("a terminal, your files", "un terminal, vos fichiers")),
-    "termius": dict(here="Termius", line="ssh :22", there=None,
-                    back=("a terminal, your files", "un terminal, vos fichiers")),
-}
-
 LINE = {
     "cockpit": ("A web page served by the server itself, to look after a Linux system.",
                 "Une page web servie par le serveur lui-même, pour administrer un système Linux."),
@@ -113,50 +98,66 @@ BETTER = {
                 ["vous voulez vos serveurs sur votre téléphone",
                  "vous voulez la même liste de serveurs sur plusieurs appareils, ou partagée avec une équipe"]),
 }
-KUBO_WHEN = {
-    "cockpit": (["you do not want a service or a port to maintain on the server", "Docker, databases and keys matter as much as the system"],
-                ["vous ne voulez ni service ni port à entretenir sur le serveur", "Docker, les bases et les clés comptent autant que le système"]),
-    "webmin": (["you want to see what is linked before changing it", "you would rather not install anything on each server"],
-               ["vous voulez voir ce qui est lié avant de le changer", "vous préférez ne rien installer sur chaque serveur"]),
-    "portainer": (["containers are one part of your server, beside the firewall, the users and the files", "you want to see who calls a container, and what it calls"],
-                  ["les conteneurs sont une partie de votre serveur, à côté du pare-feu, des utilisateurs et des fichiers", "vous voulez voir qui appelle un conteneur, et ce qu'il appelle"]),
-    "mobaxterm": (["you want the answers, not only the place to type the questions", "you are on macOS or Linux"],
-                  ["vous voulez les réponses, et pas seulement l'endroit où taper les questions", "vous êtes sous macOS ou Linux"]),
-    "termius": (["you want to see the server, not only to reach it", "you want no account and nothing in a cloud"],
-                ["vous voulez voir le serveur, et pas seulement y entrer", "vous ne voulez ni compte ni cloud"]),
-}
 
-YES, NO = ("yes", "oui"), ("no", "non")
-# The whole table: subject, then Kubo and the five in ORDER.
-TABLE = [
-    (("Where it runs", "Où il tourne"), ("your computer", "votre ordinateur"), ("the server, seen in a browser", "le serveur, vu dans un navigateur"),
-     ("the server, seen in a browser", "le serveur, vu dans un navigateur"), ("a container, seen in a browser", "un conteneur, vu dans un navigateur"),
-     ("your computer (Windows)", "votre ordinateur (Windows)"), ("your computer, your phone", "votre ordinateur, votre téléphone")),
-    (("Added to the server", "Ajouté au serveur"), ("nothing", "rien"), ("packages, or Python with its client", "des paquets, ou Python avec son client"),
-     ("a package", "un paquet"), ("a container", "un conteneur"), ("nothing", "rien"), ("nothing listed", "rien d'indiqué")),
-    (("Port to open", "Port à ouvrir"), ("none beside SSH", "aucun en plus de SSH"), ("9090", "9090"), ("10000", "10000"), ("9443", "9443"),
-     ("none beside SSH", "aucun en plus de SSH"), ("none beside SSH", "aucun en plus de SSH")),
-    (("Ports and firewall", "Ports et pare-feu"), ("yes, matched with programs and containers", "oui, croisés avec programmes et conteneurs"),
-     ("firewalld", "firewalld"), ("iptables, nftables, FirewallD", "iptables, nftables, FirewallD"), NL, NL, NL),
-    (("Services and journal", "Services et journal"), YES, YES, YES, NL, NL, NL),
-    (("Cron and timers", "Cron et timers"), ("both", "les deux"), ("timers", "timers"), ("cron", "cron"), NL, NL, NL),
-    (("Docker", "Docker"), YES, ("Podman", "Podman"), NL, ("yes, and Swarm, Podman", "oui, et Swarm, Podman"), NL, NL),
-    (("SQL databases", "Bases SQL"), ("PostgreSQL, MySQL, MariaDB", "PostgreSQL, MySQL, MariaDB"), NL,
-     ("PostgreSQL, MySQL, MariaDB", "PostgreSQL, MySQL, MariaDB"), NL, NL, NL),
-    (("MongoDB and Redis", "MongoDB et Redis"), YES, NL, NL, NL, NL, NL),
-    (("Keys and tokens of the server", "Clés et jetons du serveur"), ("found, with who can read them", "trouvés, avec qui peut les lire"), NL, NL, NL, NL, NL),
-    (("Git repositories", "Dépôts Git"), YES, NL, NL, ("as a source to deploy", "comme source à déployer"), NL, NL),
-    (("Files", "Fichiers"), YES, YES, YES, ("inside volumes, with the agent", "dans les volumes, avec l'agent"), ("SFTP", "SFTP"), ("SFTP", "SFTP")),
-    (("Terminal", "Terminal"), YES, YES, YES, ("in a container", "dans un conteneur"), YES, YES),
-    (("History while it is closed", "Historique quand il est fermé"), NO, ("with PCP", "avec PCP"), ("24 hours", "24 heures"), NL, NL, NL),
-    (("RDP, VNC", "RDP, VNC"), NO, NL, NL, NL, YES, NL),
-    (("On a phone", "Sur téléphone"), NO, ("in a browser", "dans un navigateur"), ("in a browser", "dans un navigateur"), ("in a browser", "dans un navigateur"), NL, ("iOS, Android", "iOS, Android")),
-    (("Price", "Prix"), ("free", "gratuit"), ("free", "gratuit"), ("free", "gratuit"),
-     ("free, Business from $1,045 a year beyond 3 nodes", "gratuit, Business dès 1 045 $ par an au-delà de 3 nœuds"),
-     ("free up to 12 sessions, then $69 per user", "gratuit jusqu'à 12 sessions, puis 69 $ par personne"),
-     ("free, Pro $10 a month paid yearly", "gratuit, Pro 10 $ par mois payé à l'année")),
-    (("Source code", "Code source"), ("published, proprietary licence", "publié, licence propriétaire"), ("free software, LGPL", "libre, LGPL"),
-     ("free software, BSD", "libre, BSD"), ("Community edition open source", "édition Community open source"), NL, NL),
+# One comparison matrix. Each row gives Kubo first, followed by the five products in ORDER.
+# Values shared by both languages can be plain strings.
+YES, NO = ("Yes", "Oui"), ("No", "Non")
+BROWSER = ("Web browser", "Navigateur")
+SSH = "SSH :22"
+FREE = ("Free", "Gratuit")
+SQL = "PostgreSQL, MySQL, MariaDB"
+
+GROUPS = [
+    ("access", ("Setup and access", "Installation et accès"), [
+        (("Main use", "Usage principal"),
+         ("Map a server and manage its services", "Gérer un serveur sur une carte"),
+         ("Monitor and manage Linux", "Superviser et administrer Linux"),
+         ("Configure services with forms", "Configurer des services par formulaires"),
+         ("Manage containers across hosts", "Gérer les conteneurs de plusieurs hôtes"),
+         ("Open remote sessions on Windows", "Ouvrir des sessions à distance sous Windows"),
+         ("Use SSH across devices", "Utiliser SSH sur plusieurs appareils")),
+        (("Client", "Poste de travail"), "Windows, macOS, Linux", BROWSER, BROWSER, BROWSER,
+         "Windows", ("Desktop and mobile", "Ordinateur et mobile")),
+        (("Server install", "À installer sur le serveur"), ("Nothing", "Rien"),
+         ("Packages or Python with Cockpit Client", "Paquets ou Python avec Cockpit Client"),
+         ("Webmin package", "Paquet Webmin"),
+         ("Container and agent on remote hosts", "Conteneur et agent sur les hôtes distants"),
+         ("Nothing", "Rien"), NL),
+        (("Default connection", "Connexion par défaut"), SSH, "HTTPS :9090", "HTTPS :10000", "HTTPS :9443", SSH, SSH),
+        (("Mobile access", "Accès mobile"), NO, BROWSER, BROWSER, BROWSER, NL, "iOS, Android"),
+        (("RDP and VNC", "RDP et VNC"), NO, NL, NL, NL, YES, NL),
+    ]),
+    ("system", ("System management", "Administration système"), [
+        (("Ports and firewall", "Ports et pare-feu"),
+         ("Mapped to apps and containers", "Reliés aux applis et conteneurs"),
+         "firewalld", "iptables, nftables, FirewallD", NL, NL, NL),
+        (("Services and logs", "Services et journaux"), YES, YES, YES, NL, NL, NL),
+        (("Scheduled tasks", "Tâches planifiées"), ("Cron and timers", "Cron et timers"), "Timers", "Cron", NL, NL, NL),
+        (("Files", "Fichiers"), YES, YES, YES, ("Volumes with agent", "Volumes avec agent"), "SFTP", "SFTP"),
+        (("Terminal", "Terminal"), YES, YES, YES, ("Inside a container", "Dans un conteneur"), YES, YES),
+        (("Monitoring while closed", "Suivi après fermeture"), NO, ("With PCP", "Avec PCP"),
+         ("Up to 24 hours", "Jusqu’à 24 h"), NL, NL, NL),
+    ]),
+    ("data", ("Applications and data", "Applications et données"), [
+        (("Containers", "Conteneurs"), "Docker, Compose", ("Podman add-on", "Module Podman"), NL,
+         "Docker, Swarm, Podman", NL, NL),
+        (("Kubernetes", "Kubernetes"), YES, NL, NL, YES, NL, NL),
+        (("SQL databases", "Bases SQL"), SQL, NL, SQL, NL, NL, NL),
+        (("MongoDB and Redis", "MongoDB et Redis"), YES, NL, NL, NL, NL, NL),
+        (("Server keys and tokens", "Clés et jetons du serveur"),
+         ("Owners and read access", "Propriétaires et droits de lecture"), NL, NL, NL, NL, NL),
+        (("Git repositories", "Dépôts Git"), "Commit, push, pull, merge", NL, NL,
+         ("Deployment source", "Source de déploiement"), NL, NL),
+    ]),
+    ("price", ("Pricing and licensing", "Tarifs et licences"), [
+        (("Price", "Prix"), FREE, FREE, FREE,
+         ("Free, Business from $1,045/year above 3 nodes", "Gratuit, Business dès 1 045 $/an au-delà de 3 nœuds"),
+         ("Free up to 12 sessions, then $69 per user", "Gratuit jusqu’à 12 sessions, puis 69 $ par personne"),
+         ("Free, Pro $10/month billed yearly", "Gratuit, Pro à 10 $/mois facturés à l’année")),
+        (("Source code", "Code source"), ("Published under a proprietary licence", "Publié sous licence propriétaire"),
+         ("Open source, LGPL", "Libre, LGPL"), ("Open source, BSD", "Libre, BSD"),
+         ("Community Edition is open source", "Édition Community open source"), NL, NL),
+    ]),
 ]
 
 SOURCES = {

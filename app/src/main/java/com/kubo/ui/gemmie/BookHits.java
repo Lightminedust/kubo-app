@@ -7,7 +7,7 @@ import com.kubo.library.BookFind;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.List;
@@ -83,7 +83,7 @@ final class BookHits extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (hits.isEmpty()) {
             write(gc, t("nothing"), X, 20, MUTED, FineSigns.LINE);
             return;
@@ -124,7 +124,7 @@ final class BookHits extends ClickMap {
     }
 
     /** A line of it, the words looked for in light. */
-    private static void lit(GraphicsContext gc, String words, int at, int from, int to, double y) {
+    private static void lit(Brush gc, String words, int at, int from, int to, double y) {
         int start = Math.max(0, Math.min(words.length(), from - at));
         int end = Math.max(start, Math.min(words.length(), to - at));
         double x = X;

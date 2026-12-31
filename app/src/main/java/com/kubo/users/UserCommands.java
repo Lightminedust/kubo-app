@@ -41,9 +41,6 @@ public final class UserCommands {
                     + "(\\d{2}):(\\d{2}):(\\d{2}) (\\d{4})");
     private static final String[] MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
         "Nov", "Dec"};
-    /** Where Kubo writes the SSH server settings it changes: read first, so its values win. */
-    public static final String KUBO_SSHD = "/etc/ssh/sshd_config.d/00-kubo.conf";
-
     /** How many lines of sshd's log are read, the latest ones. */
     static final int MOST_SIGN_INS = 6000;
     /** The lines of sshd's log that say who got in and who was refused. */
@@ -103,7 +100,8 @@ public final class UserCommands {
                     + "permitemptypasswords|allowtcpforwarding) ';",
             "echo '@@include'; grep -iE '^[[:space:]]*Include[[:space:]].*sshd_config\\.d' /etc/ssh/sshd_config "
                     + "2>/dev/null;",
-            "echo '@@kubo'; cat " + KUBO_SSHD + " 2>/dev/null;",
+            "echo '@@door'; command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ] || [ -e /etc/ssh/sshd_config ] || echo none;",
+            "echo '@@kubo'; " + SshdFiles.READ + ";",
             // What runs as each account, from /proc: kernel threads have no memory and are left out. The groups
             // a process holds are the ones it started with.
             "echo '@@procs'; cat /proc/[0-9]*/status 2>/dev/null | awk '"
@@ -142,7 +140,8 @@ public final class UserCommands {
                     + " | grep -qwE 'adm|systemd-journal'; then echo open; fi;",
             // What sudo lets each account do, and whether it asks first: root reads it with sudo -l, which also
             // sees the rules written straight into sudoers, not only the sudo group.
-            "echo '@@sudo'; if [ \"$(id -u)\" = 0 ] && command -v sudo >/dev/null 2>&1; then getent passwd |"
+            // Windows tells it to everybody.
+            "echo '@@sudo'; if { [ \"$(id -u)\" = 0 ] || sudo -V 2>/dev/null | grep -q Windows; } && command -v sudo >/dev/null 2>&1; then getent passwd |"
                     + " while IFS=: read -r u x uid rest; do if [ \"$uid\" != 0 ];"
                     + " then echo \"@@@ $u\"; LC_ALL=C sudo -n -l -U \"$u\" </dev/null 2>&1 |"
                     + " sed -n '/may run the following/,$p;/not allowed/p'; fi; done; fi;",
@@ -654,6 +653,11 @@ public final class UserCommands {
             }
         }
         return values;
+    }
+
+    /** True when there is no SSH server at all where this was read. */
+    static boolean doorless(String output) {
+        return section(output, "door").strip().equals("none");
     }
 
     /** True when sshd_config reads the files of sshd_config.d. */
@@ -1222,8 +1226,8 @@ public final class UserCommands {
         return group;
     }
 
-    /** The SSH server settings Kubo keeps, with one changed, every other line kept. */
-    public static String withSetting(String file, String key, String value) {
+    /** A file of SSH server settings with one changed, every other line kept. @param head what it starts with when it has no note yet */
+    static String withSetting(String file, String head, String key, String value) {
         List<String> lines = new ArrayList<>();
         boolean replaced = false;
         for (String line : (file == null ? "" : file).split("\\R")) {
@@ -1244,16 +1248,11 @@ public final class UserCommands {
             lines.add(key + " " + value);
         }
         if (lines.stream().noneMatch(line -> line.startsWith("#"))) {
-            lines.add(0, "# Written by Kubo. Read before the other files, so these values win.");
+            lines.add(0, head);
         }
         return String.join("\n", lines) + "\n";
     }
 
-    /** Writes Kubo's settings file from standard input, then checks the whole configuration. */
-    public static final String WRITE_SSHD = "cat > " + KUBO_SSHD + " && chmod 644 " + KUBO_SSHD + " && sshd -t";
-    /** Puts back what was there before, or nothing, when the new settings did not pass. */
-    public static final String RESTORE_SSHD = "cat > " + KUBO_SSHD + " && chmod 644 " + KUBO_SSHD;
-    public static final String REMOVE_SSHD = "rm -f " + KUBO_SSHD;
     /** A reload keeps the sessions already open, this one included. */
     public static final String RELOAD_SSHD = "systemctl reload ssh 2>/dev/null || systemctl reload sshd";
     public static final String CHECK_SSHD = "sshd -T 2>/dev/null | grep -iE "

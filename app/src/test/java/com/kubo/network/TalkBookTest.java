@@ -206,6 +206,19 @@ class TalkBookTest {
                 List.of(new Line(true, 6379, "192.0.2.17", 0))))).visits(), "whoever left is not there");
     }
 
+    /** A container that is taken off a network can leave those that called it with a line that stays open for a while. */
+    @Test
+    void anAddressGivenToAnotherSinceIsNotCalledForIt() {
+        Line left = new Line(false, 6379, "172.19.0.3", 1);
+        Box worker = new Box("shop-worker", List.of("172.19.0.4"), List.of(left));
+        Connection its = out("172.19.0.1", "172.19.0.3", 6379, "node", 2201);
+        assertEquals(List.of(), once(read(List.of(its), worker,
+                new Box("shop-mongo", 7, List.of("172.19.0.3"), List.of(), Set.of(27017)))).calls(), "it does not listen there");
+        assertEquals(2, once(read(List.of(its), worker, MONGO_BOX)).calls().size(), "what it listens on was not said");
+        assertEquals(2, once(read(List.of(its), worker,
+                new Box("shop-mongo", 7, List.of("172.19.0.3"), List.of(), Set.of(27017, 6379)))).calls().size());
+    }
+
     @Test
     void aContainerThatCallsTheServerReachesTheServiceOnThatPort() {
         Talks talks = once(read(List.of(

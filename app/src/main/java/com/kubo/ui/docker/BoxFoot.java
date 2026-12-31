@@ -19,14 +19,27 @@ import javafx.scene.layout.Region;
 /** What can be done with one container, under its way: its settings, and what it can be asked as it is now. */
 final class BoxFoot extends HBox {
 
+    private static final double WIDE = 16;
+    private static final double NARROW = 5;
+
     /** What the buttons were last drawn for: one being rested on is not replaced by the same one. */
     private String drawnFor = "";
 
     BoxFoot() {
-        super(16);
+        super(WIDE);
         setAlignment(Pos.CENTER_LEFT);
         getStyleClass().add("route-foot");
         setMinHeight(Region.USE_PREF_SIZE);
+        setMinWidth(0);
+    }
+
+    /** On a narrow window its words come closer together: none of them is cut. */
+    @Override
+    protected void layoutChildren() {
+        double words = getManagedChildren().stream().mapToDouble(one -> one.prefWidth(-1)).sum();
+        double room = getWidth() - snappedLeftInset() - snappedRightInset() - words;
+        setSpacing(Math.max(NARROW, Math.min(WIDE, Math.floor(room / Math.max(1, getManagedChildren().size() - 1)))));
+        super.layoutChildren();
     }
 
     /** @param working something is being done to it: nothing else can be asked */

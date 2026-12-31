@@ -50,16 +50,17 @@ class TrustedPortsTest {
 
     @Test
     void aPortOpenedForATimeCarriesItsEndAndSystemdsTimerToCloseIt() {
-        String timed = NetworkCommands.ufwOpen("203.0.113.5", 5432, ListeningPort.Protocol.TCP, 1794950000L,
+        String timed = NetworkCommands.ufwOpen(List.of("203.0.113.5", "203.0.113.6"), 5432, ListeningPort.Protocol.TCP, 1794950000L,
                 1794942800L);
         assertEquals("ufw allow from '203.0.113.5' to any port 5432 proto tcp comment 'kubo until 1794950000' && "
-                + "{ command -v systemd-run >/dev/null 2>&1 && systemd-run --quiet --collect --unit "
-                + "'kubo-close-5432-203-0-113-5-1794950000' --on-active=7200s \"$(command -v ufw)\" --force delete "
-                + "allow from '203.0.113.5' to any port 5432 proto tcp >/dev/null 2>&1 || echo '@@no-timer'; }", timed);
-        assertEquals("ufw allow 8080/tcp", NetworkCommands.ufwOpen("", 8080, ListeningPort.Protocol.TCP, 0, 0));
-        assertThrows(IllegalArgumentException.class, () -> NetworkCommands.ufwOpen("1.2.3.4; reboot", 80,
+                + "ufw allow from '203.0.113.6' to any port 5432 proto tcp comment 'kubo until 1794950000'; s=$?; "
+                + "command -v systemd-run >/dev/null 2>&1 && systemd-run --quiet --collect --unit "
+                + "'kubo-close-5432-tcp-1794950000' --on-active=7200s /bin/sh -c " + com.kubo.files.ShellQuote.quote(NetworkCommands.CLOSE)
+                + " 1794950000 >/dev/null 2>&1 || echo '@@no-timer'; [ $s -eq 0 ]", timed, "one timer for all: two at once undo each other");
+        assertEquals("ufw allow 8080/tcp", NetworkCommands.ufwOpen(List.of(), 8080, ListeningPort.Protocol.TCP, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> NetworkCommands.ufwOpen(List.of("1.2.3.4; reboot"), 80,
                 ListeningPort.Protocol.TCP, 0, 0));
-        assertThrows(IllegalArgumentException.class, () -> NetworkCommands.ufwOpen("1.2.3.4", 80,
+        assertThrows(IllegalArgumentException.class, () -> NetworkCommands.ufwOpen(List.of("1.2.3.4"), 80,
                 ListeningPort.Protocol.TCP, 100, 200), "an end already past");
     }
 

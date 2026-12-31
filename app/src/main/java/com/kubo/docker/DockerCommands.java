@@ -335,7 +335,7 @@ public final class DockerCommands {
             networks.add(new DockerNetwork(id, name, node.path("Driver").asText(""), node.path("Scope").asText(""),
                     members, pool == null ? "" : pool.path("Subnet").asText(""),
                     pool == null ? "" : pool.path("Gateway").asText(""), node.path("Internal").asBoolean(false),
-                    addresses));
+                    addresses, node.path("Options").path("com.docker.network.bridge.name").asText("")));
         }
         return networks;
     }
@@ -470,12 +470,14 @@ public final class DockerCommands {
                     continue;
                 }
                 String status = node.path("Status").asText("");
+                String networks = node.path("Networks").asText("");
                 Map<String, String> labels = parseLabels(node.path("Labels").asText(""));
                 containers.add(new DockerContainer(id, node.path("Names").asText(""), node.path("Image").asText(""),
                         ContainerState.parse(node.path("State").asText("")), Health.fromStatus(status), status,
                         labels.getOrDefault("com.docker.compose.project", ""),
                         labels.getOrDefault("com.docker.compose.service", ""),
-                        parsePorts(node.path("Ports").asText("")), null));
+                        parsePorts(node.path("Ports").asText("")), null, networks.isBlank() ? List.of()
+                        : List.of(networks.split(","))));
             } catch (com.fasterxml.jackson.core.JacksonException ignored) {
                 // A line that is not the JSON we asked for is skipped.
             }

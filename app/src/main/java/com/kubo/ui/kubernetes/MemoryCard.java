@@ -8,10 +8,11 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.Heart;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.ScreenFrame;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
@@ -131,7 +132,7 @@ final class MemoryCard extends KuboCard {
         Label title = new Label(name);
         title.getStyleClass().add("fetch-key");
         title.setMinWidth(120);
-        title.setStyle("-fx-text-fill: " + hex(colour) + ";");
+        Worn.style(title, "-fx-text-fill: " + hex(colour) + ";");
         Button less = ScreenFrame.action("−", () -> {
             set.accept(next(now, -1));
             draw();
@@ -189,7 +190,7 @@ final class MemoryCard extends KuboCard {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             double left = 14;
             double wide = w - 28;
             double y = 48;
@@ -227,7 +228,7 @@ final class MemoryCard extends KuboCard {
             }
         }
 
-        private static void word(GraphicsContext gc, String words, double left, double wide, double x, double y,
+        private static void word(Brush gc, String words, double left, double wide, double x, double y,
                                  Color colour) {
             double half = width(words, SMALL) / 2;
             text(gc, words, Math.max(left + half, Math.min(left + wide - half, x)) - half, y, colour);

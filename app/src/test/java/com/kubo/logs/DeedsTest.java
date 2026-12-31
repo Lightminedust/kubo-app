@@ -35,6 +35,10 @@ class DeedsTest {
             "DEBIAN_FRONTEND=noninteractive apt-get install -y -- redis-tools | PACKAGE | install | redis-tools",
             "ufw allow 443/tcp comment 'shop' | DOOR | allow | 443/tcp",
             "ufw deny from 198.51.100.7 | DOOR | block | 198.51.100.7",
+            "firewall-cmd --zone=public --add-port=443/tcp && firewall-cmd --permanent --zone=public --add-port=443/tcp | DOOR | allow | port 443/tcp",
+            "firewall-cmd --zone=docker --add-rich-rule='rule family=\"ipv4\" source address=\"172.20.0.0/16\" port port=\"5000\" protocol=\"tcp\" drop' | DOOR | block | 5000/tcp",
+            "firewall-cmd --add-rich-rule='rule priority=\"-1\" port port=\"22\" protocol=\"tcp\" accept' | DOOR | allow | 22/tcp",
+            "firewall-cmd --permanent --remove-service=ssh | DOOR | take off the rule | service ssh",
             "usermod -aG 'docker' 'lea' | PEOPLE | add to the group | lea",
             "useradd -m -s '/bin/sh' 'shop-worker' | PEOPLE | add the account | shop-worker",
             "git -C '/srv/shop' pull --ff-only | GIT | pull | /srv/shop",
@@ -48,6 +52,13 @@ class DeedsTest {
         assertEquals(sort, deed.sort());
     }
 
+    @Test
+    void aRuleSaysForWhomItIs() {
+        assertEquals("198.51.100.7", Deeds.of("firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"198.51.100.7\" "
+                + "port port=\"5432\" protocol=\"tcp\" accept'").with());
+        assertEquals("198.51.100.7", Deeds.of("firewall-cmd --add-rich-rule='rule family=\"ipv4\" source address=\"198.51.100.7\" drop'").object());
+    }
+
     /** Reading is never told as doing, however long the line. */
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '\u0001', value = {
@@ -56,6 +67,7 @@ class DeedsTest {
             "docker ps -a --no-trunc --format '{{json .}}'",
             "LC_ALL=C ss -tlnp",
             "LC_ALL=C ufw status numbered",
+            "LC_ALL=C firewall-cmd --list-all-zones",
             "git -C '/srv/shop' status --porcelain=v2",
             "wget -qO- http://127.0.0.1/",
             "crontab -l",

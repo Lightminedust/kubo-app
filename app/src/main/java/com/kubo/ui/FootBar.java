@@ -12,6 +12,8 @@ import javafx.scene.layout.Region;
  */
 public final class FootBar extends HBox {
 
+    private final Traffic traffic = new Traffic();
+
     /**
      * @param mode    the state in a word, its style saying how good it is
      * @param message what happened last
@@ -26,6 +28,12 @@ public final class FootBar extends HBox {
         HBox.setHgrow(gap, Priority.ALWAYS);
         getChildren().addAll(mode, message, gap);
         getChildren().addAll(facts);
-        getChildren().add(new Traffic());
+        getChildren().add(traffic);
+    }
+
+    /** It follows the look the user chose, with what is over it. */
+    public FootBar dressed() {
+        traffic.dressed();
+        return this;
     }
 }

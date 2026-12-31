@@ -8,7 +8,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow.Strand;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -102,9 +102,10 @@ final class GemmieMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         gc.save();
         gc.translate(-left(), -Math.round(offset()));
+        gc.named();
         double end = w + left();
         if (studio) {
             studio(gc);
@@ -139,7 +140,7 @@ final class GemmieMap extends ClickMap {
         return hit(x - left(), y - Math.round(offset()), wide, tall, act);
     }
 
-    private void way(GraphicsContext gc, Way way, Color colour, double y, double end) {
+    private void way(Brush gc, Way way, Color colour, double y, double end) {
         boolean hot = on(SIGN - 4, y - ROW / 2 + 1, end - SIGN + 4, ROW - 2, () -> {
             last = way;
             way.act().run();
@@ -161,7 +162,7 @@ final class GemmieMap extends ClickMap {
         }
     }
 
-    private static void sign(GraphicsContext gc, Sign sign, double x, double y, Color colour) {
+    private static void sign(Brush gc, Sign sign, double x, double y, Color colour) {
         gc.setFill(colour);
         switch (sign) {
             case REDDIT -> write(gc, "r/", x - width("r/", FineSigns.HEAD) / 2, y, colour, FineSigns.HEAD);
@@ -182,7 +183,7 @@ final class GemmieMap extends ClickMap {
         }
     }
 
-    private static void star(GraphicsContext gc, double x, double y, double r) {
+    private static void star(Brush gc, double x, double y, double r) {
         double[] xs = new double[10];
         double[] ys = new double[10];
         for (int i = 0; i < 10; i++) {
@@ -195,7 +196,7 @@ final class GemmieMap extends ClickMap {
     }
 
     /** What it makes: Kubo, and the line from the studio to it. */
-    private void kubo(GraphicsContext gc, double end) {
+    private void kubo(Brush gc, double end) {
         double left = RAIL - 20;
         if (studio) {
             double from = 82 + width("GEMMIE/", GemmieMark.font(26)) + 14;
@@ -213,7 +214,7 @@ final class GemmieMap extends ClickMap {
         write(gc, site, left + 54, TOP + 10, hot ? Color.WHITE : MapSigns.CYAN, FineSigns.SAID);
     }
 
-    private void studio(GraphicsContext gc) {
+    private void studio(Brush gc) {
         double top = TOP - SQUARE / 2;
         gc.setFill(GemmieMark.GROUND);
         gc.fillRect(4, top, SQUARE, SQUARE);
@@ -241,7 +242,7 @@ final class GemmieMap extends ClickMap {
         fact(gc, Glyph.Kind.CLOCK, t("answers"), List.of(t("within 24 hours")), false, y);
     }
 
-    private static double fact(GraphicsContext gc, Glyph.Kind sign, String key, List<String> said, boolean chips, double y) {
+    private static double fact(Brush gc, Glyph.Kind sign, String key, List<String> said, boolean chips, double y) {
         FineSigns.sign(gc, 4, y + 14, 28, 26, sign, FineSigns.VIOLET, true);
         write(gc, key, 46, y + 6, MUTED, FineSigns.SAID);
         if (!chips) {

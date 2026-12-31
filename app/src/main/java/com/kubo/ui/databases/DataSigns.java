@@ -6,7 +6,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.docker.BoxSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
@@ -47,17 +47,21 @@ public final class DataSigns {
      * @param share how full it is, 0 to 1
      * @param off   it does not run, or nothing is known of it
      */
-    public static void engine(GraphicsContext gc, Kind kind, double x, double y, double wide, double tall, double share, boolean lit, boolean off) {
+    public static void engine(Brush gc, Kind kind, double x, double y, double wide, double tall, double share, boolean lit, boolean off) {
         Color colour = off ? BoxSigns.OFF : colour(kind);
+        gc.save();
+        // Written with characters its rims, pins and corners would bristle.
+        gc.fine();
         switch (kind) {
             case REDIS -> stick(gc, x, y, wide, tall, colour, share, lit, off);
             case POSTGRES, MYSQL -> drum(gc, x + wide / 2, y, Math.min(wide, tall * 1.5), tall, colour, lit, off);
             case MONGO -> sheets(gc, x + wide / 2, y, tall, colour, lit, off);
         }
+        gc.restore();
     }
 
     /** A stick of memory, seen from its side. */
-    private static void stick(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, double share, boolean lit,
+    private static void stick(Brush gc, double x, double y, double wide, double tall, Color colour, double share, boolean lit,
             boolean off) {
         double top = Math.round(y - tall / 2);
         double board = tall * 0.8;
@@ -73,7 +77,7 @@ public final class DataSigns {
     }
 
     /** The plate the chips are on, with the notch that says which way it goes in. */
-    public static void board(GraphicsContext gc, double x, double top, double wide, double tall, Color colour, boolean lit, boolean off) {
+    public static void board(Brush gc, double x, double top, double wide, double tall, Color colour, boolean lit, boolean off) {
         gc.setFill(Flow.WELL);
         gc.fillRect(x, top, wide, tall);
         gc.setFill(MapSigns.faded(colour, lit ? 0.2 : 0.08));
@@ -94,7 +98,7 @@ public final class DataSigns {
     }
 
     /** Its contacts, but for the notch between the two rows of them. */
-    public static void pins(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, boolean off) {
+    public static void pins(Brush gc, double x, double y, double wide, double tall, Color colour, boolean off) {
         gc.setFill(MapSigns.faded(colour, off ? 0.3 : 0.6));
         double notch = x + wide * 0.44;
         for (double at = x + 5; at < x + wide - 5; at += 4.5) {
@@ -105,7 +109,7 @@ public final class DataSigns {
     }
 
     /** Three platters, one over the other. */
-    private static void drum(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, boolean lit, boolean off) {
+    private static void drum(Brush gc, double x, double y, double wide, double tall, Color colour, boolean lit, boolean off) {
         double left = Math.round(x - wide / 2) + 0.5;
         double e = wide * 0.13;
         double each = (tall - 2 * e) / 3;
@@ -137,7 +141,7 @@ public final class DataSigns {
     }
 
     /** Sheets that need not all say the same. */
-    private static void sheets(GraphicsContext gc, double x, double y, double tall, Color colour, boolean lit, boolean off) {
+    private static void sheets(Brush gc, double x, double y, double tall, Color colour, boolean lit, boolean off) {
         double wide = tall * 0.82;
         double high = tall * 0.78;
         for (int i = 2; i >= 0; i--) {
@@ -165,7 +169,7 @@ public final class DataSigns {
     }
 
     /** What a key holds, 26 wide and 18 tall. @param y the middle of it */
-    public static void type(GraphicsContext gc, Key.Kind kind, double x, double y, Color colour) {
+    public static void type(Brush gc, Key.Kind kind, double x, double y, Color colour) {
         double top = Math.round(y - 9);
         gc.setStroke(colour);
         gc.setFill(colour);
@@ -230,7 +234,7 @@ public final class DataSigns {
         }
     }
 
-    private static void frame(GraphicsContext gc, double x, double top, Color colour) {
+    private static void frame(Brush gc, double x, double top, Color colour) {
         gc.setFill(MapSigns.faded(colour, 0.12));
         gc.fillRect(x, top + 1, 26, 16);
         gc.setStroke(colour);

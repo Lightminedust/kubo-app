@@ -49,6 +49,9 @@ final class TaskCard extends KuboCard {
         /** Opens the server's folders to walk to a script. */
         void browse(String start, Consumer<String> chosen);
 
+        /** Whether a task can be told to give up while the one before still runs. */
+        boolean locks();
+
         /** What the server says of this line; null when it did not answer. */
         void check(Draft draft, Consumer<Task> found);
 
@@ -204,7 +207,9 @@ final class TaskCard extends KuboCard {
         if (report.host().keeps()) {
             options.add(new Option<>(Way.KEPT, Glyph.Kind.LOG, t("keep its results"), null, GREEN));
         }
-        options.add(new Option<>(Way.SINGLE, Glyph.Kind.LOCK, t("never two at once"), null, CYAN));
+        if (hands == null || hands.locks()) {
+            options.add(new Option<>(Way.SINGLE, Glyph.Kind.LOCK, t("never two at once"), null, CYAN));
+        }
         List<Way> on = new ArrayList<>();
         if (kept) {
             on.add(Way.KEPT);

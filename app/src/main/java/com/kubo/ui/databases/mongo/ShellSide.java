@@ -8,9 +8,9 @@ import com.kubo.databases.mongo.Shape.Field;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Beside the commands: what was asked so far, questions ready to be asked, and the collections with their fields, each put in the text by a click. */
@@ -73,7 +73,7 @@ final class ShellSide extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }

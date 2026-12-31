@@ -14,8 +14,8 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.Heart;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.servers.Cabinet.Stage;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.shape.StrokeLineJoin;
@@ -171,6 +171,12 @@ final class FleetMap extends ClickMap {
     }
 
     // What there is to draw
+
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        look = null;
+    }
 
     private Look look(double w, double h) {
         if (look == null || look.w() != w || look.h() != h) {
@@ -639,7 +645,7 @@ final class FleetMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (network == null || !ready(t)) {
             return;
         }
@@ -696,7 +702,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** From this computer to each network; to the internet through the router when they share it. */
-    private void out(GraphicsContext gc, Look now, double t, double done) {
+    private void out(Brush gc, Look now, double t, double done) {
         FleetPlan plan = now.plan();
         FleetPlan.Across at = plan.at();
         double drawn = MapSigns.share(done, 0.08, 0.32, 0, 1, 0.24);
@@ -731,7 +737,7 @@ final class FleetMap extends ClickMap {
         return Strand.cubic(x1, y1, middle, y1, middle, y2, x2, y2);
     }
 
-    private static void line(GraphicsContext gc, Strand strand, Stage stage, Color colour, boolean lit, boolean goes,
+    private static void line(Brush gc, Strand strand, Stage stage, Color colour, boolean lit, boolean goes,
                              double t, double offset) {
         switch (stage) {
             case OPEN -> MapSigns.strand(gc, strand, colour, lit, goes, t, offset);
@@ -752,7 +758,7 @@ final class FleetMap extends ClickMap {
         }
     }
 
-    private void signs(GraphicsContext gc, Look now, double dx, double dy, double t, double done) {
+    private void signs(Brush gc, Look now, double dx, double dy, double t, double done) {
         FleetPlan plan = now.plan();
         FleetPlan.Across at = plan.at();
         ServersMap.Item item = new ServersMap.Machine(Network.PC);
@@ -809,7 +815,7 @@ final class FleetMap extends ClickMap {
 
     // The lines
 
-    private void ways(GraphicsContext gc, Look now, Set<String> near, String hot, double t, double done) {
+    private void ways(Brush gc, Look now, Set<String> near, String hot, double t, double done) {
         List<FleetPlan.Piece> all = now.plan().pieces();
         for (int i = 0; i < all.size(); i++) {
             FleetPlan.Piece piece = all.get(i);
@@ -832,7 +838,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** What goes between the cabinets; what is only said in words shows its lines when it is looked at. */
-    private void between(GraphicsContext gc, Look now, Set<String> near, String hot, double t, double done) {
+    private void between(Brush gc, Look now, Set<String> near, String hot, double t, double done) {
         List<FleetPlan.Wire> all = new ArrayList<>(now.plan().wires());
         now.plan().quiets().stream().filter(wire -> wire.from.item.id().equals(hot) || wire.to.item.id().equals(hot)
                 || edges(wire.tie).stream().anyMatch(edge -> lit(now.fold(), edge))).forEach(all::add);
@@ -880,13 +886,13 @@ final class FleetMap extends ClickMap {
         }
     }
 
-    private static void point(GraphicsContext gc, double[] at, Color colour) {
+    private static void point(Brush gc, double[] at, Color colour) {
         gc.setFill(colour);
         gc.fillOval(at[0] - 2.5, at[1] - 2.5, 5, 5);
     }
 
     /** Where a line that does not go through is stopped, and by what. */
-    private void marks(GraphicsContext gc, Look now, Set<String> near, double dx, double dy, double done) {
+    private void marks(Brush gc, Look now, Set<String> near, double dx, double dy, double done) {
         if (done < 1) {
             return;
         }
@@ -908,7 +914,7 @@ final class FleetMap extends ClickMap {
         return stage == Stage.SILENT ? Math.min(strand.length() / 2, 58) : 13;
     }
 
-    private void mark(GraphicsContext gc, Unit unit, Strand strand, Set<String> near, double dx, double dy) {
+    private void mark(Brush gc, Unit unit, Strand strand, Set<String> near, double dx, double dy) {
         Stage stage = unit == null ? Stage.OPEN : unit.stage();
         if (stage != Stage.ASKS && stage != Stage.REFUSED && stage != Stage.SILENT) {
             return;
@@ -929,7 +935,7 @@ final class FleetMap extends ClickMap {
 
     // A server, or the ones that stand together
 
-    private void cabinet(GraphicsContext gc, Look now, FleetPlan.Box box, Folding.Stand stand, double dx, double dy,
+    private void cabinet(Brush gc, Look now, FleetPlan.Box box, Folding.Stand stand, double dx, double dy,
                          double alpha) {
         double x = box.x + dx;
         double y = box.y + dy;
@@ -1009,7 +1015,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** Its name, and on the other side the system it runs, with its heat when it has a sensor. */
-    private static void edge(GraphicsContext gc, Unit unit, boolean open, boolean small, double x, double y,
+    private static void edge(Brush gc, Unit unit, boolean open, boolean small, double x, double y,
                              double wide) {
         String system = open && !small && unit.vitals() != null ? Cabinet.system(unit.vitals().os()) : "";
         String heat = open && !small ? Cabinet.heat(unit.vitals()) : "";
@@ -1020,7 +1026,7 @@ final class FleetMap extends ClickMap {
         title(gc, unit.node().name(), beside, open, x, y, wide);
     }
 
-    private static void title(GraphicsContext gc, String name, String beside, boolean open, double x, double y,
+    private static void title(Brush gc, String name, String beside, boolean open, double x, double y,
                               double wide) {
         double room = wide - 32 - (beside.isEmpty() ? 0 : width(beside, SMALL) + 20);
         MapSigns.onEdge(gc, cut(name, NAME, room), x + 16, y, open ? MapSigns.CYAN : KuboCard.LIGHT, NAME);
@@ -1030,7 +1036,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** What the figures are: over each, or one after another in their colours when the figures are piled. */
-    private static void heads(GraphicsContext gc, Cabinet.Heads heads, double x, double room, double y) {
+    private static void heads(Brush gc, Cabinet.Heads heads, double x, double room, double y) {
         boolean piled = heads.at().piled();
         double end = x + room;
         for (int i = heads.all().size() - 1; i >= 0; i--) {
@@ -1044,7 +1050,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** One of the servers that stand together: its name, and its figures or why there are none. */
-    private void member(GraphicsContext gc, Cabinet.Member member, double x, double wide, double room, double from,
+    private void member(Brush gc, Cabinet.Member member, double x, double wide, double room, double from,
                         double y) {
         ServersMap.Item item = new ServersMap.Machine(member.unit().id());
         double tall = member.tall();
@@ -1093,7 +1099,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** The figures of a server one over another. */
-    private static void pile(GraphicsContext gc, List<Cabinet.Figure> figures, double left, double y, double across) {
+    private static void pile(Brush gc, List<Cabinet.Figure> figures, double left, double y, double across) {
         double top = Math.round(y) - 5;
         for (Cabinet.Figure figure : figures) {
             bar(gc, figure, left, top, across, 2);
@@ -1102,7 +1108,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** What is picked or pointed at is lit across the server, from its wall. */
-    private Lit row(GraphicsContext gc, ServersMap.Item item, double x, double wide, double y, double tall,
+    private Lit row(Brush gc, ServersMap.Item item, double x, double wide, double y, double tall,
                     double left) {
         return row(gc, item, itself(item), x, wide, y, tall, left);
     }
@@ -1112,7 +1118,7 @@ final class FleetMap extends ClickMap {
         return item.equals(picked) && !(item instanceof ServersMap.Machine) && !(item instanceof ServersMap.Group);
     }
 
-    private Lit row(GraphicsContext gc, ServersMap.Item item, boolean on, double x, double wide, double y, double tall,
+    private Lit row(Brush gc, ServersMap.Item item, boolean on, double x, double wide, double y, double tall,
                     double left) {
         boolean hot = hit(x + left, y - tall / 2, wide - left - 4, tall, () -> pick.accept(item));
         if (on || hot) {
@@ -1122,7 +1128,7 @@ final class FleetMap extends ClickMap {
         return new Lit(on, hot);
     }
 
-    private void door(GraphicsContext gc, FleetPlan.Box box, Cabinet.Door door, double x, double wide, double y,
+    private void door(Brush gc, FleetPlan.Box box, Cabinet.Door door, double x, double wide, double y,
                       double alpha) {
         boolean right = box.rights.contains(door.end());
         boolean left = box.lefts.contains(door.end()) || !right;
@@ -1156,7 +1162,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** The port alone: what is level with it is not about it. */
-    private void beside(GraphicsContext gc, FleetPlan.Box box, Cabinet.Door door, double x, double wide, double y,
+    private void beside(Brush gc, FleetPlan.Box box, Cabinet.Door door, double x, double wide, double y,
                         double alpha) {
         boolean right = box.rights.contains(door.end()) && !box.lefts.contains(door.end());
         double wall = right ? x + wide : x;
@@ -1165,14 +1171,14 @@ final class FleetMap extends ClickMap {
         socket(gc, door, wall, y, new Lit(on, hot), alpha);
     }
 
-    private static void socket(GraphicsContext gc, Cabinet.Door door, double wall, double y, Lit lit, double alpha) {
+    private static void socket(Brush gc, Cabinet.Door door, double wall, double y, Lit lit, double alpha) {
         gc.setGlobalAlpha(1);
         MapSigns.socketWell(gc, wall, y);
         gc.setGlobalAlpha(alpha);
         MapSigns.socket(gc, String.valueOf(door.port()), wall, y, door.colour(), lit.on(), lit.hot());
     }
 
-    private void guest(GraphicsContext gc, Cabinet.Guest guest, double x, double wide, double from, double y) {
+    private void guest(Brush gc, Cabinet.Guest guest, double x, double wide, double from, double y) {
         Lit lit = row(gc, guest.item(), x, wide, y, guest.tall(), 14);
         MapSigns.branch(gc, x + 14, from, y, MapSigns.DIM);
         double end = x + wide - Cabinet.RIGHT;
@@ -1184,7 +1190,7 @@ final class FleetMap extends ClickMap {
         write(gc, cut(guest.name(), SMALL, end - said - 9 - left), left, y, lit.ink(), SMALL);
     }
 
-    private void pipe(GraphicsContext gc, FleetPlan.Box box, Cabinet.Pipe pipe, double x, double wide, double y,
+    private void pipe(Brush gc, FleetPlan.Box box, Cabinet.Pipe pipe, double x, double wide, double y,
                       double alpha) {
         Lit lit = row(gc, pipe.item(), x, wide, y, pipe.tall(), 0);
         boolean right = box.rights.contains(pipe.end());
@@ -1201,12 +1207,12 @@ final class FleetMap extends ClickMap {
     }
 
     /** "+3": how many are not said. Gives back how wide it is, nothing when all are. */
-    private static double more(GraphicsContext gc, int count, double right, double y) {
+    private static double more(Brush gc, int count, double right, double y) {
         return count == 0 ? 0 : writeTo(gc, "+" + count, right, y, MUTED, SMALL);
     }
 
     /** One figure: its name, how it was or how full it is, the figure, and out of how much when there is room. */
-    private static void figure(GraphicsContext gc, Cabinet cabinet, Cabinet.Figure figure, double x, double room,
+    private static void figure(Brush gc, Cabinet cabinet, Cabinet.Figure figure, double x, double room,
                                double y) {
         double of = 0;
         for (Cabinet.Placed one : cabinet.rows()) {
@@ -1238,7 +1244,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** How it was at each of the last readings, the newest at the right. */
-    private static void past(GraphicsContext gc, Cabinet.Figure figure, double left, double y, int bars, int bar) {
+    private static void past(Brush gc, Cabinet.Figure figure, double left, double y, int bars, int bar) {
         double[] all = figure.past();
         double base = Math.round(y) + 5;
         for (int i = 0; i < bars; i++) {
@@ -1255,11 +1261,11 @@ final class FleetMap extends ClickMap {
         }
     }
 
-    private static void gauge(GraphicsContext gc, Cabinet.Figure figure, double left, double y, double across) {
+    private static void gauge(Brush gc, Cabinet.Figure figure, double left, double y, double across) {
         bar(gc, figure, left, Math.round(y) - 2, across, 4);
     }
 
-    private static void bar(GraphicsContext gc, Cabinet.Figure figure, double left, double top, double across,
+    private static void bar(Brush gc, Cabinet.Figure figure, double left, double top, double across,
                             double tall) {
         gc.setFill(RULE);
         gc.fillRect(left, top, across, tall);
@@ -1270,7 +1276,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** The three side by side, each over its own thread. */
-    private static void figures(GraphicsContext gc, Cabinet.Figures figures, double x, double room, double y) {
+    private static void figures(Brush gc, Cabinet.Figures figures, double x, double room, double y) {
         int count = figures.all().size();
         double even = (room - 10 * (count - 1)) / count;
         // One over the other they are as wide as each other, unless a word needs more than its share.
@@ -1303,7 +1309,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** What it is for, its name, then its ports: each leads to itself, the rest to what the program is about. */
-    private void program(GraphicsContext gc, Cabinet.Program program, double x, double wide, double y) {
+    private void program(Brush gc, Cabinet.Program program, double x, double wide, double y) {
         Lit lit = row(gc, program.item(), x, wide, y, program.tall(), 19);
         double left = x + Cabinet.INSET;
         write(gc, program.family(), left, y, MUTED, SMALL);
@@ -1327,13 +1333,13 @@ final class FleetMap extends ClickMap {
     }
 
     /** Several programs by their names, and how many are not said at the end of the line. */
-    private static void names(GraphicsContext gc, String words, int count, Lit lit, double from, double end, double y,
+    private static void names(Brush gc, String words, int count, Lit lit, double from, double end, double y,
                               Font font) {
         double more = more(gc, count, end, y);
         write(gc, cut(words, font, end - from - (more == 0 ? 0 : more + 10)), from, y, lit.ink(), font);
     }
 
-    private void trouble(GraphicsContext gc, Cabinet.Trouble trouble, double x, double room, double y) {
+    private void trouble(Brush gc, Cabinet.Trouble trouble, double x, double room, double y) {
         Cabinet.Notice notice = trouble.notice();
         double more = more(gc, trouble.more(), x + room, y);
         double free = room - (more == 0 ? 0 : more + 9);
@@ -1348,7 +1354,7 @@ final class FleetMap extends ClickMap {
         }
     }
 
-    private void verbs(GraphicsContext gc, Cabinet.Verbs verbs, double x, double room, double y) {
+    private void verbs(Brush gc, Cabinet.Verbs verbs, double x, double room, double y) {
         double words = verbs.all().stream().mapToDouble(verb -> width(verb.words(), SMALL)).sum();
         double gap = Math.max(6, Math.min(15, (room - words) / Math.max(1, verbs.all().size() - 1)));
         double left = x;
@@ -1360,7 +1366,7 @@ final class FleetMap extends ClickMap {
     }
 
     /** A machine Kubo holds nothing of: only the other end of a bridge is known. */
-    private void ghost(GraphicsContext gc, Look now, FleetPlan.Box box, Network.Node node, double dx, double dy,
+    private void ghost(Brush gc, Look now, FleetPlan.Box box, Network.Node node, double dx, double dy,
                        double alpha) {
         double x = box.x + dx;
         double y = box.y + dy;

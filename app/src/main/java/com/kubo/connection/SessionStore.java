@@ -50,6 +50,21 @@ public final class SessionStore {
     private record Document(List<SavedSession> sessions) {
     }
 
+    /** A session as the file has it: {@link SavedSession#BY_AGENT} says why this is not the session itself. */
+    private record Written(String id, String username, String host, int port, Auth auth, String keyFile, String protectedSecret,
+                           long lastUsedMillis, String jump, String name, String card, String alias) {
+
+        static Written of(SavedSession its) {
+            boolean agent = its.auth() == Auth.AGENT;
+            return new Written(its.id(), its.username(), its.host(), its.port(), agent ? Auth.KEY : its.auth(),
+                    agent ? SavedSession.BY_AGENT + its.keyFile() : its.keyFile(), its.protectedSecret(), its.lastUsedMillis(),
+                    its.jump(), its.name(), its.card(), its.alias());
+        }
+    }
+
+    private record WrittenDocument(List<Written> sessions) {
+    }
+
     private final Path file;
     private final Protection protection;
     private final Clock clock;
@@ -200,13 +215,34 @@ public final class SessionStore {
         long now = clock.millis();
         SavedSession saved = existing != null
                 ? new SavedSession(existing.id(), existing.username(), existing.host(), existing.port(), auth,
-                        existing.keyFile(), protectedSecret, now, jump, existing.name(), existing.card())
+                        existing.keyFile(), protectedSecret, now, jump, existing.name(), existing.card(),
+                        existing.alias())
                 : new SavedSession(UUID.randomUUID().toString(), target.username(), target.host(), target.port(), auth,
                 keyFile, protectedSecret, now, jump, "");
         sessions.remove(existing);
         sessions.add(0, saved);
         write(sessions);
         return saved;
+    }
+
+    /**
+     * Keeps servers that were read elsewhere, all in one writing: either every one of them is kept or none is. One that is already there
+     * takes the place of the one with its identity, the others come after those that were used, in the order they are given.
+     */
+    public synchronized void bring(List<SavedSession> all) throws IOException {
+        List<SavedSession> sessions = new ArrayList<>(load());
+        for (SavedSession one : all) {
+            int at = 0;
+            while (at < sessions.size() && !sessions.get(at).id().equals(one.id())) {
+                at++;
+            }
+            if (at < sessions.size()) {
+                sessions.set(at, one);
+            } else {
+                sessions.add(one);
+            }
+        }
+        write(sessions);
     }
 
     public synchronized void forgetSecret(String id) throws IOException {
@@ -229,7 +265,7 @@ public final class SessionStore {
         sessions.replaceAll(session -> session.id().equals(id) && session.auth() == Auth.KEY
                 ? new SavedSession(session.id(), session.username(), session.host(), session.port(), session.auth(),
                         keyFile, session.protectedSecret(), session.lastUsedMillis(), session.jump(), session.name(),
-                        session.card())
+                        session.card(), session.alias())
                 : session);
         write(sessions);
     }
@@ -249,7 +285,7 @@ public final class SessionStore {
                 ? new SavedSession(session.id(), session.username(), session.host(), session.port(), Auth.KEY,
                         keyFile, session.auth() == Auth.KEY && keyFile.equals(session.keyFile())
                         ? session.protectedSecret() : "", session.lastUsedMillis(), session.jump(), session.name(),
-                        session.card())
+                        session.card(), session.alias())
                 : session);
         write(sessions);
     }
@@ -297,6 +333,6 @@ public final class SessionStore {
     }
 
     private void write(List<SavedSession> sessions) throws IOException {
-        seal.write(file, mapper.writeValueAsBytes(new Document(sessions)));
+        seal.write(file, mapper.writeValueAsBytes(new WrittenDocument(sessions.stream().map(Written::of).toList())));
     }
 }

@@ -17,8 +17,8 @@ import com.kubo.services.ServiceHistory;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.services.ServiceWords.Said;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
@@ -197,6 +197,12 @@ final class ServicesList extends ClickMap {
                 || report.doors(unit.name()).stream().anyMatch(door -> String.valueOf(door.port()).startsWith(wanted));
     }
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
+    }
+
     private Plan plan() {
         if (plan != null && planned == getWidth()) {
             return plan;
@@ -309,7 +315,7 @@ final class ServicesList extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (report.units().isEmpty()) {
             return;
         }
@@ -339,7 +345,7 @@ final class ServicesList extends ClickMap {
         gc.restore();
     }
 
-    private void frame(GraphicsContext gc, Frame frame, double w) {
+    private void frame(Brush gc, Frame frame, double w) {
         double y = Math.round(frame.top() - offset());
         boolean look = frame.kind() == Kind.LOOK;
         Color colour = !look ? MapSigns.DIM : toLookAt().stream().anyMatch(unit -> unit.failed() || report.falling(unit))
@@ -366,7 +372,7 @@ final class ServicesList extends ClickMap {
         paint();
     }
 
-    private void fold(GraphicsContext gc, Fold fold, double w) {
+    private void fold(Brush gc, Fold fold, double w) {
         double y = Math.round(fold.top() - offset());
         boolean system = fold.kind() == Kind.SYSTEM;
         double tall = system ? ONE : NEXT;
@@ -405,7 +411,7 @@ final class ServicesList extends ClickMap {
      * @param from where its name ends
      * @return where they start
      */
-    private double figures(GraphicsContext gc, double percent, long memory, double end, double y, double from, boolean bright) {
+    private double figures(Brush gc, double percent, long memory, double end, double y, double from, boolean bright) {
         double at = end;
         String held = memory > 0 ? Figures.bytes(memory) : "";
         String taken = percent >= 0 ? Figures.percent(percent) : "";
@@ -422,7 +428,7 @@ final class ServicesList extends ClickMap {
         return at;
     }
 
-    private void service(GraphicsContext gc, Row row, double w) {
+    private void service(Brush gc, Row row, double w) {
         ServiceUnit unit = row.unit();
         UnitFacts facts = report.facts(unit.name());
         double y = Math.round(row.top() - offset());
@@ -482,7 +488,7 @@ final class ServicesList extends ClickMap {
     }
 
     /** The other ports it answers on, after its name; how many they are when there is no room for each. */
-    private static void others(GraphicsContext gc, List<Door> doors, double from, double end, double y) {
+    private static void others(Brush gc, List<Door> doors, double from, double end, double y) {
         List<String> numbers = doors.stream().map(door -> String.valueOf(door.port())).distinct().skip(1).toList();
         if (numbers.isEmpty()) {
             return;
@@ -495,7 +501,7 @@ final class ServicesList extends ClickMap {
     }
 
     /** The port it answers on, in the wall; a mark on the wall for one without. */
-    private void socket(GraphicsContext gc, ServiceUnit unit, List<Door> doors, Color ink, double y, boolean on) {
+    private void socket(Brush gc, ServiceUnit unit, List<Door> doors, Color ink, double y, boolean on) {
         if (doors.isEmpty()) {
             gc.setFill(WELL);
             gc.fillOval(WALL - 4.5, y - 4.5, 9, 9);
@@ -513,7 +519,7 @@ final class ServicesList extends ClickMap {
     // The machine
 
     /** How busy the machine is and how long it took to start, with the part of the service that is picked. */
-    private void machine(GraphicsContext gc, double w, ServiceUnit picked) {
+    private void machine(Brush gc, double w, ServiceUnit picked) {
         Host host = report.host();
         UnitFacts its = picked == null ? UnitFacts.UNKNOWN : report.facts(picked.name());
         BootTimes boot = report.boot();
@@ -539,7 +545,7 @@ final class ServicesList extends ClickMap {
     }
 
     /** How long the server took to start: what came before the services, then them, the one that is picked where it was. */
-    private void start(GraphicsContext gc, BootTimes boot, UnitFacts its, double y, double label, double graph, double values,
+    private void start(Brush gc, BootTimes boot, UnitFacts its, double y, double label, double graph, double values,
                        double w) {
         write(gc, t("start-up"), 0, y, MUTED, SMALL);
         double top = Math.round(y) - 2;

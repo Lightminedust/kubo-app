@@ -18,11 +18,11 @@ import static com.kubo.ui.files.ScreenDriver.shown;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.SavedSession;
 import com.kubo.connection.SavedSession.Auth;
 import com.kubo.connection.SessionStore;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ssh.KnownHosts;
 import com.kubo.keys.KeyRing;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.files.DataLab;
@@ -36,6 +36,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -43,7 +44,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The first screen, in a real window, against throwaway SSH servers: a command that is pasted, a server nobody trusted yet, a wrong password,
- * one that is kept, a key made there, a server that only takes keys, one whose own key changed, one behind another, one that is silent.
+ * one that is kept, a key made there, a server that only takes keys, one whose own key changed, those that ssh knows already, one behind
+ * another, one that is silent.
  *
  * <p>Run with {@code gradlew connectionTest}, which needs Docker and a screen. Pictures and result.txt in build/reports/connection-test.
  * The network of this computer is never searched.
@@ -59,7 +61,7 @@ public final class WayOnServer {
 
     private static Stage main;
     private static ConnectionView view;
-    private static final AtomicReference<SshConnection> GIVEN = new AtomicReference<>();
+    private static final AtomicReference<ServerConnection> GIVEN = new AtomicReference<>();
 
     private WayOnServer() {
     }
@@ -86,6 +88,8 @@ public final class WayOnServer {
             aKeyMadeHere();
             onlyKeys();
             itsOwnKeyChanged();
+            knownToSsh();
+            signedByAnAuthority();
             behindAnother();
             silence();
             removed();
@@ -120,7 +124,6 @@ public final class WayOnServer {
             main = fx(() -> {
                 Stage stage = new Stage();
                 Scene scene = new Scene(KuboWindow.install(stage, new StackPane()), 1365, 767, Color.web("#0a0a0f"));
-                scene.getStylesheets().add(KuboApp.STYLESHEET);
                 stage.setScene(scene);
                 stage.show();
                 return stage;
@@ -133,7 +136,7 @@ public final class WayOnServer {
             GIVEN.set(null);
             view = new ConnectionView();
             view.setOnConnected(GIVEN::set);
-            ((KuboWindow) main.getScene().getRoot()).setContent(view);
+            ((KuboWindow) main.getScene().getRoot()).setContent(com.kubo.ui.look.Scenery.behind(view));
         });
         waitFor("the saved servers are open", () -> SessionStore.standard().ready(), 20_000);
         Thread.sleep(400);
@@ -183,7 +186,7 @@ public final class WayOnServer {
     /** The connection the page gave, closed once it was seen to work. */
     private static void works(String who) throws Exception {
         waitFor("it is open", () -> GIVEN.get() != null, 20_000);
-        SshConnection open = GIVEN.getAndSet(null);
+        ServerConnection open = GIVEN.getAndSet(null);
         if (open != null) {
             check("and it is " + who, open.exec("echo $(whoami)@$(hostname)").output().strip().equals(who));
             open.close();
@@ -232,7 +235,7 @@ public final class WayOnServer {
         shot(main, "03-unknown-key");
         press(page(), t("reject"));
         waitFor("refused, nothing goes on", () -> texts(form()).contains(t("host key rejected")), 8_000);
-        check("and it is not trusted", SshConnection.trusted("127.0.0.1", PORT).isEmpty());
+        check("and it is not trusted", KnownHosts.standard().of("127.0.0.1", PORT).isEmpty());
 
         type("password", "not-the-password");
         press(page(), t("connect"));
@@ -315,11 +318,9 @@ public final class WayOnServer {
     }
 
     private static void itsOwnKeyChanged() throws Exception {
-        DataLab.must(20, "docker", "exec", FRONT, "sh", "-c", "rm /etc/ssh/ssh_host_*");
-        DataLab.must(30, "docker", "restart", "-t", "1", FRONT);
-        Thread.sleep(1500);
+        otherKeys();
         open();
-        String before = SshConnection.trusted("127.0.0.1", PORT).get(0).fingerprint();
+        String before = known("127.0.0.1");
         lastUsed();
         press(page(), t("connect"));
         waitFor("another key than the one it is known by is refused", () -> shown(find(page(), "HostKeyPane"))
@@ -328,13 +329,138 @@ public final class WayOnServer {
                 && texts((Parent) find(page(), "HostKeyPane")).contains(t("known")), 5_000);
         shot(main, "09-changed-key");
         check("nothing was given", GIVEN.get() == null);
-        press(page(), t("forget the old key"));
-        waitFor("the old one is forgotten", () -> shown(form()) && texts(form()).contains(t("never seen")), 8_000);
+        press(page(), t("refuse"));
+        waitFor("refused, nothing goes on", () -> shown(form()) && texts(form()).contains(t("host key changed")), 8_000);
+        check("and it is known by the same key as before", known("127.0.0.1").equals(before) && GIVEN.get() == null);
+
+        lastUsed();
         press(page(), t("connect"));
-        waitFor("the new one is asked about", () -> button(page(), t("trust it")) != null && shown(button(page(), t("trust it"))), 10_000);
+        waitFor("it is asked again", () -> asked(t("accept the new key")), 15_000);
+        String real = DataLab.run(20, "docker", "exec", FRONT, "ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub");
+        compared(before);
+        check("what is not its key cannot be accepted", !asked(t("accept the new key")));
+        compared(real);
+        check("what the server says of it can", texts((Parent) find(page(), "HostKeyPane")).contains(t("the same key")));
+        shot(main, "09b-compared");
+        press(page(), t("accept the new key"));
+        works("deploy@shop-front");
+        check("accepted, it goes on, and it is the one known now", real.contains(known("127.0.0.1")) && !known("127.0.0.1").equals(before));
+    }
+
+    /** By another name than the one Kubo knows it by, in the file of ssh. */
+    private static void knownToSsh() throws Exception {
+        String name = "[localhost]:" + PORT;
+        Path file = Path.of(System.getProperty("user.home"), ".ssh", "known_hosts");
+        Files.createDirectories(file.getParent());
+        String others = "# mine\n192.0.2.9 " + hostKey() + "\n";
+        Files.writeString(file, others + name + " " + hostKey() + " shop\n");
+        String text = Files.readString(file);
+        byLocalhost();
+        works("deploy@shop-front");
+        check("a server ssh knows is not asked about, and its file is only read", Files.readString(file).equals(text));
+
+        otherKeys();
+        byLocalhost();
+        waitFor("a key that is not the one ssh wrote is shown", () -> asked(t("accept the new key")), 15_000);
+        check("with where that one is written", texts((Parent) find(page(), "HostKeyPane")).contains("~/.ssh/known_hosts:3"));
+        shot(main, "09c-known-to-ssh");
+        press(page(), t("refuse"));
+        waitFor("refused", () -> shown(form()) && texts(form()).contains(t("host key changed")), 8_000);
+        check("nothing was written", Files.readString(file).equals(text));
+
+        byLocalhost();
+        waitFor("asked again", () -> asked(t("accept the new key")), 15_000);
+        press(page(), t("accept the new key"));
+        works("deploy@shop-front");
+        check("accepted, ssh knows it too, and the rest of its file is as it was", Files.readString(file).equals(others + name + " " + hostKey()
+                + " shop\n"));
+        check("the file of before is kept beside", Files.readString(file.resolveSibling("known_hosts.old")).equals(text));
+        byLocalhost();
+        works("deploy@shop-front");
+    }
+
+    /** A real certificate of OpenSSH: what its authority signed is known by it, without a line for each server. */
+    private static void signedByAnAuthority() throws Exception {
+        DataLab.must(30, "docker", "exec", FRONT, "sh", "-c", "ssh-keygen -q -t ed25519 -N '' -C shop-ca -f /root/ca && ssh-keygen -q "
+                + "-s /root/ca -I shop-front -h -n localhost /etc/ssh/ssh_host_ed25519_key.pub && echo 'HostCertificate "
+                + "/etc/ssh/ssh_host_ed25519_key-cert.pub' > /etc/ssh/sshd_config.d/cert.conf && pkill -HUP -o sshd");
+        String authority = DataLab.run(20, "docker", "exec", FRONT, "cat", "/root/ca.pub").strip();
+        Thread.sleep(700);
+        Path file = Path.of(System.getProperty("user.home"), ".ssh", "known_hosts");
+        // Neither ssh nor Kubo knows its own key by this name any more.
+        Path own = Path.of(System.getProperty("user.home"), ".kubo", "known_hosts");
+        Files.delete(own);
+        Files.writeString(file, "@cert-authority [localhost]:* " + authority + "\n");
+        byLocalhost();
+        works("deploy@shop-front");
+        check("signed by an authority ssh knows, it is not asked about, and nothing is written for it", !Files.exists(own));
+
+        Files.writeString(file, "@cert-authority [localhost]:* " + hostKey() + "\n");
+        byLocalhost();
+        waitFor("signed by one nobody knows, it is asked about", () -> asked(t("trust it")), 15_000);
+        String real = DataLab.run(20, "docker", "exec", FRONT, "ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub");
+        compared(real);
+        check("by the key of the server itself", texts((Parent) find(page(), "HostKeyPane")).contains(t("the same key")));
         press(page(), t("trust it"));
         works("deploy@shop-front");
-        check("and it is the one known now", !SshConnection.trusted("127.0.0.1", PORT).get(0).fingerprint().equals(before));
+        Files.delete(file);
+        byLocalhost();
+        works("deploy@shop-front");
+        DataLab.must(20, "docker", "exec", FRONT, "sh", "-c", "rm /etc/ssh/sshd_config.d/cert.conf && pkill -HUP -o sshd");
+        Thread.sleep(700);
+        for (SavedSession one : SessionStore.standard().list()) {
+            if (one.target().toString().contains("localhost")) {
+                SessionStore.standard().delete(one.id());
+            }
+        }
+        open();
+        lastUsed();
+        press(page(), t("connect"));
+        waitFor("the same key by another name is said to be known", () -> asked(t("trust it")) && texts((Parent) find(page(), "HostKeyPane"))
+                .contains("[localhost]:" + PORT), 15_000);
+        press(page(), t("trust it"));
+        works("deploy@shop-front");
+    }
+
+    private static void byLocalhost() throws Exception {
+        open();
+        press(page(), t("new connection"));
+        type("target", "deploy@localhost:" + PORT);
+        type("password", DataLab.PASSWORD);
+        press(page(), t("connect"));
+    }
+
+    private static boolean asked(String button) {
+        return button(page(), button) != null && shown(button(page(), button));
+    }
+
+    private static void compared(String words) throws Exception {
+        act(() -> ((TextField) page().lookup("#compared")).setText(words.strip()));
+    }
+
+    private static String known(String host) throws Exception {
+        return KnownHosts.standard().of(host, PORT).get(0).key().fingerprint();
+    }
+
+    /** The sort and the key, as they are written in a known_hosts. */
+    private static String hostKey() {
+        String[] words = DataLab.run(20, "docker", "exec", FRONT, "cat", "/etc/ssh/ssh_host_ed25519_key.pub").strip().split("\\s+");
+        return words[0] + " " + words[1];
+    }
+
+    /** As a server that was installed again: the image makes its keys when there are none. */
+    private static void otherKeys() throws Exception {
+        DataLab.must(20, "docker", "exec", FRONT, "sh", "-c", "rm /etc/ssh/ssh_host_*");
+        DataLab.must(30, "docker", "restart", "-t", "1", FRONT);
+        // Making them takes the time it takes: it is up once it says so.
+        waitFor("the server is up again", () -> {
+            try (java.net.Socket line = new java.net.Socket("127.0.0.1", PORT)) {
+                line.setSoTimeout(1000);
+                return line.getInputStream().read() == 'S';
+            } catch (java.io.IOException e) {
+                return false;
+            }
+        }, 30_000);
     }
 
     private static void behindAnother() throws Exception {

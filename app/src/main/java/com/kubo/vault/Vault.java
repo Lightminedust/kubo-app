@@ -2,7 +2,7 @@ package com.kubo.vault;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -77,7 +77,7 @@ public final class Vault implements AutoCloseable {
      *
      * @return empty when the server has no machine id, or it could not be read
      */
-    public static Optional<Opened> open(SshConnection connection, CommandService commands, String account) {
+    public static Optional<Opened> open(ServerConnection connection, CommandService commands, String account) {
         Objects.requireNonNull(connection, "connection");
         Objects.requireNonNull(commands, "commands");
         WipedBuffer sink = new WipedBuffer();

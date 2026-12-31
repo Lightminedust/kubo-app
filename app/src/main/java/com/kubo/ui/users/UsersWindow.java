@@ -1,11 +1,11 @@
 package com.kubo.ui.users;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import com.kubo.users.UserCommands;
 import com.kubo.users.UserService;
 import javafx.application.Platform;
@@ -22,10 +22,12 @@ import javafx.stage.Stage;
 public final class UsersWindow {
 
     /** One window per server, so every screen that opens it for that server opens the same one. */
-    private static final java.util.Map<SshConnection, UsersWindow> SHARED = new java.util.IdentityHashMap<>();
+    private static final java.util.Map<ServerConnection, UsersWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
-    private final SshConnection connection;
+    /** Closed while the server was still being asked: its screen is not made any more, nothing would ever stop it. */
+    private boolean closed;
+    private final ServerConnection connection;
     private String wanted;
     private boolean wantedAddKey;
     private boolean read;
@@ -42,7 +44,7 @@ public final class UsersWindow {
      * @param account the account to pick in it, or null to leave the choice alone
      * @param addKey  also opens the card that adds a key to that account
      */
-    public static void open(SshConnection connection, CommandService commands, RootSession rootSession,
+    public static void open(ServerConnection connection, CommandService commands, RootSession rootSession,
                             String account, boolean addKey) {
         UsersWindow shared = SHARED.get(connection);
         if (shared == null || !shared.isShowing()) {
@@ -57,7 +59,7 @@ public final class UsersWindow {
     }
 
     /** Shows the users window with the card for a new account open on it. */
-    public static void openNewAccount(SshConnection connection, CommandService commands, RootSession rootSession) {
+    public static void openNewAccount(ServerConnection connection, CommandService commands, RootSession rootSession) {
         open(connection, commands, rootSession, null, false);
         SHARED.get(connection).whenRead(UsersScope::newAccount);
     }
@@ -71,7 +73,7 @@ public final class UsersWindow {
     }
 
     /** Closes this server's users window, when the server is left. */
-    public static void closeShared(SshConnection connection) {
+    public static void closeShared(ServerConnection connection) {
         UsersWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
@@ -89,7 +91,7 @@ public final class UsersWindow {
         }
     }
 
-    public UsersWindow(SshConnection connection, CommandService commands, RootSession rootSession) {
+    public UsersWindow(ServerConnection connection, CommandService commands, RootSession rootSession) {
         this.connection = connection;
         root.getStyleClass().add("scope-view");
         root.getChildren().addAll(content, journal);
@@ -98,9 +100,8 @@ public final class UsersWindow {
         stopJournal = journal.follow(commands, CommandService.Origin.USERS);
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, root),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(root)),
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + com.kubo.i18n.Words.t("users") + " — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "users");
@@ -108,6 +109,8 @@ public final class UsersWindow {
         stage.setMinHeight(Math.min(620, screen.getHeight() - 48));
         KuboWindow.maximize(stage);
         stage.setOnHidden(event -> {
+            closed = true;
+            SHARED.remove(connection, this);
             stopJournal.run();
             if (scope != null) {
                 scope.shutdown();
@@ -119,6 +122,9 @@ public final class UsersWindow {
                     : new RootSession(RootAccess.parse(connection.read(RootAccess.DETECT).output()));
             UserService service = new UserService(connection, commands, session.privilege());
             Platform.runLater(() -> {
+                if (closed) {
+                    return;
+                }
                 scope = new UsersScope(service);
                 scope.setRootSession(session);
                 scope.setConsole(new com.kubo.ui.ServerConsole(connection, commands, session, "USERS", CommandService.Origin.USERS, java.util.Set
@@ -128,7 +134,7 @@ public final class UsersWindow {
                 scope.setBrowser(path -> com.kubo.ui.files.FilesWindow.reveal(connection, commands, session, path, true));
                 UsersScope created = scope;
                 scope.setOnFirstRead(() -> {
-                    journal.finish("read", null);
+                    journal.finish(com.kubo.i18n.Words.context("journal", "read"), null);
                     read = true;
                     waiting.forEach(action -> action.accept(created));
                     waiting.clear();

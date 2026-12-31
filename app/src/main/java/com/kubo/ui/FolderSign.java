@@ -1,6 +1,7 @@
 package com.kubo.ui;
 
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
+
 import javafx.scene.paint.Color;
 
 /**
@@ -24,7 +25,7 @@ public final class FolderSign {
      * @param middle the line it is centred on
      * @param ground what it is drawn over, so that the lines behind it stop at its side
      */
-    public static void draw(GraphicsContext gc, double left, double middle, double scale, Color colour, Color ground,
+    public static void draw(Brush gc, double left, double middle, double scale, Color colour, Color ground,
                             State state, double alpha) {
         if (alpha <= 0.01 || scale <= 0.05) {
             return;
@@ -41,6 +42,9 @@ public final class FolderSign {
             gc.strokeLine(x, Math.floor(middle) + 0.5, x + Math.max(2, wide), Math.floor(middle) + 0.5);
             return;
         }
+        gc.save();
+        // Written with characters, one as small as this falls to pieces.
+        gc.fine();
         double y = Math.floor(middle - tall / 2) + 0.5;
         double tab = Math.round(wide * 0.4);
         double step = Math.max(1, Math.round(tall * 0.18));
@@ -70,5 +74,6 @@ public final class FolderSign {
                 gc.strokeLine(even ? zip : zip + 1.5, at, even ? zip + 0.5 : zip + 2, at);
             }
         }
+        gc.restore();
     }
 }

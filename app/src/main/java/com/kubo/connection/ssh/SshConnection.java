@@ -2,6 +2,7 @@ package com.kubo.connection.ssh;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.OnlyReading;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.SshConnectionException.Reason;
 import com.kubo.i18n.Words;
 import net.schmizz.sshj.common.Buffer;
@@ -23,6 +24,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
@@ -49,7 +51,7 @@ import java.util.function.Supplier;
  * on with the same object: what was waiting is sent on the new line, a reading that was cut is asked again, and a change
  * that was cut is never sent twice.
  */
-public final class SshConnection implements AutoCloseable {
+public final class SshConnection implements ServerConnection {
 
     private static final System.Logger LOG = System.getLogger(SshConnection.class.getName());
 
@@ -113,8 +115,34 @@ public final class SshConnection implements AutoCloseable {
 
     /**
      * The identity a server presents during the handshake.
+     *
+     * @param host the server as the known hosts name it: {@code host}, or {@code [host]:port} off port 22
+     * @param key  the key itself, in base64; empty when only its fingerprint is known
      */
-    public record HostKey(String host, String algorithm, String fingerprint) {
+    public record HostKey(String host, String algorithm, String fingerprint, String key) {
+
+        public HostKey(String host, String algorithm, String fingerprint) {
+            this(host, algorithm, fingerprint, "");
+        }
+    }
+
+    /**
+     * A server that shows another key than the ones it is known by.
+     *
+     * @param known  the keys it is known by, and where they are written
+     * @param others other servers this computer knows by the key it shows
+     * @param inSsh  true when ssh's own file of this account knows it by an old one that can be replaced there
+     */
+    public record Change(HostKey shown, List<KnownHosts.Kept> known, List<KnownHosts.Kept> others, boolean inSsh) {
+    }
+
+    /** What is decided of a key that changed. */
+    public enum Answer {
+        REFUSE,
+        /** It is the server's from now on, for Kubo. */
+        ACCEPT,
+        /** And for ssh, in its own file. */
+        ACCEPT_EVERYWHERE
     }
 
     @FunctionalInterface
@@ -125,6 +153,14 @@ public final class SshConnection implements AutoCloseable {
          * it may block until the user decides.
          */
         boolean trust(HostKey hostKey);
+
+        /**
+         * Asks what to do with a server that shows another key than the ones it is known by: it was reinstalled, or somebody
+         * else answers in its place. Called the same way; refused unless somebody can be asked.
+         */
+        default Answer changed(Change change) {
+            return Answer.REFUSE;
+        }
     }
 
     private final SshTarget target;
@@ -132,6 +168,8 @@ public final class SshConnection implements AutoCloseable {
     private final String hostKeyWarning;
     /** The fingerprint of the key this session signed in with, or null when it signed in with a password. */
     private final String keyFingerprint;
+    /** The key of an agent it signed in with, or null. */
+    private final com.kubo.keys.KeyAgent.Held agentKey;
     /** The ports of the server opened on this computer, closed with the connection. */
     private final List<Tunnel> tunnels = new CopyOnWriteArrayList<>();
     private final List<Consumer<LineState>> watchers = new CopyOnWriteArrayList<>();
@@ -164,7 +202,9 @@ public final class SshConnection implements AutoCloseable {
         this.target = target;
         this.hostKeyWarning = hostKeyWarning;
         KeyProvider key = dialer.key();
-        this.keyFingerprint = key == null ? null : fingerprintOf(key);
+        com.kubo.keys.KeyAgent.Held held = dialer.agentKey();
+        this.agentKey = held;
+        this.keyFingerprint = key != null ? fingerprintOf(key) : held == null ? null : held.fingerprint();
         this.keySecret = key == null ? null : secretOf(key);
         take(first);
         this.watch = WATCH.scheduleWithFixedDelay(this::look, 1, 1, TimeUnit.SECONDS);
@@ -204,11 +244,13 @@ public final class SshConnection implements AutoCloseable {
     // The line
 
     /** From now on, a line that breaks is opened again by itself, until the connection is closed. */
+    @Override
     public void keepOpen() {
         kept = true;
     }
 
     /** Where the line stands now. */
+    @Override
     public LineState state() {
         LineState now = state;
         return now.stage() == LineState.Stage.UP || now.stage() == LineState.Stage.QUIET ? new LineState(now.stage(),
@@ -216,6 +258,7 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /** Whether the line broke at least once since then, were it already open again. */
+    @Override
     public boolean brokeSince(Instant moment) {
         LineState.Stage now = state.stage();
         return now == LineState.Stage.CUT || now == LineState.Stage.LOST || opened.isAfter(moment);
@@ -226,6 +269,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @return what ends it
      */
+    @Override
     public Runnable onState(Consumer<LineState> watcher) {
         watchers.add(watcher);
         return () -> watchers.remove(watcher);
@@ -235,6 +279,7 @@ public final class SshConnection implements AutoCloseable {
      * Opens the line again without waiting any longer: the next try at once, a new line in the place of one that says
      * nothing, or of one that was given up.
      */
+    @Override
     public void reconnect() {
         LiveLine silent = null;
         synchronized (turn) {
@@ -378,6 +423,30 @@ public final class SshConnection implements AutoCloseable {
         tell();
     }
 
+    /**
+     * Whether one can come in now, the way this session did: a line of its own is opened for it, has the server run something, and is
+     * closed. The lines that are there say nothing of that: a firewall that lets nobody in any more lets them go on.
+     */
+    @Override
+    public boolean opensAgain() {
+        LiveLine fresh = null;
+        try {
+            fresh = dialer.again();
+            try (Session session = fresh.client.startSession()) {
+                Session.Command asked = session.exec("true");
+                asked.join(10, TimeUnit.SECONDS);
+                return true;
+            }
+        } catch (SshConnectionException | IOException e) {
+            LOG.log(System.Logger.Level.INFO, "No new line opens", e);
+            return false;
+        } finally {
+            if (fresh != null) {
+                fresh.close();
+            }
+        }
+    }
+
     /** Tries until a line is there again, more and more slowly. */
     private void reopen() {
         int refused = 0;
@@ -411,7 +480,8 @@ public final class SshConnection implements AutoCloseable {
                 said = switch (e.reason()) {
                     case AUTH_FAILED -> Words.t("sign-in refused");
                     case HOST_KEY_CHANGED, HOST_KEY_REJECTED -> Words.t("its host key changed");
-                    case KEY_UNREADABLE -> e.getMessage();
+                    case HOST_KEY_REVOKED -> Words.t("its host key was revoked");
+                    case KEY_UNREADABLE, AGENT_WITHOUT_KEY, AGENT_REFUSED -> e.getMessage();
                     case UNREACHABLE -> switch (e.met()) {
                         case NO_NAME -> Words.t("{0} is not found from here", target.host());
                         case REFUSAL -> Words.t("connection refused");
@@ -420,7 +490,10 @@ public final class SshConnection implements AutoCloseable {
                     };
                 };
                 refused += e.reason() == Reason.AUTH_FAILED ? 1 : 0;
-                hopeless = refused >= REFUSALS || e.reason() == Reason.HOST_KEY_CHANGED || e.reason() == Reason.HOST_KEY_REJECTED;
+                // Somebody told their agent no: they are not asked again and again.
+                hopeless = refused >= REFUSALS || e.reason() == Reason.AGENT_REFUSED || e.reason() == Reason.HOST_KEY_CHANGED
+                        || e.reason() == Reason.HOST_KEY_REJECTED
+                        || e.reason() == Reason.HOST_KEY_REVOKED;
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "Opening the line again failed", e);
                 said = String.valueOf(e.getMessage());
@@ -514,6 +587,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @param fallback the error a command met, used when the transport itself said nothing
      */
+    @Override
     public LinkLoss.Cause dropCause(String fallback) {
         LineState now = state;
         if (now.cause() != null && now.cause() != LinkLoss.Cause.UNKNOWN) {
@@ -524,6 +598,7 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /** What the transport said as it went down, or why it could not be opened again; or empty. */
+    @Override
     public String dropMessage() {
         String[] seen = line.drop();
         return !state.said().isEmpty() ? state.said() : seen == null ? "" : seen[1];
@@ -533,14 +608,22 @@ public final class SshConnection implements AutoCloseable {
      * The SHA256 fingerprint of the key this session signed in with, as {@code ssh-keygen -l} writes it, or
      * empty when it signed in with a password. Screens use it to refuse taking away the way in being used.
      */
+    @Override
     public Optional<String> keyFingerprint() {
         return Optional.ofNullable(keyFingerprint);
+    }
+
+    /** The key of an agent of this computer that signed in; empty after a key file or a password. */
+    @Override
+    public Optional<com.kubo.keys.KeyAgent.Held> agentKey() {
+        return Optional.ofNullable(agentKey);
     }
 
     /**
      * What the private key this session signed in with adds to the key of the server's vault: a copy, for the
      * caller to wipe once used. Empty after a password, or once the connection is closed.
      */
+    @Override
     public synchronized Optional<byte[]> keySecret() {
         return keySecret == null ? Optional.empty() : Optional.of(keySecret.clone());
     }
@@ -553,6 +636,7 @@ public final class SshConnection implements AutoCloseable {
      * @param wanted     the port wanted here; when it is taken, the system picks a free one
      * @throws IOException when no port could be opened here, or the connection is gone
      */
+    @Override
     public Tunnel openTunnel(String remoteHost, int remotePort, int wanted) throws IOException {
         Objects.requireNonNull(remoteHost, "remoteHost");
         if (remotePort < 1 || remotePort > 65_535) {
@@ -585,6 +669,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @throws IOException when nobody answers there, when the server does not let ports through, or when the line is gone
      */
+    @Override
     public Pipe reach(String host, int port, Duration within) throws IOException {
         try {
             return Pipes.port(this, host, port, within);
@@ -599,6 +684,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @param first what it is given before anything else, null for nothing
      */
+    @Override
     public Pipe pipe(String command, byte[] first, Duration within) throws IOException {
         try {
             return Pipes.command(this, forSh(command), first, within);
@@ -609,6 +695,7 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /** Closes one tunnel. Nothing happens when it is already closed. */
+    @Override
     public void closeTunnel(Tunnel tunnel) {
         if (tunnel == null) {
             return;
@@ -618,6 +705,7 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /** The tunnels open now, oldest first. */
+    @Override
     public java.util.List<Tunnel> tunnels() {
         return java.util.List.copyOf(tunnels);
     }
@@ -625,6 +713,7 @@ public final class SshConnection implements AutoCloseable {
     /**
      * Why the server's key, trusted during this connection, was not remembered; empty when it was or was known.
      */
+    @Override
     public Optional<String> hostKeyWarning() {
         return Optional.ofNullable(hostKeyWarning);
     }
@@ -634,7 +723,7 @@ public final class SshConnection implements AutoCloseable {
      */
     public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt)
             throws SshConnectionException {
-        return open(target, credentials, prompt, KNOWN_HOSTS);
+        return open(target, credentials, prompt, step -> { });
     }
 
     /**
@@ -642,7 +731,7 @@ public final class SshConnection implements AutoCloseable {
      */
     public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
                                      java.util.function.Consumer<Step> onStep) throws SshConnectionException {
-        return open(target, credentials, prompt, KNOWN_HOSTS, onStep);
+        return open(target, credentials, prompt, onStep, Route.STRAIGHT);
     }
 
     /**
@@ -654,7 +743,9 @@ public final class SshConnection implements AutoCloseable {
 
         READING_THE_KEY("READING THE KEY"),
         REACHING_THE_SERVER("REACHING THE SERVER"),
-        AUTHENTICATING("AUTHENTICATING");
+        AUTHENTICATING("AUTHENTICATING"),
+        /** The server knows the key: the agent signs, and may ask somebody first. */
+        AGENT_SIGNING("THE AGENT SIGNS");
 
         private final String label;
 
@@ -683,55 +774,70 @@ public final class SshConnection implements AutoCloseable {
     public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
                                      Path knownHosts, java.util.function.Consumer<Step> onStep)
             throws SshConnectionException {
-        return open(target, credentials, prompt, knownHosts, onStep, null);
+        return open(target, credentials, prompt, knownHosts, onStep, Route.STRAIGHT);
     }
 
     /**
-     * Opens a connection through another server first, the way {@code ssh -J jump target} does: the jump is
-     * signed in to with the same key or password, and the target is reached from it. Each server's host key is
-     * checked on its own, against its own name.
-     *
-     * @param jump the server in between, or null to go straight to the target
+     * Opens a connection through other servers first, the way {@code ssh -J a,b target} does: each is reached from the
+     * one before it and signed in to with its own key or password, or with those of the target when it has none of its
+     * own. Each server's host key is checked on its own, against its own name.
      */
     public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
-                                     java.util.function.Consumer<Step> onStep, SshTarget jump)
+                                     java.util.function.Consumer<Step> onStep, Route route)
             throws SshConnectionException {
-        return open(target, credentials, prompt, KNOWN_HOSTS, onStep, jump);
+        return open(target, credentials, prompt, KnownHosts.standard(), onStep, route);
     }
 
     public static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt,
-                                     Path knownHosts, java.util.function.Consumer<Step> onStep, SshTarget jump)
+                                     Path knownHosts, java.util.function.Consumer<Step> onStep, Route route)
             throws SshConnectionException {
+        return open(target, credentials, prompt, KnownHosts.only(Objects.requireNonNull(knownHosts, "knownHosts")), onStep, route);
+    }
+
+    static SshConnection open(SshTarget target, SshCredentials credentials, HostKeyPrompt prompt, KnownHosts knownHosts,
+                              java.util.function.Consumer<Step> onStep, Route route) throws SshConnectionException {
+        Objects.requireNonNull(route, "route");
         Objects.requireNonNull(knownHosts, "knownHosts");
         Objects.requireNonNull(onStep, "onStep");
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(credentials, "credentials");
         Objects.requireNonNull(prompt, "prompt");
 
-        Dialer dialer = new Dialer(target, jump, null);
+        Dialer dialer = new Dialer(target, route, null);
         try {
             // Read the key first: a wrong passphrase is reported without touching the network.
-            if (credentials instanceof SshCredentials.KeyFile) {
+            if (credentials instanceof SshCredentials.KeyFile || credentials instanceof SshCredentials.Agent) {
                 onStep.accept(Step.READING_THE_KEY);
             }
             dialer.with(credentials);
-            HostKeys.TrustOnFirstUse judge = judge(prompt, knownHosts);
-            LiveLine first = dialer.first(judge, jump == null ? null : judge(prompt, knownHosts), onStep);
-            return new SshConnection(dialer, target, first, judge.notSaved());
+            HostKeys.Questions questions = new HostKeys.Questions(prompt, knownHosts);
+            LiveLine first = first(dialer, questions, route.hops().size(), onStep);
+            return new SshConnection(dialer, target, first, questions.notSaved());
         } catch (SshConnectionException | RuntimeException e) {
             dialer.wipe();
             throw e;
         } finally {
             credentials.wipe();
+            route.wipe();
         }
     }
 
-    private static HostKeys.TrustOnFirstUse judge(HostKeyPrompt prompt, Path knownHosts) throws SshConnectionException {
-        try {
-            return new HostKeys.TrustOnFirstUse(prompt, knownHosts);
-        } catch (IOException e) {
-            throw new SshConnectionException(Reason.HOST_KEY_REJECTED,
-                    "Cannot read the trusted servers file " + knownHosts + ": " + e.getMessage(), e);
+    /** The first line; and another one each time somebody accepted a key after the server had stopped waiting for them. */
+    private static LiveLine first(Dialer dialer, HostKeys.Questions questions, int between, java.util.function.Consumer<Step> onStep)
+            throws SshConnectionException {
+        while (true) {
+            HostKeys.Judge judge = questions.judge();
+            List<HostKeys.Judge> judges = new ArrayList<>();
+            for (int i = 0; i < between; i++) {
+                judges.add(questions.judge());
+            }
+            try {
+                return dialer.first(judge, judges, onStep);
+            } catch (SshConnectionException lost) {
+                if (!questions.answered(lost)) {
+                    throw lost;
+                }
+            }
         }
     }
 
@@ -743,21 +849,23 @@ public final class SshConnection implements AutoCloseable {
      *               the target must present one of them. Empty to check it against this computer's trusted servers,
      *               asking the user the first time.
      */
-    public static SshConnection openThrough(SshConnection via, SshTarget target, SshCredentials credentials,
+    public static SshConnection openThrough(ServerConnection via, SshTarget target, SshCredentials credentials,
                                             HostKeyPrompt prompt, java.util.List<String> pinned)
             throws SshConnectionException {
         Objects.requireNonNull(via, "via");
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(credentials, "credentials");
         Objects.requireNonNull(prompt, "prompt");
-        Dialer dialer = new Dialer(target, null, via);
+        // From this computer there is nothing to go through.
+        Dialer dialer = new Dialer(target, Route.STRAIGHT, via instanceof SshConnection over ? over : null);
         try {
             dialer.with(credentials);
-            HostKeys.Judge judge = pinned == null || pinned.isEmpty() ? judge(prompt, KNOWN_HOSTS)
-                    : new HostKeys.Pinned(pinned);
-            LiveLine first = dialer.first(judge, null, step -> { });
-            return new SshConnection(dialer, target, first, judge instanceof HostKeys.TrustOnFirstUse asked
-                    ? asked.notSaved() : null);
+            if (pinned != null && !pinned.isEmpty()) {
+                return new SshConnection(dialer, target, dialer.first(new HostKeys.Pinned(pinned), List.of(), step -> { }), null);
+            }
+            HostKeys.Questions questions = new HostKeys.Questions(prompt, KnownHosts.standard());
+            LiveLine first = first(dialer, questions, 0, step -> { });
+            return new SshConnection(dialer, target, first, questions.notSaved());
         } catch (SshConnectionException | RuntimeException e) {
             dialer.wipe();
             throw e;
@@ -767,15 +875,18 @@ public final class SshConnection implements AutoCloseable {
     }
 
     /** The connection this one goes through, when it was opened through one. */
-    public Optional<SshConnection> via() {
+    @Override
+    public Optional<ServerConnection> via() {
         return Optional.ofNullable(dialer.via());
     }
 
+    @Override
     public SshTarget target() {
         return target;
     }
 
     /** True while there is a line: not while it is being opened again. */
+    @Override
     public boolean isConnected() {
         return line() != null;
     }
@@ -785,6 +896,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @return null when nothing came back in time
      */
+    @Override
     public Duration roundTrip(Duration patience) {
         LiveLine now = line();
         return now == null ? null : now.ask(patience);
@@ -800,6 +912,7 @@ public final class SshConnection implements AutoCloseable {
      * limit it goes on by itself on the server. What only reads goes through {@link #read}, or is sent from
      * {@link OnlyReading}.
      */
+    @Override
     public CommandEntry exec(String command) {
         return exec(command, null, COMMAND_TIMEOUT);
     }
@@ -810,12 +923,14 @@ public final class SshConnection implements AutoCloseable {
      *
      * @param input sent then closed; null to send nothing
      */
+    @Override
     public CommandEntry exec(String command, byte[] input, Duration timeout) {
         return perform(command, input == null ? null : () -> new ByteArrayInputStream(input), sent -> {
         }, () -> false, timeout, OnlyReading.here(), false);
     }
 
     /** Runs a command that changes nothing. See {@link #read(String, byte[], Duration)}. */
+    @Override
     public CommandEntry read(String command) {
         return read(command, null, COMMAND_TIMEOUT);
     }
@@ -825,6 +940,7 @@ public final class SshConnection implements AutoCloseable {
      * too, where it would go on for nobody, next to the one asked after it; and it is asked again when the line broke
      * under it.
      */
+    @Override
     public CommandEntry read(String command, byte[] input, Duration timeout) {
         return perform(command, input == null ? null : () -> new ByteArrayInputStream(input), sent -> {
         }, () -> false, timeout, true, false);
@@ -839,12 +955,14 @@ public final class SshConnection implements AutoCloseable {
      * @param cancelled checked between chunks
      * @param timeout   how long the command may run once its whole input is sent
      */
+    @Override
     public CommandEntry exec(String command, InputStream input, LongConsumer onSent, BooleanSupplier cancelled,
                              Duration timeout) {
         return perform(command, input == null ? null : () -> input, onSent, cancelled, timeout, false, false);
     }
 
     /** Runs a command somebody typed, in the shell they chose for their account. */
+    @Override
     public CommandEntry execTyped(String command, Duration timeout) {
         return perform(command, null, sent -> {
         }, () -> false, timeout, OnlyReading.here(), true);
@@ -980,48 +1098,6 @@ public final class SshConnection implements AutoCloseable {
     private static final int INTERRUPT = 3;
 
     /**
-     * One line from a command that has a terminal.
-     *
-     * <p>{@code waiting} is the whole reason this is a record rather than a string. A command that is asking
-     * for something does not end the line it asks on: the cursor stays there. So a line handed over because
-     * the far end went quiet without finishing it is, by that fact alone, a command waiting to be answered.
-     * That is knowing rather than guessing, and no reading of the words could do as well: "Password:" is a
-     * question and "root@vmi:~#" is a question, and they have nothing in common to match on.
-     *
-     * @param text    the line as it arrived, escape sequences and all
-     * @param waiting true when the line never ended and the command stopped there
-     */
-    public record Line(String text, boolean waiting) {
-    }
-
-    public interface Live {
-
-        /**
-         * Sends one line of input, with the newline the waiting program expects.
-         *
-         * <p>The array is wiped once written. Kubo holds answers as characters rather than as strings for the
-         * same reason it holds passwords that way: a string stays in memory until something else needs the
-         * space, and there is no way to ask for it back.
-         */
-        void answer(char[] text);
-
-        /** Control-C, for a command that will not end on its own. */
-        void interrupt();
-
-        /** False once the command has finished, whatever it finished as. */
-        boolean running();
-
-        /**
-         * Stops it and lets the channel go.
-         *
-         * <p>Control-C first, which is what a program following a log is waiting to be told. Then the channel
-         * itself, because a few of them catch the interrupt and carry on, and something closed here must not
-         * be left running on the server until the timeout remembers it.
-         */
-        void stop();
-    }
-
-    /**
      * Runs one command with a terminal, so that anything it asks can be answered.
      *
      * <p>This is the only place in Kubo that allocates a pseudo-terminal, and only the typed console uses it.
@@ -1040,6 +1116,7 @@ public final class SshConnection implements AutoCloseable {
      * @param started called once, with the handle for answering, once the output is being read
      * @param timeout how long the command may run in total; Control-C is the way out before then
      */
+    @Override
     public CommandEntry execInteractive(String command, Consumer<Line> onLine, Consumer<Live> started,
                                         Duration timeout) {
         return execInteractive(command, onLine, started, timeout, false);
@@ -1050,6 +1127,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @param typed true for a command left to the shell of whoever typed it
      */
+    @Override
     public CommandEntry execInteractive(String command, Consumer<Line> onLine, Consumer<Live> started,
                                         Duration timeout, boolean typed) {
         Objects.requireNonNull(command, "command");
@@ -1172,6 +1250,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @param input sent then closed; null to send nothing, which is what a command needing no password does
      */
+    @Override
     public CommandEntry execWatching(String command, byte[] input, Consumer<String> onLine, Duration timeout) {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(onLine, "onLine");
@@ -1234,6 +1313,7 @@ public final class SshConnection implements AutoCloseable {
      * @param cancelled checked between chunks; cancelling closes the session and comes back as "Cancelled"
      * @param timeout   how long the command may run once its output has ended
      */
+    @Override
     public CommandEntry execInto(String command, OutputStream sink, LongConsumer onReceived,
                                  BooleanSupplier cancelled, Duration timeout) {
         return execInto(command, null, sink, onReceived, cancelled, timeout);
@@ -1248,6 +1328,7 @@ public final class SshConnection implements AutoCloseable {
      *
      * @param input written to the command's input, then the input is closed; null for nothing
      */
+    @Override
     public CommandEntry execInto(String command, byte[] input, OutputStream sink, LongConsumer onReceived,
                                  BooleanSupplier cancelled, Duration timeout) {
         Objects.requireNonNull(command, "command");
@@ -1572,6 +1653,10 @@ public final class SshConnection implements AutoCloseable {
         if (cause instanceof TimeoutException) {
             return late(timeout);
         }
+        // Whoever waited was stopped: the library tells it as a trouble of the connection.
+        if (cause.getCause() instanceof InterruptedException) {
+            return "Interrupted";
+        }
         String message = cause.getMessage();
         // The words of the SSH library for an answer it stopped waiting for.
         return message == null || message.isBlank() ? cause.getClass().getSimpleName()
@@ -1593,26 +1678,5 @@ public final class SshConnection implements AutoCloseable {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is required by every Java runtime", e);
         }
-    }
-
-    /**
-     * Forgets the key kept for a server whose key changed, so the next connection shows the new one to be checked
-     * and trusted like a server never seen. Only for a server that was reinstalled: otherwise the changed key is
-     * somebody between this computer and it.
-     *
-     * @param host as {@link SshConnectionException#host()} names it
-     * @return how many keys were forgotten
-     */
-    public static int forgetHostKey(String host) throws IOException {
-        return forgetHostKey(KNOWN_HOSTS, host);
-    }
-
-    /** The keys this server is trusted by, none when it was never reached. Reads the disk. */
-    public static java.util.List<HostKey> trusted(String host, int port) throws IOException {
-        return HostKeys.known(KNOWN_HOSTS, host, port);
-    }
-
-    static int forgetHostKey(Path knownHosts, String host) throws IOException {
-        return HostKeys.forget(knownHosts, host);
     }
 }

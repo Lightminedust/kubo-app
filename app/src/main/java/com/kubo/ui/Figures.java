@@ -1,7 +1,7 @@
 package com.kubo.ui;
 
 import com.kubo.i18n.Words;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.time.Duration;
@@ -71,7 +71,7 @@ public final class Figures {
      * @param values how wide the figures of such lines are
      * @param w      where the line ends
      */
-    public static void gauge(GraphicsContext gc, String name, double y, double label, double graph, double share, double its,
+    public static void gauge(Brush gc, String name, double y, double label, double graph, double share, double its,
                              String value, double values, String of, double w) {
         ClickMap.write(gc, name, 0, y, Flow.MUTED, Flow.SMALL);
         double top = Math.round(y) - 2;

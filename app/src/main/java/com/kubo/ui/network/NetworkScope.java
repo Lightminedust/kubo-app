@@ -3,6 +3,7 @@ package com.kubo.ui.network;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
 import com.kubo.model.network.NetworkMap;
@@ -14,13 +15,13 @@ import com.kubo.model.network.ServiceOwner;
 import com.kubo.model.network.Vhost;
 import com.kubo.model.server.ListeningPort.Protocol;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.network.NetworkService;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.PromptCard;
 import com.kubo.ui.RootButton;
 import com.kubo.ui.ServerConsole;
 import com.kubo.ui.docker.SudoPrompt;
+import com.kubo.ui.look.Worn;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -64,6 +65,8 @@ public final class NetworkScope extends StackPane {
     private final javafx.scene.layout.StackPane screens = new javafx.scene.layout.StackPane();
     private javafx.scene.Node mapView;
     private NginxScreen nginx;
+    /** The networks as somebody draws them again; what was drawn stays there while one looks at something else. */
+    private com.kubo.ui.wiring.WiringScreen wiring;
     private final VBox masthead = new VBox();
     /** Asks the server which of the probes it has, and runs them. */
     private final com.kubo.tools.ToolService tools;
@@ -77,7 +80,7 @@ public final class NetworkScope extends StackPane {
     private final String target;
     /** Only to show what is being asked while a screen waits. Null in the previews. */
     private final CommandService commands;
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final ServerConsole console;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "kubo-network");
@@ -151,12 +154,14 @@ public final class NetworkScope extends StackPane {
     /** The port Kubo's own connection came in on, which is what deleting the wrong UFW rule would close. */
     private final int sshPort;
     private Endpoint selected;
+    /** The port asked for before the map was read, 0 for none. */
+    private int wanted;
     /** What was chosen on the map that is not a port, null when it is one or nothing. */
     private Object chosen;
     private StackPane overlay;
     private ContextMenu menu;
 
-    public NetworkScope(NetworkService network, RootSession root, SshConnection connection, CommandService commands) {
+    public NetworkScope(NetworkService network, RootSession root, ServerConnection connection, CommandService commands) {
         this.network = network;
         this.root = root;
         this.sshPort = connection == null ? 22 : connection.target().port();
@@ -174,6 +179,7 @@ public final class NetworkScope extends StackPane {
         ports.setOnFirewall(this::showFirewall);
         ports.setOnMoved(this::showWhole);
         machine.setOnPort(this::showEndpoint);
+        machine.setHere(connection != null && connection.here());
         picture.setOnPick(what -> {
             if (what instanceof Endpoint endpoint) {
                 showEndpoint(endpoint);
@@ -198,8 +204,10 @@ public final class NetworkScope extends StackPane {
         com.kubo.ui.Tile portTile = new com.kubo.ui.Tile(t("port"), buildInspector());
         // A little wider than a list needed: the machine is drawn, with an address and its tag on one line.
         machineTile.setMinWidth(240);
-        machineTile.setPrefWidth(286);
-        machineTile.setMaxWidth(320);
+        Worn.follow(machineTile, look -> {
+            machineTile.setPrefWidth(286 * look.letters().room());
+            machineTile.setMaxWidth(320 * look.letters().room());
+        });
         portsTile.setMinWidth(380);
         portsTile.setPrefWidth(640);
         HBox.setHgrow(portsTile, Priority.ALWAYS);
@@ -333,6 +341,9 @@ public final class NetworkScope extends StackPane {
         if (root != null) {
             root.elevatedProperty().removeListener(onRoot);
         }
+        if (wiring != null) {
+            wiring.close();
+        }
         console.shutdown();
         worker.shutdownNow();
     }
@@ -380,7 +391,7 @@ public final class NetworkScope extends StackPane {
                     showReadFailure(e);
                     if (!readAgain && watched) {
                         watched = false;
-                        readingOverlay.finish("read", "stopped");
+                        readingOverlay.finish(com.kubo.i18n.Words.context("journal", "read"), com.kubo.i18n.Words.context("journal", "stopped"));
                     }
                     again();
                 });
@@ -394,7 +405,7 @@ public final class NetworkScope extends StackPane {
                 apply(read);
                 if (!readAgain && watched) {
                     watched = false;
-                    readingOverlay.finish("read", null);
+                    readingOverlay.finish(com.kubo.i18n.Words.context("journal", "read"), null);
                 }
                 again();
             });
@@ -440,6 +451,10 @@ public final class NetworkScope extends StackPane {
         }
         if (blockedScreen != null && screens.getChildren().contains(blockedScreen)) {
             readBlocked();
+            return;
+        }
+        if (wiring != null && screens.getChildren().contains(wiring)) {
+            wiring.rooted();
             return;
         }
         refresh(true);
@@ -507,7 +522,7 @@ public final class NetworkScope extends StackPane {
                 : open == 1 ? t("1 open to the internet") : t("{0} open to the internet", open));
         firewallFact.setText(read.firewall().title().toLowerCase(Locale.ROOT) + " "
                 + com.kubo.i18n.Words.context("firewall", read.firewall().shortState().toLowerCase(Locale.ROOT)));
-        firewallFact.setStyle("-fx-text-fill: " + web(NetworkTree.colourOfFirewall(read.firewall())) + ";");
+        Worn.style(firewallFact, "-fx-text-fill: " + web(NetworkTree.colourOfFirewall(read.firewall())) + ";");
         // Counted as the map counts it: two numbers that disagree on the same screen are a question nobody needs.
         long listening = read.listening().size();
         listeningFact.setText(t("{0} listening", listening));
@@ -527,6 +542,8 @@ public final class NetworkScope extends StackPane {
                     .findFirst()
                     .ifPresentOrElse(this::showEndpoint, () -> showEndpoint(null));
         }
+        takeWanted();
+        wanted = 0;
     }
 
     // Inspector
@@ -551,7 +568,7 @@ public final class NetworkScope extends StackPane {
         Color colour = NetworkTree.colourOf(endpoint);
         Label title = label(endpoint.port() + "/" + endpoint.socket().protocol().name().toLowerCase(Locale.ROOT),
                 "fetch-host");
-        title.setStyle("-fx-text-fill: " + web(colour) + ";");
+        Worn.style(title, "-fx-text-fill: " + web(colour) + ";");
         Label reach = label(switch (endpoint.reach()) {
             case OPEN -> t("open to the internet");
             case LAN -> t("open to the local network");
@@ -561,7 +578,7 @@ public final class NetworkScope extends StackPane {
             case PRIVATE -> t("private network");
             case ISOLATED -> t("this machine only");
         }, "fetch-value");
-        reach.setStyle("-fx-text-fill: " + web(colour) + ";");
+        Worn.style(reach, "-fx-text-fill: " + web(colour) + ";");
         HBox head = new HBox(12, title, reach);
         head.setAlignment(Pos.BASELINE_LEFT);
         portBox.getChildren().addAll(head, rule());
@@ -665,8 +682,13 @@ public final class NetworkScope extends StackPane {
             place(NetworkTree.name(program, map.naming()), t("no port"), NetworkTree.MUTED);
             programActions(program);
         } else if (way instanceof ServerLines.Within within) {
-            place(within.port() + "/tcp", t("docker network"), NetworkTree.colourOf(ServerLines.Kind.DOCKER));
+            place(within.port() + "/tcp", PortMap.networkOf(within.program(), map.naming()),
+                    NetworkTree.colourOf(ServerLines.Kind.DOCKER));
             programActions(within.program());
+        } else if (way instanceof com.kubo.model.docker.DockerNetwork net) {
+            place(net.name(), net.subnet().isEmpty() ? t("docker network") : NetworkTree.stateOf(net),
+                    NetworkTree.colourOf(ServerLines.Kind.NETWORK));
+            actions.getChildren().add(action(t("change it"), "ghost-button", event -> showWiring(net.name(), "")));
         } else if (way instanceof ServerLines.Several several) {
             place(t("{0} more", several.programs().size()), t("no port"), NetworkTree.MUTED);
         } else if (way instanceof ServerLines.Out out) {
@@ -683,8 +705,9 @@ public final class NetworkScope extends StackPane {
         com.kubo.session.Server server = connection == null ? null : com.kubo.session.Servers.of(connection);
         if (server != null && program.kind() == ServiceOwner.Kind.DOCKER) {
             com.kubo.ui.ItsScreen screen = com.kubo.ui.ItsScreen.of("docker").orElseThrow();
-            actions.getChildren().add(action(screen.verb(), "ghost-button",
-                    event -> server.openScreen(screen.key())));
+            actions.getChildren().addAll(action(screen.verb(), "ghost-button",
+                    event -> server.openScreen(screen.key())), action(t("its networks"), "ghost-button",
+                    event -> showWiring("", program.name())));
         }
     }
 
@@ -737,10 +760,10 @@ public final class NetworkScope extends StackPane {
 
     private void place(String name, String state, Color colour, HBox... facts) {
         Label title = label(name, "fetch-host");
-        title.setStyle("-fx-text-fill: " + web(colour) + ";");
+        Worn.style(title, "-fx-text-fill: " + web(colour) + ";");
         title.setMinWidth(0);
         Label said = label(state, "fetch-value");
-        said.setStyle("-fx-text-fill: " + web(colour) + ";");
+        Worn.style(said, "-fx-text-fill: " + web(colour) + ";");
         said.setMinWidth(Region.USE_PREF_SIZE);
         // A long name keeps its whole line, and what is said of it goes under.
         javafx.scene.layout.FlowPane head = new javafx.scene.layout.FlowPane(12, 3, title, said);
@@ -753,11 +776,10 @@ public final class NetworkScope extends StackPane {
     }
 
     /**
-     * True when the firewall in front of this server is one Kubo can write to, which today means UFW.
+     * True when the firewall in front of this server is one Kubo can write to: UFW or firewalld.
      */
     private boolean canChangeFirewall() {
-        return map != null && map.firewall().kind() == com.kubo.model.network.Firewall.Kind.UFW
-                && map.firewall().isEnforcing();
+        return map != null && map.firewall().takesRules() && map.firewall().isEnforcing();
     }
 
     private void buildActions(Endpoint endpoint) {
@@ -787,7 +809,7 @@ public final class NetworkScope extends StackPane {
             screens.forEach(screen -> actions.getChildren().add(action(screen.verb(), "ghost-button",
                     event -> server.openScreen(screen.key()))));
         }
-        // Kubo only writes firewall rules through UFW. On firewalld, nftables or raw iptables it reads and shows
+        // Kubo writes firewall rules through UFW and firewalld. On nftables or raw iptables it reads and shows
         // what it finds, but offering a button that would run the wrong tool is worse than offering none.
         if (canChangeFirewall()) {
             if (endpoint.isWideOpen() && !endpoint.pastTheFirewall()) {
@@ -1106,8 +1128,7 @@ public final class NetworkScope extends StackPane {
         block.setDisable(!writable);
         List<MenuItem> items = new java.util.ArrayList<>(List.of(open, block));
         if (!writable) {
-            MenuItem why = new MenuItem(map.firewall().isEnforcing()
-                    ? "ufw only" : "firewall off");
+            MenuItem why = new MenuItem(map.firewall().isEnforcing() ? t("read only") : t("firewall off"));
             why.setDisable(true);
             items.add(why);
         }
@@ -1153,7 +1174,8 @@ public final class NetworkScope extends StackPane {
                             case OPEN -> t("{0} opened", which);
                             case TRUSTED -> t("trusted {0}", which) + who;
                             case BLOCK -> t("blocked {0}", which) + who;
-                        } + (until == null ? "" : ", " + com.kubo.i18n.Words.context("hour", "until {0}", until.atZone(java.time.ZoneId.systemDefault())
+                        } + (until == null ? "" : ", " + com.kubo.i18n.Words.context("hour", "until {0}",
+                                until.atZone(java.time.ZoneId.systemDefault())
                                 .toLocalTime().withNano(0).withSecond(0))));
                     }
                 }, () -> {
@@ -1379,7 +1401,7 @@ public final class NetworkScope extends StackPane {
                 String why = reason(e);
                 javafx.application.Platform.runLater(() -> {
                     stopWatching.run();
-                    screenJournal.finish("read", why);
+                    screenJournal.finish(com.kubo.i18n.Words.context("journal", "read"), why);
                     screen.unread(why);
                     com.kubo.ui.Missed.in(screen, this::readBlocked);
                 });
@@ -1389,7 +1411,7 @@ public final class NetworkScope extends StackPane {
             javafx.application.Platform.runLater(() -> {
                 stopWatching.run();
                 screen.reading(false);
-                screenJournal.finish("read", null);
+                screenJournal.finish(com.kubo.i18n.Words.context("journal", "read"), null);
                 screen.show(found, problem);
             });
         }));
@@ -1535,26 +1557,26 @@ public final class NetworkScope extends StackPane {
         firewallCard = new FirewallCard(map.firewall(), ports.hostname(), new FirewallCard.Hands() {
             @Override
             public void allowFrom(String source, int port, Protocol protocol) {
-                send(result -> changed(result, "Port " + port + " opened to " + source),
+                send(result -> changed(result, t("Port {0} opened to {1}", port, source)),
                         () -> network.allowFrom(source, port, protocol));
             }
 
             @Override
             public void denyFrom(String source, int port, Protocol protocol) {
-                send(result -> changed(result, "Port " + port + " refused to "
-                                + (source.isBlank() ? "everyone" : source)),
+                send(result -> changed(result, source.isBlank() ? t("Port {0} refused to everyone", port)
+                                : t("Port {0} refused to {1}", port, source)),
                         () -> network.denyFrom(source, port, protocol));
             }
 
             @Override
             public void delete(com.kubo.model.network.Firewall.RuleGroup group) {
-                send(result -> changed(result, "Rule deleted"), () -> network.deleteRules(group.numbers()));
+                send(result -> changed(result, t("Rule deleted")), () -> network.deleteRules(group));
             }
 
             @Override
             public void setOn(boolean on) {
                 com.kubo.model.network.Firewall.Kind kind = map.firewall().kind();
-                send(result -> changed(result, on ? "The firewall is on" : "The firewall is off"),
+                send(result -> changed(result, on ? t("The firewall is on") : t("The firewall is off")),
                         () -> network.switchFirewall(kind, on));
             }
         }, sshPort, map.endpoints(), map.edge(), this::hideOverlay);
@@ -1665,6 +1687,50 @@ public final class NetworkScope extends StackPane {
         // The ports' own actions go with the ports. What stays is the bar, which belongs to the window.
         showActions(false);
         readNginx();
+    }
+
+    /** The networks are drawn again there: the server only changes once its new map was looked at and agreed to. */
+    public void showWiring() {
+        showWiring("", "");
+    }
+
+    /** The same on one network, or on one container, empty for all of it. */
+    private void showWiring(String net, String container) {
+        if (network == null || connection == null) {
+            return;
+        }
+        if (wiring == null) {
+            wiring = new com.kubo.ui.wiring.WiringScreen(new com.kubo.wiring.WiringService(connection, commands, root.privilege(), network),
+                    connection.target().username(), new com.kubo.ui.wiring.WiringScreen.Hands() {
+                @Override
+                public boolean rooted() {
+                    return root.isElevated();
+                }
+
+                @Override
+                public String never() {
+                    return root.isPossible() ? "" : root.unavailableReason();
+                }
+
+                @Override
+                public void root() {
+                    runWithRoot(() -> { });
+                }
+
+                @Override
+                public void read(NetworkMap map) {
+                    NetworkScope.this.apply(map);
+                }
+
+                @Override
+                public void back() {
+                    showMap();
+                }
+            });
+        }
+        screens.getChildren().setAll(wiring);
+        showActions(false);
+        wiring.open(map.endpoints().isEmpty() ? null : map, net, container);
     }
 
     /**
@@ -1796,6 +1862,26 @@ public final class NetworkScope extends StackPane {
         }
     }
 
+    /** Shows this port on the map, now or as soon as it was read. */
+    public void showPort(int port) {
+        if (wiring != null && screens.getChildren().contains(wiring)) {
+            // What is being drawn there is not left for a look at a port.
+            return;
+        }
+        wanted = port;
+        if (!onMap()) {
+            showMap();
+        }
+        takeWanted();
+    }
+
+    private void takeWanted() {
+        map.endpoints().stream().filter(one -> one.port() == wanted).findFirst().ifPresent(one -> {
+            wanted = 0;
+            showEndpoint(one);
+        });
+    }
+
     /** Leaves the Nginx screen for the map, with this port picked on it. */
     private void showPortOnMap(int port) {
         showMap();
@@ -1877,7 +1963,7 @@ public final class NetworkScope extends StackPane {
                     if (fresh != null) {
                         apply(fresh);
                     }
-                    screenJournal.finish("read", null);
+                    screenJournal.finish(com.kubo.i18n.Words.context("journal", "read"), null);
                     screen.setServers(servers);
                     screen.show(sites, blocks, pools, found, base.endpoints());
                 });
@@ -1886,7 +1972,7 @@ public final class NetworkScope extends StackPane {
                 String why = reason(e);
                 javafx.application.Platform.runLater(() -> {
                     stopWatching.run();
-                    screenJournal.finish("read", why);
+                    screenJournal.finish(com.kubo.i18n.Words.context("journal", "read"), why);
                     screen.unread(why);
                     com.kubo.ui.Missed.in(screen, this::readNginx);
                 });
@@ -2069,6 +2155,7 @@ public final class NetworkScope extends StackPane {
         Button blocked = bar(com.kubo.i18n.Words.context("addresses", "blocked"), event -> showBlocked());
         Button rules = bar(t("firewall"), event -> showFirewall());
         Button sites = bar("nginx", event -> showNginx());
+        Button editor = bar(t("network editor"), event -> showWiring());
         Button apps = bar(t("apps"), event -> showApps(null));
         Button users = bar(t("users"), event -> showUsers());
         Button edge = bar(t("bans & certificates"), event -> showEdge());
@@ -2078,7 +2165,7 @@ public final class NetworkScope extends StackPane {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        HBox rail = new HBox(18, refresh, connections, blocked, rules, sites, apps, users, edge, diagnose, spacer, log, shell);
+        HBox rail = new HBox(18, refresh, editor, connections, blocked, rules, sites, apps, users, edge, diagnose, spacer, log, shell);
         rail.setAlignment(Pos.CENTER_LEFT);
         rail.getStyleClass().addAll("home-nav", "redis-actions");
         return rail;
@@ -2207,8 +2294,15 @@ public final class NetworkScope extends StackPane {
     }
 
     /** Only for the previews: the log open under the frames. */
-    void showLogForPreview() {
+    void showLogForPreview(List<CommandService.Logged> sent) {
         toggleConsole(false);
+        console.showForPreview(sent);
+    }
+
+    /** Only for the previews: the shell open under the frames, part way through a command. */
+    void showShellForPreview(List<String> printed) {
+        toggleConsole(true);
+        console.showShellForPreview(printed);
     }
 
     void showForPreview(NetworkMap read, int selectRow) {

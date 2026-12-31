@@ -184,7 +184,8 @@ public final class FilesOnServer {
         use("/srv/drop", "");
         waitFor("they are drawn beside the names", () -> drawn(root(stage), "BranchCanvas").contains(t("site {0}",
                 "shop.example.com")), 5_000);
-        waitFor("a folder closed to this account says so", () -> drawn(root(stage), "BranchCanvas").contains(t("no access")), 5_000);
+        waitFor("a folder closed to this account is there", () -> drawn(root(stage), "BranchCanvas").contains("keys"), 5_000);
+        check("in red, without a word", !drawn(root(stage), "BranchCanvas").contains(t("no access")));
         shot(stage, "01-what-folders-are-for");
 
         click("/srv/shop-api", false, false);
@@ -344,7 +345,8 @@ public final class FilesOnServer {
         act(() -> field(root(stage), t("LEAVE")).setText(t("LEAVE")));
         press(t("leave root"));
         waitFor("root is left", () -> !view().elevated(), 5_000);
-        waitFor("and the folder is closed again", () -> drawn(root(stage), "BranchCanvas").contains(t("no access")), 10_000);
+        click("/srv/keys", false, false);
+        waitFor("and the folder is closed again", () -> details().contains(t("no access")), 10_000);
     }
 
     /** Several entries picked together, copied, moved, brought to this computer. */

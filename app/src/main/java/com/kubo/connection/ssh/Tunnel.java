@@ -15,19 +15,34 @@ public record Tunnel(int localPort, String remoteHost, int remotePort, Handle ha
 
     /** What closes a tunnel. */
     public static final class Handle {
+        /** Null for a port that is of this computer already: nothing carries it. */
         private final Forwarder forwarder;
+        private volatile boolean closed;
 
         Handle(Forwarder forwarder) {
             this.forwarder = forwarder;
         }
 
         boolean closed() {
-            return forwarder.closed();
+            return forwarder == null ? closed : forwarder.closed();
         }
 
         void close() {
-            forwarder.close();
+            closed = true;
+            if (forwarder != null) {
+                forwarder.close();
+            }
         }
+    }
+
+    /** A port of this computer itself: open already, with nothing to carry. */
+    public static Tunnel here(String host, int port) {
+        return new Tunnel(port, host, port, new Handle(null));
+    }
+
+    /** Forgets it. */
+    public void close() {
+        handle.close();
     }
 
     public Tunnel {

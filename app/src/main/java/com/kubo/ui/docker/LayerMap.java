@@ -20,12 +20,13 @@ import com.kubo.ui.docker.LayerPlan.Pile;
 import com.kubo.ui.docker.LayerPlan.Row;
 import com.kubo.ui.drawn.Crate;
 import com.kubo.ui.drawn.DrawnMap;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -60,7 +61,7 @@ final class LayerMap extends DrawnMap {
     private LayerPlan plan(double w) {
         double h = getHeight();
         if (plan == null || planned != view || plan.w != w || planTall != h) {
-            plan = LayerPlan.of(view, w, h, WALL);
+            plan = Worn.as(this, () -> LayerPlan.of(view, w, h, WALL));
             planned = view;
             planTall = h;
             says = 20 + plan.piles.stream().flatMap(one -> one.rows.stream()).mapToDouble(row -> width(LayerWords.word(row.step), FineSigns.SMALLEST))
@@ -68,6 +69,11 @@ final class LayerMap extends DrawnMap {
             strands.clear();
         }
         return plan;
+    }
+
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private Strand strand(Object key, double... p) {
@@ -81,7 +87,7 @@ final class LayerMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (view == null || w < 300) {
             return;
         }
@@ -120,7 +126,7 @@ final class LayerMap extends DrawnMap {
 
     // The whole of it
 
-    private void head(GraphicsContext gc, double w, double up, double t) {
+    private void head(Brush gc, double w, double up, double t) {
         Dockerfile file = view.file();
         int many = (int) file.stages().stream().filter(one -> one.from() < 0 && !one.image().equals("scratch")).map(Stage::image).distinct().count();
         world(gc, up, t, many > 0, many == 0 ? t("nothing comes from it") : many == 1 ? t("1 image comes from it")
@@ -162,7 +168,7 @@ final class LayerMap extends DrawnMap {
     }
 
     /** An empty file: what it may begin as, those the folder looks like first. */
-    private void ready(GraphicsContext gc, double w, double up) {
+    private void ready(Brush gc, double w, double up) {
         List<DockerfileMade> all = DockerfileMade.of(view.there());
         double wide = Math.min(250, (w - 60 - 2 * 18) / 3);
         write(gc, t("start with"), 60, up + TOP - 6, QUIET, FineSigns.SAID);
@@ -183,7 +189,7 @@ final class LayerMap extends DrawnMap {
 
     // One stage
 
-    private void pile(GraphicsContext gc, LayerPlan its, Pile pile, double up) {
+    private void pile(Brush gc, LayerPlan its, Pile pile, double up) {
         Stage stage = pile.stage;
         boolean last = stage == view.file().last();
         double y = pile.y + up + 9;
@@ -205,7 +211,7 @@ final class LayerMap extends DrawnMap {
         }
     }
 
-    private void row(GraphicsContext gc, LayerPlan its, Row row, double up) {
+    private void row(Brush gc, LayerPlan its, Row row, double up) {
         Step step = row.step;
         double x = its.x;
         double y = Math.round(row.y + up);
@@ -267,7 +273,7 @@ final class LayerMap extends DrawnMap {
     }
 
     /** What a line takes in from the folder, on its left. */
-    private void comes(GraphicsContext gc, LayerPlan its, Row row, double up) {
+    private void comes(Brush gc, LayerPlan its, Row row, double up) {
         List<String> all = row.step.sources();
         if (all.isEmpty()) {
             return;
@@ -292,7 +298,7 @@ final class LayerMap extends DrawnMap {
 
     // What is left in the end
 
-    private void image(GraphicsContext gc, LayerPlan its, double up) {
+    private void image(Brush gc, LayerPlan its, double up) {
         Dockerfile file = view.file();
         Pile last = its.piles.get(its.piles.size() - 1);
         double x = its.boxX;
@@ -357,7 +363,7 @@ final class LayerMap extends DrawnMap {
         }
     }
 
-    private void told(GraphicsContext gc, String name, String said, double left, double says, double y, double room, Color colour, Part part,
+    private void told(Brush gc, String name, String said, double left, double says, double y, double room, Color colour, Part part,
             double wide, Step step) {
         boolean hot = hands != null && hit(left - 6, y - 9, wide - Crate.DOOR - 8, 18, () -> hands.open(null, part));
         write(gc, name, left, y, QUIET, FineSigns.SMALLEST);
@@ -367,7 +373,7 @@ final class LayerMap extends DrawnMap {
         }
     }
 
-    private void plate(GraphicsContext gc, double x, double y, String port) {
+    private void plate(Brush gc, double x, double y, String port) {
         boolean hot = hands != null && hit(x, y, LayerPlan.PLATE, 18, () -> hands.open(null, Part.PORTS));
         gc.setFill(WELL);
         gc.fillRect(x, y, LayerPlan.PLATE, 17);

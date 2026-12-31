@@ -4,7 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Flow;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.List;
@@ -68,7 +68,7 @@ final class ArchivePicture extends Flow {
     }
 
     /** The archive: its mark, then its name and what it is, kept inside the box whatever their length. */
-    private void archiveBox(GraphicsContext gc, double x, double y, double width, double height) {
+    private void archiveBox(Brush gc, double x, double y, double width, double height) {
         box(gc, x, y, width, height, ARCHIVE, "", "");
         com.kubo.ui.FolderSign.draw(gc, x + 9, y + height / 2, 1, ARCHIVE, BranchStyle.BACKGROUND,
                 com.kubo.ui.FolderSign.State.PACKED, 1);
@@ -88,7 +88,7 @@ final class ArchivePicture extends Flow {
     }
 
     /** A folder is drawn before its name; a file is its name. */
-    private static void sign(GraphicsContext gc, RemoteEntry entry, double x, double y) {
+    private static void sign(Brush gc, RemoteEntry entry, double x, double y) {
         if (entry.isDirectory()) {
             com.kubo.ui.FolderSign.draw(gc, x, y, 1, BranchStyle.FOLDER, BranchStyle.BACKGROUND,
                     com.kubo.ui.FolderSign.State.CLOSED, 1);
@@ -96,7 +96,7 @@ final class ArchivePicture extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         int rows = Math.max(1, entries.size() + (more > 0 ? 1 : 0));
         double top = h / 2 - (rows - 1) * ROW / 2;
         // The box grows to show the whole archive name when the picture has room for it.

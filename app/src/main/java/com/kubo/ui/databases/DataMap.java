@@ -16,9 +16,9 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.drawn.DrawnMap;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -85,7 +85,7 @@ final class DataMap extends DrawnMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double up = -Math.round(offset());
         List<Held> open = data.here().stream().filter(one -> data.open(one.store()) != null).toList();
         double more = outside(w);
@@ -130,7 +130,7 @@ final class DataMap extends DrawnMap {
         }
     }
 
-    private void none(GraphicsContext gc, double w, double y) {
+    private void none(Brush gc, double w, double y) {
         if (!data.read()) {
             return;
         }
@@ -150,7 +150,7 @@ final class DataMap extends DrawnMap {
 
     // Those that are not on the server
 
-    private void away(GraphicsContext gc, double w, double up) {
+    private void away(Brush gc, double w, double up) {
         int across = across((int) w);
         double wide = (w - RIGHT - (across - 1) * 12) / across;
         for (int i = 0; i <= data.away().size(); i++) {
@@ -210,7 +210,7 @@ final class DataMap extends DrawnMap {
                 : (double) facts.used() / facts.room()) : held.state() == State.READ ? 1 : 0;
     }
 
-    private void one(GraphicsContext gc, Held held, double w, double top, double row) {
+    private void one(Brush gc, Held held, double w, double top, double row) {
         Store store = held.store();
         double y = Math.round(top + (row == FULL ? 38 : 30));
         Color colour = DataSigns.colour(store.kind());
@@ -227,7 +227,7 @@ final class DataMap extends DrawnMap {
         kept(gc, held, w, y, row);
     }
 
-    private void port(GraphicsContext gc, Held held, double y, double top) {
+    private void port(Brush gc, Held held, double y, double top) {
         Store store = held.store();
         Flaw open = data.open(store);
         Store.Door here = store.doors().stream().filter(Store.Door::here).findFirst().orElse(null);
@@ -252,7 +252,7 @@ final class DataMap extends DrawnMap {
         write(gc, whom, PORT + Math.max(0, (chip - width(whom, FineSigns.SMALLEST)) / 2), y + 20, open != null ? ink : QUIET, FineSigns.SMALLEST);
     }
 
-    private void callers(GraphicsContext gc, Held held, double y, double row) {
+    private void callers(Brush gc, Held held, double y, double row) {
         List<Caller> all = held.callers();
         int room = row == FULL ? 3 : 2;
         int shown = all.size() > room ? room - 1 : all.size();
@@ -278,7 +278,7 @@ final class DataMap extends DrawnMap {
         }
     }
 
-    private double caller(GraphicsContext gc, Caller caller, String project, double y, Color ink) {
+    private double caller(Brush gc, Caller caller, String project, double y, Color ink) {
         String count = String.valueOf(caller.count());
         double most = TURN - 16 - CALLERS - 38 - width(count, FineSigns.LINE) - 8;
         String its = DataWords.who(caller);
@@ -306,12 +306,12 @@ final class DataMap extends DrawnMap {
         return x;
     }
 
-    private void cable(GraphicsContext gc, double from, double y, double to, Color ink, int count, boolean lit) {
+    private void cable(Brush gc, double from, double y, double to, Color ink, int count, boolean lit) {
         double thick = Math.min(3, 1 + Math.log10(Math.max(1, count)));
         FineSigns.cable(gc, FineSigns.bend(from, y, TURN, PORT - 1, to), MapSigns.faded(ink, lit ? 1 : 0.55), thick);
     }
 
-    private void said(GraphicsContext gc, Held held, double w, double y, double row, boolean hot) {
+    private void said(Brush gc, Held held, double w, double y, double row, boolean hot) {
         Store store = held.store();
         double end = w - KEPT - 14;
         double x = SAID_AT;
@@ -352,13 +352,13 @@ final class DataMap extends DrawnMap {
     }
 
     /** What keeps it from being read, and what lets it: under it where both do not fit. */
-    private void cure(GraphicsContext gc, String why, Color ink, String cure, double y, double end, Runnable act) {
+    private void cure(Brush gc, String why, Color ink, String cure, double y, double end, Runnable act) {
         double wide = write(gc, why, SAID_AT, y, ink, FineSigns.LINE) + 14;
         boolean fits = SAID_AT + wide + width(cure, FineSigns.LINE) <= end;
         verb(gc, cure, fits ? SAID_AT + wide : SAID_AT, fits ? y : y + 18, Color.WHITE, hands == null ? null : act);
     }
 
-    private void state(GraphicsContext gc, Held held, double x, double y, double end) {
+    private void state(Brush gc, Held held, double x, double y, double end) {
         List<String> words = new ArrayList<>();
         RedisFacts facts = held.redis();
         if (facts.known()) {
@@ -381,7 +381,7 @@ final class DataMap extends DrawnMap {
     }
 
     /** What is in it, each with its share. */
-    private void parts(GraphicsContext gc, Held held, double x, double y, double wide, boolean named) {
+    private void parts(Brush gc, Held held, double x, double y, double wide, boolean named) {
         if (held.parts().isEmpty()) {
             return;
         }
@@ -404,7 +404,7 @@ final class DataMap extends DrawnMap {
     }
 
     /** Where what it holds is on the disk. */
-    private void kept(GraphicsContext gc, Held held, double w, double y, double row) {
+    private void kept(Brush gc, Held held, double w, double y, double row) {
         Store store = held.store();
         double x = w - KEPT;
         if (store.keeps().isEmpty() && store.volume().isEmpty()) {

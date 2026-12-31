@@ -11,6 +11,7 @@ import com.kubo.model.server.ServerMetrics;
 import com.kubo.monitor.parse.DisksParser;
 import com.kubo.monitor.parse.IdentityParser;
 import com.kubo.monitor.parse.MetricsParser;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -84,11 +85,10 @@ public final class ScopePreview {
     /** The window just after connecting, before the first answer. */
     private static void renderFirstReading(Path output) throws IOException {
         ScopeView view = new ScopeView();
-        Scene scene = new Scene(view, KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(view), KuboApp.WIDTH, KuboApp.HEIGHT, Color.web("#050508"));
         view.firstReadingForPreview();
-        view.applyCss();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve("scope-first-reading.png");
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
@@ -123,12 +123,11 @@ public final class ScopePreview {
         ServerView calm = sample(9, 0.4, 38, 0.3, 40_000, 12_000);
         for (Case one : cases) {
             ScopeView view = new ScopeView();
-            Scene scene = new Scene(view, 1280, 800, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            Scene scene = new Scene(Scenery.behind(view), 1280, 800, Color.web("#0a0a0f"));
             view.showPreview(calm.server(), calm.history(), calm.log(), "alex@203.0.113.10:22", true, false);
             view.lostForPreview("alex@203.0.113.10:22", one.loss());
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             WritableImage image = scene.snapshot(null);
             Path file = output.resolve(one.name() + ".png");
             ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
@@ -147,7 +146,7 @@ public final class ScopePreview {
         var reset = com.kubo.connection.ssh.LinkLoss.Cause.CUT;
         record Case(String name, com.kubo.connection.ssh.LineState line) {
         }
-        List<Case> cases = List.of(
+        List<Case> cases = new java.util.ArrayList<>(List.of(
                 new Case("line-quiet", new com.kubo.connection.ssh.LineState(quiet, null, "", now.minusSeconds(12), 0, null, null)),
                 new Case("line-trying", new com.kubo.connection.ssh.LineState(cut, reset, "Connection reset", now.minusSeconds(14), 3,
                         null, null)),
@@ -157,19 +156,24 @@ public final class ScopePreview {
                 new Case("line-lost", new com.kubo.connection.ssh.LineState(lost, reset, com.kubo.i18n.Words.t("sign-in refused"),
                         now.minusSeconds(950), 100, null, null)),
                 new Case("nav", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
-                new Case("nav-databases", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
-                new Case("nav-logs", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
-                new Case("line-back", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, java.time.Duration.ofMillis(44))));
+                new Case("nav-home", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)),
+                new Case("line-back", new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, java.time.Duration.ofMillis(44)))));
+        for (String look : List.of("night", "cat", "snow", "shell", "ascii", "fuji", "planet", "city")) {
+            cases.add(new Case("nav-home-" + look, new com.kubo.connection.ssh.LineState(up, null, "", now, 0, null, null)));
+        }
         ServerView calm = sample(9, 0.4, 38, 0.3, 40_000, 12_000);
         for (Case one : cases) {
+            if (one.name().startsWith("nav-home-")) {
+                com.kubo.ui.look.Looks.shared().show(new com.kubo.ui.look.Look(one.name().substring(9), "", "", true, false, "", 0, 0));
+            }
             com.kubo.session.Server server = com.kubo.session.Servers.forPreview("shop-web-01");
             ScopeView view = new ScopeView();
             javafx.stage.Stage stage = new javafx.stage.Stage();
             stage.setTitle("Kubo — shop-web-01");
             com.kubo.session.Servers.markMain(stage);
             com.kubo.session.Servers.bind(stage, server, null);
-            Scene scene = new Scene(com.kubo.ui.KuboWindow.install(stage, view), 1365, 735, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            Scene scene = new Scene(com.kubo.ui.KuboWindow.install(stage, Scenery.behind(view)), 1365, 735, Color.web("#0a0a0f"));
+            com.kubo.ui.look.Looks.shared().follow(scene);
             view.showPreview(calm.server(), calm.history(), calm.log(), "alex@203.0.113.10:22", false, false);
             if (one.name().equals("line-back")) {
                 com.kubo.session.Servers.lineForPreview(server, cases.get(1).line());
@@ -179,10 +183,14 @@ public final class ScopePreview {
                 view.lostForPreview("alex@203.0.113.10:22", new com.kubo.connection.ssh.LinkLoss(reset, one.line().said(),
                         one.line().since(), one.line().since().plusSeconds(2), java.util.Optional.empty()), one.line());
             }
-            scene.getRoot().applyCss();
-            scene.getRoot().layout();
-            if (one.name().startsWith("nav-")) {
-                view.destinations().pointForPreview(one.name().substring(4));
+            // Twice: the glass of the dock is cut once the dock has its place.
+            for (int i = 0; i < 2; i++) {
+                if (one.name().startsWith("nav-home")) {
+                    view.homeForPreview(java.util.Map.of("nav-home", "calm", "nav-home-night", "", "nav-home-cat", "news", "nav-home-snow", "calm", "nav-home-shell", "look",
+                            "nav-home-ascii", "news", "nav-home-fuji", "fix", "nav-home-planet", "look", "nav-home-city", "calm").get(one.name()));
+                }
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
             }
             WritableImage image = scene.snapshot(null);
             Path file = output.resolve(one.name() + ".png");
@@ -201,8 +209,7 @@ public final class ScopePreview {
     private static void render(Path output, String name, ServerView sample, boolean lost, boolean terminal,
                                int width, int height, boolean logs, double consoleHeight) throws IOException {
         ScopeView view = new ScopeView();
-        Scene scene = new Scene(view, width, height, Color.web("#0a0a0f"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(view), width, height, Color.web("#0a0a0f"));
         view.showPreview(sample.server(), sample.history(), sample.log(), "alex@203.0.113.10:22", lost, terminal);
         if (logs) {
             com.kubo.ui.ServerConsole console = (com.kubo.ui.ServerConsole) view.lookup(".redis-console");

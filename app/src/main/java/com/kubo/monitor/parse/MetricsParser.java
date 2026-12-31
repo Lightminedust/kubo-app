@@ -21,7 +21,7 @@ public final class MetricsParser {
             "uptime", "cat /proc/uptime");
 
     // Virtual interfaces repeat traffic already counted on the physical one.
-    private static final List<String> VIRTUAL_INTERFACE_PREFIXES = List.of("lo", "docker", "br-", "veth", "virbr");
+    private static final List<String> VIRTUAL_INTERFACE_PREFIXES = List.of("lo", "docker", "br-", "veth", "virbr", "vEthernet");
 
     private MetricsParser() {
     }

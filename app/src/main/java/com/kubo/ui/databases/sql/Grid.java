@@ -9,12 +9,13 @@ import com.kubo.databases.sql.Scheme.Table;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
@@ -119,7 +120,7 @@ public final class Grid extends ClickMap {
         if (row >= rows.size()) {
             row = -1;
         }
-        measure();
+        Worn.as(this, this::measure);
         paint();
     }
 
@@ -144,6 +145,11 @@ public final class Grid extends ClickMap {
 
     Head head(int column) {
         return heads.get(column);
+    }
+
+    @Override
+    protected void forget() {
+        Worn.as(this, this::measure);
     }
 
     private void measure() {
@@ -196,7 +202,7 @@ public final class Grid extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (heads.isEmpty()) {
             return;
         }
@@ -258,7 +264,7 @@ public final class Grid extends ClickMap {
         }
     }
 
-    private void title(GraphicsContext gc, Head head, double x, double wide, double held, double w) {
+    private void title(Brush gc, Head head, double x, double wide, double held, double w) {
         if (x + wide < held || x > w) {
             return;
         }
@@ -290,7 +296,7 @@ public final class Grid extends ClickMap {
     }
 
     /** What tells one row from the others. */
-    static void key(GraphicsContext gc, double x, double y) {
+    static void key(Brush gc, double x, double y) {
         gc.setStroke(MapSigns.AMBER);
         gc.setLineWidth(1.2);
         gc.strokeOval(x, y - 2.5, 5, 5);
@@ -298,7 +304,7 @@ public final class Grid extends ClickMap {
         gc.strokeLine(x + 9.5, y, x + 9.5, y + 2.5);
     }
 
-    private void cell(GraphicsContext gc, int r, int c, double x, double y, double held) {
+    private void cell(Brush gc, int r, int c, double x, double y, double held) {
         Head head = heads.get(c);
         String value = rows.get(r).get(c);
         double wide = at[c + 1] - at[c];
@@ -362,7 +368,7 @@ public final class Grid extends ClickMap {
     }
 
     /** The day first, the hour in a lower voice, and the crumbs of a second lower still. */
-    private static void moment(GraphicsContext gc, String value, double x, double y) {
+    private static void moment(Brush gc, String value, double x, double y) {
         int space = value.indexOf(' ');
         if (space < 0) {
             write(gc, value, x, y, MapSigns.DIM, FineSigns.LINE);

@@ -4,7 +4,7 @@ import com.kubo.ui.Face;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -35,16 +35,16 @@ final class PeopleSigns {
     // People
 
     /** Somebody in a frame of the colour of what they can do. */
-    static void who(GraphicsContext gc, double x, double y, String name, Face.Look look, Color colour, boolean lit, double t) {
+    static void who(Brush gc, double x, double y, String name, Face.Look look, Color colour, boolean lit, double t) {
         framed(gc, x, y, WIDE, TALL, 25, name, look, colour, lit, t);
     }
 
-    static void small(GraphicsContext gc, double x, double y, String name, Face.Look look, Color colour, boolean lit, double t) {
+    static void small(Brush gc, double x, double y, String name, Face.Look look, Color colour, boolean lit, double t) {
         framed(gc, x, y, WIDE_SMALL, TALL_SMALL, 20, name, look, colour, lit, t);
     }
 
     /** @param y the middle of it */
-    static void framed(GraphicsContext gc, double x, double y, double wide, double tall, double face, String name, Face.Look look,
+    static void framed(Brush gc, double x, double y, double wide, double tall, double face, String name, Face.Look look,
                        Color colour, boolean lit, double t) {
         double top = Math.round(y - tall / 2);
         boolean off = look == Face.Look.OFF;
@@ -54,7 +54,7 @@ final class PeopleSigns {
     }
 
     /** The door of ssh: its keyhole in the colour of what it lets in. */
-    static void gate(GraphicsContext gc, double x, double y, double size, Color colour) {
+    static void gate(Brush gc, double x, double y, double size, Color colour) {
         double wide = size * 0.8;
         double left = Math.round(x - wide / 2) + 0.5;
         double top = Math.round(y - size / 2 - size * 0.02);
@@ -81,7 +81,7 @@ final class PeopleSigns {
     }
 
     /** Root: where every way that asks for no more, or for one password, comes to. */
-    static void root(GraphicsContext gc, double x, double y, double r, Color colour, boolean lit) {
+    static void root(Brush gc, double x, double y, double r, Color colour, boolean lit) {
         hexagon(gc, x, y, r);
         gc.setFill(Flow.WELL);
         gc.fill();
@@ -106,7 +106,7 @@ final class PeopleSigns {
         FineSigns.text(gc, "#", x - Flow.width("#", font) / 2, y, colour, font);
     }
 
-    private static void hexagon(GraphicsContext gc, double x, double y, double r) {
+    private static void hexagon(Brush gc, double x, double y, double r) {
         gc.beginPath();
         for (int i = 0; i < 6; i++) {
             double way = Math.PI / 3 * i - Math.PI / 2;

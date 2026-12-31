@@ -90,6 +90,21 @@ public record Findings(boolean read, boolean closed, Instant at, Instant from, L
         return !on.isEmpty() && !at.isBefore(on.get(0).from()) && on.stream().noneMatch(one -> one.covers(at));
     }
 
+    /** The same, on a machine that keeps no log of its runs under lock: more rights would show nothing more. */
+    public Findings open() {
+        return new Findings(read, false, at, from, runs, most, own, on, alive, sights, scripts, facts);
+    }
+
+    /**
+     * The same, with the runs a computer notes itself. What the lines need is not said: it is asked in the words of a
+     * Linux, and a program Windows would find is not always found so.
+     */
+    public Findings told(Map<String, List<Run>> runs, List<Alive> alive) {
+        Map<String, List<Run>> all = new java.util.HashMap<>(own);
+        all.putAll(runs);
+        return new Findings(read, false, at, from, this.runs, most, all, on, alive, Map.of(), scripts, facts);
+    }
+
     /** The same, with what was asked once the scripts were read. */
     public Findings with(Map<String, Sight> seen, Map<String, Doing.Fact> found) {
         Map<String, Sight> all = new java.util.HashMap<>(sights);

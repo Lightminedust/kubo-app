@@ -5,12 +5,12 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Earth;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.network.AppRoad.From;
 import com.kubo.ui.network.AppRoad.Gate;
 import com.kubo.ui.network.AppRoad.In;
 import com.kubo.ui.network.AppRoad.Site;
 import com.kubo.ui.network.AppRoad.Stop;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.text.Font;
@@ -168,15 +168,15 @@ public abstract class RoadPicture extends ClickMap {
     /** How tall what is in its cabinet is, at this width. */
     protected abstract double inside(double wide);
 
-    protected abstract void inside(GraphicsContext gc, double left, double right, double y, double wide);
+    protected abstract void inside(Brush gc, double left, double right, double y, double wide);
 
     /** Its name and what goes with it, on the edge of its cabinet, which starts at x and is that wide. */
-    protected abstract void title(GraphicsContext gc, double x, double y, double wide);
+    protected abstract void title(Brush gc, double x, double y, double wide);
 
     /** How tall what is under the picture is. */
     protected abstract double under();
 
-    protected abstract void under(GraphicsContext gc, double left, double right, double top, double t);
+    protected abstract void under(Brush gc, double left, double right, double top, double t);
 
     /** Goes to a program on the way, null when there is nowhere to go. */
     protected abstract Runnable to(Stop stop);
@@ -194,7 +194,7 @@ public abstract class RoadPicture extends ClickMap {
 
     /** How tall it is at this width, for the screen to give it that much. */
     public final double needed(double width) {
-        return content(Math.max(120, width));
+        return needs(Math.max(120, width));
     }
 
     // The plan
@@ -499,7 +499,7 @@ public abstract class RoadPicture extends ClickMap {
     // Drawing
 
     @Override
-    protected final void draw(GraphicsContext gc, double w, double h, double t) {
+    protected final void draw(Brush gc, double w, double h, double t) {
         if (!here()) {
             return;
         }
@@ -538,7 +538,7 @@ public abstract class RoadPicture extends ClickMap {
 
     // Who comes to it
 
-    private void ways(GraphicsContext gc, Plan plan, double top, Map<Integer, Double> ports, double t) {
+    private void ways(Brush gc, Plan plan, double top, Map<Integer, Double> ports, double t) {
         List<In> ways = ways();
         double door = plan.door();
         if (plan.origin() >= 0) {
@@ -621,7 +621,7 @@ public abstract class RoadPicture extends ClickMap {
     }
 
     /** Where people come from, each once, and the edge of the server they cross. */
-    private void origins(GraphicsContext gc, Plan plan, double top, double t) {
+    private void origins(Brush gc, Plan plan, double top, double t) {
         Map<String, List<Integer>> from = new LinkedHashMap<>();
         List<In> ways = ways();
         for (int i = 0; i < ways.size(); i++) {
@@ -663,7 +663,7 @@ public abstract class RoadPicture extends ClickMap {
         }
     }
 
-    private static void sign(GraphicsContext gc, In way, double x, double y, double t) {
+    private static void sign(Brush gc, In way, double x, double y, double t) {
         switch (way.from()) {
             case INTERNET -> Earth.draw(gc, x, y, 14, t, way.colour());
             case HOUSE -> small(gc, x, y + 2, 0.52, () -> MapSigns.router(gc, 0, 0, false, false));
@@ -673,7 +673,7 @@ public abstract class RoadPicture extends ClickMap {
         }
     }
 
-    private static void small(GraphicsContext gc, double x, double y, double scale, Runnable draw) {
+    private static void small(Brush gc, double x, double y, double scale, Runnable draw) {
         gc.save();
         gc.translate(x, y);
         gc.scale(scale, scale);
@@ -682,7 +682,7 @@ public abstract class RoadPicture extends ClickMap {
     }
 
     /** What the firewall does to one way, where it crosses it. */
-    private static void gate(GraphicsContext gc, double x, double y, In way) {
+    private static void gate(Brush gc, double x, double y, In way) {
         gc.setFill(WELL);
         gc.fillOval(x - 6, y - 6, 12, 12);
         switch (way.gate()) {
@@ -706,7 +706,7 @@ public abstract class RoadPicture extends ClickMap {
     }
 
     /** What people type to come that way. */
-    private void sites(GraphicsContext gc, Plan plan, In way, double y) {
+    private void sites(Brush gc, Plan plan, In way, double y) {
         double x = plan.stops();
         double line = y + 17;
         for (Typed typed : typed(way, plan.stopsWide())) {
@@ -726,7 +726,7 @@ public abstract class RoadPicture extends ClickMap {
      *
      * @param on whether its name is on the line, and what else is said of it under the line; both are round it if not
      */
-    private void stop(GraphicsContext gc, Stop stop, double x, double y, double room, boolean on) {
+    private void stop(Brush gc, Stop stop, double x, double y, double room, boolean on) {
         Runnable root = stop.name().isEmpty() ? root() : null;
         Runnable goes = root != null ? root : to(stop);
         double wide = Math.min(room, wide(stop) - 8);
@@ -750,7 +750,7 @@ public abstract class RoadPicture extends ClickMap {
     }
 
     /** The network is not read yet: only what the program itself says of its ports is known. */
-    private void unread(GraphicsContext gc, Plan plan, double top, Map<Integer, Double> ports, double t) {
+    private void unread(Brush gc, Plan plan, double top, Map<Integer, Double> ports, double t) {
         double y = ports.isEmpty() ? middle(plan, top) : ports.values().iterator().next();
         double door = plan.left() - (ports.isEmpty() ? 4 : HALF + 2);
         if (!reading) {
@@ -764,7 +764,7 @@ public abstract class RoadPicture extends ClickMap {
 
     // What it calls
 
-    private void calls(GraphicsContext gc, Plan plan, double top, double t) {
+    private void calls(Brush gc, Plan plan, double top, double t) {
         List<Stop> all = road.calls();
         if (all.isEmpty()) {
             return;
@@ -792,7 +792,7 @@ public abstract class RoadPicture extends ClickMap {
 
     // The program
 
-    private void cabinet(GraphicsContext gc, Plan plan, double top, Map<Integer, Double> ports) {
+    private void cabinet(Brush gc, Plan plan, double top, Map<Integer, Double> ports) {
         double x = plan.left();
         double y = Math.round(middle(plan, top) - plan.body() / 2);
         double wide = plan.wide();
@@ -824,7 +824,7 @@ public abstract class RoadPicture extends ClickMap {
     // What the figures of a program are drawn with
 
     /** How much of something it takes, on the line at y. */
-    protected static void gauge(GraphicsContext gc, double x, double y, double wide, double share, Color colour) {
+    protected static void gauge(Brush gc, double x, double y, double wide, double share, Color colour) {
         if (wide < SHORTEST - 1) {
             return;
         }
@@ -836,7 +836,7 @@ public abstract class RoadPicture extends ClickMap {
     }
 
     /** What it took at each reading, the last at the right: a bar for each, the tallest for the most there can be. */
-    public static void bars(GraphicsContext gc, double[] past, double left, double y, double wide, double most, Color colour) {
+    public static void bars(Brush gc, double[] past, double left, double y, double wide, double most, Color colour) {
         int bars = wide < SHORTEST ? 0 : (int) Math.floor(wide / 4);
         double base = Math.round(y) + 6;
         for (int i = 0; i < bars; i++) {
@@ -861,7 +861,7 @@ public abstract class RoadPicture extends ClickMap {
      * @param share  how much of the memory it may have it takes, from 0 to 1
      * @param memory how much that is, and {@code of} of how much
      */
-    protected static void takes(GraphicsContext gc, double left, double right, double y, double[] past, String cpu, String core,
+    protected static void takes(Brush gc, double left, double right, double y, double[] past, String cpu, String core,
                                 double share, Color ink, String memory, String of) {
         double label = Math.max(width(t("processor"), SMALL), width(t("memory"), SMALL)) + 12;
         double values = Math.max(width(cpu, NAME), width(memory, NAME));

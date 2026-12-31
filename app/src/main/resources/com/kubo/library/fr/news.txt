@@ -1,3 +1,27 @@
+=== 2.1.0 | 2026-12-31
+# Kubo 2.1.0
+@ un bureau, et vos clés dans Pageant
+
+## le bureau
+Une fois connecté, Kubo s'ouvre sur un bureau : l'heure, la machine, ce qu'il y a à faire, et chaque écran à un clic.
+
+![Le bureau : la machine, ce qu'il y a à faire, tous les écrans](desktop.png)
+
+- **à faire** : un port ouvert sur Internet, un service en échec, un disque plein, des mises à jour en attente
+- **le fond parle** : un service qui s'arrête ou quelqu'un qui se connecte s'y écrit, au moment où ça arrive
+- **apparence** : treize fonds, ou une image à vous. Chacun est un thème, et toutes les fenêtres le portent
+
+![Le même bureau avec un autre fond](desktop-fuji.png)
+
+## pageant
+Kubo se connecte avec les clés que Pageant détient. Sur la page de connexion, mettez `ouvre avec` sur `agent` : les clés sont listées, prenez-en une ou laissez Kubo les essayer toutes.
+
+![Les clés que Pageant détient, sur la page de connexion](connection-pageant.png)
+
+- Kubo n'a jamais la clé : Pageant signe ce que le serveur demande, ou refuse
+- la clé choisie est retenue avec le serveur
+- il faut Pageant 0.75 ou plus récent
+
 === 2.0.0 | 2026-12-27
 # Kubo 2.0.0
 @ chaque écran redessiné, bases de données, clés, git, une ligne qui se rouvre

@@ -41,6 +41,9 @@ class FirewallSwitchTest {
         assertTrue(warning.risky());
         assertTrue(warning.reason().contains("Every listening port opens to the internet"), warning.reason());
         assertTrue(warning.reason().contains("2 rules kept"), warning.reason());
+        Firewall both = firewall(Firewall.State.ACTIVE, DENY_IN, allows(22),
+                new FirewallRule(2, "22/tcp (v6)", FirewallRule.Action.ALLOW, "Anywhere (v6)", true, List.of(22)));
+        assertTrue(both.ifSwitchedOff(false).reason().endsWith(" 1 rule kept."), "its v4 and its v6 half are one");
         assertTrue(on.ifSwitchedOff(true).reason().contains("opens to the local network"),
                 "a router is in front: the internet does not come that far on its own");
     }

@@ -1,6 +1,7 @@
 package com.kubo.ui;
 
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
+
 import javafx.scene.paint.Paint;
 
 /**
@@ -36,7 +37,7 @@ public final class Fibers {
      * Draws one strand. Below a full {@code progress} it is drawn only that far along, which is how a branch grows
      * out of its parent rather than appearing.
      */
-    public static void fiber(GraphicsContext gc, double x1, double y1, double x2, double y2, double jitter,
+    public static void fiber(Brush gc, double x1, double y1, double x2, double y2, double jitter,
                              double progress, Paint paint, double alpha, double width) {
         gc.setStroke(paint);
         gc.setGlobalAlpha(alpha);

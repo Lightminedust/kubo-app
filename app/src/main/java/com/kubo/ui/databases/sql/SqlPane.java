@@ -20,6 +20,7 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.Waiting;
 import com.kubo.ui.files.YamlPane;
+import com.kubo.ui.look.Worn;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -97,14 +98,14 @@ final class SqlPane extends VBox {
         foot.setMinHeight(46);
 
         held.getStyleClass().add("bench-line-said");
-        held.setStyle("-fx-text-fill: " + KuboCard.hex(MapSigns.AMBER) + ";");
+        Worn.style(held, "-fx-text-fill: " + KuboCard.hex(MapSigns.AMBER) + ";");
         held.setMinWidth(0);
         Button keep = new Button(t("keep"));
         keep.getStyleClass().setAll("button", "bench-chip");
         keep.setMnemonicParsing(false);
         keep.setMinWidth(Region.USE_PREF_SIZE);
         String ink = KuboCard.hex(MapSigns.GREEN);
-        keep.setStyle("-fx-text-fill: " + ink + "; -fx-border-color: " + ink + "; -fx-background-color: " + KuboCard.rgba(MapSigns.GREEN, 0.12)
+        Worn.style(keep, "-fx-text-fill: " + ink + "; -fx-border-color: " + ink + "; -fx-background-color: " + KuboCard.rgba(MapSigns.GREEN, 0.12)
                 + ";");
         keep.setOnAction(event -> hands.settle(true));
         holding = new HBox(14, held, gap(), Sheet.link(Words.context("sql", "take it back"), () -> hands.settle(false)), keep);
@@ -112,7 +113,7 @@ final class SqlPane extends VBox {
         holding.setMinHeight(38);
 
         state.getStyleClass().add("bench-count");
-        state.setStyle("-fx-text-fill: #a9abbd;");
+        Worn.style(state, "-fx-text-fill: #a9abbd;");
         state.setMinWidth(0);
         papers = new HBox(14, Sheet.quiet(t("export")), Sheet.link("csv", () -> hands.write(SqlPaper.Kind.CSV)), Sheet.link("json", () ->
                 hands.write(SqlPaper.Kind.JSON)), Sheet.link("sql", () -> hands.write(SqlPaper.Kind.SQL)));
@@ -361,7 +362,7 @@ final class SqlPane extends VBox {
     void words(String said, boolean bad) {
         see(words);
         words.setText(said);
-        words.setStyle("-fx-text-fill: " + KuboCard.hex(bad ? com.kubo.ui.FineSigns.FAULT : MapSigns.GREEN) + ";");
+        Worn.style(words, "-fx-text-fill: " + KuboCard.hex(bad ? com.kubo.ui.FineSigns.FAULT : MapSigns.GREEN) + ";");
     }
 
     /** The database would not: its words, on the line they are about. */

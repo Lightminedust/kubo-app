@@ -6,11 +6,12 @@ import com.kubo.github.Git;
 import com.kubo.github.GitHubService;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
@@ -31,8 +32,8 @@ import java.util.Map;
  */
 final class RepoStats extends VBox {
 
-    private static final Color[] LANGUAGE = {Color.web("#35e8ff"), Color.web("#b58cff"), Color.web("#35e0a1"),
-            Color.web("#ffb347"), Color.web("#ff6b9a"), Color.web("#8a8ca0")};
+    private static final Color[] LANGUAGE = {Color.web("#35e8ff"), Color.web("#35e0a1"), Color.web("#ffb347"),
+            Color.web("#b58cff"), Color.web("#ff6b9a"), Color.web("#8a8ca0")};
 
     RepoStats(GitHubService.Stats stats, Instant now, java.util.function.Consumer<String> browse) {
         super(14);
@@ -102,10 +103,12 @@ final class RepoStats extends VBox {
 
     private static Node number(int value, String words, Color colour) {
         Label count = new Label(value < 0 ? "—" : String.format(Locale.ROOT, "%,d", value).replace(',', ' '));
-        count.setStyle("-fx-font-family: 'Consolas'; -fx-font-size: 22px; -fx-text-fill: "
+        Worn.style(count, "-fx-font-family: 'Consolas'; -fx-font-size: 22px; -fx-text-fill: "
                 + KuboCard.hex(value <= 0 ? KuboCard.GREY : KuboCard.terminal(colour)) + ";");
         Label said = new Label(words);
         said.getStyleClass().add("home-muted");
+        count.setMinWidth(Region.USE_PREF_SIZE);
+        said.setMinWidth(Region.USE_PREF_SIZE);
         VBox box = new VBox(0, count, said);
         box.setPadding(new Insets(0, 26, 0, 0));
         return box;
@@ -140,7 +143,7 @@ final class RepoStats extends VBox {
             bar.setMinSize(1, 4);
             bar.setPrefHeight(4);
             bar.setMaxWidth(Double.MAX_VALUE);
-            bar.setStyle("-fx-background-color: " + KuboCard.hex(colour) + ";");
+            Worn.style(bar, "-fx-background-color: " + KuboCard.hex(colour) + ";");
             javafx.scene.layout.ColumnConstraints width = new javafx.scene.layout.ColumnConstraints();
             width.setPercentWidth(Math.max(0.4, share * 100));
             strip.getColumnConstraints().add(width);
@@ -160,7 +163,7 @@ final class RepoStats extends VBox {
         Region dot = new Region();
         dot.setMinSize(6, 6);
         dot.setMaxSize(6, 6);
-        dot.setStyle("-fx-background-color: " + KuboCard.hex(colour) + ";");
+        Worn.style(dot, "-fx-background-color: " + KuboCard.hex(colour) + ";");
         Label words = new Label(name.toLowerCase(Locale.ROOT) + "  " + percent(share));
         words.getStyleClass().add("home-muted");
         HBox row = new HBox(6, dot, words);
@@ -179,8 +182,11 @@ final class RepoStats extends VBox {
         title.getStyleClass().add("home-muted");
         double width = 14 * 12.0;
         double height = 34;
-        Canvas bars = new Canvas(width, height + 12);
-        GraphicsContext g = bars.getGraphicsContext2D();
+        Canvas bars = Worn.still(new Canvas(width, height + 12), g -> days(g, traffic, colour, width, height));
+        return new VBox(6, title, bars);
+    }
+
+    private static void days(Brush g, GitHubService.Traffic traffic, Color colour, double width, double height) {
         int most = traffic.days().stream().mapToInt(Integer::intValue).max().orElse(0);
         g.setStroke(Color.web("#262633"));
         g.setLineWidth(1);
@@ -197,8 +203,9 @@ final class RepoStats extends VBox {
         }
         g.setFill(Color.web("#5c5e72"));
         g.setFont(Font.font("Consolas", 9.5));
+        g.setTextAlign(javafx.scene.text.TextAlignment.LEFT);
         g.fillText(t("14 days"), 0, height + 11);
-        g.fillText(t("today"), width - 30, height + 11);
-        return new VBox(6, title, bars);
+        g.setTextAlign(javafx.scene.text.TextAlignment.RIGHT);
+        g.fillText(t("today"), width, height + 11);
     }
 }

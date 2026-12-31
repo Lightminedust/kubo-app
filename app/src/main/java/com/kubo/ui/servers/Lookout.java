@@ -6,9 +6,9 @@ import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
 import com.kubo.connection.Road;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.SessionStore;
 import com.kubo.connection.Wake;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshTarget;
 import com.kubo.monitor.Serving;
 import com.kubo.monitor.Vitals;
@@ -175,16 +175,16 @@ final class Lookout {
         return said != null ? said : roads.get(host);
     }
 
-    /** The host this computer itself connects to in order to reach a server: the one it jumps through, if any. */
+    /** The host this computer itself connects to in order to reach a server: the first it jumps through, if any. */
     private static String way(Server one) {
         if (one.via() != null) {
             return "";
         }
         if (one.saved() != null) {
-            SshTarget through = one.saved().through();
-            return through == null ? one.saved().host() : through.host();
+            List<SshTarget> hops = one.saved().hops();
+            return hops.isEmpty() ? one.saved().host() : hops.get(0).host();
         }
-        SshConnection open = one.connection();
+        ServerConnection open = one.connection();
         while (open != null && open.via().isPresent()) {
             open = open.via().get();
         }
@@ -223,7 +223,7 @@ final class Lookout {
     }
 
     /** The connection a server answers on: the session's, the one lent to it, or null. */
-    static SshConnection wire(Server one) {
+    static ServerConnection wire(Server one) {
         if (one.open()) {
             return one.connection();
         }
@@ -307,7 +307,7 @@ final class Lookout {
 
     /** Stops looking at a saved server: its connection closes. */
     void drop(Server one) {
-        SshConnection lent = one.lent();
+        ServerConnection lent = one.lent();
         one.lend(null);
         forget(one);
         if (lent != null) {
@@ -334,7 +334,7 @@ final class Lookout {
         if (watchers.stream().noneMatch(Watcher::inSight)) {
             return;
         }
-        List<Server> all = new ArrayList<>(Servers.all());
+        List<Server> all = new ArrayList<>(Servers.others());
         all.addAll(Servers.saved());
         Set<Server> kept = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         kept.addAll(all);
@@ -368,7 +368,7 @@ final class Lookout {
                     seats = now;
                     lookedUp.clear();
                 }
-                List<Server> all = new ArrayList<>(Servers.all());
+                List<Server> all = new ArrayList<>(Servers.others());
                 all.addAll(Servers.saved());
                 for (Server one : all) {
                     String host = way(one);
@@ -398,7 +398,7 @@ final class Lookout {
     }
 
     private void read(Server one) {
-        SshConnection wire = wire(one);
+        ServerConnection wire = wire(one);
         if (wire == null) {
             boolean lost = one.lent() != null && !one.open() && vitals.containsKey(one);
             if (!one.open()) {
@@ -419,7 +419,7 @@ final class Lookout {
             return;
         }
         com.kubo.command.Pace pace = paces.computeIfAbsent(one, key -> new com.kubo.command.Pace(since -> {
-            SshConnection now = wire(key);
+            ServerConnection now = wire(key);
             return now == null || now.brokeSince(since);
         }));
         pace.begins();
@@ -481,7 +481,7 @@ final class Lookout {
     }
 
     /** Every minute, after the figures, and as soon as root comes on: what answers there, with the names root sees. */
-    private void askServing(Server one, SshConnection wire) {
+    private void askServing(Server one, ServerConnection wire) {
         RootSession root = one.open() ? one.root() : null;
         boolean asRoot = root != null && root.isElevated();
         Served last = served.get(one);
@@ -508,7 +508,7 @@ final class Lookout {
     }
 
     /** Once in a while, after the figures: what its package manager has waiting. */
-    private void askUpdates(Server one, SshConnection wire, RemoteRunner runner) {
+    private void askUpdates(Server one, ServerConnection wire, RemoteRunner runner) {
         Long last = asked.get(one);
         if (last != null && System.nanoTime() - last < UPDATES_EVERY) {
             return;
@@ -535,7 +535,7 @@ final class Lookout {
         List.copyOf(watchers).forEach(Watcher::changed);
     }
 
-    private static void closeAside(SshConnection open) {
+    private static void closeAside(ServerConnection open) {
         Thread closing = new Thread(open::close, "kubo-disconnect");
         closing.setDaemon(true);
         closing.start();

@@ -8,6 +8,7 @@ import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -146,7 +147,7 @@ final class TrashCard extends KuboCard {
         say(Tone.NOTE, "");
         Label names = line(what + "  ·  " + total(going));
         Label warning = line(t("cannot be undone"));
-        warning.setStyle("-fx-text-fill: #ff8095;");
+        Worn.style(warning, "-fx-text-fill: #ff8095;");
         VBox box = new VBox(6, names, warning);
         box.getStyleClass().add("kdanger");
         add(box);

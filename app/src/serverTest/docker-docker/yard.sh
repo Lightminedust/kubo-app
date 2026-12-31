@@ -111,7 +111,8 @@ services:
 volumes:
   metrics:
 Y
-ufw allow 22/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null
+if command -v ufw >/dev/null; then ufw allow 22/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null
+else firewall-cmd -q --add-port=443/tcp; firewall-cmd -q --permanent --add-port=443/tcp; fi
 for one in shop blog figures; do (cd /srv/$one && docker compose up -d >/dev/null 2>&1) & done; wait
 docker run -d --name portainer --restart always -p 9443:9443 -v /var/run/docker.sock:/var/run/docker.sock -v portainer:/data portainer:2.21 >/dev/null
 docker run -d --name kuma -p 127.0.0.1:3001:3001 -e TZ=Europe/Paris -e KUMA_TOKEN=not-a-real-one kuma:1.23 >/dev/null

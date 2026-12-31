@@ -6,7 +6,7 @@ import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.NoAnswer;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.i18n.Words;
 import com.kubo.model.services.BootStory;
 import com.kubo.model.services.Change;
@@ -29,16 +29,16 @@ public final class ServiceReader {
 
     private static final Duration READ = Duration.ofSeconds(45);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
 
-    public ServiceReader(SshConnection connection, CommandService commands) {
+    public ServiceReader(ServerConnection connection, CommandService commands) {
         this(connection, commands, null);
     }
 
     /** @param privilege how root is reached, null to read as the account whatever is on */
-    public ServiceReader(SshConnection connection, CommandService commands, Privilege privilege) {
+    public ServiceReader(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = privilege;

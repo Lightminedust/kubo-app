@@ -5,6 +5,7 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.shell.ShellCompletion.Item;
 import com.kubo.shell.ShellCompletion.ItemKind;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
@@ -122,7 +123,7 @@ final class CompletionBox extends VBox {
             Item item = items.get(k);
             Label mark = new Label(sign(item));
             mark.getStyleClass().add("completion-sign");
-            mark.setStyle("-fx-text-fill: " + KuboCard.hex(colour(item)) + ";");
+            Worn.style(mark, "-fx-text-fill: " + KuboCard.hex(colour(item)) + ";");
             mark.setMinWidth(18);
             Label name = new Label(item.label());
             name.getStyleClass().add("completion-name");
@@ -132,7 +133,7 @@ final class CompletionBox extends VBox {
             Label hint = new Label(hintText);
             hint.getStyleClass().add("completion-hint");
             if (item.type() == ItemKind.COMMAND) {
-                hint.setStyle("-fx-text-fill: " + KuboCard.hex(ScriptLook.colour(item.kind())) + ";");
+                Worn.style(hint, "-fx-text-fill: " + KuboCard.hex(ScriptLook.colour(item.kind())) + ";");
             }
             HBox row = new HBox(6, mark, name, gap, hint);
             row.setAlignment(Pos.CENTER_LEFT);

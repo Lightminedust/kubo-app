@@ -11,6 +11,7 @@ import com.kubo.model.network.Vhost;
 import com.kubo.model.network.WebServer;
 import com.kubo.ui.Pulse;
 import com.kubo.ui.Tile;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -369,7 +370,7 @@ final class NginxScreen extends BorderPane {
         boolean broken = sites.dangling().contains(site);
         Label dot = new Label("●");
         dot.getStyleClass().add("port-dot");
-        dot.setStyle("-fx-text-fill: " + (broken ? "#ff2d55" : on ? "#35e0a1" : "#5f5f72") + ";");
+        Worn.style(dot, "-fx-text-fill: " + (broken ? "#ff2d55" : on ? "#35e0a1" : "#5f5f72") + ";");
         Label name = new Label(firstName(site));
         name.getStyleClass().add(on ? "port-owner" : "port-what");
         name.setMinWidth(0);

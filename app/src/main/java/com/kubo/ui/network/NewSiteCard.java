@@ -9,6 +9,7 @@ import com.kubo.model.network.SiteDraft.Target;
 import com.kubo.model.network.Upstream;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -247,7 +248,7 @@ final class NewSiteCard extends KuboCard {
         boolean round = draft.readsBack();
         readsBack.setText(round ? "read back" : "nginx -t");
         Color colour = round ? GREEN : GREY;
-        readsBack.setStyle("-fx-text-fill: " + hex(colour) + "; -fx-border-color: " + rgba(colour, 0.5)
+        Worn.style(readsBack, "-fx-text-fill: " + hex(colour) + "; -fx-border-color: " + rgba(colour, 0.5)
                 + "; -fx-background-color: " + rgba(colour, 0.08) + ";");
     }
 

@@ -4,6 +4,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -494,7 +495,7 @@ public abstract class PartRows<P> extends VBox {
             chip.setPrefWidth(wide);
         }
         String ink = KuboCard.hex(colour);
-        chip.setStyle("-fx-text-fill: " + ink + "; -fx-border-color: " + ink + "; -fx-background-color: " + KuboCard.rgba(colour, 0.12) + ";");
+        Worn.style(chip, "-fx-text-fill: " + ink + "; -fx-border-color: " + ink + "; -fx-background-color: " + KuboCard.rgba(colour, 0.12) + ";");
         chip.setOnAction(event -> act.run());
         return chip;
     }

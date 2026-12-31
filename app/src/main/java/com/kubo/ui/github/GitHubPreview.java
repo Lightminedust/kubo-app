@@ -1,10 +1,10 @@
 package com.kubo.ui.github;
 
-import com.kubo.KuboApp;
 import com.kubo.github.Git;
 import com.kubo.github.GitHubService;
 import com.kubo.privilege.Privilege;
 import com.kubo.ui.PathPicker;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
@@ -187,10 +187,9 @@ public final class GitHubPreview {
     }
 
     private static void snap(Path output, String name, Parent root, int width, int height) throws Exception {
-        Scene scene = new Scene(root, width, height);
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        root.applyCss();
-        root.layout();
+        Scene scene = new Scene(Scenery.behind(root), width, height);
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png",
                 output.resolve(name + ".png").toFile());
     }

@@ -16,6 +16,7 @@ import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -632,10 +633,10 @@ final class PropertiesForm {
                             if (result == null || !result.success() || !got.matches("[0-9a-f]{32,64}")) {
                                 value.setText(result == null ? t("no answer") : ActionCard.lower(
                                         FileCommands.problem(result).lines().findFirst().orElse(t("no answer"))));
-                                value.setStyle("-fx-text-fill: #ff8095;");
+                                Worn.style(value, "-fx-text-fill: #ff8095;");
                                 return;
                             }
-                            value.setStyle("");
+                            Worn.style(value, "");
                             value.setText(got);
                             sums.add(got);
                             copy.setVisible(true);

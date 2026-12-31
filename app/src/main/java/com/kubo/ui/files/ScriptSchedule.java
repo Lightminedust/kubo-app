@@ -329,6 +329,7 @@ final class ScriptSchedule extends VBox {
             day.getItems().add(each);
         }
         day.setValue(DayOfWeek.MONDAY);
+        day.getStyleClass().add("script-choice");
         day.setConverter(new javafx.util.StringConverter<>() {
             @Override
             public String toString(DayOfWeek value) {

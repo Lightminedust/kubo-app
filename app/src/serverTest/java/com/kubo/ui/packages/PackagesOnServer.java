@@ -18,7 +18,6 @@ import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.connection.ssh.BadLine;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
@@ -33,6 +32,7 @@ import com.kubo.ui.KuboWindow;
 import com.kubo.ui.LogLines;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.packages.PackageShelves.Pick;
 import com.kubo.ui.packages.PackageShelves.Subject;
 import com.kubo.ui.scope.ServerDeck;
@@ -166,10 +166,9 @@ public final class PackagesOnServer {
             Stage made = new Stage();
             KuboWindow window = KuboWindow.install(made, new StackPane());
             Scene scene = new Scene(window, 1365, 767, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             made.setScene(scene);
             ServerDeck deck = new ServerDeck(made, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             made.show();
             deck.start(connection);
             return made;

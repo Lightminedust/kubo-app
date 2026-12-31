@@ -12,8 +12,8 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.ScreenSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.scope.Format;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -115,7 +115,7 @@ final class LogsSide extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double top = 14 - offset();
         double y = top;
         if (!ticked.isEmpty()) {
@@ -135,7 +135,7 @@ final class LogsSide extends SidePane {
     // Everything that is open
 
     /** When it happened, over all the time it did: a bar a day or a week, red as far as it failed. */
-    private double across(GraphicsContext gc, double w, double y) {
+    private double across(Brush gc, double w, double y) {
         if (whole.across().isEmpty()) {
             return y;
         }
@@ -172,7 +172,7 @@ final class LogsSide extends SidePane {
         return bottom + 44;
     }
 
-    private double failed(GraphicsContext gc, double w, double y) {
+    private double failed(Brush gc, double w, double y) {
         if (whole.failed().isEmpty()) {
             return y;
         }
@@ -198,7 +198,7 @@ final class LogsSide extends SidePane {
     }
 
     /** One thing done on one line, under it what it was done to when both do not fit. */
-    private double line(GraphicsContext gc, Did one, String right, double w, double y, Color ink) {
+    private double line(Brush gc, Did one, String right, double w, double y, Color ink) {
         String verb = LogsWords.raw(one) ? "" : LogsWords.verb(one.deed());
         String object = LogsWords.raw(one) ? LogsWords.first(one.last().command()) : LogsWords.object(one.deed());
         double end = w - width(right, FineSigns.SAID) - 12;
@@ -220,7 +220,7 @@ final class LogsSide extends SidePane {
         return y + high;
     }
 
-    private double things(GraphicsContext gc, double w, double y) {
+    private double things(Brush gc, double w, double y) {
         if (whole.things().isEmpty()) {
             return y;
         }
@@ -255,7 +255,7 @@ final class LogsSide extends SidePane {
         return y + 16;
     }
 
-    private double screens(GraphicsContext gc, double w, double y) {
+    private double screens(Brush gc, double w, double y) {
         if (whole.screens().isEmpty()) {
             return y;
         }
@@ -293,7 +293,7 @@ final class LogsSide extends SidePane {
         return y + 16;
     }
 
-    private double longest(GraphicsContext gc, double w, double y) {
+    private double longest(Brush gc, double w, double y) {
         if (whole.longest().isEmpty()) {
             return y;
         }
@@ -307,7 +307,7 @@ final class LogsSide extends SidePane {
 
     // The one that is picked
 
-    private double one(GraphicsContext gc, double w, double y) {
+    private double one(Brush gc, double w, double y) {
         Command run = picked.last();
         Deed deed = picked.deed();
         boolean raw = LogsWords.raw(picked);
@@ -373,7 +373,7 @@ final class LogsSide extends SidePane {
         return others(gc, w, y);
     }
 
-    private double fact(GraphicsContext gc, String name, String value, Color ink, double y) {
+    private double fact(Brush gc, String name, String value, Color ink, double y) {
         write(gc, name, 0, y, MUTED, FineSigns.LINE);
         write(gc, value, NAMES, y, ink, FineSigns.LINE);
         return y + ROW;
@@ -388,7 +388,7 @@ final class LogsSide extends SidePane {
     }
 
     /** A text whole, in its own box. Gives back where it ends. */
-    private static double well(GraphicsContext gc, String text, double w, double y, Color ink, int most) {
+    private static double well(Brush gc, String text, double w, double y, Color ink, int most) {
         List<String> lines = lines(text, w);
         int shown = Math.min(most, lines.size());
         double high = shown * 16 + 14;
@@ -406,7 +406,7 @@ final class LogsSide extends SidePane {
     }
 
     /** How long the same command took each time, the last one lit. */
-    private double durations(GraphicsContext gc, double w, double y) {
+    private double durations(Brush gc, double w, double y) {
         List<Command> runs = new ArrayList<>(past.stream().map(Past::command)
                 .filter(one -> one.command().equals(picked.last().command()) && one.ran()).toList().reversed());
         if (runs.isEmpty()) {
@@ -432,7 +432,7 @@ final class LogsSide extends SidePane {
         return bottom + 30;
     }
 
-    private double others(GraphicsContext gc, double w, double y) {
+    private double others(Brush gc, double w, double y) {
         List<Past> others = past.stream().filter(one -> picked.runs().stream().noneMatch(run -> run.at().equals(one.command().at()))).toList();
         if (others.isEmpty()) {
             return y;
@@ -462,7 +462,7 @@ final class LogsSide extends SidePane {
 
     // Several taken together
 
-    private double several(GraphicsContext gc, double w, double y) {
+    private double several(Brush gc, double w, double y) {
         head(gc, Words.context("logs", "picked"), MapSigns.GREEN, String.valueOf(ticked.size()), w, y);
         wordTo(gc, t("let go"), w, y, TEXT, picks::untick);
         y += TITLE + 2;

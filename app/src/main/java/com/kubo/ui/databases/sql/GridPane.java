@@ -8,6 +8,7 @@ import com.kubo.databases.sql.SqlShape;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Worn;
 import java.util.List;
 import java.util.function.Consumer;
 import javafx.geometry.Pos;
@@ -75,7 +76,7 @@ final class GridPane extends VBox {
         add.setMnemonicParsing(false);
         add.setMinWidth(Region.USE_PREF_SIZE);
         String ink = KuboCard.hex(MapSigns.GREEN);
-        add.setStyle("-fx-text-fill: " + ink + "; -fx-border-color: " + ink + "; -fx-background-color: " + KuboCard.rgba(MapSigns.GREEN, 0.12) + ";");
+        Worn.style(add, "-fx-text-fill: " + ink + "; -fx-border-color: " + ink + "; -fx-background-color: " + KuboCard.rgba(MapSigns.GREEN, 0.12) + ";");
         add.setOnAction(event -> hands.add());
         wrong.getStyleClass().addAll("bench-line", "bench-warn");
         wrong.setMnemonicParsing(false);

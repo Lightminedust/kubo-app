@@ -4,7 +4,7 @@ import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.apps.App;
 import com.kubo.model.apps.AppLife;
 import com.kubo.model.apps.AppProcess;
@@ -42,7 +42,7 @@ public final class AppService {
     private static final Duration CHECK = Duration.ofSeconds(20);
     private static final Duration INSTALL = Duration.ofMinutes(5);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
     /** The cores' counters at the reading before, to tell how busy each was since. */
@@ -56,7 +56,7 @@ public final class AppService {
     /** Supervisor answered the account itself: its socket is not root's alone here. */
     private volatile boolean supervisorOpen;
 
-    public AppService(SshConnection connection, CommandService commands, Privilege privilege) {
+    public AppService(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = privilege;

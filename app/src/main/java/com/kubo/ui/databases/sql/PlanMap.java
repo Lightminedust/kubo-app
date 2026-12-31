@@ -13,11 +13,11 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** How the database goes about a query: what each step reads, by which way, how many rows come out of it and what it costs. */
@@ -72,7 +72,7 @@ final class PlanMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (plan == null) {
             return;
         }
@@ -89,7 +89,7 @@ final class PlanMap extends ClickMap {
         }
     }
 
-    private void step(GraphicsContext gc, Line line, double w, double y) {
+    private void step(Brush gc, Line line, double w, double y) {
         Step its = line.step();
         double x = 7 + line.deep() * IN;
         Color ink = its.whole() ? MapSigns.AMBER : !its.index().isEmpty() ? MapSigns.GREEN : its.table().isEmpty() ? FineSigns.VIOLET : MapSigns.CYAN;

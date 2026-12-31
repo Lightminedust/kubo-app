@@ -1,10 +1,11 @@
 package com.kubo.ui.network;
 
+import com.kubo.model.docker.DockerNetwork;
+import com.kubo.model.docker.PortMapping;
 import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Kin;
 import com.kubo.model.network.Link;
-import com.kubo.model.network.Naming;
 import com.kubo.model.network.NetworkMap;
 import com.kubo.model.network.Program;
 import com.kubo.model.network.Programs;
@@ -170,6 +171,10 @@ record PortLines(Object what, Program program, int port, Sky sky, Wall wall, Lis
                 return new PortLines(what, null, out.port(), Sky.NOBODY, Wall.ABSENT, List.of(), callers(out), List.of(),
                         List.of(), List.of());
             }
+            if (what instanceof DockerNetwork network) {
+                return new PortLines(what, null, 0, Sky.NOBODY, Wall.ABSENT, List.of(), List.of(), on(network), List.of(),
+                        List.of());
+            }
             Predicate<ServerLines.Link> its = link -> its(link, what);
             Sky sky = what instanceof Edge.Private network ? members(network) : what instanceof ServerLines.Several
                     ? Sky.NOBODY : what instanceof Edge.Passage passage ? of(passage) : new Sky(From.INTERNET, null, "", false);
@@ -178,6 +183,22 @@ record PortLines(Object what, Program program, int port, Sky sky, Wall wall, Lis
             called.addAll(besides(what, called, away));
             return new PortLines(what, null, 0, sky, sky.from() == From.INTERNET && stands() ? Wall.AROUND : Wall.ABSENT,
                     List.of(), List.of(), called, away, List.of());
+        }
+
+        /** Everybody on a network, by the port that answers there: the one they are drawn with, or the first they have. */
+        private List<Row> on(DockerNetwork network) {
+            return network.containers().stream().sorted().map(name -> {
+                Program program = Program.container(name);
+                Line line = lines.of(program);
+                Endpoint door = line == null ? null : line.endpoint();
+                List<PortMapping> tcp = map.naming().portsOf(name).stream().filter(one -> !one.protocol()
+                        .equalsIgnoreCase("udp")).sorted(Comparator.comparingInt(PortMapping::containerPort)).toList();
+                int port = door != null ? tcp.stream().filter(one -> one.hostPort() == door.port()).findFirst()
+                        .map(PortMapping::containerPort).orElse(door.port()) : line != null && line.port() > 0 ? line.port()
+                        : tcp.isEmpty() ? 0 : tcp.get(0).containerPort();
+                return new Row(door != null ? door : line != null ? line.what() : port > 0 ? new ServerLines.Within(program, port)
+                        : program, List.of(program), port, List.of(), 0);
+            }).toList();
         }
 
         /** What only the members of a private network reach, and the names that lead to something nobody saw. */
@@ -280,7 +301,7 @@ record PortLines(Object what, Program program, int port, Sky sky, Wall wall, Lis
             }
             String link = map.identity().links().stream().filter(one -> one.addresses().stream()
                     .anyMatch(at -> at.address().equals(address))).map(Link::name).findFirst().orElse("");
-            if (Naming.isBridge(link)) {
+            if (map.naming().bridge(link)) {
                 return new Sky(From.CONTAINERS, null, map.naming().networkName(link), false);
             }
             boolean house = edge.behind() && map.identity().defaultRoute().map(route -> route.device().equals(link))
@@ -338,7 +359,7 @@ record PortLines(Object what, Program program, int port, Sky sky, Wall wall, Lis
             List<Program> carriers = map.talks().calls().stream().filter(call -> call.port() == number
                     && call.to().equals(program) && !known.contains(call.from())).map(Talks.Call::from).toList();
             for (ServerLines.Link link : links) {
-                Line line = lines.at(link.from());
+                Line line = lines.real(lines.at(link.from()));
                 if (line == null || line.program() == null && !(line.what() instanceof ServerLines.Several)) {
                     rows.add(new Row(line == null ? lines.groups().get(link.from().group()).of() : line.what(), carriers, 0,
                             List.of(), link.count()));
@@ -356,7 +377,7 @@ record PortLines(Object what, Program program, int port, Sky sky, Wall wall, Lis
             List<Row> rows = new ArrayList<>();
             for (ServerLines.Link link : lines.links()) {
                 Out to = link.out() < 0 ? null : lines.outs().get(link.out());
-                Line line = lines.at(link.from());
+                Line line = lines.real(lines.at(link.from()));
                 if (to != null && to.where() == out.where() && to.port() == out.port()) {
                     Endpoint door = line == null || line.endpoint() == null ? null : door(line, null);
                     rows.add(new Row(door != null ? door : line == null ? lines.groups().get(link.from().group()).of()

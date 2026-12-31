@@ -1,6 +1,8 @@
 package com.kubo.ui;
 
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Globe;
+
 import javafx.scene.paint.Color;
 
 import java.io.BufferedReader;
@@ -41,8 +43,22 @@ public final class Earth {
     record Seen(List<double[][]> faces, List<double[][]> coasts) {
     }
 
+    /** The lands in sight as they are to be filled, on a ball of size one with the north up. */
+    public static List<double[][]> faces(double t) {
+        double longitude = FIRST - t * SPEED % 360;
+        return LANDS.stream().flatMap(ring -> seen(ring, longitude).faces().stream()).toList();
+    }
+
+    /** The same for something else that lies on it, such as the ice around a pole: its edge, its inside on the left. */
+    public static List<double[][]> faces(double t, double[] ring) {
+        return seen(ring, FIRST - t * SPEED % 360).faces();
+    }
+
     /** @param t seconds, for how far it has turned */
-    public static void draw(GraphicsContext gc, double x, double y, double r, double t, Color colour) {
+    public static void draw(Brush gc, double x, double y, double r, double t, Color colour) {
+        if (gc.dressed() && Globe.draw(gc, x, y, r, t, gc.its(colour))) {
+            return;
+        }
         gc.setLineDashes();
         gc.setFill(Flow.WELL);
         gc.fillOval(x - r, y - r, r * 2, r * 2);
@@ -75,7 +91,7 @@ public final class Earth {
         gc.strokeOval(x - r, y - r, r * 2, r * 2);
     }
 
-    private static void stroke(GraphicsContext gc, double[][] line, double x, double y, double r) {
+    private static void stroke(Brush gc, double[][] line, double x, double y, double r) {
         double[][] at = placed(line, x, y, r);
         gc.strokePolyline(at[0], at[1], at[0].length);
     }

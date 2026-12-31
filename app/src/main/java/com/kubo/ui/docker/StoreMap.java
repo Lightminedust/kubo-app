@@ -8,9 +8,9 @@ import com.kubo.model.docker.DockerImage;
 import com.kubo.model.docker.Yard;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.Comparator;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -102,7 +102,7 @@ final class StoreMap extends SideMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double up = -offset();
         top(gc, w, up);
         double left = Math.round((w - GAP) * 0.6);
@@ -134,7 +134,7 @@ final class StoreMap extends SideMap {
     }
 
     /** All of it at once: what is used, what is not, and what is left on the server. */
-    private void top(GraphicsContext gc, double w, double up) {
+    private void top(Brush gc, double w, double up) {
         DockerDisk disk = yard.disk();
         long free = disk.reclaimable(yard.boxes());
         long images = Math.max(0, disk.imagesSize() - free);
@@ -178,7 +178,7 @@ final class StoreMap extends SideMap {
         }
     }
 
-    private void image(GraphicsContext gc, DockerImage image, List<Box> users, double w, double y) {
+    private void image(Brush gc, DockerImage image, List<Box> users, double w, double y) {
         boolean nobody = users.isEmpty();
         boolean on = users.stream().anyMatch(one -> one.id().equals(chosen));
         if (on) {
@@ -219,7 +219,7 @@ final class StoreMap extends SideMap {
         }
     }
 
-    private void volumes(GraphicsContext gc, double x, double w, double from) {
+    private void volumes(Brush gc, double x, double w, double from) {
         double y = from;
         if (!alone.isEmpty()) {
             long lost = alone.stream().mapToLong(one -> Math.max(0, one.size())).sum();
@@ -245,7 +245,7 @@ final class StoreMap extends SideMap {
     }
 
     /** @param x where the column begins: the clicks are not moved with the drawing */
-    private void volume(GraphicsContext gc, DockerDisk.Volume volume, List<Box> users, double x, double w, double y) {
+    private void volume(Brush gc, DockerDisk.Volume volume, List<Box> users, double x, double w, double y) {
         boolean nobody = users.isEmpty();
         BoxSigns.disc(gc, 0, y, nobody ? MapSigns.AMBER : MapSigns.CYAN);
         boolean nameless = volume.name().matches("[0-9a-f]{64}");
@@ -270,7 +270,7 @@ final class StoreMap extends SideMap {
     }
 
     /** Those that run it: as many as there is room for, each a way to it. */
-    private void users(GraphicsContext gc, List<Box> users, double x, double y, double w) {
+    private void users(Brush gc, List<Box> users, double x, double y, double w) {
         line(gc, x - 14, y, x - 4, y, FineSigns.HAIR);
         double at = x;
         for (int i = 0; i < users.size(); i++) {

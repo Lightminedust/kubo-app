@@ -1,5 +1,7 @@
 package com.kubo.demo;
 
+import com.kubo.ui.look.Brush;
+
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.text.Font;
@@ -73,9 +75,9 @@ public final class Drawn {
                     // The tree of the files leaves its drawing to somebody else.
                     Object hand = field(up, "painter");
                     Method paint = hand.getClass().getDeclaredMethod("paint",
-                            javafx.scene.canvas.GraphicsContext.class, double.class, double.class);
+                            com.kubo.ui.look.Brush.class, double.class, double.class);
                     paint.setAccessible(true);
-                    paint.invoke(hand, canvas.getGraphicsContext2D(), canvas.getWidth(), canvas.getHeight());
+                    paint.invoke(hand, Brush.of(canvas), canvas.getWidth(), canvas.getHeight());
                     break;
                 }
             }
@@ -102,6 +104,7 @@ public final class Drawn {
     }
 
     private static Object buffer(Canvas canvas) throws ReflectiveOperationException {
+        canvas.getGraphicsContext2D(); // One that nothing was drawn on yet has no instructions to read before this.
         Method method = Canvas.class.getDeclaredMethod("getBuffer");
         method.setAccessible(true);
         return method.invoke(canvas);

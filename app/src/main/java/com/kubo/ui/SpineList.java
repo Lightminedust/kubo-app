@@ -1,9 +1,11 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
+
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -116,11 +118,10 @@ public final class SpineList extends Pane {
     private double loadingStart = -1;
     /** What is being read, written after the red block: a path. */
     private String loadingText = "";
-    private String waitingText = "waiting for the server";
+    private String waitingText = "waiting for the answer";
     /** When the answer to a reading that was shown came back, or -1. */
     private double finishStart = -1;
     private String finishText = "";
-    private final java.util.Map<String, Double> widths = new java.util.HashMap<>();
     private String message = "";
     private boolean problem;
 
@@ -222,7 +223,7 @@ public final class SpineList extends Pane {
         loadingText = text == null ? "" : text;
     }
 
-    /** What the wait is for, beside the spinner: "waiting for the server", "reading this computer". */
+    /** What the wait is for, beside the spinner: "waiting for the answer", "reading this computer". */
     public void setWaitingText(String text) {
         waitingText = text == null ? "" : text;
     }
@@ -543,6 +544,10 @@ public final class SpineList extends Pane {
     // Drawing
 
     private void paint() {
+        Worn.as(this, this::drawn);
+    }
+
+    private void drawn() {
         double width = canvas.getWidth();
         double height = canvas.getHeight();
         if (width < 1 || height < 1) {
@@ -550,7 +555,7 @@ public final class SpineList extends Pane {
         }
         double t = now();
         scroll += (targetScroll - scroll) * 0.25;
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Brush gc = Brush.of(canvas);
         gc.setGlobalAlpha(1);
         gc.setFill(BACKGROUND);
         gc.fillRect(0, 0, width, height);
@@ -603,7 +608,7 @@ public final class SpineList extends Pane {
      * A light running down the spine while the folder is read, fading along its tail, the way a cursor runs down a
      * listing.
      */
-    private void drawScan(GraphicsContext gc, double height, double since) {
+    private void drawScan(Brush gc, double height, double since) {
         double travel = height + 90;
         double head = (since * 300) % travel - 30;
         double tail = 70;
@@ -623,7 +628,7 @@ public final class SpineList extends Pane {
      * @param end    the answer, or null while it is still awaited
      * @param failed true to write the answer as a failure
      */
-    private void drawJournal(GraphicsContext gc, double width, double since, double alpha, String end,
+    private void drawJournal(Brush gc, double width, double since, double alpha, String end,
                              boolean failed) {
         if (alpha <= 0) {
             return;
@@ -661,14 +666,7 @@ public final class SpineList extends Pane {
     }
 
     private double measure(String text, Font font) {
-        if (widths.size() > 2000) {
-            widths.clear();
-        }
-        return widths.computeIfAbsent(font.getName() + font.getSize() + "|" + text, key -> {
-            javafx.scene.text.Text probe = new javafx.scene.text.Text(text);
-            probe.setFont(font);
-            return probe.getLayoutBounds().getWidth();
-        });
+        return Flow.width(text, font);
     }
 
     private String clip(String text, double room) {
@@ -686,7 +684,7 @@ public final class SpineList extends Pane {
         return "\u2026" + cut;
     }
 
-    private void drawRow(GraphicsContext gc, Row row, int i, double width, double t) {
+    private void drawRow(Brush gc, Row row, int i, double width, double t) {
         double reveal = revealStart < 0 ? 1 : clamp((t - revealStart - i * 0.015) / REVEAL, 0, 1);
         if (reveal <= 0) {
             return;
@@ -782,7 +780,7 @@ public final class SpineList extends Pane {
         return cut + "\u2026";
     }
 
-    private void drawDrop(GraphicsContext gc, double width, double height) {
+    private void drawDrop(Brush gc, double width, double height) {
         if (dropRow < -1 || dropRow >= rows.size()) {
             return;
         }
@@ -798,7 +796,7 @@ public final class SpineList extends Pane {
         text(gc, dropText, 14, height - 13, dropColor, BOLD_FONT, TextAlignment.LEFT, 1);
     }
 
-    private static void text(GraphicsContext gc, String text, double x, double y, Color color, Font font,
+    private static void text(Brush gc, String text, double x, double y, Color color, Font font,
                              TextAlignment align, double alpha) {
         gc.setGlobalAlpha(alpha);
         gc.setFill(color);

@@ -8,6 +8,7 @@ import com.kubo.github.GitService;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -156,7 +157,7 @@ public final class RepoGlance extends KuboCard {
         Label kind = new Label(t(change.kind().word()));
         kind.getStyleClass().add("home-muted");
         kind.setMinWidth(92);
-        kind.setStyle("-fx-text-fill: " + hex(change.kind() == Git.Kind.CONFLICT ? RED : change.kind()
+        Worn.style(kind, "-fx-text-fill: " + hex(change.kind() == Git.Kind.CONFLICT ? RED : change.kind()
                 == Git.Kind.UNTRACKED ? GREY : AMBER) + ";");
         Label file = new Label(change.file());
         file.getStyleClass().add("kfact-value");

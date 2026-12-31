@@ -1,6 +1,9 @@
 package com.kubo.ui;
 
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Dress;
+import com.kubo.ui.look.Style.Frame;
+
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.text.Font;
@@ -55,7 +58,7 @@ public final class MapSigns {
 
     // Lines
 
-    public static void strand(GraphicsContext gc, Flow.Strand strand, Color colour, boolean lit, boolean goes, double t,
+    public static void strand(Brush gc, Flow.Strand strand, Color colour, boolean lit, boolean goes, double t,
                               double offset) {
         Flow.fibre(gc, strand, colour, goes, t, offset);
         if (lit) {
@@ -66,7 +69,7 @@ public final class MapSigns {
     }
 
     /** A line nothing goes through. */
-    public static void dashed(GraphicsContext gc, Flow.Strand strand, Color colour, boolean lit) {
+    public static void dashed(Brush gc, Flow.Strand strand, Color colour, boolean lit) {
         gc.setStroke(faded(colour, lit ? 0.9 : 0.42));
         gc.setLineWidth(1);
         gc.setLineDashes(3, 5);
@@ -77,7 +80,7 @@ public final class MapSigns {
     // Where people come from
 
     /** A name and what is said under it, all in the middle. */
-    public static void words(GraphicsContext gc, double x, double y, String name, Color colour, List<String> under,
+    public static void words(Brush gc, double x, double y, String name, Color colour, List<String> under,
                              double shown) {
         gc.setGlobalAlpha(shown);
         ClickMap.write(gc, name, x - Flow.width(name, ClickMap.HEADING) / 2, y, colour, ClickMap.HEADING);
@@ -89,7 +92,7 @@ public final class MapSigns {
     }
 
     /** The box a house goes through. */
-    public static void router(GraphicsContext gc, double x, double y, boolean on, boolean hot) {
+    public static void router(Brush gc, double x, double y, boolean on, boolean hot) {
         double wide = ROUTER_WIDE;
         double tall = ROUTER_TALL;
         gc.setStroke(HOUSE);
@@ -107,7 +110,7 @@ public final class MapSigns {
     }
 
     /** A network laid over the internet for its members only: they are joined to each other. */
-    public static void members(GraphicsContext gc, double x, double y, boolean on, boolean hot) {
+    public static void members(Brush gc, double x, double y, boolean on, boolean hot) {
         double wide = SIGN_WIDE;
         double tall = SIGN_TALL;
         frame(gc, x - wide / 2, y - tall / 2, wide, tall, tall, SAPPHIRE, on, hot);
@@ -128,7 +131,7 @@ public final class MapSigns {
     }
 
     /** The same sign, small enough for a line of words: those of a private network are joined to each other. */
-    public static void mesh(GraphicsContext gc, double x, double y, double wide, boolean on, boolean hot) {
+    public static void mesh(Brush gc, double x, double y, double wide, boolean on, boolean hot) {
         double tall = wide * 0.6;
         frame(gc, x - wide / 2, y - tall / 2, wide, tall, tall, SAPPHIRE, on, hot);
         double[] xs = {x - wide * 0.24, x, x + wide * 0.24};
@@ -142,7 +145,7 @@ public final class MapSigns {
         }
     }
 
-    public static void frame(GraphicsContext gc, double x, double y, double wide, double tall, double round,
+    public static void frame(Brush gc, double x, double y, double wide, double tall, double round,
                              Color colour, boolean on, boolean hot) {
         gc.setFill(Flow.WELL);
         gc.fillRoundRect(x, y, wide, tall, round, round);
@@ -156,8 +159,22 @@ public final class MapSigns {
     // The firewall
 
     /** The firewall: ticked while it holds, crossed when it is off, with a question when nobody could tell. */
-    public static void shield(GraphicsContext gc, double x, double y, double wide, double tall, Color colour,
+    public static void shield(Brush gc, double x, double y, double wide, double tall, Color colour,
                               boolean enforcing, boolean known) {
+        if (gc.dressed() && gc.style().frame() == Frame.LETTERS) {
+            String said = enforcing ? "ok" : known ? "xx" : "??";
+            List<String> lines = List.of(".-''-.", "| " + said + " |", "\\    /", " '..' ");
+            Font font = FineSigns.bold(Math.max(9, (wide + 4) / 6 / 0.55));
+            // The lines that go through it stop behind it here too.
+            outline(gc, x, y - tall / 2, wide + 2, tall);
+            gc.setFill(Flow.WELL);
+            gc.fill();
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                ClickMap.write(gc, line, x - Flow.width(line, font) / 2, y - tall / 2 + (i + 0.5) * tall / lines.size(), colour, font);
+            }
+            return;
+        }
         outline(gc, x, y - tall / 2, wide, tall);
         gc.setFill(Flow.WELL);
         gc.fill();
@@ -182,10 +199,11 @@ public final class MapSigns {
             ClickMap.write(gc, "?", x - Flow.width("?", ClickMap.BIG) / 2, y - 1, colour, ClickMap.BIG);
         }
         gc.setLineCap(StrokeLineCap.BUTT);
+        Dress.liesOnShield(gc, x, y - tall / 2, wide, tall);
     }
 
     /** The outline of a shield: a flat top with rounded shoulders, coming to a point. */
-    private static void outline(GraphicsContext gc, double x, double top, double w, double h) {
+    private static void outline(Brush gc, double x, double top, double w, double h) {
         gc.beginPath();
         gc.moveTo(x, top);
         gc.quadraticCurveTo(x + w * 0.26, top + h * 0.09, x + w / 2, top + h * 0.12);
@@ -200,7 +218,7 @@ public final class MapSigns {
     // A server
 
     /** The cabinet a server is: its frame, and the well it is cut in. */
-    public static void cabinet(GraphicsContext gc, double x, double y, double wide, double tall, Color colour,
+    public static void cabinet(Brush gc, double x, double y, double wide, double tall, Color colour,
                                double fill, double edge) {
         gc.setFill(Flow.WELL);
         gc.fillRoundRect(x, y, wide, tall, 8, 8);
@@ -212,20 +230,20 @@ public final class MapSigns {
     }
 
     /** Words on the edge of a frame, which stops for them. */
-    public static void onEdge(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    public static void onEdge(Brush gc, String words, double x, double y, Color colour, Font font) {
         gc.setFill(Flow.WELL);
         gc.fillRect(x - 6, y - 7, Flow.width(words, font) + 12, 14);
         ClickMap.write(gc, words, x, y, colour, font);
     }
 
     /** The same in a card, where the ground is not the well of a map: only the edge itself goes under the words. */
-    public static void titled(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    public static void titled(Brush gc, String words, double x, double y, Color colour, Font font) {
         gap(gc, x - 6, y, Flow.width(words, font) + 12);
         ClickMap.write(gc, words, x, y, colour, font);
     }
 
     /** Where the edge of a frame stops, for something to stand on it. */
-    public static void gap(GraphicsContext gc, double x, double y, double wide) {
+    public static void gap(Brush gc, double x, double y, double wide) {
         gc.setFill(Flow.WELL);
         gc.fillRect(x, y - 1, wide, 3);
     }
@@ -235,7 +253,7 @@ public final class MapSigns {
      *
      * @param seen the ports the router was seen letting people through to
      */
-    public static void down(GraphicsContext gc, double x, double from, double to, Set<Integer> seen, double done,
+    public static void down(Brush gc, double x, double from, double to, Set<Integer> seen, double done,
                             double t) {
         boolean came = !seen.isEmpty();
         Flow.Strand down = Flow.Strand.line(x, from, x, to);
@@ -267,7 +285,7 @@ public final class MapSigns {
     }
 
     /** A port: half outside the wall, where its line is plugged in, half inside. */
-    public static void socket(GraphicsContext gc, String number, double x, double y, Color colour, boolean on,
+    public static void socket(Brush gc, String number, double x, double y, Color colour, boolean on,
                               boolean hot) {
         double wide = SOCKET;
         gc.setFill(faded(colour, on ? 0.36 : hot ? 0.22 : 0.1));
@@ -284,7 +302,7 @@ public final class MapSigns {
      *
      * @param known false when what the lock takes was not read
      */
-    public static void lock(GraphicsContext gc, String number, double x, double y, Color colour, boolean known) {
+    public static void lock(Brush gc, String number, double x, double y, Color colour, boolean known) {
         double shackle = 10;
         double low = y - 9;
         double high = low - 5;
@@ -312,13 +330,13 @@ public final class MapSigns {
     }
 
     /** What a socket stands on, for the wall and the line behind it not to show through. */
-    public static void socketWell(GraphicsContext gc, double x, double y) {
+    public static void socketWell(Brush gc, double x, double y) {
         gc.setFill(Flow.WELL);
         gc.fillRoundRect(x - SOCKET / 2, y - 9.5, SOCKET, 19, 6, 6);
     }
 
     /** Where a tunnel or a private network opens into the server: a pipe, not a port. */
-    public static void mouth(GraphicsContext gc, double x, double y, Color colour, boolean lit) {
+    public static void mouth(Brush gc, double x, double y, Color colour, boolean lit) {
         gc.setFill(Flow.WELL);
         gc.fillOval(x - 6.5, y - 6.5, 13, 13);
         gc.setFill(faded(colour, lit ? 0.4 : 0.14));
@@ -331,7 +349,7 @@ public final class MapSigns {
     }
 
     /** What comes out of a pipe, or through a port, hangs from it. */
-    public static void branch(GraphicsContext gc, double x, double from, double y, Color colour) {
+    public static void branch(Brush gc, double x, double from, double y, Color colour) {
         ClickMap.line(gc, x, from, x, y, faded(colour, 0.45));
         ClickMap.line(gc, x, y, x + 10, y, faded(colour, 0.45));
     }
@@ -346,7 +364,7 @@ public final class MapSigns {
     }
 
     /** A port inside the server, beside the program that answers on it: nothing comes to it from outside. */
-    public static void chip(GraphicsContext gc, String port, double left, double y, double wide, Color colour,
+    public static void chip(Brush gc, String port, double left, double y, double wide, Color colour,
                             boolean on, boolean hot) {
         gc.setFill(faded(colour, on ? 0.34 : hot ? 0.2 : 0.07));
         gc.fillRoundRect(left, y - 8, wide, 16, 5, 5);
@@ -370,10 +388,15 @@ public final class MapSigns {
      *
      * @param quiet whether it is on nobody's way
      */
-    public static void port(GraphicsContext gc, String number, double left, double y, double wide, Color colour,
+    public static void port(Brush gc, String number, double left, double y, double wide, Color colour,
                             boolean quiet, boolean on, boolean hot) {
         gc.setFill(Flow.WELL);
         gc.fillRoundRect(left, y - PORT / 2, wide, PORT, 6, 6);
+        Color ink = Dress.picked(gc, left, y - PORT / 2, wide, PORT, on, hot);
+        if (ink != null) {
+            gc.write(number, left + (wide - Flow.width(number, ClickMap.HEADING)) / 2, y + 0.5, ink, ClickMap.HEADING);
+            return;
+        }
         gc.setFill(faded(colour, on ? 0.36 : hot ? 0.22 : quiet ? 0.05 : 0.11));
         gc.fillRoundRect(left, y - PORT / 2, wide, PORT, 6, 6);
         gc.setStroke(faded(colour, on || hot || !quiet ? 1 : 0.6));
@@ -381,18 +404,21 @@ public final class MapSigns {
         gc.strokeRoundRect(left + 0.5, y - PORT / 2 + 0.5, wide - 1, PORT - 1, 6, 6);
         ClickMap.write(gc, number, left + (wide - Flow.width(number, ClickMap.HEADING)) / 2, y + 0.5, on ? Flow.TEXT
                 : quiet && !hot ? colour.interpolate(Flow.WELL, 0.2) : colour, ClickMap.HEADING);
+        if (!quiet || on || hot) {
+            Dress.lies(gc, left, y - PORT / 2, wide);
+        }
     }
 
     // Who calls whom
 
     /** Where a call arrives: its tip is on what answers, {@code way} is 1 to the right and -1 to the left. */
-    public static void arrow(GraphicsContext gc, double x, double y, int way, Color colour) {
+    public static void arrow(Brush gc, double x, double y, int way, Color colour) {
         gc.setFill(colour);
         gc.fillPolygon(new double[]{x, x - way * 6.5, x - way * 6.5}, new double[]{y, y - 3.6, y + 3.6}, 3);
     }
 
     /** Where the calls of a program start. */
-    public static void start(GraphicsContext gc, double x, double y, Color colour) {
+    public static void start(Brush gc, double x, double y, Color colour) {
         gc.setFill(Flow.WELL);
         gc.fillOval(x - 3.5, y - 3.5, 7, 7);
         gc.setStroke(colour);
@@ -403,7 +429,7 @@ public final class MapSigns {
     // Where this computer is
 
     /** A server: units in a frame, one light on each. */
-    public static void rack(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, boolean lit, boolean dashed) {
+    public static void rack(Brush gc, double x, double y, double wide, double tall, Color colour, boolean lit, boolean dashed) {
         double top = Math.round(y - tall / 2);
         if (dashed) {
             gc.setLineDashes(3, 3);
@@ -427,7 +453,7 @@ public final class MapSigns {
     }
 
     /** This computer, in lines: its screen, where Kubo runs, and its keyboard seen from the side. */
-    public static void laptop(GraphicsContext gc, double x, double y, double wide, boolean on, boolean hot) {
+    public static void laptop(Brush gc, double x, double y, double wide, boolean on, boolean hot) {
         double tall = laptopTall(wide);
         double screen = wide * 0.76;
         double top = y - tall / 2;
@@ -454,7 +480,7 @@ public final class MapSigns {
     }
 
     /** The network of the machines inside this computer: a switch nobody can touch. */
-    public static void inside(GraphicsContext gc, double x, double y, boolean on, boolean hot) {
+    public static void inside(Brush gc, double x, double y, boolean on, boolean hot) {
         double wide = SIGN_WIDE;
         double tall = 24;
         frame(gc, x - wide / 2, y - tall / 2, wide, tall, 5, VIOLET, on, hot);
@@ -469,7 +495,7 @@ public final class MapSigns {
     }
 
     /** A private network this computer is not on, or an address nobody could tell. */
-    public static void apart(GraphicsContext gc, double x, double y, boolean known, boolean on, boolean hot) {
+    public static void apart(Brush gc, double x, double y, boolean known, boolean on, boolean hot) {
         double round = 13;
         gc.setFill(Flow.WELL);
         gc.fillOval(x - round, y - round, round * 2, round * 2);

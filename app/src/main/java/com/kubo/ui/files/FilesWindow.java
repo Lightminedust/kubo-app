@@ -2,9 +2,8 @@ package com.kubo.ui.files;
 
 import static com.kubo.i18n.Words.t;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.files.FileBrowser;
 import com.kubo.links.Access;
 import com.kubo.links.Link;
@@ -14,6 +13,7 @@ import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.ServerChips;
 import com.kubo.ui.Tips;
+import com.kubo.ui.look.Scenery;
 import javafx.beans.InvalidationListener;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.ListChangeListener;
@@ -46,14 +46,14 @@ public final class FilesWindow {
 
     /** One server's file manager in the window, kept while the window lives. */
     private static final class Instance {
-        final SshConnection connection;
+        final ServerConnection connection;
         final Server server;
         final FilesView view;
         ChangeListener<Link> link;
         ChangeListener<Server.State> state;
         ChangeListener<RootSession> root;
 
-        Instance(SshConnection connection, Server server, FilesView view) {
+        Instance(ServerConnection connection, Server server, FilesView view) {
             this.connection = connection;
             this.server = server;
             this.view = view;
@@ -66,7 +66,7 @@ public final class FilesWindow {
 
     private final Stage stage = new Stage();
     private final StackPane content = new StackPane();
-    private final Map<SshConnection, Instance> instances = new LinkedHashMap<>();
+    private final Map<ServerConnection, Instance> instances = new LinkedHashMap<>();
     /** Servers this window was told it shows, so Servers finds it for each of them. */
     private final Set<Server> bound = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private Instance shown;
@@ -84,7 +84,7 @@ public final class FilesWindow {
      *
      * @param folder true when the path is a folder, false for a file
      */
-    public static void reveal(SshConnection connection, CommandService commands, RootSession root, String path,
+    public static void reveal(ServerConnection connection, CommandService commands, RootSession root, String path,
                               boolean folder) {
         FilesWindow window = open(connection, commands, null, root);
         window.shown.view.reveal(path, folder);
@@ -96,7 +96,7 @@ public final class FilesWindow {
      *
      * @param onSaved told the path once it is saved, or null
      */
-    public static void edit(SshConnection connection, CommandService commands, RootSession root, String path,
+    public static void edit(ServerConnection connection, CommandService commands, RootSession root, String path,
                             Consumer<String> onSaved) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
@@ -105,7 +105,7 @@ public final class FilesWindow {
     }
 
     /** The same, at this line: 0 for its beginning. */
-    public static void edit(SshConnection connection, CommandService commands, RootSession root, String path, int line,
+    public static void edit(ServerConnection connection, CommandService commands, RootSession root, String path, int line,
                             Consumer<String> onSaved) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
@@ -114,7 +114,7 @@ public final class FilesWindow {
     }
 
     /** Opens one file of the server to read it, shown for what it holds; "edit" in the window changes it. */
-    public static void read(SshConnection connection, CommandService commands, RootSession root, String path) {
+    public static void read(ServerConnection connection, CommandService commands, RootSession root, String path) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
         new EditorWindow(browser, path, saved -> { }, true).git(new com.kubo.github.GitService(connection, commands, root)).show();
@@ -127,7 +127,7 @@ public final class FilesWindow {
      * @param openLogs opens the session history; null to open the server's logs screen
      * @param root     the server's root state, so its files act as root when root mode is on
      */
-    public static FilesWindow open(SshConnection connection, CommandService commands, Runnable openLogs,
+    public static FilesWindow open(ServerConnection connection, CommandService commands, Runnable openLogs,
                                    RootSession root) {
         if (shared == null || shared.closed) {
             shared = new FilesWindow();
@@ -138,7 +138,7 @@ public final class FilesWindow {
     }
 
     /** This server is gone from the session: its files leave the window, and the window closes once empty. */
-    public static void drop(SshConnection connection) {
+    public static void drop(ServerConnection connection) {
         if (shared != null && !shared.closed) {
             shared.remove(connection);
         }
@@ -147,9 +147,8 @@ public final class FilesWindow {
     private FilesWindow() {
         content.setMinSize(0, 0);
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, content),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(content)),
                 Math.min(1440, screen.getWidth() - 32), Math.min(880, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         // A chip of the window's bar shows that server's files here, instead of opening another window.
         stage.getProperties().put(ServerChips.INSIDE, (Consumer<Server>) server -> showServer(server, null, null));
         stage.setMinWidth(Math.min(1000, screen.getWidth() - 32));
@@ -207,7 +206,7 @@ public final class FilesWindow {
 
     // The servers in the window
 
-    private Instance instance(SshConnection connection, CommandService commands, Runnable openLogs,
+    private Instance instance(ServerConnection connection, CommandService commands, Runnable openLogs,
                               RootSession root) {
         Instance found = instances.get(connection);
         if (found != null) {
@@ -308,7 +307,7 @@ public final class FilesWindow {
         });
     }
 
-    private void remove(SshConnection connection) {
+    private void remove(ServerConnection connection) {
         Instance gone = instances.remove(connection);
         if (gone == null) {
             return;
@@ -497,7 +496,7 @@ public final class FilesWindow {
     });
 
     /** One server's file manager, with what it reaches from a folder: its repository, its compose project. */
-    private static FilesView build(SshConnection connection, CommandService commands, RootSession root,
+    private static FilesView build(ServerConnection connection, CommandService commands, RootSession root,
                                    Runnable openLogs) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);

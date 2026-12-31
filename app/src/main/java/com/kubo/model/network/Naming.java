@@ -4,12 +4,16 @@ import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.docker.PortMapping;
 import com.kubo.model.server.ListeningPort;
+import com.kubo.model.services.ServiceKind;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Turns the numbers on this screen into places.
@@ -46,29 +50,29 @@ public final class Naming {
     private record Bridge(String link, String label, long network, long mask, boolean ipv6) {
     }
 
-    /** The Docker network a bridge carries, as Docker names it, and the containers on it. */
-    private record Carried(String name, List<String> containers) {
-    }
-
     private final List<String> ownAddresses;
     private final List<Bridge> bridges;
     private final String mainLink;
-    private final Map<String, Carried> carried;
+    /** Every network of Docker, whether an interface of the server carries it or not. */
+    private final List<DockerNetwork> networks;
     private final Map<String, List<PortMapping>> ports;
     private final Map<String, String> called;
+    /** What each container is for, told by its image. */
+    private final Map<String, ServiceKind> uses;
 
-    private Naming(List<String> ownAddresses, List<Bridge> bridges, String mainLink, Map<String, Carried> carried,
-                   Map<String, List<PortMapping>> ports, Map<String, String> called) {
+    private Naming(List<String> ownAddresses, List<Bridge> bridges, String mainLink, List<DockerNetwork> networks,
+                   Map<String, List<PortMapping>> ports, Map<String, String> called, Map<String, ServiceKind> uses) {
         this.ownAddresses = ownAddresses;
         this.bridges = bridges;
         this.mainLink = mainLink;
-        this.carried = carried;
+        this.networks = List.copyOf(networks);
         this.ports = ports;
         this.called = called;
+        this.uses = uses;
     }
 
     public static Naming none() {
-        return new Naming(List.of(), List.of(), "", Map.of(), Map.of(), Map.of());
+        return new Naming(List.of(), List.of(), "", List.of(), Map.of(), Map.of(), Map.of());
     }
 
     /**
@@ -93,22 +97,28 @@ public final class Naming {
                             Map<String, List<PortMapping>> ports) {
         Naming named = of(identity, networks);
         Map<String, List<PortMapping>> held = ports == null ? Map.of() : Map.copyOf(ports);
-        if (running == null) {
-            return new Naming(named.ownAddresses, named.bridges, named.mainLink, named.carried, held, Map.of());
-        }
-        Map<String, Carried> kept = new LinkedHashMap<>();
-        named.carried.forEach((link, network) -> kept.put(link, new Carried(network.name(),
-                network.containers().stream().filter(running::contains).toList())));
-        return new Naming(named.ownAddresses, named.bridges, named.mainLink, Map.copyOf(kept), held, Map.of());
+        List<DockerNetwork> kept = running == null ? named.networks : named.networks.stream().map(network ->
+                network.withContainers(network.containers().stream().filter(running::contains).toList())).toList();
+        return new Naming(named.ownAddresses, named.bridges, named.mainLink, kept, held, Map.of(), Map.of());
     }
 
-    /** The same, calling these containers by their short names. Two that would be called alike keep their whole ones. */
+    /**
+     * The same, calling these containers by their short names and knowing what each is for. Two that would be called
+     * alike keep their whole names.
+     */
     public Naming calling(List<DockerContainer> containers) {
         Map<String, Long> alike = containers.stream()
                 .collect(Collectors.groupingBy(DockerContainer::shortName, Collectors.counting()));
         Map<String, String> names = containers.stream().filter(one -> alike.get(one.shortName()) == 1)
                 .collect(Collectors.toMap(DockerContainer::name, DockerContainer::shortName, (one, other) -> one));
-        return new Naming(ownAddresses, bridges, mainLink, carried, ports, Map.copyOf(names));
+        Map<String, ServiceKind> kinds = containers.stream().collect(Collectors.toMap(DockerContainer::name,
+                container -> ServiceKind.ofImage(container.image()), (one, other) -> one));
+        return new Naming(ownAddresses, bridges, mainLink, networks, ports, Map.copyOf(names), Map.copyOf(kinds));
+    }
+
+    /** What this container is for; {@link ServiceKind#OTHER} when its image does not say. */
+    public ServiceKind use(String container) {
+        return uses.getOrDefault(container, ServiceKind.OTHER);
     }
 
     /** What to call this container where there is little room; its whole name when nothing shorter tells it apart. */
@@ -126,27 +136,36 @@ public final class Naming {
         return ports.keySet();
     }
 
+    /** Every network of Docker with who runs on it; empty when Docker was not read. */
+    public List<DockerNetwork> networks() {
+        return networks;
+    }
+
+    /** The networks somebody set apart that this container is on, the closed ones first. */
+    public List<DockerNetwork> apart(String container) {
+        return apart().filter(network -> network.containers().contains(container)).toList();
+    }
+
+    /** Every network somebody set apart, the closed ones first. */
+    public Stream<DockerNetwork> apart() {
+        return networks.stream().filter(DockerNetwork::apart).sorted(Comparator.comparing((DockerNetwork network) ->
+                !network.internal()).thenComparing(DockerNetwork::name));
+    }
+
     /**
      * Builds the naming from what the machine reports.
-     *
-     * <p>A Docker bridge is called {@code br-} followed by the first twelve characters of the network's id, so
-     * the interface and the network Docker knows by name can be matched with no extra command. {@code docker0}
-     * is the default bridge and has no id in its name.
      *
      * @param networks the Docker networks, empty when Docker is absent or was not read
      */
     public static Naming of(Identity identity, List<DockerNetwork> networks) {
+        List<DockerNetwork> read = networks == null ? List.of() : networks;
         List<String> own = new ArrayList<>();
         List<Bridge> bridges = new ArrayList<>();
-        Map<String, Carried> carried = new LinkedHashMap<>();
         for (Link link : identity.links()) {
-            if (isBridge(link.name())) {
-                networkOf(link.name(), networks).ifPresent(network ->
-                        carried.put(link.name(), new Carried(network.name(), network.containers())));
-            }
+            boolean docker = isBridge(link.name()) || read.stream().anyMatch(network -> network.carriedBy(link.name()));
             for (Link.Address address : link.addresses()) {
                 own.add(address.address());
-                if (!isBridge(link.name()) || address.ipv6()) {
+                if (!docker || address.ipv6()) {
                     continue;
                 }
                 long value = toLong(address.address());
@@ -154,56 +173,41 @@ public final class Naming {
                     continue;
                 }
                 long mask = address.prefix() == 0 ? 0 : (-1L << (32 - address.prefix())) & 0xFFFFFFFFL;
-                bridges.add(new Bridge(link.name(), bridgeLabel(link.name(), networks), value & mask, mask, false));
+                bridges.add(new Bridge(link.name(), bridgeLabel(link.name(), read), value & mask, mask, false));
             }
         }
         String main = identity.defaultRoute().map(Route::device).orElse("");
-        return new Naming(List.copyOf(own), List.copyOf(bridges), main, Map.copyOf(carried), Map.of(), Map.of());
+        return new Naming(List.copyOf(own), List.copyOf(bridges), main, read, Map.of(), Map.of(), Map.of());
     }
 
-    /** True for a bridge Docker made: docker0, or br- followed by a network's id. */
+    /** True for a bridge that goes by a name of Docker's: docker0, or br- followed by a network's id. */
     public static boolean isBridge(String link) {
         return link.equals("docker0") || link.startsWith("br-");
     }
 
-    /**
-     * The Docker network a bridge carries. docker0 carries the one Docker calls "bridge", which has no id in the
-     * interface's name.
-     */
-    private static java.util.Optional<DockerNetwork> networkOf(String link, List<DockerNetwork> networks) {
-        if (networks == null) {
-            return java.util.Optional.empty();
-        }
-        if (link.equals("docker0")) {
-            return networks.stream().filter(network -> network.name().equals("bridge")).findFirst();
-        }
-        String id = link.substring("br-".length());
-        return networks.stream().filter(network -> !id.isEmpty() && network.id().startsWith(id)).findFirst();
+    /** True for a bridge of Docker, whatever its name is. */
+    public boolean bridge(String link) {
+        return isBridge(link) || network(link).isPresent();
+    }
+
+    /** The network of Docker this interface carries, when Docker was read. */
+    public Optional<DockerNetwork> network(String link) {
+        return networks.stream().filter(network -> network.carriedBy(link)).findFirst();
     }
 
     /** The name Docker knows the network on this bridge by, or empty when Docker was not read. */
     public String networkName(String link) {
-        Carried network = carried.get(link);
-        return network == null ? "" : network.name();
+        return network(link).map(DockerNetwork::name).orElse("");
     }
 
     /** The containers Docker says are on the network this bridge carries; empty when Docker was not read. */
     public List<String> containersOn(String link) {
-        Carried network = carried.get(link);
-        return network == null ? List.of() : network.containers();
+        return network(link).map(DockerNetwork::containers).orElse(List.of());
     }
 
     private static String bridgeLabel(String link, List<DockerNetwork> networks) {
-        if (link.equals("docker0")) {
-            return "Docker";
-        }
-        String id = link.substring("br-".length());
-        for (DockerNetwork network : networks) {
-            if (network.id().startsWith(id)) {
-                return "Docker " + network.name();
-            }
-        }
-        return "Docker network";
+        return link.equals("docker0") ? "Docker" : networks.stream().filter(network -> network.carriedBy(link)).findFirst()
+                .map(network -> "Docker " + network.name()).orElse("Docker network");
     }
 
     /**
@@ -278,8 +282,8 @@ public final class Naming {
         if (name.equals(mainLink)) {
             return "the way in and out";
         }
-        if (isBridge(name)) {
-            return bridgeLabel(name, List.of()).equals("Docker") ? "Docker default bridge" : "a Docker network";
+        if (bridge(name)) {
+            return name.equals("docker0") ? "Docker default bridge" : "a Docker network";
         }
         if (name.startsWith("veth")) {
             return "one container";
@@ -292,9 +296,9 @@ public final class Naming {
     }
 
     /** True for the interfaces Docker makes, which multiply with the containers. */
-    public static boolean virtual(Link link) {
+    public boolean virtual(Link link) {
         String name = link.name();
-        return isBridge(name) || name.startsWith("veth");
+        return bridge(name) || name.startsWith("veth");
     }
 
     /** The label a Docker bridge carries, by interface name. */

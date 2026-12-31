@@ -1,6 +1,7 @@
 package com.kubo.ui;
 
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
+
 import javafx.scene.paint.Color;
 
 import java.util.Arrays;
@@ -83,7 +84,7 @@ public final class LifeLine {
     }
 
     /** @param told what happened, in no more moments than it is asked for */
-    public static void draw(ClickMap map, GraphicsContext gc, IntFunction<Life> told, double left, double right, double top,
+    public static void draw(ClickMap map, Brush gc, IntFunction<Life> told, double left, double right, double top,
                             double t) {
         double y = Math.round(top + LINE);
         List<Fate> fates = told.apply(1).fates();
@@ -190,7 +191,7 @@ public final class LifeLine {
     }
 
     /** What becomes of it, at the end of the same line. */
-    private static void after(ClickMap map, GraphicsContext gc, Fate fate, double present, double right, double y) {
+    private static void after(ClickMap map, Brush gc, Fate fate, double present, double right, double y) {
         double end = right - 7;
         ClickMap.line(gc, present, y - 6, present, y + 6, Flow.TEXT);
         dotted(gc, present + 5, end - 7, y, fate.ink());
@@ -206,7 +207,7 @@ public final class LifeLine {
     }
 
     /** The line parts for each thing that may happen, one under the other. */
-    private static void fork(ClickMap map, GraphicsContext gc, List<Fate> fates, double present, double y) {
+    private static void fork(ClickMap map, Brush gc, List<Fate> fates, double present, double y) {
         for (int i = 0; i < fates.size(); i++) {
             Fate fate = fates.get(i);
             double at = Math.round(y - 8 + i * FORK);
@@ -229,7 +230,7 @@ public final class LifeLine {
 
     // Signs
 
-    public static void sign(GraphicsContext gc, Sign sign, double x, double y, Color ink) {
+    public static void sign(Brush gc, Sign sign, double x, double y, Color ink) {
         switch (sign) {
             case RING, FULL -> {
                 gc.setStroke(ink);
@@ -250,7 +251,7 @@ public final class LifeLine {
         }
     }
 
-    private static void between(GraphicsContext gc, double from, double to, double y, Color colour, boolean ran) {
+    private static void between(Brush gc, double from, double to, double y, Color colour, boolean ran) {
         if (ran) {
             gc.setStroke(colour);
             gc.setLineWidth(1);
@@ -260,7 +261,7 @@ public final class LifeLine {
         }
     }
 
-    public static void dotted(GraphicsContext gc, double from, double to, double y, Color colour) {
+    public static void dotted(Brush gc, double from, double to, double y, Color colour) {
         gc.setStroke(ClickMap.faded(colour, 0.7));
         gc.setLineWidth(1);
         gc.setLineDashes(2, 5);

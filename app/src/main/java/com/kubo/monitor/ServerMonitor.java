@@ -2,8 +2,8 @@ package com.kubo.monitor;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.LineState;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.server.DiskPartition;
 import com.kubo.model.server.ListeningPort;
 import com.kubo.model.server.Server;
@@ -43,7 +43,7 @@ public final class ServerMonitor implements AutoCloseable {
      */
     public static final Duration BACKGROUND_INTERVAL = Duration.ofSeconds(10);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Consumer<Server> onUpdate;
     private final Consumer<String> onFailure;
@@ -78,7 +78,7 @@ public final class ServerMonitor implements AutoCloseable {
      * @param onFailure receives a message once, when monitoring stops because what the server says of itself cannot be
      *                  read. A line that breaks does not stop it: the readings wait for the next one
      */
-    public ServerMonitor(SshConnection connection, CommandService commands,
+    public ServerMonitor(ServerConnection connection, CommandService commands,
                          Consumer<Server> onUpdate, Consumer<String> onFailure) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");

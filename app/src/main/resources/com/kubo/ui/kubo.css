@@ -5,6 +5,22 @@
     -kubo-surface: #0a0c14;
     -kubo-line: #252535;
     -kubo-accent: #ff2d55;
+    /* What the look of the user gives to what is of the class "dressed"; these are the ones of Kubo. */
+    -look-ground: #08080d;
+    -look-pane: #27262e;
+    -look-bar: #0a0a11;
+    -look-edge: #1d1d28;
+    -look-text: #f4f3f8;
+    -look-soft: #bfbdc9;
+    -look-quiet: #8a8ca0;
+    -look-ink: #a736ff;
+    -look-on: #ffffff;
+    -look-good: #35e0a1;
+    -look-look: #ffb347;
+    -look-fix: #ff5a78;
+    -look-rim: #2a2a38;
+    -look-told: #c9c9d6;
+    -look-faint: #6f6f82;
     -fx-font-family: "Consolas";
     -fx-background-color: -kubo-background;
     -fx-focus-color: transparent;
@@ -1828,16 +1844,16 @@
 .root-button, .root-button:focused {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-background-radius: 5;
-    -fx-border-color: #2a2a38;
+    -fx-background-radius: 0;
+    -fx-border-color: -look-rim;
     -fx-border-width: 1;
-    -fx-border-radius: 5;
+    -fx-border-radius: 0;
     -fx-min-height: 26px;
     -fx-max-height: 26px;
     -fx-padding: 0 11 0 11;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 11.5px;
-    -fx-text-fill: #c9c9d6;
+    -fx-text-fill: -look-told;
     -fx-cursor: hand;
 }
 
@@ -2344,42 +2360,59 @@
     -fx-text-fill: #b4b4c2;
 }
 .home-nav .ghost-button:hover { -fx-text-fill: #ffffff; -fx-border-color: transparent transparent #55556e transparent; }
-/* The pages of the main window, side by side in one frame. */
-.nav-pages { -fx-border-color: #2a2a38; -fx-border-width: 1; -fx-border-radius: 6; -fx-background-color: #0b0b13; -fx-background-radius: 6; }
-.nav-page.nav-page, .nav-page.nav-page:focused {
+/* The dock at the foot of the main window. */
+.dock {
+    -fx-background-color: -look-bar; -fx-background-radius: 0;
+    -fx-border-color: -look-edge; -fx-border-radius: 0; -fx-border-width: 1;
+    -fx-padding: 9 12 6 12;
+}
+/* On the picture of the home, whose glass is drawn behind it. */
+.dock-glass { -fx-background-color: transparent; -fx-border-color: transparent; }
+.dock-rule { -fx-background-color: -look-edge; -fx-min-width: 1; -fx-pref-width: 1; -fx-max-width: 1; -fx-min-height: 40; -fx-max-height: 40; }
+.dock-item, .dock-item:focused {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-background-radius: 5;
-    -fx-border-width: 0;
-    -fx-min-height: 26px;
-    -fx-max-height: 26px;
-    -fx-padding: 0 13 0 11;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2 0;
+    -fx-padding: 0 7 2 7;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12px;
-    -fx-text-fill: #a8a8b6;
+    -fx-font-size: 11px;
+    -fx-text-fill: -look-soft;
     -fx-cursor: hand;
 }
-.nav-page.nav-page:hover { -fx-text-fill: #ffffff; }
-.nav-page.scope-tab-active, .nav-page.scope-tab-active:hover, .nav-page.scope-tab-active:focused {
-    -fx-background-color: rgba(255, 255, 255, 0.10); -fx-text-fill: #ffffff; -fx-font-weight: bold;
+.dock-item:hover { -fx-text-fill: -look-text; }
+.dock-item-on, .dock-item-on:focused { -fx-text-fill: -look-text; -fx-border-color: transparent transparent -look-text transparent; }
+/* Where the look of the home is chosen. */
+.look-tray { -fx-background-color: transparent; -fx-border-color: transparent; -fx-border-width: 1; -fx-padding: 13 15 15 15; }
+.look-picture, .look-picture:focused {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 0;
+    -fx-border-color: transparent; -fx-border-width: 0; -fx-padding: 0;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: -look-soft; -fx-cursor: hand;
 }
-.nav-rule { -fx-fill: #2a2a38; }
-
-/* A screen: its sign, and its name once pointed at. */
-.nav-way, .nav-way:focused {
-    -fx-background-color: transparent;
-    -fx-background-insets: 0;
-    -fx-background-radius: 5;
-    -fx-border-width: 0;
-    -fx-padding: 0 12 0 9;
-    -fx-font-family: "Consolas", "Cascadia Mono", monospace;
-    -fx-font-size: 12.5px;
-    -fx-font-weight: bold;
-    -fx-text-fill: #ffffff;
-    -fx-cursor: hand;
+.look-picture:hover, .look-picture:focus-visible { -fx-text-fill: -look-text; -fx-opacity: 0.88; }
+.look-picture.look-on { -fx-text-fill: -look-text; }
+.look-frame { -fx-border-color: rgba(255, 255, 255, 0.10); -fx-border-width: 2; -fx-padding: 1; }
+.look-picture:hover .look-frame { -fx-border-color: rgba(255, 255, 255, 0.40); }
+.look-picture.look-on .look-frame { -fx-border-color: -look-text; }
+.look-choice, .look-choice:focused {
+    -fx-background-color: rgba(255, 255, 255, 0.07); -fx-background-insets: 0; -fx-background-radius: 0;
+    -fx-border-color: transparent; -fx-border-width: 1; -fx-padding: 4 10 4 10;
+    -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: -look-soft; -fx-cursor: hand;
 }
-.nav-way:hover, .nav-way-on { -fx-background-color: rgba(255, 255, 255, 0.10); }
-.nav-way:disabled { -fx-opacity: 0.35; }
+.look-choice:hover, .look-choice:focus-visible { -fx-text-fill: -look-text; -fx-border-color: rgba(255, 255, 255, 0.45); }
+.look-choice.look-on { -fx-background-color: -look-text; -fx-text-fill: -look-ground; }
+.look-ink, .look-ink:focused {
+    -fx-background-color: transparent; -fx-background-insets: 0; -fx-background-radius: 0;
+    -fx-border-color: transparent; -fx-border-width: 1; -fx-padding: 3; -fx-cursor: hand;
+}
+.look-ink:hover, .look-ink:focus-visible { -fx-border-color: rgba(255, 255, 255, 0.45); }
+.look-ink.look-on { -fx-border-color: #ffffff; }
+.look-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -look-text; }
+.look-title { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: -look-quiet; }
+.look-trouble { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: -look-fix; }
+.look-tray .slider .track { -fx-background-color: rgba(255, 255, 255, 0.18); -fx-background-insets: 0; -fx-background-radius: 0; -fx-padding: 2; }
+.look-tray .slider .thumb { -fx-background-color: -look-text; -fx-background-insets: 0; -fx-background-radius: 0; -fx-padding: 7 4 7 4; }
 .home-body .pane { -fx-background-color: transparent; -fx-border-width: 0; -fx-border-radius: 0; }
 .home-body .pane-top { -fx-padding: 0 0 10 0; -fx-background-color: transparent; -fx-border-width: 0; }
 .home-body .pane-tab { -fx-font-family: "Consolas"; -fx-font-size: 11px; -fx-text-fill: #9692a6; }
@@ -2568,8 +2601,8 @@
 }
 
 .term-bar {
-    -fx-background-color: #0a0a11;
-    -fx-border-color: transparent transparent #1d1d28 transparent;
+    -fx-background-color: -look-bar;
+    -fx-border-color: transparent transparent -look-edge transparent;
     -fx-border-width: 0 0 1 0;
 }
 
@@ -2577,7 +2610,7 @@
 .head-root { -fx-border-color: transparent transparent #ff2d55 transparent; }
 
 .term-window {
-    -fx-text-fill: #f0f0f5;
+    -fx-text-fill: -look-text;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 13px;
     -fx-font-weight: bold;
@@ -2590,15 +2623,15 @@
 }
 
 .term-window-quiet {
-    -fx-text-fill: #8a8ca0;
+    -fx-text-fill: -look-quiet;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 12px;
     -fx-font-weight: normal;
 }
 
 .status-line {
-    -fx-background-color: #0a0a11;
-    -fx-border-color: #1d1d28 transparent transparent transparent;
+    -fx-background-color: -look-bar;
+    -fx-border-color: -look-edge transparent transparent transparent;
     -fx-border-width: 1 0 0 0;
     -fx-min-height: 30;
     -fx-spacing: 14;
@@ -2619,13 +2652,13 @@
 .status-mode-error { -fx-text-fill: #ff5a6e; -fx-border-color: #ff5a6e; -fx-background-color: rgba(255, 45, 85, 0.10); }
 
 .status-message {
-    -fx-text-fill: #c9c9d6;
+    -fx-text-fill: -look-told;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 12px;
 }
 
 .status-fact {
-    -fx-text-fill: #6f6f82;
+    -fx-text-fill: -look-faint;
     -fx-font-family: "Consolas", "Cascadia Mono", monospace;
     -fx-font-size: 11.5px;
     -fx-padding: 0 0 0 18;
@@ -3448,11 +3481,11 @@
 .server-chips { -fx-padding: 0 0 0 2px; }
 .server-chip, .server-chip:focused {
     -fx-background-color: transparent;
-    -fx-background-radius: 5;
+    -fx-background-radius: 0;
     -fx-background-insets: 0;
     -fx-border-color: #2a2a38;
     -fx-border-width: 1px;
-    -fx-border-radius: 5;
+    -fx-border-radius: 0;
     -fx-min-height: 22px;
     -fx-max-height: 22px;
     -fx-padding: 0 8 0 8;
@@ -3566,6 +3599,18 @@
     -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px;
 }
 .text-field.script-field:focused, .password-field.script-field:focused { -fx-border-color: #35e8ff; }
+.script-check > .box { -fx-background-color: #08080d; -fx-background-insets: 0; -fx-background-radius: 0; -fx-border-color: #2a2a36; -fx-border-radius: 0; -fx-border-width: 1; -fx-padding: 3; }
+.script-check:hover > .box, .script-check:focused > .box { -fx-border-color: #35e8ff; }
+.script-check > .box > .mark { -fx-background-color: transparent; -fx-shape: null; -fx-padding: 3.5; }
+.script-check:selected > .box > .mark { -fx-background-color: #f0f0f5; }
+.combo-box.script-choice { -fx-background-color: #08080d; -fx-background-insets: 0; -fx-background-radius: 0; -fx-border-color: #2a2a36; -fx-border-radius: 0; -fx-border-width: 1; }
+.combo-box.script-choice:hover, .combo-box.script-choice:focused, .combo-box.script-choice:showing { -fx-border-color: #35e8ff; }
+.combo-box.script-choice > .list-cell { -fx-background-color: transparent; -fx-text-fill: #eaeaf2; -fx-padding: 4 8 4 8; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; }
+.combo-box.script-choice > .arrow-button { -fx-background-color: transparent; -fx-padding: 0 8 0 4; }
+.combo-box.script-choice > .arrow-button > .arrow { -fx-background-color: #8a8ca0; -fx-background-insets: 0; }
+.combo-box.script-choice .combo-box-popup > .list-view { -fx-background-color: #0b0b11; -fx-background-insets: 0; -fx-border-color: #2a2a36; -fx-border-width: 1; -fx-effect: null; }
+.combo-box.script-choice .combo-box-popup .list-cell { -fx-background-color: transparent; -fx-text-fill: #cfcfda; -fx-padding: 4 8 4 8; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; }
+.combo-box.script-choice .combo-box-popup .list-cell:filled:hover, .combo-box.script-choice .combo-box-popup .list-cell:filled:selected { -fx-background-color: #1a1a24; -fx-text-fill: #f4f4f7; }
 .script-check { -fx-text-fill: #9a9ab0; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; }
 .text-area.script-output { -fx-background-color: #050508; -fx-background-insets: 0; -fx-border-color: #1c1c24; -fx-border-width: 1;
     -fx-text-fill: #cfcfda; -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-pref-height: 260; }
@@ -3579,6 +3624,7 @@
 .completion-sign { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; }
 .completion-name { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #e8e8f0; }
 .completion-hint { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 10.5px; -fx-text-fill: #6b6b80; }
+.address-rest { -fx-text-fill: #5c5c72; }
 .completion-waiting { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11px; -fx-text-fill: #6b6b80; -fx-padding: 3 10 3 10; }
 
 /* ---------------------------------------------------------------------------------------------------------------
@@ -3760,6 +3806,8 @@
 .bench-line { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 12px; -fx-text-fill: #d8d8e2; }
 .bench-line.bench-bad { -fx-text-fill: #ff5a78; }
 .bench-line.bench-warn { -fx-text-fill: #ffb347; }
+.bench-line.bench-good { -fx-text-fill: #35e0a1; }
+.wiring-title { -fx-font-family: "Consolas", "Monospaced"; -fx-font-size: 14px; -fx-font-weight: bold; }
 .bench-quiet { -fx-font-family: "Consolas", "Cascadia Mono", monospace; -fx-font-size: 11.5px; -fx-text-fill: #8a8ca0; }
 .bench-quiet.bench-strong { -fx-text-fill: #f4f4f7; -fx-font-weight: bold; }
 .bench-quiet.bench-bad { -fx-text-fill: #ff5a78; }

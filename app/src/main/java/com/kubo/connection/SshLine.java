@@ -9,9 +9,14 @@ import java.util.Locale;
  *
  * @param target "user@host:port", without what the command does not say
  * @param key    the private key it names, or empty
- * @param jump   the server it goes through, or empty
+ * @param jump   the servers it goes through, the nearest first, or empty
+ * @param jumpKey the key file that signs in to the last of those, or empty
  */
-public record SshLine(String target, String key, String jump) {
+public record SshLine(String target, String key, String jump, String jumpKey) {
+
+    SshLine(String target, String key, String jump) {
+        this(target, key, jump, "");
+    }
 
     /** The options of ssh and sftp that are followed by something. */
     private static final String FOLLOWED = "BbcDEeFIiJLlmOoPpQRSWw";
@@ -36,6 +41,7 @@ public record SshLine(String target, String key, String jump) {
         String port = "";
         String key = "";
         String jump = "";
+        SshLine proxy = null;
         for (int i = 1; i < words.size(); i++) {
             String word = words.get(i);
             if (!word.startsWith("-") || word.length() < 2) {
@@ -66,6 +72,7 @@ public record SshLine(String target, String key, String jump) {
                         case "user" -> user = value;
                         case "identityfile" -> key = value;
                         case "proxyjump" -> jump = value;
+                        case "proxycommand" -> proxy = proxy(value);
                         default -> { }
                     }
                 }
@@ -84,7 +91,28 @@ public record SshLine(String target, String key, String jump) {
             boolean six = machine.indexOf(':') != machine.lastIndexOf(':') && !machine.startsWith("[");
             target = target.substring(0, target.length() - machine.length()) + (six ? "[" + machine + "]" : machine) + ":" + port;
         }
+        if (jump.isEmpty() && proxy != null) {
+            return new SshLine(target, home(key), proxy.hop(), proxy.key());
+        }
         return new SshLine(target, home(key), jump.equalsIgnoreCase("none") ? "" : jump);
+    }
+
+    /**
+     * The server in between that a ProxyCommand stands for: an ssh that hands over what it receives, by -W or by nc on it.
+     *
+     * @return null when the command is anything else
+     */
+    static SshLine proxy(String command) {
+        String said = command.strip().replaceFirst("^exec\\s+", "");
+        List<String> words = words(said);
+        boolean handed = words.stream().anyMatch(one -> one.matches("-[A-Za-z]*W(?:\\[?%h]?:%p)?"))
+                || said.matches(".*\\s(?:nc|ncat|netcat)\\s.*%h\\s+%p.*");
+        return handed ? read(said) : null;
+    }
+
+    /** All that is gone through once this one is reached: the servers before it, then itself. */
+    String hop() {
+        return jump.isEmpty() ? target : jump + "," + target;
     }
 
     private static String home(String key) {

@@ -17,7 +17,6 @@ import static com.kubo.ui.files.ScreenDriver.shown;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
@@ -30,6 +29,7 @@ import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.containers.ContainersWindow;
 import com.kubo.ui.docker.DockerEyes;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.scene.Parent;
@@ -101,10 +101,9 @@ public final class StacksOnVm {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 735, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(session);
             return stage;
@@ -261,7 +260,7 @@ public final class StacksOnVm {
 
     /** The same names on the network map, at the ports they come in by. */
     private static void names(Stage main) throws Exception {
-        press(root(main), t("network"));
+        act(() -> Servers.first().openScreen("network"));
         waitFor("the names on the network map", () -> map() != null && map().ways().stream().map(Way::host).toList()
                 .containsAll(List.of("films.example.com", "notes.example.com", "music.home.example.com")), 60_000);
         map().endpoints().forEach(one -> {

@@ -11,6 +11,7 @@ import com.kubo.shell.ShellSecrets;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
 import com.kubo.ui.Spinner;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -267,7 +268,7 @@ final class Glimpse extends VBox {
             // The figure and its bar first, all in line: the name then has the rest of the row, however long it is.
             Label name = new Label(one.getKey());
             name.getStyleClass().add("kmenu-name");
-            name.setStyle("-fx-font-size: 11.5px;");
+            Worn.style(name, "-fx-font-size: 11.5px;");
             name.setMnemonicParsing(false);
             name.setWrapText(true);
             name.setMinWidth(0);
@@ -276,7 +277,7 @@ final class Glimpse extends VBox {
             bytes.setMinWidth(56);
             bytes.setAlignment(Pos.CENTER_RIGHT);
             HBox row = Parts.row(Parts.bar(one.getValue() / (double) total, BranchStyle.FOLDER, 62), bytes, name);
-            row.setStyle("-fx-padding: 3 6 3 6;");
+            Worn.style(row, "-fx-padding: 3 6 3 6;");
             VBox.setMargin(row, new Insets(0, -6, 0, -6));
             row.setOnMouseClicked(event -> open.accept(RemoteEntry.join(folder.path(), one.getKey())));
             rows.getChildren().add(row);

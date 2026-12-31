@@ -9,6 +9,7 @@ import com.kubo.model.network.ServiceOwner;
 import com.kubo.model.network.Talks;
 import com.kubo.model.server.ListeningPort;
 import com.kubo.model.server.ListeningPort.Protocol;
+import com.kubo.ui.network.ServerLines.Also;
 import com.kubo.ui.network.ServerLines.Group;
 import com.kubo.ui.network.ServerLines.Kind;
 import com.kubo.ui.network.ServerLines.Line;
@@ -43,19 +44,27 @@ final class AnyServer {
         return add(kind, new Door(name), lines);
     }
 
+    /** Who is on a network that was set apart; "+shop" is somebody it only names. */
+    AnyServer network(String name, String... lines) {
+        return add(Kind.NETWORK, new Door(name), lines);
+    }
+
     private AnyServer add(Kind kind, Object of, String... lines) {
         List<Line> all = new ArrayList<>();
+        boolean boxes = kind == Kind.DOCKER || kind == Kind.NETWORK;
         for (String line : lines) {
             String[] parts = line.split(":");
-            Program program = of != null ? null : kind == Kind.DOCKER ? Program.container(parts[0])
+            boolean named = parts[0].startsWith("+");
+            Program program = of != null && !boxes ? null : boxes ? Program.container(named ? parts[0].substring(1) : parts[0])
                     : new Program(ServiceOwner.Kind.SYSTEM, parts[0], 0);
             if (parts.length == 1) {
-                all.add(new Line(of != null ? new Door(parts[0]) : program, program, 0, List.of()));
+                all.add(new Line(named ? new Also(List.of(program)) : program == null ? new Door(parts[0]) : program, program, 0,
+                        List.of()));
                 continue;
             }
             List<Endpoint> ports = Arrays.stream(parts[1].split(",")).map(port -> port(kind, program,
                     Integer.parseInt(port))).toList();
-            all.add(new Line(kind == Kind.DOCKER ? new Within(program, ports.get(0).port()) : ports.get(0), program,
+            all.add(new Line(boxes ? new Within(program, ports.get(0).port()) : ports.get(0), program,
                     ports.get(0).port(), ports.subList(1, ports.size())));
         }
         groups.add(new Group(kind, of, all));
@@ -126,6 +135,16 @@ final class AnyServer {
                 .call("nginx", "shop:3080").call("shop", "shop-redis:6379").call("shop", "out:27017")
                 .call("shop-core", "shop-local-postgres:5432").call("shop-core", "shop-local-redis:6379")
                 .call("shop-core", "shop-local-mongo:27017");
+    }
+
+    /** A shop that has a network in front and a closed one behind, with who is on both. */
+    static AnyServer nets() {
+        return new AnyServer().group(Kind.OPEN, "sshd:22", "web:80,443").group(Kind.SHIELDED, "cockpit:9091")
+                .group(Kind.LOCAL, "exim4:25", "mariadbd:3306", "grafana:3001")
+                .network("front", "api:3000", "+edge").network("back", "+client", "worker", "cache:6379", "db:5432", "mailbox:8025")
+                .group(Kind.DOCKER, "prometheus:9090", "node-exporter:9100")
+                .call("web", "api:3000").call("client", "db:5432").call("client", "cache:6379").call("worker", "db:5432")
+                .call("grafana", "prometheus:9090").call("prometheus", "node-exporter:9100");
     }
 
     /** A server that does everything: mail, a proxy before eleven applications, their bases, and what measures them. */
@@ -205,6 +224,12 @@ final class AnyServer {
             if (kind == Kind.MEMBERS || kind == Kind.TUNNEL || random.nextInt(4) > (usual ? 2 : 0)) {
                 continue;
             }
+            if (kind == Kind.NETWORK) {
+                for (int i = random.nextInt(random.nextInt(3) == 0 ? 9 : 3); i >= 0; i--) {
+                    port = network(server, random, i, port, callers, ports);
+                }
+                continue;
+            }
             List<String> lines = new ArrayList<>();
             int count = 1 + random.nextInt(Math.max(1, size / (usual ? 3 : 5)));
             for (int i = 0; i < count; i++) {
@@ -239,6 +264,23 @@ final class AnyServer {
             }
         }
         return server;
+    }
+
+    /** One more network: who answers on it, who only calls, who is only named there. */
+    private static int network(AnyServer server, Random random, int number, int port, List<String> callers, List<String> ports) {
+        List<String> lines = new ArrayList<>();
+        int last = port;
+        for (int i = random.nextInt(8); i >= 0; i--) {
+            String name = "x".repeat(random.nextInt(14)) + "net" + number + "-" + i;
+            int what = random.nextInt(4);
+            lines.add(what == 0 ? "+" + name : what == 1 ? name : name + ":" + ++last);
+            callers.add(name);
+            if (what > 1) {
+                ports.add(name + ":" + last);
+            }
+        }
+        server.network("network-" + number, lines.toArray(String[]::new));
+        return last;
     }
 
     private String says(Link link) {

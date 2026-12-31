@@ -22,7 +22,6 @@ import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.shown;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
@@ -32,6 +31,7 @@ import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.geometry.Point2D;
@@ -301,6 +301,13 @@ public final class UsersOnServer {
 
     /** Who tried, what would shut out the one who is looking, and how root comes in. */
     private static void theDoor() throws Exception {
+        // What the system says of itself, and the one file Kubo wrote up to 2.0.0.
+        sudo("printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\n' > /etc/ssh/sshd_config.d/50-cloud-init.conf; "
+                + "printf '# Written by Kubo.\\nKbdInteractiveAuthentication no\\nPermitRootLogin yes\\n' > /etc/ssh/sshd_config.d/00-kubo.conf; systemctl reload ssh");
+        press(root(window), t("re-read"));
+        waitFor("read with them", () -> button(root(window), t("re-read")) != null && people().stream().anyMatch(word -> word.contains(t(
+                "root: with a password too"))) || people().stream().anyMatch(word -> word.contains("root")), 30_000);
+        Thread.sleep(2500);
         back();
         pressDrawn(root(window), "PeopleMap", t("change"));
         waitFor("how it lets in", () -> texts().contains(t("root comes in")), 5_000);
@@ -313,10 +320,25 @@ public final class UsersOnServer {
         shot(window, "13-refused");
         press(root(window), t("back"));
         press(root(window), t("never"));
+        check("the file it writes is named", texts().contains("00-kubo-PermitRootLogin.conf") && !texts().contains(
+                "00-kubo-PasswordAuthentication.conf"));
+        shot(window, "13b-written-in");
+        String before = files();
+        sudo("echo 'Prot 22' > /etc/ssh/sshd_config.d/60-wrong.conf");
+        press(root(window), t("apply"));
+        waitFor("a configuration sshd refuses is told", () -> texts().contains("60-wrong.conf"), 30_000);
+        sudo("rm /etc/ssh/sshd_config.d/60-wrong.conf");
+        check("and every file is as it was", files().equals(before));
         press(root(window), t("apply"));
         waitFor("root is shut out", () -> people().stream().anyMatch(word -> word.contains(t("root: never"))), 30_000);
         check("says sshd", sudo("sshd -T | grep -i '^permitrootlogin'").strip().equals("permitrootlogin no"));
         check("passwords as they were", sudo("sshd -T | grep -i '^passwordauthentication'").contains("yes"));
+        check("a file for each setting, and the one of before is gone: " + sudo("ls /etc/ssh/sshd_config.d").replaceAll("\\s+", " "),
+                sudo("cd /etc/ssh/sshd_config.d && ls 00-*").strip()
+                .equals("00-kubo-KbdInteractiveAuthentication.conf\n00-kubo-PermitRootLogin.conf"));
+        check("read by all, as those of sshd", sudo("stat -c '%a %U' /etc/ssh/sshd_config.d/00-*").strip().equals("644 root\n644 root"));
+        check("that of the system is not touched", sudo("cat /etc/ssh/sshd_config.d/50-cloud-init.conf").strip().equals(
+                "PermitRootLogin yes\nPasswordAuthentication yes"));
         waitFor("read again", () -> button(root(window), t("re-read")) != null, 30_000);
         pressDrawn(root(window), "PeopleMap", t("change"));
         waitFor("the door again", () -> texts().contains(t("root comes in")), 5_000);
@@ -325,6 +347,10 @@ public final class UsersOnServer {
         waitFor("root comes back with a key, and that is not told as refused", () -> people().stream().anyMatch(word -> word.contains(t(
                 "root: with a key"))), 30_000);
         check("says sshd again", sudo("sshd -T | grep -i '^permitrootlogin'").contains("-password"));
+    }
+
+    private static String files() throws Exception {
+        return sudo("cd /etc/ssh/sshd_config.d && for f in *; do echo \"== $f\"; stat -c '%a %U' $f; cat $f; done");
     }
 
     // People
@@ -725,9 +751,8 @@ public final class UsersOnServer {
         List<Window> before = fx(() -> List.copyOf(Window.getWindows()));
         window = fx(() -> {
             Stage stage = new Stage();
-            Scene scene = new Scene(new StackPane(UsersMini.open(connection, new CommandService(), rights, stage::hide)), 1365, 732, Color.web(
+            Scene scene = new Scene(Scenery.behind(new StackPane(UsersMini.open(connection, new CommandService(), rights, stage::hide))), 1365, 732, Color.web(
                     "#050508"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             stage.show();
             return stage;

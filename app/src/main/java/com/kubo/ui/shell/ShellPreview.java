@@ -1,11 +1,11 @@
 package com.kubo.ui.shell;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandEntry;
 import com.kubo.i18n.Words;
 import com.kubo.model.shell.Pm2Process;
 import com.kubo.model.shell.ProcessReading;
 import com.kubo.ui.logs.StreamView;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
@@ -82,10 +82,9 @@ public final class ShellPreview {
         if (view.getScene() != null) {
             view.getScene().setRoot(new javafx.scene.Group());
         }
-        Scene scene = new Scene(view, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.applyCss();
-        view.layout();
+        Scene scene = new Scene(Scenery.behind(view), width, height, Color.web("#050508"));
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         WritableImage image = scene.snapshot(null);
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
         System.out.println("Wrote " + file.toAbsolutePath());

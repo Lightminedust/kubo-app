@@ -1,6 +1,7 @@
 package com.kubo.ui.network;
 
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.ProgramSign;
 import com.kubo.ui.network.ServerGrid.Band;
 import com.kubo.ui.network.ServerGrid.Cell;
 import com.kubo.ui.network.ServerGrid.Lane;
@@ -35,10 +36,11 @@ final class NetworkPlan {
      * What a line asks for.
      *
      * @param chips how wide each of its ports is
+     * @param sign  how wide the sign of its name is with the air beside it, 0 for none
      * @param name  how wide its name is
      * @param note  the same for what is said of it, 0 for nothing
      */
-    record Ask(List<Double> chips, double name, double note) {
+    record Ask(List<Double> chips, double sign, double name, double note) {
 
         Ask {
             chips = List.copyOf(chips);
@@ -74,11 +76,13 @@ final class NetworkPlan {
      *
      * @param y     the middle of its first port, where calls arrive and leave
      * @param out   where those it makes start
+     * @param signX the left of the sign of its name: before it, or after the ports the name is under
+     * @param signY the middle of that sign
      * @param room  how much of its name can be written
      * @param noted whether there is room for what is said of it
      */
-    record Node(double x, double y, double out, List<Chip> chips, double nameX, double nameY, double room, double noteX,
-                double noteY, boolean noted, double right, double top, double bottom) {
+    record Node(double x, double y, double out, List<Chip> chips, double signX, double signY, double nameX, double nameY,
+                double room, double noteX, double noteY, boolean noted, double right, double top, double bottom) {
     }
 
     /** A heading: where it is written, and where it ends. */
@@ -94,8 +98,8 @@ final class NetworkPlan {
     }
 
     /** A line laid out from the middle of its first port. */
-    private record Shape(List<Chip> chips, double nameX, double nameY, double noteX, double noteY, boolean noted,
-                         double out, double wide, double up, double down) {
+    private record Shape(List<Chip> chips, double signX, double signY, double nameX, double nameY, double noteX, double noteY,
+                         boolean noted, double out, double wide, double up, double down) {
     }
 
     /**
@@ -104,7 +108,7 @@ final class NetworkPlan {
      * @param lanes where calls go up and down, by the column they are on the left of
      * @param wide  how wide all of it is
      */
-    private record Across(Form[] forms, double[] columns, double[][] lanes, double wide) {
+    private record Across(Form[] forms, boolean tight, double[] columns, double[][] lanes, double wide) {
     }
 
     /** A line that talks to nobody: on which row of its band, and where. */
@@ -191,7 +195,7 @@ final class NetworkPlan {
         this.grid = grid;
         this.asked = asked;
         for (int i = 0; i < lines.groups().size(); i++) {
-            if (lines.groups().get(i).of() != null) {
+            if (lines.groups().get(i).way() != null) {
                 doors.add(i);
             }
         }
@@ -251,6 +255,13 @@ final class NetworkPlan {
             if (down(packed, across(w / scale, false, most), w / scale, h / scale)) {
                 return true;
             }
+            // Columns far apart can leave less room for what talks to nobody: closer and closer then.
+            for (Across next = across(packed.forms(), packed.tight(), 0, true); next != null; next = closer(next, most, true)) {
+                if (place(next, LEVELS[LEVELS.length - 1], true, w / scale) <= h / scale
+                        && down(next, next, w / scale, h / scale)) {
+                    return true;
+                }
+            }
         }
         if (least > 0) {
             at(least, w);
@@ -290,34 +301,32 @@ final class NetworkPlan {
         Form[] forms = new Form[columns];
         Arrays.fill(forms, Form.BESIDE);
         Across at = across(forms, false, 0, packed);
-        boolean tight = false;
-        for (Form next : most == Form.UNDER ? new Form[]{most} : new Form[]{Form.UNDER, most}) {
-            while (at.wide() > w) {
-                Across best = null;
-                for (int i = 0; i < columns; i++) {
-                    if (forms[i].ordinal() < next.ordinal()) {
-                        Form[] tried = forms.clone();
-                        tried[i] = next;
-                        Across found = across(tried, tight, 0, packed);
-                        if (found.wide() < (best == null ? at : best).wide() - 1) {
-                            best = found;
-                        }
-                    }
-                }
-                if (best == null) {
-                    break;
-                }
-                forms = best.forms();
-                at = best;
-            }
-            if (at.wide() > w && !tight) {
-                tight = true;
-                at = across(forms, true, 0, packed);
-            }
+        for (Across next = at; next != null && at.wide() > w; next = closer(at, most, packed)) {
+            at = next;
         }
         // A pixel less for each: places are whole pixels, and what is opened is never what makes it too wide.
         double open = columns < 2 ? 0 : Math.min(MOST_OPEN, Math.floor((w - at.wide()) / (columns - 1)) - 1);
-        return open <= 0 ? at : across(forms, tight, open, packed);
+        return open <= 0 ? at : across(at.forms(), at.tight(), open, packed);
+    }
+
+    /** The next one that is not as wide: words under others in one column more, then less between the calls. */
+    private Across closer(Across at, Form most, boolean packed) {
+        Form next = at.tight() ? Form.STACKED : Form.UNDER;
+        if (next.ordinal() > most.ordinal()) {
+            return null;
+        }
+        Across best = null;
+        for (int i = 0; i < columns; i++) {
+            if (at.forms()[i].ordinal() < next.ordinal()) {
+                Form[] tried = at.forms().clone();
+                tried[i] = next;
+                Across found = across(tried, at.tight(), 0, packed);
+                if (found.wide() < (best == null ? at : best).wide() - 1) {
+                    best = found;
+                }
+            }
+        }
+        return best != null || at.tight() ? best : across(at.forms(), true, 0, packed);
     }
 
     /**
@@ -350,7 +359,7 @@ final class NetworkPlan {
                     double right = ring + TITLE + asked.titles().get(one.index());
                     furthest = Math.max(furthest, right);
                     end = crossed[i][band] ? Math.max(end, right) : end;
-                } else if (one.sort() == Sort.QUIET && !packed && hangs(one.index())) {
+                } else if (one.sort() == Sort.QUIET && !packed && tall(one.index())) {
                     for (Place place : one.quiet()) {
                         double right = x[0] + shape(ask(place), Form.BESIDE).wide();
                         furthest = Math.max(furthest, right);
@@ -359,8 +368,8 @@ final class NetworkPlan {
                 } else if (one.sort() == Sort.QUIET && i == 0 && crossed[0][band]) {
                     // They go where there is room: here, there is at least enough for their ports and a few letters.
                     for (Place place : one.quiet()) {
-                        end = Math.max(end, x[0] + shape(new Ask(ask(place).chips(), Math.min(SHORT, ask(place).name()), 0),
-                                Form.BESIDE).wide());
+                        end = Math.max(end, x[0] + shape(cut(ask(place), Math.min(SHORT, ask(place).name())), Form.BESIDE)
+                                .wide());
                     }
                 }
             }
@@ -381,7 +390,7 @@ final class NetworkPlan {
             x[i + 1] = Math.round(count > 0 ? lanes[i + 1][count - 1] + (tight ? 13 : 16) + open / 2
                     : end + (straight(i) ? tight ? 28 : 36 : tight ? 16 : 26) + open);
         }
-        return new Across(forms, x, lanes, furthest + MARGIN);
+        return new Across(forms, tight, x, lanes, furthest + MARGIN);
     }
 
     private double right(Cell cell, double[] x, Form[] forms) {
@@ -416,13 +425,23 @@ final class NetworkPlan {
         return Math.max(end, signs.router() < 0 ? 0 : routerWords() + signs.router());
     }
 
-    /** Whether the lines of a group hang from a ring on its heading: something outside leads to them. */
+    /** Whether the lines of a group hang from its heading: something outside leads to them, or the network they are on. */
     private boolean hangs(int group) {
         return lines.groups().get(group).kind().ported() || lines.groups().get(group).of() != null;
     }
 
+    /** Whether those that talk to nobody have a row each there, where there is room. */
+    private boolean tall(int group) {
+        return hangs(group) && !lines.groups().get(group).kind().inside();
+    }
+
     private Ask ask(Place place) {
         return asked.lines().get(place.group()).get(place.line());
+    }
+
+    /** The same with only that much of its name, and nothing said of it. */
+    private static Ask cut(Ask ask, double name) {
+        return new Ask(ask.chips(), ask.sign(), name, 0);
     }
 
     private static Shape shape(Ask ask, Form form) {
@@ -437,12 +456,14 @@ final class NetworkPlan {
             x += ask.chips().get(first++) + BETWEEN;
         }
         double ports = first == 0 ? 0 : x - BETWEEN;
-        double lead = first == 0 ? 0 : ports + 8;
+        double lead = first == 0 ? 0 : ports + (ask.sign() > 0 ? BETWEEN : 2 * BETWEEN);
         boolean noted = ask.note() > 0 && form != Form.STACKED;
         boolean under = noted && form == Form.UNDER;
-        double wide = stacked ? Math.max(ports, ask.name()) : lead + (under ? Math.max(ask.name(), ask.note())
-                : ask.name() + (noted ? 10 + ask.note() : 0));
-        double out = stacked ? ports : wide;
+        // After the ports a name is under, where its sign asks for no room of its own.
+        double signed = stacked ? ports + ask.sign() : lead + ask.sign();
+        double wide = stacked ? Math.max(signed, ask.name()) : under ? Math.max(signed + ask.name(), lead + ask.note())
+                : signed + ask.name() + (noted ? 10 + ask.note() : 0);
+        double out = stacked ? signed : wide;
         double down = stacked ? 23 : under ? 15 : PORT / 2;
         // The others under them, as many on a row as the words are wide.
         double room = Math.max(wide, ports);
@@ -458,8 +479,10 @@ final class NetworkPlan {
             wide = Math.max(wide, x - BETWEEN);
             down = y + PORT / 2;
         }
-        return new Shape(chips, stacked ? 0 : lead, stacked ? 16 : under ? -7 : 0, under ? lead : lead + ask.name() + 10,
-                under ? 8 : 0, noted, out, wide, under ? 14 : PORT / 2, down);
+        double nameY = stacked ? 16 : under ? -7 : 0;
+        return new Shape(chips, stacked ? ports + ProgramSign.WIDE - ProgramSign.SIZE : lead, stacked ? 0 : nameY, stacked ? 0
+                : signed, nameY, under ? lead : signed + ask.name() + 10, under ? 8 : 0, noted, out, wide, under ? 14 : PORT / 2,
+                down);
     }
 
     // How high everything is
@@ -495,7 +518,7 @@ final class NetworkPlan {
                 below = Math.max(level.row() / 2, tall[1] + 3);
             } else {
                 boolean hangs = hangs(band.index());
-                List<Quiet> flow = hangs && !packed ? column(band, at.columns()[0]) : flow(i, hangs, slots,
+                List<Quiet> flow = tall(band.index()) && !packed ? column(band, at.columns()[0]) : flow(i, hangs, slots,
                         limit - MARGIN);
                 below += grid.bands().get(i - 1).sort() == Sort.ROW ? APART : 0;
                 if (hangs && flow.stream().anyMatch(quiet -> quiet.x() > at.columns()[0])) {
@@ -647,10 +670,10 @@ final class NetworkPlan {
                 // Nowhere wide enough: where there is the most, its words cut.
                 x = slots.stream().max(java.util.Comparator.comparingDouble(slot -> room(slot, walls, limit)))
                         .orElseThrow();
-                shape = shape(new Ask(ask(place).chips(), name, 0), Form.BESIDE);
+                shape = shape(cut(ask(place), name), Form.BESIDE);
                 double least = shape.wide() - name;
                 name = Math.max(0, Math.min(name, room(x, walls, limit) - least));
-                shape = shape(new Ask(ask(place).chips(), name, 0), Form.BESIDE);
+                shape = shape(cut(ask(place), name), Form.BESIDE);
             }
             all.add(new Quiet(place, row, x, shape, name));
             free = x + shape.wide() + 14;
@@ -720,8 +743,9 @@ final class NetworkPlan {
 
     private static Node node(Shape shape, double x, double y, double name) {
         List<Chip> chips = shape.chips().stream().map(chip -> new Chip(x + chip.x(), y + chip.y(), chip.wide())).toList();
-        return new Node(x, y, x + shape.out() + 9, chips, x + shape.nameX(), y + shape.nameY(), name, x + shape.noteX(),
-                y + shape.noteY(), shape.noted(), x + shape.wide(), y - shape.up(), y + shape.down());
+        return new Node(x, y, x + shape.out() + 9, chips, x + shape.signX(), y + shape.signY(), x + shape.nameX(),
+                y + shape.nameY(), name, x + shape.noteX(), y + shape.noteY(), shape.noted(), x + shape.wide(), y - shape.up(),
+                y + shape.down());
     }
 
     private double[] points(Route route) {
@@ -759,12 +783,14 @@ final class NetworkPlan {
                 continue;
             }
             double y = heads.get(group).y();
-            double x = door >= 0 ? doorX(door) : shift + axis + ((through.size() - 1) / 2.0 - through.indexOf(group)) * step;
-            drops.put(group, x == hang ? new double[]{x, horizon, x, y} : new double[]{x, horizon, x, y, hang, y});
+            if (door >= 0 || through.contains(group)) {
+                double x = door >= 0 ? doorX(door) : shift + axis + ((through.size() - 1) / 2.0 - through.indexOf(group)) * step;
+                drops.put(group, x == hang ? new double[]{x, horizon, x, y} : new double[]{x, horizon, x, y, hang, y});
+            }
             for (int i = 0; i < lines.groups().get(group).lines().size(); i++) {
                 Place place = new Place(group, i);
                 Node node = nodes.get(place);
-                if (node == null) {
+                if (node == null || grid.beside(place)) {
                     continue;
                 }
                 Double bar = null;

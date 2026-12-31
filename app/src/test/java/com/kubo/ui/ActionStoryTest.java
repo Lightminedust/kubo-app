@@ -113,9 +113,9 @@ class ActionStoryTest {
         assertFalse(runsAtTheEnd(unknown));
         assertTrue(unknown.marks().stream().noneMatch(mark -> mark.sign() == Sign.LATER),
                 "what happens with the server is not known: nothing is said of it");
-        assertEquals("no answer on :3000 until the server restarts",
+        assertEquals("no answer on :3000 until the machine restarts",
                 ActionStory.of(scene(Verb.STOP).ports(List.of(3000)).back(true)).says());
-        assertEquals("no answer on :3000, even after the server restarts",
+        assertEquals("no answer on :3000, even after the machine restarts",
                 ActionStory.of(scene(Verb.STOP).ports(List.of(3000)).back(false)).says());
         assertEquals("no answer on :3000 until it is started again",
                 ActionStory.of(scene(Verb.STOP).ports(List.of(3000))).says());
@@ -129,7 +129,7 @@ class ActionStoryTest {
         ActionStory leaves = ActionStory.of(scene(Verb.START).running(false).back(false));
         assertTrue(leaves.runs(0.6), "it runs");
         assertFalse(runsAtTheEnd(leaves), "until the server restarts");
-        assertEquals("runs until the server restarts", leaves.says());
+        assertEquals("runs until the machine restarts", leaves.says());
     }
 
     @Test
@@ -137,7 +137,7 @@ class ActionStoryTest {
         assertEquals("deleted for good", ActionStory.of(scene(Verb.REMOVE)).says());
         assertFalse(runsAtTheEnd(ActionStory.of(scene(Verb.REMOVE).back(false))));
         ActionStory saved = ActionStory.of(scene(Verb.REMOVE).running(false).back(true));
-        assertEquals("gone, but back when the server restarts", saved.says());
+        assertEquals("gone, but back when the machine restarts", saved.says());
         assertTrue(runsAtTheEnd(saved));
     }
 

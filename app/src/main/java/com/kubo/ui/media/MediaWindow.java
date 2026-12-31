@@ -1,10 +1,10 @@
 package com.kubo.ui.media;
 
-import com.kubo.KuboApp;
 import com.kubo.files.FileBrowser;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.model.media.MediaKind;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -31,11 +31,10 @@ public final class MediaWindow {
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
         boolean wide = kind != MediaKind.AUDIO;
-        Scene scene = new Scene(KuboWindow.installBare(stage, panel),
+        Scene scene = new Scene(KuboWindow.installBare(stage, Scenery.behind(panel)),
                 Math.min(wide ? 1120 : 620, screen.getWidth() - 120),
                 Math.min(wide ? 720 : 300, screen.getHeight() - 140),
                 Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, panel::pressed);
         stage.setScene(scene);
         stage.titleProperty().bind(panel.shownName().map(name -> "Kubo — " + name));

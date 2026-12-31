@@ -19,6 +19,7 @@ import com.kubo.ui.Figures;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
 
@@ -88,7 +89,7 @@ final class ChangeCard extends KuboCard {
         setPrefWidth(WIDE);
         command.setWrapText(true);
         command.setMinHeight(USE_PREF_SIZE);
-        command.setStyle("-fx-text-fill: #8a8ca0; -fx-font-size: 11.5px;");
+        Worn.style(command, "-fx-text-fill: #8a8ca0; -fx-font-size: 11.5px;");
         for (VBox part : List.of(keeps, restarts, guard)) {
             Parts.show(part, false);
             add(part);

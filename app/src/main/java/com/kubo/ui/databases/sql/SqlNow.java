@@ -13,9 +13,9 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.Comparator;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** A server that speaks SQL now: what to put right, what can be done with the database that is open, what it is asked. */
@@ -86,7 +86,7 @@ final class SqlNow extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -101,7 +101,7 @@ final class SqlNow extends SidePane {
         }
     }
 
-    private double faults(GraphicsContext gc, double w, double y) {
+    private double faults(Brush gc, double w, double y) {
         List<SqlFlaw> flaws = room.flaws();
         int all = doors.size() + flaws.size();
         boolean grave = doors.stream().anyMatch(Flaw::grave) || flaws.stream().anyMatch(SqlFlaw::grave);
@@ -127,14 +127,14 @@ final class SqlNow extends SidePane {
         return y + (all == 0 ? FLAW * 0.5 : 0);
     }
 
-    private void fault(GraphicsContext gc, double w, double y, Color ink, String said, String detail, String cure, Runnable act) {
+    private void fault(Brush gc, double w, double y, Color ink, String said, String detail, String cure, Runnable act) {
         FineSigns.dot(gc, 5, y - 7, ink, 3);
         double end = w - wordTo(gc, cure, w, y - 7, MapSigns.DIM, hands == null ? null : act) - 12;
         write(gc, cut(said, FineSigns.LINE, end - 18), 18, y - 7, ink, FineSigns.LINE);
         write(gc, cut(detail, FineSigns.SAID, w - 18), 18, y + 8, QUIET, FineSigns.SAID);
     }
 
-    private double base(GraphicsContext gc, double w, double y) {
+    private double base(Brush gc, double w, double y) {
         Scheme scheme = room.scheme();
         head(gc, room.base(), FineSigns.VIOLET, scheme.bytes() <= 0 ? "" : Figures.bytes(scheme.bytes()), w, y);
         y += TITLE;
@@ -159,7 +159,7 @@ final class SqlNow extends SidePane {
         return y + 28;
     }
 
-    private double busy(GraphicsContext gc, double w, double y) {
+    private double busy(Brush gc, double w, double y) {
         Db.Overview its = room.overview();
         List<Db.Session> working = working();
         long active = its == null ? 0 : its.sessions().stream().filter(Db.Session::active).count();
@@ -188,7 +188,7 @@ final class SqlNow extends SidePane {
         return y;
     }
 
-    private void slow(GraphicsContext gc, double w, double y) {
+    private void slow(Brush gc, double w, double y) {
         List<Db.Slow> slow = slow();
         if (slow.isEmpty()) {
             return;

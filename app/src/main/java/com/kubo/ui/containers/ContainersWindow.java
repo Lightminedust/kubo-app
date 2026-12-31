@@ -1,7 +1,7 @@
 package com.kubo.ui.containers;
 
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.kubernetes.KubeCommands;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.ScreenWindow;
@@ -24,21 +24,21 @@ public final class ContainersWindow {
     }
 
     /** @param wanted the door to open, empty for the first one the server has */
-    public static void open(SshConnection connection, CommandService commands, RootSession root, String wanted) {
+    public static void open(ServerConnection connection, CommandService commands, RootSession root, String wanted) {
         show(connection, commands, root, wanted);
     }
 
     /** Opens docker's page on the stack of a folder. */
-    public static void openStack(SshConnection connection, CommandService commands, RootSession root, String folder) {
+    public static void openStack(ServerConnection connection, CommandService commands, RootSession root, String folder) {
         show(connection, commands, root, DOCKER).wantStack(folder);
     }
 
     /** Opens docker's page on one container. */
-    public static void openBox(SshConnection connection, CommandService commands, RootSession root, String name) {
+    public static void openBox(ServerConnection connection, CommandService commands, RootSession root, String name) {
         show(connection, commands, root, DOCKER).wantStack(DockerScope.BOX + name);
     }
 
-    private static ContainersView show(SshConnection connection, CommandService commands, RootSession root,
+    private static ContainersView show(ServerConnection connection, CommandService commands, RootSession root,
                                        String wanted) {
         boolean[] made = {false};
         ContainersView shown = ScreenWindow.open("containers", connection, DockerScope.ATTENTION, () -> {

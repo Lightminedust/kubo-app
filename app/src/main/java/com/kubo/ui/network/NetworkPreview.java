@@ -1,6 +1,5 @@
 package com.kubo.ui.network;
 
-import com.kubo.KuboApp;
 import com.kubo.model.docker.ContainerState;
 import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.Health;
@@ -19,6 +18,7 @@ import com.kubo.network.NetworkCommands;
 import com.kubo.network.NetworkService;
 import com.kubo.network.TalkBook;
 import com.kubo.network.TalkCommands;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -42,6 +42,15 @@ public final class NetworkPreview {
     private NetworkPreview() {
     }
 
+    /** The user's own picture is read meanwhile, when there is one behind the panes. */
+    private static void settle() {
+        Object read = new Object();
+        Scenery.behind(new javafx.scene.layout.Pane());
+        java.util.concurrent.CompletableFuture.delayedExecutor(Integer.getInteger("kubo.settle", 1), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .execute(() -> Platform.runLater(() -> Platform.exitNestedEventLoop(read, null)));
+        Platform.enterNestedEventLoop(read);
+    }
+
     public static void main(String[] args) throws Exception {
         Path output = Path.of(args.length > 0 ? args[0] : "build/previews");
         Files.createDirectories(output);
@@ -50,6 +59,7 @@ public final class NetworkPreview {
                 ? com.kubo.i18n.Words.Language.ENGLISH : com.kubo.i18n.Words.Language.FRENCH);
         Platform.startup(() -> {
             try {
+                settle();
                 render(output, "network-home", homeServer(true, java.util.Set.of(), false), -1);
                 render(output, "network-home-cut", homeServer(true, java.util.Set.of(), true), -1);
                 render(output, "network-home-came-in", homeServer(false, java.util.Set.of(443, 32400), false), -1);
@@ -61,6 +71,16 @@ public final class NetworkPreview {
                 render(output, "network-crowded", crowdedServer(), -1);
                 renderSize(output, "network-shop", shopServer(), 1366, 768);
                 renderSize(output, "network-large", largeServer(), 1366, 768);
+                renderSize(output, "network-nets", netServer(), 1366, 768);
+                renderSize(output, "network-nets-small", netServer(), 1100, 640);
+                renderSize(output, "network-nets-many", netsServer(), 1366, 768);
+                renderSize(output, "network-nets-many-wide", netsServer(), 1920, 1080);
+                renderSize(output, "network-zones", zonesServer(), 1366, 768);
+                renderPort(output, "network-port-zones", zonesServer(), port(5432), true);
+                renderPort(output, "network-port-zones-rich", zonesServer(), port(27017), true);
+                renderPort(output, "network-port-net", netServer(), (map, lines) -> net(map, "shop_back"), true);
+                renderPort(output, "network-port-net-many", netsServer(), (map, lines) -> net(map, "proxy"), true);
+                renderPort(output, "network-port-on", netServer(), (map, lines) -> within(lines, 5432), true);
                 renderSize(output, "network-large-wide", largeServer(), 1920, 1080);
                 renderPort(output, "network-port-app", shopServer(), port(3080), true);
                 renderPort(output, "network-port-proxy", shopServer(), port(443), true);
@@ -92,6 +112,7 @@ public final class NetworkPreview {
                 renderMachine(output, "network-machine-crowded", machineServer(), -1, -1);
                 renderMachine(output, "network-machine-pointed", exposedServer(), 258, 525);
                 renderReading(output);
+                renderConsole(output);
                 renderFirstReading(output);
                 renderPortCard(output);
                 renderTrustedCard(output);
@@ -130,6 +151,10 @@ public final class NetworkPreview {
                 inside.showOnly("INSIDE");
                 renderCard(output, "network-connections-inside", inside);
                 renderCard(output, "network-firewall", firewallCard(REAL_UFW, null));
+                renderCard(output, "network-firewall-zones", firewallCard(ZONES, null));
+                FirewallCard kept = firewallCard(ZONES, null);
+                kept.flowForPreview().pending(new FirewallFlow.Adding(false, "203.0.113.9", 443, "tcp"));
+                renderCard(output, "network-firewall-zones-adding", kept);
                 FirewallCard adding = firewallCard(REAL_UFW, null);
                 adding.flowForPreview().pending(new FirewallFlow.Adding(true, "203.0.113.9", 9090, "tcp"));
                 renderCard(output, "network-firewall-adding", adding);
@@ -146,10 +171,10 @@ public final class NetworkPreview {
                         "[ 1] 22/tcp                     ALLOW IN    Anywhere",
                         "[ 2] 80                         ALLOW IN    Anywhere",
                         "[ 3] 443                        ALLOW IN    Anywhere"), "22/tcp"));
-                renderCard(output, "network-blocked", blockedScreen());
+                renderScreen(output, "network-blocked", blockedScreen());
                 // The screen as it looks on a server with no sqlite3: the addresses fail2ban names, without
                 // the dates or the counts, and the reason said rather than an empty table.
-                renderCard(output, "network-blocked-bare", bareBlockedScreen());
+                renderScreen(output, "network-blocked-bare", bareBlockedScreen());
                 renderNginx(output, "network-nginx", exposedServer().endpoints());
                 renderNginxSite(output, "network-nginx-off", "old-shop");
                 // The pointer on one port: the way through it lit, from the names down to the machine.
@@ -234,10 +259,9 @@ public final class NetworkPreview {
 
     private static void render(Path output, String name, NetworkMap map, int select) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(map, select);
         scope.ports().freeze(2.4);
         scope.pictureForPreview().freeze(2.4);
@@ -253,14 +277,13 @@ public final class NetworkPreview {
     private static void renderMachine(Path output, String name, NetworkMap map, double x, double y)
             throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(map, -1);
         scope.ports().freeze(2.4);
-        scope.applyCss();
-        scope.layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         MachineMap drawing = scope.machineForPreview().mapForPreview();
         drawing.freeze(1.6);
         if (x >= 0) {
@@ -312,7 +335,7 @@ public final class NetworkPreview {
                         "ens3", new com.kubo.model.network.Counter.Rate(52_000, 31_000),
                         "wg0", new com.kubo.model.network.Counter.Rate(900, 400),
                         "br-aa11bb22cc33", new com.kubo.model.network.Counter.Rate(41_000, 22_000)),
-                base.jails(), base.certificates(), naming).withTalks(base.talks());
+                base.jails(), base.certificates(), imaged(naming)).withTalks(base.talks());
     }
 
     /** The two cards the rail opens, over the screen they belong to. */
@@ -337,10 +360,9 @@ public final class NetworkPreview {
     /** The Nginx screen with one site picked, as if it had been clicked. */
     private static void renderNginxSite(Path output, String name, String site) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         NginxScreen screen = nginxScreen(exposedServer().endpoints());
@@ -354,17 +376,16 @@ public final class NetworkPreview {
     /** The Nginx screen with the pointer resting on one node of the route. */
     private static void renderNginxPointed(Path output, String name, String key) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         NginxScreen screen = nginxScreen(exposedServer().endpoints());
         scope.showNginxForPreview(screen);
         screen.freezeForPreview();
-        scope.applyCss();
-        scope.layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         screen.pointForPreview(key);
         write(scene, output, name);
         scope.shutdown();
@@ -378,10 +399,9 @@ public final class NetworkPreview {
                                     List<com.kubo.model.network.WebServer> servers,
                                     List<String> asking) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         NginxScreen screen = servers.isEmpty() ? nginxScreen(listening) : emptyNginxScreen(servers);
@@ -501,7 +521,7 @@ public final class NetworkPreview {
      *                  it off, null for neither
      */
     private static FirewallCard firewallCard(String ufw, String deleting, Boolean switching) {
-        FirewallCard card = new FirewallCard(com.kubo.network.FirewallCommands.parseUfw(ufw), "203.0.113.10",
+        FirewallCard card = new FirewallCard(rules(ufw), "203.0.113.10",
                 new FirewallCard.Hands() {
                     @Override public void allowFrom(String source, int port,
                             com.kubo.model.server.ListeningPort.Protocol protocol) { }
@@ -745,27 +765,33 @@ public final class NetworkPreview {
             throws IOException {
         NetworkScope scope = new NetworkScope();
         StackPane holder = new StackPane(scope, card);
-        Scene scene = new Scene(holder, 1248, 760, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        holder.applyCss();
-        holder.layout();
+        Scene scene = new Scene(Scenery.behind(holder), 1248, 760, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         if (card.lookup(".kcard-scroll") instanceof javafx.scene.control.ScrollPane scroll) {
             scroll.setVvalue(1);
         }
-        holder.layout();
+        scene.getRoot().layout();
         write(scene, output, name);
         scope.shutdown();
+    }
+
+    /** A screen that takes the whole window. */
+    private static void renderScreen(Path output, String name, javafx.scene.layout.Region screen) throws IOException {
+        Scene scene = new Scene(Scenery.behind(screen), 1365, 767, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
+        write(scene, output, name);
     }
 
     private static void renderCard(Path output, String name, javafx.scene.layout.Region card) throws IOException {
         NetworkScope scope = new NetworkScope();
         StackPane holder = new StackPane(scope, card);
-        Scene scene = new Scene(holder, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        holder.applyCss();
-        holder.layout();
+        Scene scene = new Scene(Scenery.behind(holder), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         write(scene, output, name);
@@ -775,10 +801,9 @@ public final class NetworkPreview {
     /** The screen while a reading is in flight, with the log opened under it. */
     private static void renderReading(Path output) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         // Just after root was turned on: a reading somebody is waiting on, answer by answer.
@@ -788,7 +813,7 @@ public final class NetworkPreview {
                 answer(com.kubo.network.FirewallCommands.DETECT, 0, 17),
                 answer(com.kubo.network.FirewallCommands.UFW, 0, 63),
                 answer(com.kubo.network.NetworkCommands.NGINX, 1, 212)));
-        scope.layout();
+        scene.getRoot().layout();
         write(scene, output, "network-reading");
         scope.shutdown();
     }
@@ -796,15 +821,38 @@ public final class NetworkPreview {
     /** The very first reading of a session, before there is any tree to show. */
     private static void renderFirstReading(Path output) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.readingForPreview(List.of(answer(com.kubo.network.LinkCommands.MACHINE, 0, 124),
                 answer(com.kubo.network.NetworkCommands.PM2, 0, 38)));
         scope.ports().freeze(2.4);
         write(scene, output, "network-loading");
         scope.shutdown();
+    }
+
+    /** What was sent to the server, then its shell, under the map. */
+    private static void renderConsole(Path output) throws IOException {
+        for (boolean shell : new boolean[]{false, true}) {
+            NetworkScope scope = new NetworkScope();
+            Scene scene = new Scene(Scenery.behind(scope), 1365, 767, Color.web("#050508"));
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            scope.showForPreview(exposedServer(), -1);
+            scope.ports().freeze(2.4);
+            if (shell) {
+                scope.showShellForPreview(List.of("$ apt update", "Hit:1 http://deb.debian.org/debian bookworm InRelease",
+                        "Reading package lists... Done", "142 packages can be upgraded.", "[sudo] password for deploy: "));
+            } else {
+                scope.showLogForPreview(java.util.stream.Stream.of(answer("ss -Htulpn", 0, 118), answer("pm2 jlist", 0, 412),
+                        answer("ufw status verbose", 1, 17), answer("nginx -T", 0, 63), answer("fail2ban-client status", 127, 9))
+                        .map(entry -> new com.kubo.command.CommandService.Logged(entry, com.kubo.command.CommandService.Origin.NETWORK, false)).toList());
+            }
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+            write(scene, output, shell ? "network-shell" : "network-log");
+            scope.shutdown();
+        }
     }
 
     /** The narrowest window the screen is made for, and a wide one: the same words, at the same size. */
@@ -817,24 +865,37 @@ public final class NetworkPreview {
 
     /**
      * A server told line by line: "tcp 0.0.0.0 3080 pm2 shop", or "box - 5432 docker shop-base" for a port only its
-     * network reaches; then who talks to whom.
+     * network reaches, 0 for none, or "net payments closed 10.201.0.0/24 shop-api,shop-base" for a network; then who
+     * talks to whom.
      *
      * @param calls "443 > 3080 x4" from the port of who calls, or its name, to the port or the name of what answers;
      *              "3080 > 27017@52.1.2.3 x3" for what is outside
      */
     private static NetworkMap told(String ufw, List<String> lines, List<Integer> visited, List<String> calls) {
-        Firewall firewall = FirewallCommands.parseUfw(ufw);
+        Firewall firewall = rules(ufw);
         List<Endpoint> endpoints = new java.util.ArrayList<>();
         java.util.Map<String, com.kubo.model.network.Program> within = new java.util.HashMap<>();
+        List<com.kubo.model.docker.DockerNetwork> nets = new java.util.ArrayList<>();
+        java.util.Map<String, List<PortMapping>> ports = new java.util.HashMap<>();
         for (String line : lines) {
             String[] one = line.split(" ");
+            if (one[0].equals("net")) {
+                nets.add(new com.kubo.model.docker.DockerNetwork("id-" + one[1], one[1], "bridge", "local", List.of(one[4]
+                        .split(",")), one[3], one[3].replaceAll("0/\\d+$", "1"), one[2].equals("closed"), java.util.Map.of()));
+                continue;
+            }
             // One process for each name, however many ports it holds.
             int pid = 600 + Math.floorMod(one[4].hashCode(), 9000);
             com.kubo.model.network.ServiceOwner.Kind kind = com.kubo.model.network.ServiceOwner.Kind.valueOf(one[3]
                     .toUpperCase(java.util.Locale.ROOT));
             if (one[0].equals("box")) {
                 within.put(one[4], com.kubo.model.network.Program.container(one[4]));
+                ports.put(one[4], one[2].equals("0") ? List.of() : List.of(PortMapping.exposedOnly(Integer.parseInt(one[2]), "tcp")));
                 continue;
+            }
+            if (kind == com.kubo.model.network.ServiceOwner.Kind.DOCKER) {
+                ports.put(one[4], java.util.Arrays.stream(one[2].split(",")).map(Integer::parseInt).map(port -> PortMapping
+                        .published(one[1], port, port, "tcp")).toList());
             }
             for (String number : one[2].split(",")) {
                 ListeningSocket socket = new ListeningSocket(new ListeningPort(Protocol.valueOf(one[0]
@@ -873,8 +934,110 @@ public final class NetworkPreview {
         }
         List<Risk> risks = endpoints.stream().map(Risk::of).flatMap(java.util.Optional::stream).toList();
         return new NetworkMap(firewall, List.of(), endpoints, List.of(), risks, List.of(), sampleIdentity(), sampleRates(),
-                List.of(), List.of(), com.kubo.model.network.Naming.none())
+                List.of(), List.of(), imaged(com.kubo.model.network.Naming.of(sampleIdentity(), nets, null, ports)))
                 .withTalks(new com.kubo.model.network.Talks(visits, inside, away));
+    }
+
+    /** What firewalld says of a server: a zone for its containers, one for those who come by a tunnel, and the internet's. */
+    private static final String ZONES = """
+            default via 203.0.113.1 dev eth0 proto static
+            @links br-4f2a docker0 eth0 lo wg0
+            @default public
+            running
+            ---
+            docker (active)
+              target: ACCEPT
+              interfaces: br-4f2a docker0
+              sources: \s
+              services: \s
+              ports: \s
+              rich rules: \s
+            \trule family="ipv4" source address="172.20.0.0/16" port port="9091" protocol="tcp" drop
+
+            internal (active)
+              target: default
+              interfaces: wg0
+              sources: \s
+              services: ssh
+              ports: 5432/tcp 9091/tcp
+              rich rules: \s
+
+            public (default, active)
+              target: default
+              interfaces: eth0
+              sources: \s
+              services: ssh http https
+              ports: 8000-8010/tcp
+              rich rules: \s
+            \trule family="ipv4" source address="203.0.113.24" port port="27017" protocol="tcp" accept
+            \trule family="ipv4" source address="198.51.100.0/24" drop
+
+            @service ssh
+            <port protocol="tcp" port="22"/>
+            @service http
+            <port protocol="tcp" port="80"/>
+            @service https
+            <port protocol="tcp" port="443"/>
+            """;
+
+    /** As ufw prints them, or firewalld. */
+    private static Firewall rules(String text) {
+        return text.contains("---") ? FirewallCommands.parseFirewalld(text) : FirewallCommands.parseUfw(text);
+    }
+
+    /** Behind firewalld, where a port is open to those who come by one way and shut to the others. */
+    static NetworkMap zonesServer() {
+        return told(ZONES, List.of("tcp 0.0.0.0 22 system sshd", "tcp 0.0.0.0 80,443 system nginx", "tcp 0.0.0.0 5432 system postgres",
+                "tcp 0.0.0.0 27017 system mongod", "tcp 0.0.0.0 9091 system cockpit", "tcp 0.0.0.0 8001 pm2 shop", "tcp 0.0.0.0 3306 system mariadbd",
+                "tcp 127.0.0.1 6379 system redis-server", "tcp 0.0.0.0 9443 docker portainer"), List.of(22, 443),
+                List.of("443 > 8001 x4", "8001 > 5432 x3", "8001 > 6379 x2"));
+    }
+
+    /** A shop with a network in front and a closed one behind, and a few things that are on the usual ones. */
+    static NetworkMap netServer() {
+        return told("""
+                Status: active
+                [ 1] 22/tcp                     ALLOW IN    Anywhere
+                [ 2] 80,443/tcp                 ALLOW IN    Anywhere
+                """, List.of("tcp 0.0.0.0 22 system sshd", "tcp 0.0.0.0 80,443 docker shop-web", "tcp 0.0.0.0 9091 system cockpit",
+                "tcp 127.0.0.1 3306 system mariadbd", "tcp 127.0.0.1 25 system exim4", "tcp 127.0.0.1 3001 docker grafana",
+                "box - 3000 docker shop-api", "box - 5432 docker shop-db", "box - 6379 docker shop-cache", "box - 0 docker shop-worker",
+                "box - 9090 docker prometheus", "box - 9100 docker node-exporter", "box - 8025 docker mailbox",
+                "net shop_front open 172.20.0.0/16 shop-web,shop-api", "net shop_back closed 10.201.0.0/24 shop-api,shop-db,shop-cache,"
+                        + "shop-worker,mailbox", "net metrics_default open 172.19.0.0/16 grafana,prometheus,node-exporter"),
+                List.of(22, 443), List.of("443 > shop-api:3000 x4", "shop-api > shop-db:5432 x3", "shop-api > shop-cache:6379 x2",
+                        "shop-worker > shop-db:5432 x1", "3001 > prometheus:9090 x1", "prometheus > node-exporter:9100 x1"));
+    }
+
+    /** Twelve stacks behind one proxy, each with a closed network of its own. */
+    static NetworkMap netsServer() {
+        List<String> lines = new java.util.ArrayList<>(List.of("tcp 0.0.0.0 22 system sshd", "tcp 0.0.0.0 80,443 docker traefik",
+                "tcp 127.0.0.1 9000 docker portainer"));
+        List<String> calls = new java.util.ArrayList<>();
+        List<String> behind = new java.util.ArrayList<>(List.of("traefik", "portainer"));
+        List<String> names = List.of("shop", "billing", "wiki", "tickets", "calendar", "photos", "paperless", "chat", "crm", "intranet",
+                "forms", "reports");
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            behind.add(name + "-web");
+            lines.addAll(List.of("box - " + (3000 + i) + " docker " + name + "-web", "box - 5432 docker " + name + "-db",
+                    "box - 6379 docker " + name + "-cache", "box - 0 docker " + name + "-worker", "net " + name + "_private closed 10.201."
+                            + i + ".0/24 " + name + "-web," + name + "-db," + name + "-cache," + name + "-worker"));
+            calls.addAll(List.of("443 > " + name + "-web:" + (3000 + i) + " x" + (1 + i % 4), name + "-web > " + name + "-db:5432 x2"));
+            if (i % 3 == 0) {
+                calls.addAll(List.of(name + "-web > " + name + "-cache:6379 x1", name + "-worker > " + name + "-db:5432 x1"));
+            }
+        }
+        lines.add("net proxy open 172.30.0.0/16 " + String.join(",", behind));
+        return told("""
+                Status: active
+                [ 1] 22/tcp                     ALLOW IN    Anywhere
+                [ 2] 80,443/tcp                 ALLOW IN    Anywhere
+                """, lines, List.of(22, 443), calls);
+    }
+
+    static Object net(NetworkMap map, String name) {
+        return map.naming().networks().stream().filter(one -> one.name().equals(name)).findFirst().orElseThrow();
     }
 
     /** A proxy, an application and its bases, with what comes with Linux: most rented servers look like this one. */
@@ -964,10 +1127,9 @@ public final class NetworkPreview {
     private static void renderSize(Path output, String name, NetworkMap map, double wide, double tall)
             throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, wide, tall, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), wide, tall, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(map, -1);
         scope.ports().freeze(2.4);
         write(scene, output, name);
@@ -987,18 +1149,17 @@ public final class NetworkPreview {
     private static void renderPort(Path output, String name, NetworkMap map, java.util.function.BiFunction<NetworkMap,
             ServerLines, Object> what, boolean heard) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1366, 768, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1366, 768, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(map, -1);
         scope.wayForPreview(what.apply(map, scope.ports().lines()));
         scope.pictureForPreview().know("203.0.113.22");
         if (heard) {
             scope.pictureForPreview().hear(sampleVoices(scope.pictureForPreview().talks()));
         }
-        scope.applyCss();
-        scope.layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.ports().freeze(2.4);
         scope.pictureForPreview().freeze(2.4);
         write(scene, output, name);
@@ -1033,15 +1194,14 @@ public final class NetworkPreview {
     /** The port card on trusted addresses, for two hours. */
     private static void renderTrustedCard(Path output) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         scope.trustedCardForPreview();
-        scope.applyCss();
-        scope.layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         write(scene, output, "network-port-trusted");
         scope.shutdown();
     }
@@ -1049,10 +1209,9 @@ public final class NetworkPreview {
     /** The form a right-click on the map opens. */
     private static void renderPortCard(Path output) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1400, 860, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1400, 860, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(exposedServer(), -1);
         scope.ports().freeze(2.4);
         scope.portCardForPreview();
@@ -1172,9 +1331,27 @@ public final class NetworkPreview {
                 new TalkCommands.Box("mongodb_shop", List.of("172.19.0.3"), List.of())));
         return new NetworkMap(firewall, vhosts, endpoints, pm2, risks,
                 List.of("Nginx configuration needs ROOT."),
-                sampleIdentity(), sampleRates(), sampleJails(), sampleCertificates(), naming)
+                sampleIdentity(), sampleRates(), sampleJails(), sampleCertificates(), imaged(naming))
                 .withTalks(TalkBook.once(heard, endpoints, naming, new com.kubo.model.network.Kin(java.util.Map.of(),
                         pm2), vhosts, List.of()));
+    }
+
+    /** The same with an image for each container, told by its name: a server that was read has one. */
+    private static com.kubo.model.network.Naming imaged(com.kubo.model.network.Naming naming) {
+        java.util.Set<String> names = new java.util.TreeSet<>(naming.withPorts());
+        naming.networks().forEach(network -> names.addAll(network.containers()));
+        return naming.calling(names.stream().map(name -> new DockerContainer(name, name, imageOf(name), ContainerState.RUNNING,
+                Health.NONE, "Up", "", "", List.of(), null)).toList());
+    }
+
+    private static String imageOf(String name) {
+        for (String[] known : new String[][]{{"redis|cache|broker", "redis:7"}, {"mongo", "mongo:7"}, {"search", "elasticsearch:8"},
+                {"mail", "boky/postfix"}, {"(proxy|web|front)$", "nginx:1.27"}, {"(db|base|postgres)$", "postgres:16"}}) {
+            if (java.util.regex.Pattern.compile(known[0]).matcher(name).find()) {
+                return known[1];
+            }
+        }
+        return name.contains("shop-") ? "acme/" + name : name;
     }
 
     /**
@@ -1401,7 +1578,7 @@ public final class NetworkPreview {
                 java.util.Map.of("enp3s0", new com.kubo.model.network.Counter.Rate(184_320, 2_411_724)), List.of(),
                 List.of(), com.kubo.model.network.Naming.of(identity, List.of(
                         new com.kubo.model.docker.DockerNetwork("41317674355ab9", "media_default", "bridge", "local",
-                                List.of("jellyfin", "plex"))), null, java.util.Map.of()), edge).withWays(List.of(
+                                List.of("jellyfin", "plex"))), null, java.util.Map.of()).calling(containers), edge).withWays(List.of(
                 new com.kubo.model.network.Way("films.home.example", "nginx proxy manager", "npm", "jellyfin",
                         "jellyfin:8096", 8096, true, 0),
                 new com.kubo.model.network.Way("plex.home.example", "nginx proxy manager", "npm", "plex",
@@ -1413,14 +1590,13 @@ public final class NetworkPreview {
     /** The screen once a way in that is not a port was clicked: a name of the tunnel, or the router. */
     private static void renderWay(Path output, String name, NetworkMap map, boolean site) throws IOException {
         NetworkScope scope = new NetworkScope();
-        Scene scene = new Scene(scope, 1365, 767, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        scope.applyCss();
-        scope.layout();
+        Scene scene = new Scene(Scenery.behind(scope), 1365, 767, Color.web("#050508"));
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.showForPreview(map, -1);
         scope.wayForPreview(site ? map.edge().tunnels().get(0).passages().get(0) : map.edge());
-        scope.applyCss();
-        scope.layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         scope.ports().freeze(2.4);
         write(scene, output, name);
         scope.shutdown();

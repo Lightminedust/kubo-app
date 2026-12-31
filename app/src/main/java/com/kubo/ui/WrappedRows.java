@@ -87,7 +87,7 @@ public final class WrappedRows {
         int last = list.getItems().size() - 1;
         VirtualFlow<?> flow = flow();
         // Not shown yet: it goes to its end when it is given its width.
-        if (last < 0 || flow == null) {
+        if (last < 0 || flow == null || closed()) {
             return;
         }
         list.applyCss();
@@ -98,6 +98,12 @@ public final class WrappedRows {
         if (flow.getPosition() > 0) {
             flow.setPosition(1);
         }
+    }
+
+    /** JavaFX has forgotten the style of a window that was closed, and complains when it is asked for it. */
+    private boolean closed() {
+        Scene scene = list.getScene();
+        return scene != null && scene.getWindow() != null && !scene.getWindow().isShowing();
     }
 
     /** Runs this after the next drawing of the window, at once when the list is in none. */

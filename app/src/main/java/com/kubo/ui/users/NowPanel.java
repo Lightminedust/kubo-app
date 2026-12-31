@@ -12,8 +12,8 @@ import com.kubo.ui.Face;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.StillMap;
+import com.kubo.ui.look.Brush;
 import com.kubo.users.KnownAccounts;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -112,7 +112,7 @@ final class NowPanel extends StillMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Plan plan = plan(h);
         List<String> awake = new ArrayList<>();
         double y = -Math.round(offset()) + 6;
@@ -138,13 +138,13 @@ final class NowPanel extends StillMap {
     }
 
     /** What is under it, how much of it there is, and what may be done with all of it. */
-    private static void head(GraphicsContext gc, String title, Color colour, String many, double w, double y) {
+    private static void head(Brush gc, String title, Color colour, String many, double w, double y) {
         double wide = write(gc, title, 0, y, colour, NAME);
         write(gc, many, wide + 10, y, QUIET, FineSigns.LINE);
         line(gc, 0, y + 15, w, y + 15, FineSigns.HAIR);
     }
 
-    private void title(GraphicsContext gc, String title, Color colour, String many, String verb, Runnable act, double w, double y) {
+    private void title(Brush gc, String title, Color colour, String many, String verb, Runnable act, double w, double y) {
         head(gc, title, colour, many, w, y);
         if (!verb.isEmpty() && hands != null) {
             wordTo(gc, verb, w, y, MUTED, act);
@@ -152,7 +152,7 @@ final class NowPanel extends StillMap {
     }
 
     /** A word that acts, underlined, ending there. Gives back how wide it is. */
-    private double wordTo(GraphicsContext gc, String words, double right, double y, Color ink, Runnable act) {
+    private double wordTo(Brush gc, String words, double right, double y, Color ink, Runnable act) {
         Font font = FineSigns.SAID;
         double wide = width(words, font);
         boolean hot = hit(right - wide - 6, y - 10, wide + 12, 21, act);
@@ -161,7 +161,7 @@ final class NowPanel extends StillMap {
         return wide;
     }
 
-    private void session(GraphicsContext gc, Session one, double w, double y, double t, List<String> awake) {
+    private void session(Brush gc, Session one, double w, double y, double t, List<String> awake) {
         Account account = report.account(one.user());
         double top = y - 11;
         boolean hot = hands != null && account != null && hit(0, top - 3, w, 34, () -> hands.open(account));
@@ -185,7 +185,7 @@ final class NowPanel extends StillMap {
                 : t("{0} terminals", one.terminals().size());
     }
 
-    private double asked(GraphicsContext gc, Plan plan, double w, double y) {
+    private double asked(Brush gc, Plan plan, double w, double y) {
         boolean read = report.comings().actsRead();
         boolean over = report.comings().actsSince() != null;
         title(gc, t("as root"), MapSigns.AMBER, !read ? "" : t("{0} in 14 days", acts.size() + (over ? "+" : "")), read && !acts.isEmpty() ? t(
@@ -217,7 +217,7 @@ final class NowPanel extends StillMap {
         return y;
     }
 
-    private void act(GraphicsContext gc, RootAct one, double w, double y, double hours, double names) {
+    private void act(Brush gc, RootAct one, double w, double y, double hours, double names) {
         Account account = report.account(one.user());
         boolean hot = hands != null && account != null && hit(0, y - 10, w, 20, () -> hands.open(account));
         write(gc, hour(one), 0, y, QUIET, FineSigns.SAID);
@@ -240,7 +240,7 @@ final class NowPanel extends StillMap {
         return day.equals(AccountWords.clock(report).toLocalDate()) ? AccountWords.when(one.at(), report) : AccountWords.day(day, report);
     }
 
-    private void fresh(GraphicsContext gc, Plan plan, double w, double y, double t, List<String> awake) {
+    private void fresh(Brush gc, Plan plan, double w, double y, double t, List<String> awake) {
         int many = news.changes().size();
         head(gc, AccountWords.newSince(news.since(), report), MapSigns.AMBER, String.valueOf(many), w, y);
         if (hands != null) {

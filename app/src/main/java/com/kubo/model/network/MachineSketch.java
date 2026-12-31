@@ -2,6 +2,7 @@ package com.kubo.model.network;
 
 import com.kubo.model.docker.PortMapping;
 import com.kubo.model.server.ListeningPort;
+import com.kubo.model.services.ServiceKind;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,11 +34,12 @@ import java.util.Map;
  * @param programs  the server's own programs that listen on its public addresses: its doors
  * @param ports     the ports of each running container, by name, the ones reaching furthest last
  * @param called    the short name of each container on those networks
+ * @param uses      what each of them is for
  */
 public record MachineSketch(Door way, boolean routed, String gateway, List<String> resolvers,
                             List<Network> networks, List<Door> others, int loose, String reachedAt,
                             boolean youFound, List<Program> programs, Map<String, List<Port>> ports,
-                            Map<String, String> called) {
+                            Map<String, String> called, Map<String, ServiceKind> uses) {
 
     /** How far out of the server a port is let, nearest first. */
     public enum Out {
@@ -134,16 +136,22 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         programs = programs == null ? List.of() : List.copyOf(programs);
         ports = ports == null ? Map.of() : Map.copyOf(ports);
         called = called == null ? Map.of() : Map.copyOf(called);
+        uses = uses == null ? Map.of() : Map.copyOf(uses);
     }
 
     public static MachineSketch empty() {
         return new MachineSketch(null, false, "", List.of(), List.of(), List.of(), 0, "", false, List.of(),
-                Map.of(), Map.of());
+                Map.of(), Map.of(), Map.of());
     }
 
     /** What to call a container here, where there is little room for a name. */
     public String called(String container) {
         return called.getOrDefault(container, container);
+    }
+
+    /** What a container is for; {@link ServiceKind#OTHER} when its image does not say. */
+    public ServiceKind use(String container) {
+        return uses.getOrDefault(container, ServiceKind.OTHER);
     }
 
     /** The ports a container has, the ones reaching furthest last; empty when none were read. */
@@ -167,7 +175,7 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         List<Link> real = identity.realLinks();
         String mainName = identity.defaultRoute().map(Route::device).orElse("");
         Link main = real.stream().filter(link -> link.name().equals(mainName)).findFirst()
-                .orElseGet(() -> real.stream().filter(link -> !Naming.virtual(link) && !link.reachable().isEmpty())
+                .orElseGet(() -> real.stream().filter(link -> !names.virtual(link) && !link.reachable().isEmpty())
                         .findFirst().orElse(null));
 
         // The cables, counted under the bridge they say they are plugged into.
@@ -177,7 +185,7 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
             if (!link.name().startsWith("veth")) {
                 continue;
             }
-            if (!link.master().isEmpty() && Naming.isBridge(link.master())) {
+            if (!link.master().isEmpty() && names.bridge(link.master())) {
                 cables.merge(link.master(), 1, Integer::sum);
             } else {
                 loose++;
@@ -189,7 +197,7 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         List<Door> others = new ArrayList<>();
         boolean youFound = false;
         for (Link link : real) {
-            if (Naming.isBridge(link.name())) {
+            if (names.bridge(link.name())) {
                 List<String> named = names.containersOn(link.name());
                 int plugged = cables.getOrDefault(link.name(), 0);
                 // docker0 carries the network Docker calls "bridge", a word that says less than its own name.
@@ -197,7 +205,7 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
                 Network network = new Network(link.name(), called.isEmpty() ? link.name() : called, link.up(),
                         subnet(link), named, Math.max(0, plugged - named.size()), known.get(link.name()));
                 (network.plugged() > 0 ? busy : idle).add(network);
-            } else if (!Naming.virtual(link) && link != main) {
+            } else if (!names.virtual(link) && link != main) {
                 Door door = door(link, names, reached, known);
                 youFound |= door.spots().stream().anyMatch(Spot::you);
                 others.add(door);
@@ -213,10 +221,14 @@ public record MachineSketch(Door way, boolean routed, String gateway, List<Strin
         String gateway = identity.defaultRoute().map(Route::gateway).orElse("");
         List<Endpoint> listening = endpoints == null ? List.of() : endpoints;
         Map<String, String> called = new LinkedHashMap<>();
-        networks.forEach(network -> network.containers().forEach(one -> called.put(one, names.called(one))));
+        Map<String, ServiceKind> uses = new LinkedHashMap<>();
+        networks.forEach(network -> network.containers().forEach(one -> {
+            called.put(one, names.called(one));
+            uses.put(one, names.use(one));
+        }));
         return new MachineSketch(way, identity.defaultRoute().isPresent(), gateway, identity.resolvers().servers(),
                 networks, others, loose, reached, youFound, programs(listening), containerPorts(names, listening),
-                called);
+                called, uses);
     }
 
     /**

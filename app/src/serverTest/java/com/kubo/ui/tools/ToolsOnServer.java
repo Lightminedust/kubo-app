@@ -17,7 +17,6 @@ import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
 import com.kubo.connection.ssh.SshTarget;
@@ -28,6 +27,7 @@ import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.event.Event;
@@ -114,10 +114,9 @@ public final class ToolsOnServer {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 767, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(connection);
             return stage;
@@ -307,8 +306,8 @@ public final class ToolsOnServer {
         act(() -> server.openScreen("network"));
         waitFor("the network opens", () -> window("NetworkScope") != null, 20_000);
         Stage network = window("NetworkScope");
-        waitFor("with its button", () -> button(root(network), "tools") != null, 20_000);
-        press(root(network), "tools");
+        waitFor("with its button", () -> button(root(network), t("tools")) != null, 20_000);
+        press(root(network), t("tools"));
         waitFor("the same board, its own programs first", () -> {
             Node board = find(root(network), "ToolBoard");
             List<String> words = board == null ? List.of() : drawn((Parent) board, "ToolMap");

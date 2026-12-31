@@ -22,13 +22,15 @@ No agent, no web panel, no account, no cloud, no telemetry. What Kubo keeps stay
 
 ---
 
-## New in [Kubo 2.0.0](https://github.com/Lightminedust/Kubo/releases/tag/v2.0.0)
+## New in [Kubo 2.1.0](https://github.com/Lightminedust/Kubo/releases/tag/v2.1.0)
 
-Select a port to follow traffic in both directions, edit a Docker Compose project on its diagram,
-or explore the tables behind a running app. Kubo can reconnect after an SSH interruption while
-keeping your windows open. It never automatically retries a command that changes the server.
+- **A desktop.** Once connected, Kubo opens on the time, the machine, what there is to do and every screen one
+  click away. Thirteen backgrounds, or a picture of yours: each one is a theme that every window wears.
+- **Pageant.** Kubo signs in with the keys Pageant holds, and never has the key itself.
 
-[Release notes](https://github.com/Lightminedust/Kubo/releases/tag/v2.0.0) · [Nouveautés en français](app/src/main/resources/com/kubo/library/fr/news.txt)
+![The Kubo desktop: the machine, what there is to do, and every screen](docs/images/desktop.png)
+
+[Release notes](https://github.com/Lightminedust/Kubo/releases/tag/v2.1.0) · [Nouveautés en français](app/src/main/resources/com/kubo/library/fr/news.txt)
 
 ## Who this is for
 
@@ -157,9 +159,9 @@ You do not have to take any of the above on faith.
    and of that jar in `SHA256SUMS-*.txt`. To compare:
 
    ```bash
-   git checkout v2.0.0
-   ./gradlew jar -PappVersion=2.0.0
-   sha256sum app/build/libs/app-2.0.0.jar
+   git checkout v2.1.0
+   ./gradlew jar -PappVersion=2.1.0
+   sha256sum app/build/libs/app-2.1.0.jar
    ```
 
    The jar inside an installed Kubo is in its `app` folder (`lib/app` on Linux, `Contents/app` on macOS). Build
@@ -524,7 +526,7 @@ macOS.
 
 `jpackage` cannot build for a system other than the one it runs on. The Windows installers need Windows with the
 WiX Toolset v3 on the PATH; the Linux ones need Linux with `fakeroot`, `binutils`, `dpkg-dev` and `rpm`. CI builds
-both on a tag. Add `-PappVersion=2.0.0` to stamp a version.
+both on a tag. Add `-PappVersion=2.1.0` to stamp a version.
 
 ### Tests
 

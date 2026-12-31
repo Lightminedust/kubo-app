@@ -5,7 +5,7 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.command.Attention;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.databases.Calls;
 import com.kubo.databases.Calls.Caller;
 import com.kubo.databases.Elsewhere;
@@ -79,7 +79,7 @@ final class DatabasesView extends StackPane {
     /** The map is read again after that long, and never sooner than some times what it took. */
     private static final Duration AGAIN = Duration.ofSeconds(30);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final StoreReader reader;
@@ -130,7 +130,7 @@ final class DatabasesView extends StackPane {
     private Duration took = Duration.ZERO;
     private boolean closed;
 
-    DatabasesView(SshConnection connection, CommandService commands, RootSession root, String wanted) {
+    DatabasesView(ServerConnection connection, CommandService commands, RootSession root, String wanted) {
         this.connection = connection;
         this.commands = commands;
         this.root = root;

@@ -12,12 +12,12 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What there is to know of all the databases now: what to put right, who asks the most, what they take of the server. */
@@ -62,7 +62,7 @@ final class DataNow extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = 6 - Math.round(offset());
         List<Flaw> flaws = data.flaws();
         if (data.read()) {
@@ -96,7 +96,7 @@ final class DataNow extends SidePane {
         space(gc, t("disk"), data.here(), Held::disk, 0, w, Math.max(y, h - 2 * SPACE - 2) + SPACE);
     }
 
-    private void flaw(GraphicsContext gc, Flaw flaw, double w, double y) {
+    private void flaw(Brush gc, Flaw flaw, double w, double y) {
         Color ink = DataWords.ink(flaw);
         Held held = data.of(flaw.store().key());
         boolean hot = hands != null && held != null && hit(0, y - 17, w, 34, () -> hands.open(held));
@@ -129,7 +129,7 @@ final class DataNow extends SidePane {
         return (project.isEmpty() ? 0 : width(project, FineSigns.LINE) + 7) + width(DataWords.who(one.caller()), FineSigns.LINE);
     }
 
-    private void asks(GraphicsContext gc, Asks one, double w, double y, int most) {
+    private void asks(Brush gc, Asks one, double w, double y, int most) {
         Color ink = one.caller().who() == Who.CONTAINER ? MapSigns.AMBER : one.caller().who() == Who.AWAY ? MapSigns.MAGENTA : MapSigns.CYAN;
         boolean hot = hands != null && hit(0, y - 11, w, 22, () -> hands.caller(one.caller()));
         BoxSigns.tiny(gc, 0, y, ink, 0.5, hot ? BoxSigns.Look.LIT : BoxSigns.Look.PLAIN);
@@ -161,7 +161,7 @@ final class DataNow extends SidePane {
     }
 
     /** What each takes of what the server has. */
-    private void space(GraphicsContext gc, String name, List<Held> all, java.util.function.ToLongFunction<Held> size, long total, double w,
+    private void space(Brush gc, String name, List<Held> all, java.util.function.ToLongFunction<Held> size, long total, double w,
             double y) {
         List<Held> its = all.stream().filter(one -> size.applyAsLong(one) > 0 && (total == 0 || one.store().kind() == Store.Kind.REDIS))
                 .sorted(Comparator.comparingLong(size).reversed()).toList();

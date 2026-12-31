@@ -36,6 +36,9 @@ final class TestServer implements AutoCloseable {
     static final String PASSWORD = "correct horse";
 
     private final SshServer server;
+    private final String account;
+    /** The passwords it was given, whoever for. */
+    final java.util.List<String> offered = new java.util.concurrent.CopyOnWriteArrayList<>();
     /** Sessions open now, and how many may be: beyond it a new one is refused, politely, as sshd does. */
     private final java.util.concurrent.atomic.AtomicInteger openSessions = new java.util.concurrent.atomic.AtomicInteger();
     private volatile int sessionLimit = Integer.MAX_VALUE;
@@ -58,12 +61,21 @@ final class TestServer implements AutoCloseable {
      * @param allowedKey the only public key accepted, or null to refuse key authentication
      */
     TestServer(Path hostKey, int port, PublicKey allowedKey) throws IOException {
+        this(hostKey, port, allowedKey, USER, PASSWORD);
+    }
+
+    /** @param password the only one accepted, or null to refuse them all */
+    TestServer(Path hostKey, int port, PublicKey allowedKey, String account, String password) throws IOException {
+        this.account = account;
         server = SshServer.setUpDefaultServer();
         server.setHost("127.0.0.1");
         server.setPort(port);
         server.setKeyPairProvider(new SimpleGeneratorHostKeyProvider(hostKey));
-        server.setPasswordAuthenticator((user, password, session) -> USER.equals(user) && PASSWORD.equals(password));
-        server.setPublickeyAuthenticator((user, key, session) -> allowedKey != null && USER.equals(user)
+        server.setPasswordAuthenticator((user, given, session) -> {
+            offered.add(user + ":" + given);
+            return account.equals(user) && given.equals(password);
+        });
+        server.setPublickeyAuthenticator((user, key, session) -> allowedKey != null && account.equals(user)
                 && Arrays.equals(key.getEncoded(), allowedKey.getEncoded()));
         server.setCommandFactory((channel, command) -> {
             if (!command.equals(LoginShell.QUESTION)) {
@@ -135,8 +147,13 @@ final class TestServer implements AutoCloseable {
         RECEIVED.clear();
     }
 
+    /** Closes the door by itself on whoever has not signed in after that long, as sshd does after two minutes. */
+    void patience(java.time.Duration most) {
+        org.apache.sshd.core.CoreModuleProperties.AUTH_TIMEOUT.set(server, most);
+    }
+
     SshTarget target() {
-        return new SshTarget(USER, "127.0.0.1", port());
+        return new SshTarget(account, "127.0.0.1", port());
     }
 
     @Override

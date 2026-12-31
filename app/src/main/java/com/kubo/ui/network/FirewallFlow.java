@@ -10,13 +10,14 @@ import com.kubo.model.network.FirewallDoors;
 import com.kubo.model.network.FirewallDoors.Door;
 import com.kubo.model.network.FirewallDoors.Entry;
 import com.kubo.model.network.FirewallRule;
+import com.kubo.network.ZoneOrders;
 import com.kubo.ui.Earth;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Stacked.Group;
 import com.kubo.ui.Stacked.Wish;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.network.FirewallPlan.Kind;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -155,6 +156,17 @@ final class FirewallFlow extends ServerMap {
                     rules.remove(removing.group().v6());
                 }
             }
+            case Adding adding when adding.port() > 0 && firewall.kind() == Firewall.Kind.FIREWALLD -> {
+                ZoneOrders orders = new ZoneOrders(firewall);
+                String source = adding.source().strip();
+                String zone = source.isEmpty() ? orders.outside() : orders.of(source);
+                if (adding.allow()) {
+                    orders.let(zone, source, adding.port(), adding.protocol(), true, 0);
+                } else {
+                    orders.refuse(zone, source, adding.port(), adding.protocol());
+                }
+                rules = orders.rules();
+            }
             case Adding adding when adding.port() > 0 -> rules.add(new FirewallRule(0,
                     adding.port() + "/" + adding.protocol(),
                     adding.allow() ? FirewallRule.Action.ALLOW : FirewallRule.Action.DENY,
@@ -235,7 +247,16 @@ final class FirewallFlow extends ServerMap {
     }
 
     private static String from(Door door) {
-        return door.from().size() == 1 ? door.from().get(0) : t("{0} addresses", door.from().size());
+        return some(door.from());
+    }
+
+    /** Several of those a rule lets in: addresses are counted, the first way in is named. */
+    static String some(List<String> all) {
+        if (all.size() == 1) {
+            return all.get(0);
+        }
+        String way = all.stream().filter(one -> one.indexOf('.') < 0 && one.indexOf(':') < 0).findFirst().orElse("");
+        return way.isEmpty() ? t("{0} addresses", all.size()) : way + " +" + (all.size() - 1);
     }
 
     private Kind kindOf(Door door) {
@@ -370,7 +391,7 @@ final class FirewallFlow extends ServerMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         FirewallDoors doors = after();
         Shown shown = shown(doors, h);
         Map<Kind, List<Row>> lines = shown.lines();
@@ -431,7 +452,7 @@ final class FirewallFlow extends ServerMap {
      *
      * @param first whether it is the first of its kind
      */
-    private void way(GraphicsContext gc, FirewallPlan plan, int group, int index, Row row, Kind as, boolean first,
+    private void way(Brush gc, FirewallPlan plan, int group, int index, Row row, Kind as, boolean first,
                      double t) {
         FirewallPlan.Columns at = plan.at();
         double y = plan.groups().get(group).rows()[index];
@@ -463,7 +484,7 @@ final class FirewallFlow extends ServerMap {
     }
 
     /** What the ports under it have in common, quieter when the change on screen would leave none of them so. */
-    private void heading(GraphicsContext gc, FirewallPlan.Columns at, Group<Kind> group, List<Row> rows, Shown shown,
+    private void heading(Brush gc, FirewallPlan.Columns at, Group<Kind> group, List<Row> rows, Shown shown,
                          FirewallDoors doors) {
         int hidden = shown.hidden().getOrDefault(group.kind(), 0);
         boolean still = hidden > 0 && doors.on() == before.on()
@@ -485,7 +506,7 @@ final class FirewallFlow extends ServerMap {
     }
 
     /** Where a line ends: a port in the wall of the server and who answers there, or all those no rule names. */
-    private void ends(GraphicsContext gc, FirewallPlan.Columns at, double y, Row row, Color colour, boolean in,
+    private void ends(Brush gc, FirewallPlan.Columns at, double y, Row row, Color colour, boolean in,
                       FirewallDoors doors) {
         if (row.what() == What.PORT) {
             port(gc, at, y, row.now(), colour, in);
@@ -519,7 +540,7 @@ final class FirewallFlow extends ServerMap {
     }
 
     /** A port, in the wall of the server, and what answers there. */
-    private void port(GraphicsContext gc, FirewallPlan.Columns at, double y, Door door, Color colour, boolean in) {
+    private void port(Brush gc, FirewallPlan.Columns at, double y, Door door, Color colour, boolean in) {
         boolean reached = reached(door);
         Color shown = reached ? colour : MUTED;
         MapSigns.socketWell(gc, at.side(), y);
@@ -549,7 +570,7 @@ final class FirewallFlow extends ServerMap {
     }
 
     /** Who comes, as far as the firewall: the internet, or what the router of a house lets through. */
-    private void come(GraphicsContext gc, FirewallPlan plan, int ways, boolean on, double t) {
+    private void come(Brush gc, FirewallPlan plan, int ways, boolean on, double t) {
         double x = plan.at().from();
         double y = plan.gateY();
         double wall = plan.at().gate() - FirewallPlan.SHIELD / 2;

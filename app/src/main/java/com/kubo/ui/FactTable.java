@@ -1,5 +1,6 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Worn;
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.control.Label;
@@ -99,7 +100,7 @@ public final class FactTable extends GridPane {
     /** The values of a row in this colour; the key too when asked. */
     public static List<Label> colour(List<Label> row, Color colour, boolean key) {
         for (int i = key ? 0 : 1; i < row.size(); i++) {
-            row.get(i).setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+            Worn.style(row.get(i), "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         }
         return row;
     }

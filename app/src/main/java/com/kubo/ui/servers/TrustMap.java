@@ -6,7 +6,11 @@ import com.kubo.trust.Held;
 import com.kubo.trust.Power;
 import com.kubo.trust.ServerTrust;
 import com.kubo.trust.TrustGraph;
+import com.kubo.ui.FineSigns;
+import com.kubo.ui.Flow.Strand;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
+import javafx.scene.canvas.Canvas;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
@@ -16,7 +20,6 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.shape.CubicCurve;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -207,7 +210,7 @@ final class TrustMap extends Pane {
         Label label = new Label(text);
         label.getStyleClass().add(group ? "jv-plain" : "jv-count");
         if (group) {
-            label.setStyle("-fx-text-fill: #d8d8e2; -fx-font-weight: bold;");
+            Worn.style(label, "-fx-text-fill: #d8d8e2; -fx-font-weight: bold;");
         }
         label.relocate(x, y);
         return label;
@@ -217,7 +220,7 @@ final class TrustMap extends Pane {
     private Region placeHead(TrustGraph.Place place, double x, double y, double width) {
         Label name = new Label(names.apply(place.id()));
         name.getStyleClass().add("jv-plain");
-        name.setStyle("-fx-text-fill: #d8d8e2; -fx-font-weight: bold;");
+        Worn.style(name, "-fx-text-fill: #d8d8e2; -fx-font-weight: bold;");
         name.setMinWidth(Region.USE_PREF_SIZE);
         HBox row = new HBox(8, name);
         row.setAlignment(Pos.BASELINE_LEFT);
@@ -232,7 +235,7 @@ final class TrustMap extends Pane {
                 int shut = read.shut().size();
                 Label closed = new Label(shut == 1 ? t("1 needs root") : t("{0} need root", shut));
                 closed.getStyleClass().add("jv-count");
-                closed.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.AMBER)) + ";");
+                Worn.style(closed, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.AMBER)) + ";");
                 closed.setMinWidth(0);
                 row.getChildren().add(closed);
             }
@@ -280,7 +283,7 @@ final class TrustMap extends Pane {
         below.getStyleClass().add("jv-count");
         below.setMaxWidth(width - 24);
         if (warn) {
-            below.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
+            Worn.style(below, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(KuboCard.RED)) + ";");
         }
         boolean chosen = picked instanceof Keys keys && keys.holder().id().equals(holder.id());
         return row(dot(mark, holder.kind() == TrustGraph.Kind.STRANGER), name, top, below, count, width, chosen,
@@ -303,7 +306,7 @@ final class TrustMap extends Pane {
         name.setMinWidth(Region.USE_PREF_SIZE);
         Label power = new Label(word(entry.power()));
         power.getStyleClass().add("jv-count");
-        power.setStyle("-fx-text-fill: " + KuboCard.hex(mark) + ";");
+        Worn.style(power, "-fx-text-fill: " + KuboCard.hex(mark) + ";");
         power.setMinWidth(0);
         HBox top = new HBox(10, name, power);
         top.setAlignment(Pos.BASELINE_LEFT);
@@ -351,11 +354,11 @@ final class TrustMap extends Pane {
         row.setPrefSize(width, ROW - 6);
         row.setMaxSize(width, ROW - 6);
         row.setCursor(Cursor.HAND);
-        row.setStyle(chosen ? "-fx-background-color: #d8d8e2; -fx-padding: 0 6 0 6;" : "-fx-padding: 0 6 0 6;");
+        Worn.style(row, chosen ? "-fx-background-color: #d8d8e2; -fx-padding: 0 6 0 6;" : "-fx-padding: 0 6 0 6;");
         if (chosen) {
-            name.setStyle("-fx-text-fill: #050508;");
-            under.setStyle("-fx-text-fill: #050508;");
-            side.setStyle("-fx-text-fill: #050508;");
+            Worn.style(name, "-fx-text-fill: #050508;");
+            Worn.style(under, "-fx-text-fill: #050508;");
+            Worn.style(side, "-fx-text-fill: #050508;");
         } else if (picked != null) {
             row.setOpacity(0.55);
         }
@@ -369,7 +372,7 @@ final class TrustMap extends Pane {
         Region mark = new Region();
         mark.setMinSize(7, 7);
         mark.setMaxSize(7, 7);
-        mark.setStyle(hollow ? "-fx-border-color: " + KuboCard.hex(colour) + "; -fx-border-width: 1;"
+        Worn.style(mark, hollow ? "-fx-border-color: " + KuboCard.hex(colour) + "; -fx-border-width: 1;"
                 : "-fx-background-color: " + KuboCard.hex(colour) + ";");
         return mark;
     }
@@ -377,15 +380,19 @@ final class TrustMap extends Pane {
     private static Node curve(double x1, double y1, double x2, double y2, Color colour, double opacity,
                               boolean dashed) {
         double pull = Math.max(24, (x2 - x1) / 2);
-        CubicCurve curve = new CubicCurve(x1, y1, x1 + pull, y1, x2 - pull, y2, x2, y2);
-        curve.setFill(null);
-        curve.setStroke(colour);
-        curve.setStrokeWidth(1);
+        double left = Math.floor(x1) - 4;
+        double top = Math.floor(Math.min(y1, y2)) - 4;
+        Canvas curve = new Canvas(Math.ceil(x2) + 4 - left, Math.ceil(Math.max(y1, y2)) + 4 - top);
+        curve.relocate(left, top);
         curve.setOpacity(opacity);
-        if (dashed) {
-            curve.getStrokeDashArray().setAll(3.0, 4.0);
-        }
         curve.setMouseTransparent(true);
-        return curve;
+        return Worn.still(curve, gc -> {
+            Strand way = Strand.cubic(x1 - left, y1 - top, x1 + pull - left, y1 - top, x2 - pull - left, y2 - top, x2 - left, y2 - top);
+            if (dashed) {
+                FineSigns.dashed(gc, way, colour, 1);
+            } else {
+                FineSigns.cable(gc, way, colour, 1);
+            }
+        });
     }
 }

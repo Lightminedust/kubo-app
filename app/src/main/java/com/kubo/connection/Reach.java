@@ -1,11 +1,11 @@
 package com.kubo.connection;
 
 import com.kubo.connection.SavedSession.Auth;
+import com.kubo.connection.ssh.Route;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshConnectionException;
 import com.kubo.connection.ssh.SshConnectionException.Reason;
 import com.kubo.connection.ssh.SshCredentials;
-import com.kubo.connection.ssh.SshTarget;
 import com.kubo.keys.KeptKeys;
 import com.kubo.keys.KeyReader;
 
@@ -13,6 +13,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.IntConsumer;
 
 /**
  * Opening a server saved on this computer: what it asks for before it can be tried, and the opening itself, with the
@@ -37,6 +42,9 @@ public final class Reach {
 
     /** What this session asks for, read from its key file when it has one. */
     public static Asks asks(SavedSession session) {
+        if (session.auth() == Auth.AGENT) {
+            return Asks.NOTHING;
+        }
         if (session.auth() == Auth.PASSWORD) {
             return session.remembersSecret() ? Asks.NOTHING : Asks.PASSWORD;
         }
@@ -57,32 +65,71 @@ public final class Reach {
     }
 
     /**
-     * Opens a saved server, through its jump host when it has one. Blocks: never on the JavaFX thread.
+     * Opens a saved server, through those in between when it has some, each opened the way it is when it is opened by itself.
+     * Blocks: never on the JavaFX thread.
      *
-     * @param typed  the password or passphrase typed now, wiped by the connection once used; null to use the one kept
-     * @param prompt asked when the server's host key is not known yet
+     * @param hops   those in between, the nearest first
+     * @param typed  the passwords and passphrases typed now, by the id of the server they are for, wiped by the connection
+     *               once used; those that are kept are used for the others
+     * @param prompt asked when a server's host key is not known yet
      */
-    public static SshConnection open(SavedSession session, SessionStore store, char[] typed,
+    public static ServerConnection open(SavedSession session, List<Hops.Between> hops, SessionStore store, Map<String, char[]> typed,
                                      SshConnection.HostKeyPrompt prompt) throws SshConnectionException {
+        SshCredentials own = credentials(session, store, typed.get(session.id()));
+        try {
+            return SshConnection.open(session.target(), own, prompt, step -> { }, route(hops, store, typed, hop -> { }));
+        } finally {
+            own.wipe();
+        }
+    }
+
+    /** The servers a saved one goes through, by what is saved now and by ~/.ssh/config. */
+    public static List<Hops.Between> between(SavedSession session, SessionStore store) throws SshConnectionException {
+        if (session.jump().isEmpty()) {
+            return List.of();
+        }
+        try {
+            return Hops.read(session.jump(), session.username(), store.list(), SshConfig.standard()).stream()
+                    .map(one -> Hops.shares(one.by(), session.auth(), session.keyFile()) ? one.with(null) : one).toList();
+        } catch (IllegalArgumentException broken) {
+            throw new SshConnectionException(Reason.UNREACHABLE, broken.getMessage(), broken);
+        }
+    }
+
+    /** @param crossing told which one is being signed in to, as {@link Route} says */
+    public static Route route(List<Hops.Between> hops, SessionStore store, Map<String, char[]> typed, IntConsumer crossing)
+            throws SshConnectionException {
+        List<Route.Hop> all = new ArrayList<>();
+        try {
+            for (Hops.Between hop : hops) {
+                try {
+                    all.add(new Route.Hop(hop.target(), hop.by() == null ? null : credentials(hop.by(), store, typed.get(hop.by().id()))));
+                } catch (SshConnectionException e) {
+                    throw e.at(hop.target());
+                }
+            }
+        } catch (SshConnectionException e) {
+            all.stream().map(Route.Hop::credentials).filter(Objects::nonNull).forEach(SshCredentials::wipe);
+            throw e;
+        }
+        return new Route(all, crossing);
+    }
+
+    private static SshCredentials credentials(SavedSession session, SessionStore store, char[] typed) throws SshConnectionException {
         char[] secret;
         try {
             secret = typed != null ? typed : session.remembersSecret() ? store.secret(session) : new char[0];
         } catch (IOException unreadable) {
             throw new SshConnectionException(Reason.KEY_UNREADABLE, unreadable.getMessage(), unreadable);
         }
-        SshCredentials credentials;
-        SshTarget jump = null;
         try {
-            credentials = session.auth() == Auth.KEY
-                    ? new SshCredentials.KeyFile(Path.of(session.keyFile()), secret)
-                    : new SshCredentials.Password(secret);
-            if (!session.jump().isEmpty()) {
-                jump = SshTarget.parse(session.jump().contains("@") ? session.jump()
-                        : session.username() + "@" + session.jump());
-            }
+            return switch (session.auth()) {
+                case KEY -> new SshCredentials.KeyFile(Path.of(session.keyFile()), secret);
+                case AGENT -> new SshCredentials.Agent(session.agentKey());
+                case PASSWORD -> new SshCredentials.Password(secret);
+            };
         } catch (IllegalArgumentException broken) {
-            throw new SshConnectionException(Reason.UNREACHABLE, broken.getMessage(), broken);
+            throw new SshConnectionException(Reason.KEY_UNREADABLE, broken.getMessage(), broken);
         }
-        return SshConnection.open(session.target(), credentials, prompt, step -> { }, jump);
     }
 }

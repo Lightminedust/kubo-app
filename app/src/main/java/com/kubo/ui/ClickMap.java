@@ -1,8 +1,11 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
+
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
@@ -12,6 +15,7 @@ import javafx.scene.text.TextAlignment;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * A drawing that fills its tile, whose words and shapes are clicked: it keeps where each one stands, lights what is
@@ -47,6 +51,8 @@ public abstract class ClickMap extends Flow {
     private boolean following;
     /** What a click where there is nothing does. */
     private Runnable blank = () -> { };
+    /** The look its words were last measured in. */
+    private Style worn = Style.KUBO;
 
     protected ClickMap(boolean moves) {
         super(120, moves);
@@ -121,15 +127,38 @@ public abstract class ClickMap extends Flow {
         return 0;
     }
 
+    /** Its letters are others from now on: what was worked out from how wide they are has to be worked out again. */
+    protected void forget() {
+    }
+
+    private double tall() {
+        return needs(getWidth());
+    }
+
+    /** How tall the whole picture is at this width in the letters of its window: for what gives it its room. */
+    public final double needs(double width) {
+        return dressed(() -> content(width));
+    }
+
+    /** Works something out as its window has it, once what was kept from another look is forgotten. */
+    protected final <T> T dressed(Supplier<T> work) {
+        Style its = Worn.in(this);
+        if (!its.equals(worn)) {
+            worn = its;
+            forget();
+        }
+        return Worn.as(this, work);
+    }
+
     /** What stays in place on top while the rest scrolls. */
     protected double head() {
         return 0;
     }
 
-    protected abstract void draw(GraphicsContext gc, double w, double h, double t);
+    protected abstract void draw(Brush gc, double w, double h, double t);
 
     @Override
-    protected final void paint(GraphicsContext gc, double w, double h, double t) {
+    protected final void paint(Brush gc, double w, double h, double t) {
         hits.clear();
         scrollTo(offset);
         slideTo(slide);
@@ -168,7 +197,7 @@ public abstract class ClickMap extends Flow {
     }
 
     private void see() {
-        double[] its = following && getHeight() > 0 ? picked() : null;
+        double[] its = following && getHeight() > 0 ? Worn.as(this, this::picked) : null;
         if (its != null) {
             reveal(its[0], its[1]);
         }
@@ -179,7 +208,7 @@ public abstract class ClickMap extends Flow {
     }
 
     protected final void scrollTo(double wanted) {
-        offset = Fibers.clamp(wanted, 0, Math.max(0, content(getWidth()) - getHeight()));
+        offset = Fibers.clamp(wanted, 0, Math.max(0, tall() - getHeight()));
     }
 
     protected final double slide() {
@@ -187,7 +216,7 @@ public abstract class ClickMap extends Flow {
     }
 
     protected final void slideTo(double wanted) {
-        slide = Fibers.clamp(wanted, 0, Math.max(0, across(getWidth()) - getWidth()));
+        slide = Fibers.clamp(wanted, 0, Math.max(0, Worn.as(this, () -> across(getWidth())) - getWidth()));
     }
 
     /** Brings the piece between these two heights in sight, both counted from the top of the whole picture. */
@@ -215,7 +244,7 @@ public abstract class ClickMap extends Flow {
     }
 
     /** Draws only under the head: call {@code gc.restore()} once what scrolls is drawn. */
-    protected final void clipUnderHead(GraphicsContext gc, double w, double h) {
+    protected final void clipUnderHead(Brush gc, double w, double h) {
         gc.save();
         gc.beginPath();
         gc.rect(0, head(), w, Math.max(0, h - head()));
@@ -250,7 +279,7 @@ public abstract class ClickMap extends Flow {
     }
 
     /** A word that acts, underlined, in its colour under the pointer. Gives back how wide it is. */
-    protected final double verb(GraphicsContext gc, String words, double x, double y, Color colour, Runnable act) {
+    protected final double verb(Brush gc, String words, double x, double y, Color colour, Runnable act) {
         double wide = width(words, SMALL);
         boolean hot = hit(x - 5, y - 10, wide + 10, 21, act);
         write(gc, words, x, y, hot ? colour : MUTED, SMALL);
@@ -261,7 +290,7 @@ public abstract class ClickMap extends Flow {
     }
 
     /** Gives back how wide the words are. */
-    protected static double write(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    protected static double write(Brush gc, String words, double x, double y, Color colour, Font font) {
         gc.setTextAlign(TextAlignment.LEFT);
         gc.setTextBaseline(VPos.CENTER);
         gc.setFont(font);
@@ -271,7 +300,7 @@ public abstract class ClickMap extends Flow {
     }
 
     /** The same, ending at x. */
-    protected static double writeTo(GraphicsContext gc, String words, double right, double y, Color colour,
+    protected static double writeTo(Brush gc, String words, double right, double y, Color colour,
                                     Font font) {
         double wide = width(words, font);
         write(gc, words, right - wide, y, colour, font);
@@ -279,7 +308,7 @@ public abstract class ClickMap extends Flow {
     }
 
     /** The heading of what is under it, how many they are at its end, and a rule from one to the other. */
-    protected static void heading(GraphicsContext gc, String title, Color colour, String many, double x, double end,
+    protected static void heading(Brush gc, String title, Color colour, String many, double x, double end,
                                   double y) {
         double wide = writeTo(gc, many, end, y, MUTED, SMALL);
         double from = x + write(gc, cut(title, HEADING, end - wide - 10 - x), x, y, colour, HEADING) + 9;
@@ -289,7 +318,7 @@ public abstract class ClickMap extends Flow {
         }
     }
 
-    protected static void line(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
+    protected static void line(Brush gc, double x1, double y1, double x2, double y2, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1);
         if (y1 == y2) {

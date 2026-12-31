@@ -11,13 +11,13 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** A Redis now: what to put right, what it is asked, who is connected to it. */
@@ -92,7 +92,7 @@ final class StickNow extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -115,7 +115,7 @@ final class StickNow extends SidePane {
         connected(gc, w, y + 14);
     }
 
-    private double asked(GraphicsContext gc, double w, double y) {
+    private double asked(Brush gc, double w, double y) {
         RedisFacts facts = room.facts();
         head(gc, t("what it is asked"), MapSigns.CYAN, rates.isEmpty() ? "" : t("{0} a second", DataWords.brief(rates.get(rates.size() - 1))), w, y);
         wordTo(gc, t("listen"), w, y, MUTED, hands == null ? null : hands::listen);
@@ -154,7 +154,7 @@ final class StickNow extends SidePane {
         return y;
     }
 
-    private void connected(GraphicsContext gc, double w, double y) {
+    private void connected(Brush gc, double w, double y) {
         int many = groups.stream().mapToInt(one -> one.clients().size()).sum();
         head(gc, Words.context("redis", "connected"), MapSigns.AMBER, many == 0 ? "" : String.valueOf(many), w, y);
         y += TITLE;

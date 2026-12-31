@@ -174,6 +174,15 @@ public final class KeysBoard extends StackPane {
         pick(base.stream().filter(one -> one.name().equals(name)).findFirst().orElse(null));
     }
 
+    /** Picks the secret this file holds, whatever the map was narrowed to. */
+    public void pickFile(String path) {
+        base.stream().filter(one -> one.path().equals(path) || one.path().isBlank() && one.name().equals(path)).findFirst().ifPresent(one -> {
+            only = KeysMap.Only.ALL;
+            place = "";
+            pick(one);
+        });
+    }
+
     /** Lets go of what is picked, then of what the map was narrowed to. False when there was nothing. */
     public boolean back() {
         if (picked != null) {

@@ -6,7 +6,7 @@ import com.kubo.trust.Power;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.List;
@@ -46,7 +46,7 @@ final class DoorPicture extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         Color reach = TrustMap.colour(power);
         Color grey = KuboCard.terminal(KuboCard.GREY);
         boolean kept = shut != null && !shut.isEmpty();

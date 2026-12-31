@@ -1,5 +1,6 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -30,17 +31,18 @@ public final class Parts {
         Region square = new Region();
         square.setMinSize(10, 10);
         square.setMaxSize(10, 10);
-        square.setStyle("-fx-background-color: " + KuboCard.hex(colour) + ";");
+        Worn.style(square, "-fx-background-color: " + KuboCard.hex(colour) + ";");
         Label title = new Label(name);
         title.getStyleClass().add("kpanel-name");
         title.setMinWidth(0);
         title.setMnemonicParsing(false);
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
-        Label word = new Label("●  " + state);
+        Label word = new Label();
+        Worn.follow(word, style -> word.setText(style.letters().dot() + "  " + state));
         word.getStyleClass().add("home-muted");
         word.setMinWidth(Region.USE_PREF_SIZE);
-        word.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(word, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         HBox head = new HBox(10, square, title, gap);
         if (!state.isEmpty()) {
             head.getChildren().add(word);
@@ -62,7 +64,7 @@ public final class Parts {
         text.setMinWidth(0);
         text.setMnemonicParsing(false);
         if (colour != null) {
-            text.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+            Worn.style(text, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         }
         HBox.setHgrow(text, Priority.ALWAYS);
         text.setMaxWidth(Double.MAX_VALUE);
@@ -83,7 +85,7 @@ public final class Parts {
         Region fill = new Region();
         fill.setMinSize(filled, 4);
         fill.setMaxSize(filled, 4);
-        fill.setStyle("-fx-background-color: " + KuboCard.hex(colour) + ";");
+        Worn.style(fill, "-fx-background-color: " + KuboCard.hex(colour) + ";");
         StackPane bar = new StackPane(track, fill);
         StackPane.setAlignment(fill, Pos.CENTER_LEFT);
         bar.setMinWidth(width);
@@ -135,7 +137,7 @@ public final class Parts {
 
     /** A row that is the one picked. */
     public static void picked(HBox row, Color colour) {
-        row.setStyle("-fx-background-color: " + KuboCard.rgba(colour, 0.09) + ";");
+        Worn.style(row, "-fx-background-color: " + KuboCard.rgba(colour, 0.09) + ";");
     }
 
     /** A dot in a colour, in a box the width of a sign so rows line up. */

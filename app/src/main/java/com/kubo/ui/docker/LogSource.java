@@ -51,7 +51,8 @@ final class LogSource {
     record Echo(String name, LogDigest.Echo what) {
     }
 
-    private record Kept(LogDigest digest, long at) {
+    /** @param digest null while no counting of it got an answer; {@code why} is then what was said of the last one */
+    private record Kept(LogDigest digest, String why, long at) {
     }
 
     static final int LINES = 200;
@@ -192,11 +193,17 @@ final class LogSource {
         LogDigest all = null;
         for (String id : whose.names().keySet()) {
             Kept one = digests.get(id);
-            if (one != null) {
+            if (one != null && one.digest() != null) {
                 all = all == null ? one.digest() : all.with(one.digest());
             }
         }
         return all;
+    }
+
+    /** Why nothing is known of a day of it, null while it is being counted. */
+    String uncounted() {
+        return whose == null || counting ? null : whose.names().keySet().stream().map(digests::get)
+                .filter(one -> one != null && one.digest() == null).map(Kept::why).findFirst().orElse(null);
     }
 
     /** The errors that come back, the most frequent first, each with who says it. */
@@ -207,7 +214,7 @@ final class LogSource {
         List<Echo> all = new ArrayList<>();
         whose.names().forEach((id, name) -> {
             Kept one = digests.get(id);
-            if (one != null) {
+            if (one != null && one.digest() != null) {
                 one.digest().echoes().forEach(echo -> all.add(new Echo(name, echo)));
             }
         });
@@ -264,7 +271,7 @@ final class LogSource {
                         : docker.stackLogs(asked.names(), Math.max(FEWEST, count / asked.names().size()));
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "Reading a log failed", e);
-                Platform.runLater(() -> ended(asked, start, () -> lost = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                Platform.runLater(() -> ended(asked, start, () -> lost = why(e)));
                 return;
             }
             Platform.runLater(() -> ended(asked, start, () -> take(asked, start, entry)));
@@ -310,16 +317,21 @@ final class LogSource {
         Whose asked = whose;
         aside.execute(() -> {
             for (String id : ids) {
+                if (Thread.currentThread().isInterrupted()) {
+                    // The screen was closed: the others are not asked for.
+                    return;
+                }
                 try {
                     LogDigest one = docker.digest(id);
                     Platform.runLater(() -> {
-                        digests.put(id, new Kept(one, System.nanoTime()));
+                        digests.put(id, new Kept(one, null, System.nanoTime()));
                         changed.run();
                     });
                 } catch (RuntimeException e) {
-                    // The lines themselves say what is wrong, if anything is.
                     LOG.log(System.Logger.Level.WARNING, "Counting a day of a log failed", e);
-                    Platform.runLater(() -> digests.putIfAbsent(id, new Kept(LogDigest.EMPTY, System.nanoTime())));
+                    // What was known of it stays, and it is asked again a minute later.
+                    Platform.runLater(() -> digests.merge(id, new Kept(null, why(e), System.nanoTime()),
+                            (known, missed) -> new Kept(known.digest(), missed.why(), missed.at())));
                 }
             }
             Platform.runLater(() -> {
@@ -327,8 +339,13 @@ final class LogSource {
                 if (whose != null && !whose.key().equals(asked.key())) {
                     count(false);
                 }
+                changed.run();
             });
         });
+    }
+
+    private static String why(RuntimeException e) {
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }
 
     /** Its file was emptied: what a day of it was is no longer so. */
@@ -346,12 +363,13 @@ final class LogSource {
         whose = its;
         lines = read;
         first = since;
-        days.forEach((id, day) -> digests.put(id, new Kept(day, System.nanoTime())));
+        days.forEach((id, day) -> digests.put(id, new Kept(day, null, System.nanoTime())));
         changed.run();
     }
 
     void lose(String why) {
         lost = why;
+        whose.names().keySet().forEach(id -> digests.putIfAbsent(id, new Kept(null, why, System.nanoTime())));
         changed.run();
     }
 }

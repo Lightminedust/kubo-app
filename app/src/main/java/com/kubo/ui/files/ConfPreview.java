@@ -1,11 +1,11 @@
 package com.kubo.ui.files;
 
-import com.kubo.KuboApp;
 import com.kubo.conf.ConfApply;
 import com.kubo.conf.ConfCheck;
 import com.kubo.conf.ConfKind;
 import com.kubo.conf.ConfReading;
 import com.kubo.model.files.FileText;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -373,10 +373,9 @@ public final class ConfPreview {
 
     private static FileEditor open(String path, String text, double width, double height) {
         FileEditor editor = new FileEditor(null, path);
-        Scene scene = new Scene(editor, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        editor.applyCss();
-        editor.layout();
+        Scene scene = new Scene(Scenery.behind(editor), width, height, Color.web("#050508"));
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         editor.show(new FileText(path, text, "1796900000.123456789:2048:393221", false, "", ""));
         return editor;
     }
@@ -409,8 +408,8 @@ public final class ConfPreview {
 
     private static void shoot(FileEditor editor, Path output, String name) throws IOException {
         editor.paintScript();
-        editor.applyCss();
-        editor.layout();
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         editor.paintScript();
         WritableImage image = editor.getScene().snapshot(null);
         Path file = output.resolve(name + ".png");

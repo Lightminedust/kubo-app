@@ -1,6 +1,5 @@
 package com.kubo.ui.servers;
 
-import com.kubo.KuboApp;
 import com.kubo.bridge.BridgeMaker;
 import com.kubo.bridge.BridgeRead;
 import com.kubo.connection.Road;
@@ -11,6 +10,7 @@ import com.kubo.monitor.Serving;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
@@ -598,7 +598,7 @@ public final class LinksPreview {
         linked();
         Stage stage = new Stage();
         com.kubo.ui.files.FilesView files = new com.kubo.ui.files.FilesView(null);
-        Parent root = KuboWindow.install(stage, files);
+        Parent root = KuboWindow.install(stage, Scenery.behind(files));
         Servers.bind(stage, Servers.first(), "files");
         return root;
     }
@@ -606,7 +606,7 @@ public final class LinksPreview {
     /** The screen in Kubo's own window, so the bar shows the servers open. */
     private static Parent windowed(ServersScope scope) {
         Stage stage = new Stage();
-        Parent root = KuboWindow.install(stage, scope);
+        Parent root = KuboWindow.install(stage, Scenery.behind(scope));
         Servers.markMain(stage);
         Servers.bind(stage, Servers.first(), null);
         return root;
@@ -621,18 +621,16 @@ public final class LinksPreview {
         }
         Scene scene = root.getScene();
         if (scene == null) {
-            scene = new Scene(root, width, height, Color.web("#050508"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            scene = new Scene(root instanceof KuboWindow ? root : Scenery.behind(root), width, height, Color.web("#050508"));
         } else if (scene.getWidth() != width) {
             // The same screen at another size: a fresh scene of that size.
             root = detach(root);
-            scene = new Scene(root, width, height, Color.web("#050508"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            scene = new Scene(root instanceof KuboWindow ? root : Scenery.behind(root), width, height, Color.web("#050508"));
         }
-        root.applyCss();
-        root.layout();
-        root.applyCss();
-        root.layout();
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
         ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png",
                 output.resolve(name + ".png").toFile());
         System.out.println("Wrote " + output.resolve(name + ".png").toAbsolutePath());

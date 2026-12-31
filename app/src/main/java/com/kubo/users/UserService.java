@@ -6,7 +6,7 @@ import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.users.Account;
 import com.kubo.model.users.AuthorizedKey;
 import com.kubo.model.users.KeyLimits;
@@ -37,7 +37,7 @@ public final class UserService {
     private static final Duration READ = Duration.ofSeconds(30);
     private static final Duration CHECK = Duration.ofSeconds(20);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
     /** How long the two weeks of the log are good for: it is long to read, and says little new each time. */
@@ -48,7 +48,7 @@ public final class UserService {
     /** The accounts and groups there were then. */
     private String longStanding = "";
 
-    public UserService(SshConnection connection, CommandService commands, Privilege privilege) {
+    public UserService(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = privilege;
@@ -109,8 +109,9 @@ public final class UserService {
         }
         ZoneOffset offset = UserCommands.offset(output);
         List<Account> accounts = UserCommands.accounts(output);
-        SshdSettings sshd = SshdSettings.of(UserCommands.sshd(output), UserCommands.readsDropIns(output),
-                UserCommands.section(output, "kubo"));
+        // Through ssh there is always one, whatever it is called there.
+        SshdSettings sshd = connection.here() && UserCommands.doorless(output) ? SshdSettings.ABSENT : SshdSettings.of(UserCommands.sshd(output),
+                UserCommands.readsDropIns(output), UserCommands.section(output, "kubo"));
         java.time.Instant clock = UserCommands.now(output);
         boolean asRoot = rootOn();
         UserCommands.SignIns signIns = UserCommands.signIns(output, clock, offset);
@@ -512,9 +513,9 @@ public final class UserService {
     // The SSH server
 
     /**
-     * Changes who the SSH server lets in, through Kubo's own file in sshd_config.d, then checks the whole
-     * configuration, reloads, and reads back what sshd really does. Anything that fails puts the file back as
-     * it was, so the server is never left with a configuration it refuses.
+     * Changes who the SSH server lets in, through Kubo's own files in sshd_config.d, then checks the whole
+     * configuration, reloads, and reads back what sshd really does. Anything that fails puts the files back as
+     * they were, so the server is never left with a configuration it refuses.
      *
      * @param passwords whether a password gets in, or null to leave that as it is
      * @param root      what PermitRootLogin becomes, or null to leave it
@@ -532,41 +533,34 @@ public final class UserService {
         if (refusal != null) {
             throw new IllegalStateException(refusal);
         }
-        String before = sshd.kuboFile();
-        String after = before;
+        Map<String, String> before = SshdFiles.read(sshd.kuboFile());
+        Map<String, String> settings = new LinkedHashMap<>();
         Map<String, String> expected = new LinkedHashMap<>();
         if (passwords != null) {
             String value = passwords ? "yes" : "no";
-            after = UserCommands.withSetting(after, "PasswordAuthentication", value);
+            settings.put("PasswordAuthentication", value);
             // The other door a password comes through: closed with it, or it stays open behind a "no".
-            after = UserCommands.withSetting(after, "KbdInteractiveAuthentication", value);
+            settings.put("KbdInteractiveAuthentication", value);
             expected.put("PasswordAuthentication", value);
         }
         if (root != null) {
-            after = UserCommands.withSetting(after, "PermitRootLogin", root);
+            settings.put("PermitRootLogin", root);
             expected.put("PermitRootLogin", root);
         }
-        CommandEntry written = writing(UserCommands.WRITE_SSHD, after, true);
+        Map<String, String> after = SshdFiles.with(before, settings);
+        CommandEntry written = runAsRoot(SshdFiles.write(before, after) + " && sshd -t", READ);
         if (!written.success()) {
-            restore(before);
+            runAsRoot(SshdFiles.write(after, before), READ);
             return t("sshd refused, reverted: {0}", firstLine(written.error().isBlank() ? written.output() : written.error()));
         }
         CommandEntry reloaded = runAsRoot(UserCommands.RELOAD_SSHD, READ);
         if (!reloaded.success()) {
-            restore(before);
+            runAsRoot(SshdFiles.write(after, before), READ);
             runAsRoot(UserCommands.RELOAD_SSHD, READ);
             return t("sshd did not reload, reverted: {0}", firstLine(reloaded.error()));
         }
         String other = UserCommands.notTaken(runAsRoot(UserCommands.CHECK_SSHD, READ).output(), expected);
         return other == null ? null : t("written and reloaded, but another file sets it first: look for {0} in /etc/ssh/sshd_config", other);
-    }
-
-    private void restore(String before) {
-        if (before == null || before.isBlank()) {
-            runAsRoot(UserCommands.REMOVE_SSHD, READ);
-        } else {
-            writing(UserCommands.RESTORE_SSHD, before, true);
-        }
     }
 
     // Running

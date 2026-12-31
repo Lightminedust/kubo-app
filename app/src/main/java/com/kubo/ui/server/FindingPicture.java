@@ -8,7 +8,7 @@ import com.kubo.model.server.DiskPartition;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
@@ -94,7 +94,7 @@ final class FindingPicture extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (disks != null) {
             disks(gc, w, t);
         } else if (finding != null && !finding.items().isEmpty()) {
@@ -106,7 +106,7 @@ final class FindingPicture extends ClickMap {
 
     // The things it is about
 
-    private void items(GraphicsContext gc, double w) {
+    private void items(Brush gc, double w) {
         List<Item> items = finding.items();
         int across = across(w, items.size());
         int down = (int) Math.ceil(items.size() / (double) across);
@@ -136,7 +136,7 @@ final class FindingPicture extends ClickMap {
 
     // What was counted
 
-    private void counted(GraphicsContext gc, double w) {
+    private void counted(Brush gc, double w) {
         double x = 7;
         double y = 14;
         for (Gauge.Mark mark : gauge.marks()) {
@@ -165,7 +165,7 @@ final class FindingPicture extends ClickMap {
 
     // The disks
 
-    private void disks(GraphicsContext gc, double w, double t) {
+    private void disks(Brush gc, double w, double t) {
         double half = Math.min(COLUMN, (w - 40) / 2);
         double label = Math.min(150, disks.all().stream().mapToDouble(one -> width(one.mountPoint(), SMALL)).max().orElse(0)) + 14;
         double y = 12 - offset();
@@ -196,7 +196,7 @@ final class FindingPicture extends ClickMap {
         rooms(gc, half + 40, w, t);
     }
 
-    private void rooms(GraphicsContext gc, double x, double w, double t) {
+    private void rooms(Brush gc, double x, double w, double t) {
         double y = 12 - offset();
         List<Space.Room> rooms = disks.rooms();
         if (rooms == null) {
@@ -232,7 +232,7 @@ final class FindingPicture extends ClickMap {
         }
     }
 
-    private static void turning(GraphicsContext gc, double x, double y, double t) {
+    private static void turning(Brush gc, double x, double y, double t) {
         gc.setStroke(MapSigns.CYAN);
         gc.setLineWidth(1.2);
         gc.strokeArc(x - 4, y - 4, 8, 8, -t * 260, 250, ArcType.OPEN);

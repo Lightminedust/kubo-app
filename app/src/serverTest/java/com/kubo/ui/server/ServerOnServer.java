@@ -19,7 +19,7 @@ import static com.kubo.ui.files.ScreenDriver.shown;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
 import com.kubo.connection.ssh.SshTarget;
@@ -33,6 +33,7 @@ import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -67,7 +68,7 @@ public final class ServerOnServer {
     private static final int KEPT = 48;
 
     /** What is asked beside the page, to know what is true. */
-    private static SshConnection admin;
+    private static ServerConnection admin;
     private static Stage main;
     private static Server server;
     /** Told by the servers of the session once the last one is left. */
@@ -100,7 +101,6 @@ public final class ServerOnServer {
             Files.writeString(visits, "{\"servers\":{\"127.0.0.1:" + PORT + "\":{\"last\":{\"at\":" + (System.currentTimeMillis()
                     - Duration.ofDays(300).toMillis()) + ",\"disks\":{}},\"before\":null}}}");
             open();
-            theWays();
             whoUsesWhat();
             withoutRoot();
             rooted();
@@ -126,84 +126,23 @@ public final class ServerOnServer {
     }
 
     private static void open() throws Exception {
-        SshConnection connection = reach();
+        ServerConnection connection = reach();
         main = fx(() -> {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 767, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> ENDED.set(true));
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(connection);
             return stage;
         });
         server = Servers.first();
-        waitFor("the session opens on the page of the server", () -> page() != null && shown(page()), 30_000);
+        waitFor("the session opens on its tiles", () -> find(root(main), "HomeMap") != null, 30_000);
+        act(() -> server.openScreen("health"));
+        waitFor("the page of the server is behind them", () -> page() != null && shown(page()), 5_000);
         shot(main, "01-opens");
-    }
-
-    /** The other screens are their signs, a name comes out under the pointer, which stays on it meanwhile. */
-    private static void theWays() throws Exception {
-        List<String> names = List.of(t("files"), "services", t("apps"), t("tasks"), t("users"), t("network"), "docker", t("databases"), "github",
-                com.kubo.i18n.Words.context("screen", "keys"), t("servers"));
-        check("every screen has its sign, its name folded away", names.stream().allMatch(one -> Math.abs(out(one) - 34) < 1));
-        double home = at(names.get(0));
-        String slipped = "";
-        // From the first to the last and back, as a hand goes along the row.
-        List<String> walk = new java.util.ArrayList<>(names);
-        walk.addAll(names.reversed().subList(1, names.size()));
-        for (String one : walk) {
-            double pointer = pointed(one, true);
-            waitFor("the name comes out: " + one, () -> out(one) > 40 && Math.abs(out(one) - ScreenDriver.button(root(main), one).getWidth()) < 1,
-                    3_000);
-            if (at(one) > pointer || pointer > at(one) + out(one)) {
-                slipped += "  " + one + ": " + Math.round(pointer) + " is not in " + Math.round(at(one)) + " to " + Math.round(at(one) + out(one));
-            }
-            if (one.equals(t("databases"))) {
-                shot(main, "01b-a-name");
-            }
-        }
-        check("the pointer has stayed on the one it was put on, all along the row" + slipped, slipped.isEmpty());
-        pointed(names.get(0), false);
-        waitFor("they fold and go back once it has left", () -> names.stream().allMatch(one -> Math.abs(out(one) - 34) < 1)
-                && Math.abs(at(names.get(0)) - home) < 1, 3_000);
-        for (String one : List.of("shell", t("local shell"), "logs")) {
-            pointed(one, true);
-            double edge = fx(() -> main.getScene().getWidth());
-            waitFor("at the other end too, inside the window: " + one, () -> out(one) > 40 && at(one) + out(one) < edge
-                    && Math.abs(out(one) - ScreenDriver.button(root(main), one).getWidth()) < 1, 3_000);
-        }
-        pointed("logs", false);
-        List<String> pages = List.of(t("server"), t("packages"));
-        check("the pages of the window keep their names, side by side", pages.stream().allMatch(one -> ScreenDriver.button(root(main), one) != null
-                && ScreenDriver.button(root(main), one).getParent().getStyleClass().contains("nav-pages")));
-    }
-
-    /** Puts the pointer on a way, or takes it off. Gives back where it then is, along the row. */
-    private static double pointed(String name, boolean on) throws Exception {
-        javafx.scene.control.Button way = ScreenDriver.button(root(main), name);
-        double[] there = new double[1];
-        act(() -> {
-            there[0] = way.getLayoutX() + 9;
-            // Where a pointer is, is told from the corner of the window: from there each node finds its own.
-            javafx.geometry.Point2D in = way.localToScene(9, 9);
-            javafx.event.Event.fireEvent(way, new javafx.scene.input.MouseEvent(on ? javafx.scene.input.MouseEvent.MOUSE_ENTERED
-                : javafx.scene.input.MouseEvent.MOUSE_EXITED, in.getX(), in.getY(), in.getX(), in.getY(), javafx.scene.input.MouseButton.NONE, 0,
-                false, false, false, false,
-                false, false, false, false, false, true, null));
-        });
-        return there[0];
-    }
-
-    /** How wide a way is shown, and where. */
-    private static double out(String name) {
-        return ((javafx.scene.shape.Rectangle) ScreenDriver.button(root(main), name).getClip()).getWidth();
-    }
-
-    private static double at(String name) {
-        return ScreenDriver.button(root(main), name).getLayoutX();
     }
 
     private static void whoUsesWhat() throws Exception {
@@ -299,7 +238,7 @@ public final class ServerOnServer {
 
     /** Disconnected by its button: every window of the server goes, and the line with them. */
     private static void itIsLeft() throws Exception {
-        SshConnection line = server.connection();
+        ServerConnection line = server.connection();
         long before = System.currentTimeMillis();
         check("the line holds until then", line.isConnected());
         press(root(main), t("disconnect"));
@@ -373,11 +312,11 @@ public final class ServerOnServer {
     }
 
     /** Signs in as soon as the server answers. */
-    private static SshConnection reach() throws Exception {
+    private static ServerConnection reach() throws Exception {
         long until = System.currentTimeMillis() + 60_000;
         while (true) {
             try {
-                SshConnection reached = SshConnection.open(new SshTarget("deploy", "127.0.0.1", PORT),
+                ServerConnection reached = SshConnection.open(new SshTarget("deploy", "127.0.0.1", PORT),
                         new SshCredentials.Password(DataLab.PASSWORD.toCharArray()), key -> true);
                 reached.keepOpen();
                 return reached;

@@ -302,11 +302,11 @@ final class ServiceWords {
     }
 
     private static String code(int code) {
-        return code == 127 ? t("command not found") : t("exit code {0}", code);
+        return code == 127 ? t("command not found") : t("exit code {0}", com.kubo.command.ExitCodes.written(code));
     }
 
     private static String ended(int code) {
-        return code == 127 ? t("it calls a command that does not exist") : t("it ended with exit code {0}", code);
+        return code == 127 ? t("it calls a command that does not exist") : t("it ended with exit code {0}", com.kubo.command.ExitCodes.written(code));
     }
 
     /** What a signal that ended a program means, by its number. */
@@ -354,7 +354,7 @@ final class ServiceWords {
         String times = moment.count() + (more ? "+" : "");
         return switch (moment.kind()) {
             case STARTED, RETURNED -> Words.context("service", "started");
-            case REBOOTED -> several ? t("server restarted {0} times", times) : t("server restarted");
+            case REBOOTED -> several ? t("machine restarted {0} times", times) : t("machine restarted");
             case RESTARTED, CHANGED -> several ? t("restarted {0} times", times) : Words.context("service", "restarted");
             case RELOADED -> several ? Words.context("service", "reloaded {0} times", times) : Words.context("service", "reloaded");
             case TOO_BIG -> t("too much memory");

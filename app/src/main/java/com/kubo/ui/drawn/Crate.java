@@ -3,7 +3,7 @@ package com.kubo.ui.drawn;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 /** A container big enough to be read: its walls, its corners and its door, with room for words inside. */
@@ -31,7 +31,7 @@ public final class Crate {
         };
     }
 
-    public static void draw(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, Look look, boolean hot) {
+    public static void draw(Brush gc, double x, double y, double wide, double tall, Color colour, Look look, boolean hot) {
         Color edge = edge(look, colour);
         boolean dashed = look == Look.NEW || look == Look.GONE || look == Look.OFF;
         gc.setFill(Flow.WELL);
@@ -72,7 +72,7 @@ public final class Crate {
      *
      * @param share what it takes of its limit, or of the server without one; {@code most} where its limit stands on the wall, 1 for the end
      */
-    public static void ribs(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, double share, double most) {
+    public static void ribs(Brush gc, double x, double y, double wide, double tall, Color colour, double share, double most) {
         int all = (int) Math.floor(wide / 6);
         int lit = share <= 0 ? 0 : (int) Math.max(1, Math.round(Math.min(1, share) * all));
         int until = (int) Math.round(most * all);
@@ -83,7 +83,7 @@ public final class Crate {
     }
 
     /** Where it is plugged into a network, on its upper wall. */
-    public static void plug(GraphicsContext gc, double x, double y, Color colour, boolean in) {
+    public static void plug(Brush gc, double x, double y, Color colour, boolean in) {
         gc.setFill(Flow.WELL);
         gc.fillRect(x - 5, y - 5, 10, 7);
         gc.setStroke(colour);

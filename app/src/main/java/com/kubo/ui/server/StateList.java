@@ -8,7 +8,7 @@ import com.kubo.i18n.Words;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
@@ -167,6 +167,12 @@ final class StateList extends ClickMap {
 
     // Where it all is
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
+    }
+
     private Plan plan() {
         if (plan != null && planned == getWidth()) {
             return plan;
@@ -279,7 +285,7 @@ final class StateList extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Plan all = plan();
         for (Frame frame : all.frames()) {
             if (frame.top() + frame.tall() > offset() - 10 && frame.top() < offset() + h + 10) {
@@ -293,7 +299,7 @@ final class StateList extends ClickMap {
         }
     }
 
-    private void frame(GraphicsContext gc, Frame frame, double w) {
+    private void frame(Brush gc, Frame frame, double w) {
         double y = Math.round(frame.top() - offset());
         Severity kind = frame.kind();
         boolean calls = kind == Severity.FIX || kind == Severity.LOOK || kind == Severity.SILENT;
@@ -311,7 +317,7 @@ final class StateList extends ClickMap {
         }
     }
 
-    private void row(GraphicsContext gc, Row row, double w, double t) {
+    private void row(Brush gc, Row row, double w, double t) {
         double top = row.top() - offset();
         if (row.moment() != null) {
             happened(gc, row, w, top);
@@ -357,7 +363,7 @@ final class StateList extends ClickMap {
         }
     }
 
-    private void happened(GraphicsContext gc, Row row, double w, double top) {
+    private void happened(Brush gc, Row row, double w, double top) {
         Moment one = row.moment();
         boolean more = one == MORE;
         Runnable act = more ? () -> {

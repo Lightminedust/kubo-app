@@ -3,11 +3,12 @@ package com.kubo.ui.files;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.files.FileBrowser;
 import com.kubo.files.ShellQuote;
 import com.kubo.shell.ShellSecrets;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -81,7 +82,7 @@ final class ScriptRun extends VBox {
     private final HBox answerRow = new HBox(8);
     private final Label state = ScriptPanel.quiet("");
     private TextInputControl answer;
-    private volatile SshConnection.Live live;
+    private volatile ServerConnection.Live live;
     private boolean running;
     private boolean followed;
     private Instant began;
@@ -230,7 +231,7 @@ final class ScriptRun extends VBox {
         pending = "";
         followed = follows();
         state.setText(t("running…"));
-        state.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.CYAN) + ";");
+        Worn.style(state, "-fx-text-fill: " + KuboCard.hex(KuboCard.CYAN) + ";");
         refresh();
         trace.began(followed);
         String command = sentCommand();
@@ -243,7 +244,7 @@ final class ScriptRun extends VBox {
         thread.start();
     }
 
-    private void said(SshConnection.Line line) {
+    private void said(ServerConnection.Line line) {
         String raw = pending + line.text();
         pending = "";
         boolean marked = false;
@@ -317,7 +318,7 @@ final class ScriptRun extends VBox {
     }
 
     private void answer() {
-        SshConnection.Live handle = live;
+        ServerConnection.Live handle = live;
         if (handle == null || answer == null) {
             return;
         }
@@ -337,7 +338,7 @@ final class ScriptRun extends VBox {
     }
 
     private void stop() {
-        SshConnection.Live handle = live;
+        ServerConnection.Live handle = live;
         if (handle != null) {
             stop.setDisable(true);
             state.setText(t("stopping…"));
@@ -357,7 +358,7 @@ final class ScriptRun extends VBox {
         String said = entry.ran() ? t("exit {0}", entry.exitCode()) : entry.error().strip();
         state.setText((worked ? "[  OK  ] " : "[ FAIL ] ") + said + "  ·  "
                 + String.format(Locale.ROOT, "%.1f s", seconds));
-        state.setStyle("-fx-text-fill: " + KuboCard.hex(worked ? KuboCard.GREEN : KuboCard.RED) + ";");
+        Worn.style(state, "-fx-text-fill: " + KuboCard.hex(worked ? KuboCard.GREEN : KuboCard.RED) + ";");
         refresh();
         trace.ended(worked, said);
         keepInSight();
@@ -376,7 +377,7 @@ final class ScriptRun extends VBox {
         output.setText(ShellSecrets.mask(printed));
         if (exit < 0) {
             state.setText(t("running…"));
-            state.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.CYAN) + ";");
+            Worn.style(state, "-fx-text-fill: " + KuboCard.hex(KuboCard.CYAN) + ";");
             stop.setDisable(false);
             start.setDisable(true);
         } else {
@@ -390,6 +391,6 @@ final class ScriptRun extends VBox {
         output.setText(ShellSecrets.mask(printed));
         state.setText((exit == 0 ? "[  OK  ] " : "[ FAIL ] ") + t("exit {0}", exit) + "  ·  "
                 + String.format(Locale.ROOT, "%.1f s", seconds));
-        state.setStyle("-fx-text-fill: " + KuboCard.hex(exit == 0 ? KuboCard.GREEN : KuboCard.RED) + ";");
+        Worn.style(state, "-fx-text-fill: " + KuboCard.hex(exit == 0 ? KuboCard.GREEN : KuboCard.RED) + ";");
     }
 }

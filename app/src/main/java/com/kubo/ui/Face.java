@@ -1,7 +1,8 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.HashMap;
@@ -81,7 +82,7 @@ public final class Face {
     }
 
     /** @param t seconds: a face that is awake blinks now and then; negative and it never does */
-    public static void draw(GraphicsContext gc, String name, double left, double top, double size, Look look, double t) {
+    public static void draw(Brush gc, String name, double left, double top, double size, Look look, double t) {
         Drawn its = of(name);
         Color[] colours = look == Look.OFF ? GREY : its.colours();
         double cell = size / GRID;
@@ -109,13 +110,13 @@ public final class Face {
         return at <= BLINK ? BLINK - at + 0.01 : its.beat() - at + 0.01;
     }
 
-    private static void pixel(GraphicsContext gc, double x0, double y0, double cell, int x, int y) {
+    private static void pixel(Brush gc, double x0, double y0, double cell, int x, int y) {
         double left = Math.round(x0 + x * cell);
         double top = Math.round(y0 + y * cell);
         gc.fillRect(left, top, Math.round(x0 + (x + 1) * cell) - left, Math.round(y0 + (y + 1) * cell) - top);
     }
 
-    private static void eye(GraphicsContext gc, double x, double y, double cell, boolean open) {
+    private static void eye(Brush gc, double x, double y, double cell, boolean open) {
         gc.setFill(BACK);
         if (!open) {
             gc.fillRect(x, y + Math.round(cell * 0.38), cell, Math.max(1, Math.round(cell * 0.26)));
@@ -131,7 +132,7 @@ public final class Face {
     /** One that stays still, for a window. */
     public static Canvas still(String name, double size, Look look) {
         Canvas canvas = new Canvas(size, size);
-        draw(canvas.getGraphicsContext2D(), name, 0, 0, size, look, -1);
+        draw(Brush.of(canvas), name, 0, 0, size, look, -1);
         return canvas;
     }
 }

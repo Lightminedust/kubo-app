@@ -19,6 +19,7 @@ import com.kubo.ui.Sheet;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.databases.sql.Grid;
 import com.kubo.ui.databases.sql.Pick;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -142,7 +143,7 @@ final class PapersPane extends VBox {
         chip.getStyleClass().setAll("button", "bench-chip");
         chip.setMnemonicParsing(false);
         chip.setMinWidth(Region.USE_PREF_SIZE);
-        chip.setStyle("-fx-text-fill: " + KuboCard.hex(ink) + "; -fx-border-color: " + KuboCard.hex(ink) + "; -fx-background-color: "
+        Worn.style(chip, "-fx-text-fill: " + KuboCard.hex(ink) + "; -fx-border-color: " + KuboCard.hex(ink) + "; -fx-background-color: "
                 + KuboCard.rgba(ink, 0.12) + ";");
         return chip;
     }
@@ -222,7 +223,7 @@ final class PapersPane extends VBox {
             find.setText(text);
         }
         many.setText(count == null || count < 0 ? "" : MongoWords.documents(count));
-        many.setStyle("");
+        Worn.style(many, "");
         Sheet.show(add, writable);
         order();
         fill(fresh);
@@ -290,7 +291,7 @@ final class PapersPane extends VBox {
     /** What it was asked, and what that cost. Empty words when all of it is shown. */
     void told(String words, Effort effort, List<String> fields) {
         asked.setText(words);
-        cost.setStyle("");
+        Worn.style(cost, "");
         String said = "";
         boolean heavy = effort != null && effort.heavy();
         if (effort != null) {
@@ -298,7 +299,7 @@ final class PapersPane extends VBox {
                     : heavy ? t("reads {0} documents to give {1}", DataWords.many(effort.read()), DataWords.many(effort.given()))
                     : effort.index().isEmpty() ? t("without an index") + "  \u00b7  " + effort.millis() + " ms"
                     : t("by the index {0}", effort.index()) + "  \u00b7  " + effort.millis() + " ms";
-            cost.setStyle("-fx-text-fill: " + KuboCard.hex(heavy ? MapSigns.AMBER : effort.index().isEmpty() ? MapSigns.MUTED : MapSigns.GREEN)
+            Worn.style(cost, "-fx-text-fill: " + KuboCard.hex(heavy ? MapSigns.AMBER : effort.index().isEmpty() ? MapSigns.MUTED : MapSigns.GREEN)
                     + ";");
         }
         cost.setText(said);
@@ -315,11 +316,11 @@ final class PapersPane extends VBox {
         cost.setText("");
         Sheet.show(cure, false);
         Sheet.show(told, true);
-        asked.setStyle("-fx-text-fill: " + KuboCard.hex(FineSigns.FAULT) + ";");
+        Worn.style(asked, "-fx-text-fill: " + KuboCard.hex(FineSigns.FAULT) + ";");
     }
 
     void right() {
-        asked.setStyle("");
+        Worn.style(asked, "");
     }
 
     String text() {

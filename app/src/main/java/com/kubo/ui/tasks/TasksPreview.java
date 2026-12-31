@@ -1,11 +1,11 @@
 package com.kubo.ui.tasks;
 
-import com.kubo.KuboApp;
 import com.kubo.i18n.Words;
 import com.kubo.model.services.JournalEntry;
 import com.kubo.model.tasks.CronSchedule;
 import com.kubo.model.tasks.TasksReport;
 import com.kubo.ui.Flow;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Node;
@@ -140,8 +140,7 @@ public final class TasksPreview {
             return;
         }
         TasksScope scope = new TasksScope(null);
-        Scene scene = new Scene(scope, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(scope), width, height, Color.web("#050508"));
         scope.handsForPreview();
         scope.apply(report);
         if (chosen != null) {
@@ -167,8 +166,7 @@ public final class TasksPreview {
         TasksMini mini = new TasksMini(null, chosen, key -> { }, () -> { });
         StackPane back = new StackPane(mini);
         back.getStyleClass().add("scope-view");
-        Scene scene = new Scene(back, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(back), width, height, Color.web("#050508"));
         mini.apply(report);
         mini.writtenForPreview(written);
         settle(back);
@@ -178,15 +176,15 @@ public final class TasksPreview {
     /** What is put off to the next turn happens here, as it does in a window. */
     private static void settle(Parent root) {
         for (int i = 0; i < 4; i++) {
-            root.applyCss();
-            root.layout();
+            root.getScene().getRoot().applyCss();
+            root.getScene().getRoot().layout();
             freeze(root);
             Object turn = new Object();
             Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
             Platform.enterNestedEventLoop(turn);
         }
-        root.applyCss();
-        root.layout();
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
     }
 
     private static void write(Scene scene, Path output, String name) throws IOException {

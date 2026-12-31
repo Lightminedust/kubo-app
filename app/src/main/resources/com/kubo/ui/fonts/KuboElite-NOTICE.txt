@@ -1,0 +1,2 @@
+Kubo Elite is Special Elite by Astigmatic (Brian J. Bonislawsky), under the Apache License, Version 2.0: see SpecialElite-LICENSE.txt.
+It was changed for Kubo: its figure one has a flag, so that it is not read as the letter l, and it has a name of its own.

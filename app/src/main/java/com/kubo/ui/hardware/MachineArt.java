@@ -3,25 +3,25 @@ package com.kubo.ui.hardware;
 import com.kubo.hardware.Hardware;
 import com.kubo.ui.Flow;
 import com.kubo.ui.KuboCard;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
 /** The machine as one sees it on a shelf: a small box, a tower, two units of a rack, a bare board, a laptop. */
-final class MachineArt {
+public final class MachineArt {
 
     private static final Color LIGHT = KuboCard.terminal(KuboCard.GREEN);
 
-    private final GraphicsContext gc;
+    private final Brush gc;
     private final Color colour;
 
-    private MachineArt(GraphicsContext gc, Color colour) {
+    private MachineArt(Brush gc, Color colour) {
         this.gc = gc;
         this.colour = colour;
     }
 
     /** Around the middle x, y; at most 84 wide and 54 tall. */
-    static void draw(GraphicsContext gc, Hardware.Shape shape, double x, double y, Color colour) {
+    public static void draw(Brush gc, Hardware.Shape shape, double x, double y, Color colour) {
         gc.save();
         // On half pixels: the lines are one pixel wide, and stay sharp.
         gc.translate(Math.round(x) + 0.5, Math.round(y) + 0.5);

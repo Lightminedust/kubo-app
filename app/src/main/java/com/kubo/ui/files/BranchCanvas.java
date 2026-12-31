@@ -8,6 +8,8 @@ import com.kubo.ui.LiveTimer;
 import com.kubo.ui.files.BranchTree.Column;
 import com.kubo.ui.files.BranchTree.Delivery;
 import com.kubo.ui.files.BranchTree.Hit;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.input.ClipboardContent;
@@ -146,6 +148,10 @@ public final class BranchCanvas extends Pane {
 
         timer = new LiveTimer(this, () -> camera.moving() ? LiveTimer.EVERY_PULSE : LiveTimer.AMBIENT, time -> renderFrame(time, true));
         timer.start();
+        Worn.follow(this, style -> {
+            painter.forget();
+            timer.changed();
+        });
     }
 
     /**
@@ -358,7 +364,7 @@ public final class BranchCanvas extends Pane {
             int index = indexOf(column.visible, path);
             if (index >= 0) {
                 // Past the row's own words when a card fits there: it hides neither them nor the ones around.
-                double end = camera.sx(tree.columnX(k) + tree.lane(k)) - 20;
+                double end = camera.sx(tree.columnX(k) + tree.reach(k, camera.zoom)) - 20;
                 double x = end + ActionCard.WIDTH + 50 < canvas.getWidth() ? end : camera.sx(tree.columnX(k));
                 return Optional.of(new MenuRequest(column.visible.get(index), tree.folderOf(k),
                         x, camera.sy(tree.nodeY(column, index)),
@@ -559,6 +565,11 @@ public final class BranchCanvas extends Pane {
     public void setMeasuring(String path) {
         painter.measuringPath = path;
         timer.changed();
+    }
+
+    /** At a zoom, for previews. */
+    void seenAt(double zoom) {
+        camera.zoomAround(zoom / camera.targetZoom, canvas.getWidth() / 2, (canvas.getHeight() + HEADER_HEIGHT) / 2, true);
     }
 
     public void zoomIn() {
@@ -845,7 +856,7 @@ public final class BranchCanvas extends Pane {
             painter.spaceAlpha += (0 - painter.spaceAlpha) * Math.min(1, dt * 9);
         }
         if (draw) {
-            painter.paint(canvas.getGraphicsContext2D(), canvas.getWidth(), canvas.getHeight());
+            Worn.as(this, () -> painter.paint(Brush.of(canvas), canvas.getWidth(), canvas.getHeight()));
         }
     }
 
@@ -951,7 +962,9 @@ public final class BranchCanvas extends Pane {
         if (screenY < HEADER_HEIGHT) {
             return null;
         }
-        return tree.hitAt(camera.worldX(screenX), camera.worldY(screenY), camera.zoom);
+        // From afar a name is taller than its row: it is the one that is read that is clicked.
+        Hit named = painter.nameAt(screenX, screenY);
+        return named != null ? named : tree.hitAt(camera.worldX(screenX), camera.worldY(screenY), camera.zoom);
     }
 
     private int spaceTest(double screenX, double screenY) {

@@ -4,7 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.services.JournalEntry;
 import com.kubo.model.tasks.CronSource;
 import com.kubo.model.tasks.Run;
@@ -110,7 +110,7 @@ public final class TasksMini extends KuboCard {
      * @param focus   the key or title of the task to open on, or null for the first there is to look at
      * @param onClose puts the card away
      */
-    public static TasksMini open(SshConnection connection, CommandService commands, RootSession root, String focus,
+    public static TasksMini open(ServerConnection connection, CommandService commands, RootSession root, String focus,
                                  Runnable onClose) {
         TaskService service = new TaskService(connection, commands, root == null ? null : root.privilege());
         return new TasksMini(service, focus, key -> {
@@ -179,7 +179,7 @@ public final class TasksMini extends KuboCard {
         setMaxWidth(wide);
         Task task = chosen();
         if (task == null) {
-            double alone = everRead ? agenda.content(wide - 48) : 40;
+            double alone = everRead ? agenda.needs(wide - 48) : 40;
             hold(frame, Math.min(alone, getScene().getHeight() - AROUND));
             return;
         }
@@ -193,7 +193,7 @@ public final class TasksMini extends KuboCard {
             beside = side;
             frame.getChildren().setAll(side ? new HBox(24, agenda, detail) : new VBox(12, agenda, detail));
         }
-        double listed = agenda.content(LIST);
+        double listed = agenda.needs(LIST);
         // Over the picture, the list has at least four tasks in sight.
         double over = side ? 0 : Math.min(listed, Math.max(130, room - needed - 12));
         double tall = side ? Math.min(room, Math.max(needed, listed)) : Math.min(room, over + 12 + needed);

@@ -63,12 +63,28 @@ public final class Troubles {
         return List.copyOf(found);
     }
 
+    /** It does nothing but start again. */
+    private static boolean loops(Box box, Instant at) {
+        ContainerState state = box.container().state();
+        return state == ContainerState.RESTARTING || state == ContainerState.RUNNING && box.facts().life().restarts() >= 3
+                && up(box, at).compareTo(Duration.ofMinutes(2)) < 0;
+    }
+
+    private static Duration up(Box box, Instant at) {
+        Instant started = box.facts().life().started();
+        return started == null ? Duration.ZERO : Duration.between(started, at);
+    }
+
+    /** It is started, and does not hold or does not answer its own checks. */
+    public static boolean failing(Box box, Instant at) {
+        return loops(box, at) || box.runs() && box.broken();
+    }
+
     private static void one(Yard yard, Box box, boolean killed, String word, List<Trouble> found) {
         var life = box.facts().life();
-        Duration up = life.started() == null ? Duration.ZERO : Duration.between(life.started(), yard.at());
+        Duration up = up(box, yard.at());
         ContainerState state = box.container().state();
-        if (state == ContainerState.RESTARTING || state == ContainerState.RUNNING && life.restarts() >= 3
-                && up.compareTo(Duration.ofMinutes(2)) < 0) {
+        if (loops(box, yard.at())) {
             found.add(new Trouble(Kind.AGAIN, box, life.restarts(), word.isEmpty() ? life.error() : word));
         } else if (state == ContainerState.PAUSED) {
             found.add(new Trouble(Kind.PAUSED, box, 0, ""));

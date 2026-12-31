@@ -39,6 +39,26 @@ class MachineCheckTest {
     }
 
     @Test
+    void aContainerThatDoesNotHoldIsSaid() {
+        String answer = answer(ROOM, "", "/", "0", "", SET, "/shop-api\talways\n/shop-db\talways").replace("@@over", """
+                @@boxes
+                shop-api\tRestarting (1) 4 seconds ago
+                shop-db\tUp 3 hours (healthy)
+                shop-search\tUp 3 hours (unhealthy)
+                @@over""");
+        List<Finding> found = found(answer);
+        assertEquals("shop-api is restarting", found.get(0).title());
+        assertEquals("ended on code 1", found.get(0).detail());
+        assertEquals(Severity.FIX, found.get(0).severity());
+        assertEquals("shop-search does not answer", found.get(1).title());
+        assertEquals(List.of("docker", "docker", "machine"), found.stream().map(Finding::area).toList());
+        List<Finding> several = found(answer.replace("Up 3 hours (healthy)", "Restarting (137) 1 second ago"));
+        assertEquals("2 containers are restarting", several.get(0).title());
+        assertEquals("shop-api, shop-db", several.get(0).detail());
+        assertEquals("ended on code 137", several.get(0).items().get(1).why());
+    }
+
+    @Test
     void whatIsNotKnownIsNotSaidToBeWell() {
         // A container counts the memory of its host, and has no clock of its own.
         assertEquals("", found(answer(ROOM, "", "", "", "", "", "")).get(0).detail());

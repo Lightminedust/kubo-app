@@ -1,5 +1,8 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Framed;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -69,10 +72,13 @@ public final class Waiting extends StackPane {
         block.getStyleClass().add("reading-block");
         block.setMinWidth(330);
         block.setMaxSize(USE_PREF_SIZE, USE_PREF_SIZE);
+        Framed.on(block);
         getChildren().setAll(block);
+        Framed.veil(this, 0.78).visibleProperty().bind(block.visibleProperty());
         setMinSize(0, 0);
         setCursor(Cursor.WAIT);
         clock.setCycleCount(Animation.INDEFINITE);
+        OnScreen.only(this, clock);
         soon.setOnFinished(event -> appear());
         // Off the screen nothing turns.
         sceneProperty().addListener((observable, before, scene) -> {
@@ -163,7 +169,7 @@ public final class Waiting extends StackPane {
         mark.setText(its.word());
         name.setText(its.what());
         Sheet.show(name, !its.what().isEmpty());
-        pulse.setText(com.kubo.i18n.Words.t("waiting for the server") + (seconds < LONG ? "" : "  \u00b7  " + seconds + " s"));
+        pulse.setText(com.kubo.i18n.Words.t("waiting for the answer") + (seconds < LONG ? "" : "  \u00b7  " + seconds + " s"));
         Sheet.show(stop, its.stop() != null);
         if (block.isVisible() && covered.getAsBoolean()) {
             block.setVisible(false);
@@ -184,7 +190,7 @@ public final class Waiting extends StackPane {
         private static final double WIDE = 130;
 
         @Override
-        protected void paint(javafx.scene.canvas.GraphicsContext gc, double w, double h, double t) {
+        protected void paint(com.kubo.ui.look.Brush gc, double w, double h, double t) {
             Answers.link(gc, 0, h / 2, w, MapSigns.CYAN, 0.55 + 0.4 * Math.sin(t * 3.2), false);
         }
     }

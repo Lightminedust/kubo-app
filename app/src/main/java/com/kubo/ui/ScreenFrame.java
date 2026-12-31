@@ -333,7 +333,8 @@ public class ScreenFrame extends StackPane {
         scrim.getStyleClass().add("picker-scrim");
         StackPane layer = new StackPane(scrim, card);
         layer.setMinSize(0, 0);
-        layer.setPadding(new Insets(24));
+        // The veil goes to the edges, the card stays away from them.
+        StackPane.setMargin(card, new Insets(24));
         return layer;
     }
 }

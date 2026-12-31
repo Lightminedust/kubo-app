@@ -29,6 +29,7 @@ import com.kubo.model.users.UsersReport;
 import com.kubo.tasks.Crontab;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -91,6 +92,24 @@ class HealthCheckTest {
 
     private static CronRun backup(String at) {
         return new CronRun("deploy", "/opt/backup/run.sh", Instant.parse(at), null, 0);
+    }
+
+    @Test
+    void theDayOfTheTasksCountsEachOnceAnHourOnTheClockOfTheServer() {
+        TasksReport report = tasks(TasksReport.Daemon.RUNNING, "30 3 * * * /opt/a.sh\n*/5 3 * * * /opt/b.sh\n0 14 31 12 * /opt/c.sh\n"
+                + "@reboot /opt/d.sh\n", ran(List.of(), Map.of()));
+        HealthService.Aside day = HealthCheck.taskDay(report);
+        assertEquals(4, day.tasks());
+        assertEquals(24, day.day().size());
+        assertEquals(2, day.day().get(3), "every five minutes of that hour is still one task");
+        assertEquals(0, day.day().get(14), "the last day of the year is not in the coming day");
+        assertEquals(2, day.day().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(ZoneOffset.UTC, day.zone());
+        assertEquals(List.of("b.sh", "a.sh"), day.next().stream().map(HealthService.Start::task).map(one -> one.replaceFirst("^.*/", "")).toList(),
+                "each once, by when it starts next");
+        assertTrue(day.next().stream().allMatch(one -> one.at().isAfter(NOON) && one.at().isBefore(NOON.plus(Duration.ofDays(1)))));
+        assertEquals(Set.copyOf(Task.of(report).stream().filter(one -> one.title().matches(".*[ab]\\.sh")).map(Task::key).toList()),
+                Set.copyOf(day.next().stream().map(HealthService.Start::key).toList()), "known by the key of its screen");
     }
 
     @Test

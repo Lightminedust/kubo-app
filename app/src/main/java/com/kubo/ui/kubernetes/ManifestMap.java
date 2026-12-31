@@ -22,12 +22,12 @@ import com.kubo.ui.kubernetes.ManifestPlan.Gate;
 import com.kubo.ui.kubernetes.ManifestPlan.Hold;
 import com.kubo.ui.kubernetes.ManifestPlan.Plate;
 import com.kubo.ui.kubernetes.ManifestPlan.Row;
+import com.kubo.ui.look.Brush;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -92,6 +92,12 @@ final class ManifestMap extends DrawnMap {
         paint();
     }
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
+    }
+
     private ManifestPlan plan(double w) {
         double h = getHeight();
         if (plan == null || planned != view || plan.w != w || planTall != h) {
@@ -116,7 +122,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (view == null || w < 300) {
             return;
         }
@@ -210,7 +216,7 @@ final class ManifestMap extends DrawnMap {
         return all;
     }
 
-    private void head(GraphicsContext gc, ManifestPlan its, double w, double up, double t) {
+    private void head(Brush gc, ManifestPlan its, double w, double up, double t) {
         world(gc, up, t, ways(its).size());
         write(gc, "namespace", RIGHT, up + 15, QUIET, FineSigns.SAID);
         List<String> spaces = view.spaces();
@@ -233,7 +239,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** From the world to the addresses, and to the services that are open by themselves. */
-    private void trunks(GraphicsContext gc, ManifestPlan its, double up) {
+    private void trunks(Brush gc, ManifestPlan its, double up) {
         for (Row row : its.rows) {
             for (Gate gate : row.gates) {
                 trunk(gc, gate, its.gateX - 1, gate.y + GATE_LINE, up, alpha(gate.door));
@@ -249,7 +255,7 @@ final class ManifestMap extends DrawnMap {
 
     private static final double GATE_LINE = 11;
 
-    private void trunk(GraphicsContext gc, Object key, double x, double y, double up, double alpha) {
+    private void trunk(Brush gc, Object key, double x, double y, double up, double alpha) {
         gc.save();
         gc.translate(0, up);
         gc.setGlobalAlpha(alpha);
@@ -260,7 +266,7 @@ final class ManifestMap extends DrawnMap {
 
     // Who calls whom
 
-    private void call(GraphicsContext gc, Call call, double up, double t) {
+    private void call(Brush gc, Call call, double up, double t) {
         boolean full = lit.isEmpty() || under != null && lit.contains(call.from().work) && lit.contains(call.to().service);
         double[] p = call.points();
         Strand strand = strand(call, p);
@@ -275,7 +281,7 @@ final class ManifestMap extends DrawnMap {
 
     // One row
 
-    private void row(GraphicsContext gc, ManifestPlan its, Row row, double up, double t) {
+    private void row(Brush gc, ManifestPlan its, Row row, double up, double t) {
         for (Gate gate : row.gates) {
             gc.setGlobalAlpha(alpha(gate.door, gate.door));
             gate(gc, its, gate, up);
@@ -295,7 +301,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** An address with its paths, each one led to its service. */
-    private void gate(GraphicsContext gc, ManifestPlan its, Gate gate, double up) {
+    private void gate(Brush gc, ManifestPlan its, Gate gate, double up) {
         double y = gate.y + up;
         double x = its.gateX;
         double wide = its.gateWide;
@@ -356,7 +362,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** A service points to those that run, whoever they are now. */
-    private void front(GraphicsContext gc, ManifestPlan its, Front front, double up) {
+    private void front(Brush gc, ManifestPlan its, Front front, double up) {
         double x = its.frontX;
         double y = front.y + up;
         double wide = its.frontWide;
@@ -400,7 +406,7 @@ final class ManifestMap extends DrawnMap {
         }
     }
 
-    private void plate(GraphicsContext gc, Plate plate, double x, double y, double wide, Color colour) {
+    private void plate(Brush gc, Plate plate, double x, double y, double wide, Color colour) {
         double px = x - 1;
         boolean missing = plate.way == null;
         Color ink = missing && plate.front.service != null ? FineSigns.FAULT : colour;
@@ -433,7 +439,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** From a service to those behind it, or to nobody. */
-    private void leads(GraphicsContext gc, ManifestPlan its, Front front, double up, double t) {
+    private void leads(Brush gc, ManifestPlan its, Front front, double up, double t) {
         double x = its.frontX + its.frontWide + 1;
         double y = Math.round(front.middle());
         Color colour = front.open ? MapSigns.AMBER : MapSigns.GREEN;
@@ -468,7 +474,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** What runs: what it is made from, how many of it there are and what it may take. */
-    private void crate(GraphicsContext gc, ManifestPlan its, Row row, double up) {
+    private void crate(Brush gc, ManifestPlan its, Row row, double up) {
         Thing work = row.work;
         double x = its.boxX;
         double y = Math.round(row.y + up);
@@ -530,7 +536,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** One line for all of it: its name, whether something is wrong, and how many of it there are. */
-    private void named(GraphicsContext gc, Thing work, double x, double y, double room) {
+    private void named(Brush gc, Thing work, double x, double y, double room) {
         String name = ManifestWords.name(work);
         double wide = width(name, FineSigns.TIGHT);
         double end = x + room;
@@ -557,7 +563,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** In a small box, how many of it there are, or when it runs. @return the room it takes at the end of the line */
-    private double marks(GraphicsContext gc, Thing work, double right, double y) {
+    private double marks(Brush gc, Thing work, double right, double y) {
         int many = work.work().copies();
         boolean some = work.work().schedule().isEmpty() && !work.kind().equals("Pod") && !work.kind().equals("Job") && many > 0;
         if (some && many <= 5) {
@@ -577,7 +583,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** Its copies side by side, those there may be more of only outlined; and the memory each one may take. */
-    private void copies(GraphicsContext gc, Thing work, double x, double y, double room) {
+    private void copies(Brush gc, Thing work, double x, double y, double room) {
         int[] between = ManifestWords.between(work, view.all());
         int least = between == null ? work.work().copies() : between[0];
         int most = between == null ? least : between[1];
@@ -603,7 +609,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** The first thing that is wrong with it, and how many more there are. */
-    private void flaw(GraphicsContext gc, ManifestPlan its, Row row, List<Flaw> flaws, double x, double y) {
+    private void flaw(Brush gc, ManifestPlan its, Row row, List<Flaw> flaws, double x, double y) {
         Flaw flaw = flaws.get(0);
         Color colour = ManifestWords.ink(flaw);
         boolean hot = hands != null && hit(x, y + 2, its.boxWide, 19, () -> hands.open(row.work, Part.FLAWS, flaw));
@@ -638,7 +644,7 @@ final class ManifestMap extends DrawnMap {
         return hold.role == Role.OTHER ? MapSigns.AMBER : lost(hold) ? MUTED : FineSigns.VIOLET;
     }
 
-    private static void held(GraphicsContext gc, Hold hold, double x, double y) {
+    private static void held(Brush gc, Hold hold, double x, double y) {
         if (hold.role == Role.CLAIM) {
             BoxSigns.disc(gc, x, y, 13, 13, ink(hold), lost(hold));
         } else {
@@ -648,7 +654,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** All it is given on one line: the names as long as they fit, then the signs alone. */
-    private void beside(GraphicsContext gc, ManifestPlan its, Row row, double up) {
+    private void beside(Brush gc, ManifestPlan its, Row row, double up) {
         double from = its.boxX + its.boxWide + 1;
         double y = Math.round(row.middle() + up);
         double x = its.holdX - 8;
@@ -670,7 +676,7 @@ final class ManifestMap extends DrawnMap {
         }
     }
 
-    private void holds(GraphicsContext gc, ManifestPlan its, Row row, double up) {
+    private void holds(Brush gc, ManifestPlan its, Row row, double up) {
         if (its.size == ManifestPlan.Size.TINY) {
             beside(gc, its, row, up);
             return;
@@ -721,7 +727,7 @@ final class ManifestMap extends DrawnMap {
     }
 
     /** What has to do with nothing else. */
-    private void apart(GraphicsContext gc, ManifestPlan its, double w, double up) {
+    private void apart(Brush gc, ManifestPlan its, double w, double up) {
         if (its.apart.isEmpty()) {
             return;
         }

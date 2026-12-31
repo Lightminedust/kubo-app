@@ -56,6 +56,19 @@ class RecipeTest {
     }
 
     @Test
+    void itIsMadeOnTheNetworksItIsGivenAndNoOther() throws Exception {
+        Recipe recipe = Recipe.of(KUMA, IMAGE);
+        JsonNode moved = body(recipe.copy().on(List.of("care", "tools")), "kuma:1.23");
+        assertEquals("care", moved.path("HostConfig").path("NetworkMode").asText(), "the one Docker looks for each time it starts it");
+        assertTrue(moved.path("NetworkingConfig").path("EndpointsConfig").has("care"));
+        assertEquals(List.of("tools"), recipe.copy().on(List.of("care", "tools")).others().stream().map(Recipe.Plug::network).toList());
+        assertEquals(List.of(new Recipe.Plug("bridge", List.of(), "")), recipe.copy().on(List.of("tools", "bridge")).others(),
+                "the usual one too, when it is not the first");
+        assertEquals("none", body(recipe.copy().on(List.of()), "kuma:1.23").path("HostConfig").path("NetworkMode").asText());
+        assertEquals("bridge", body(recipe, "kuma:1.23").path("HostConfig").path("NetworkMode").asText(), "the first one is left as it was");
+    }
+
+    @Test
     void asAFileItHasAllItHad() {
         String file = Recipe.of(KUMA, IMAGE).compose("kuma:1.23", "kuma");
         assertEquals("""

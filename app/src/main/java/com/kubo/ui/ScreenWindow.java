@@ -1,7 +1,7 @@
 package com.kubo.ui;
 
-import com.kubo.KuboApp;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.layout.Region;
@@ -20,20 +20,19 @@ import java.util.function.Supplier;
  */
 public final class ScreenWindow {
 
-    private static final Map<SshConnection, Map<String, ScreenWindow>> OPEN = new java.util.IdentityHashMap<>();
+    private static final Map<ServerConnection, Map<String, ScreenWindow>> OPEN = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final Region content;
 
-    private ScreenWindow(String name, SshConnection connection, Region content, String attention, Runnable onHidden,
+    private ScreenWindow(String name, ServerConnection connection, Region content, String attention, Runnable onHidden,
                          Runnable onResume) {
         this.connection = connection;
         this.content = content;
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, content), Math.min(1400, screen.getWidth() - 32),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(content)), Math.min(1400, screen.getWidth() - 32),
                 Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + com.kubo.i18n.Words.context("screen", name) + " — " + connection.target());
         stage.setMinWidth(Math.min(1040, screen.getWidth() - 32));
@@ -57,14 +56,14 @@ public final class ScreenWindow {
      * @param onHidden called when the window closes, to stop what the screen runs
      * @return the screen shown, new or already open
      */
-    public static <T extends Region> T open(String name, SshConnection connection, String attention, Supplier<T> build,
+    public static <T extends Region> T open(String name, ServerConnection connection, String attention, Supplier<T> build,
                                             Consumer<T> onHidden) {
         return open(name, connection, attention, build, onHidden, screen -> { });
     }
 
     /** @param onResume called when the window comes back to the front, to catch up on what it did not read */
     @SuppressWarnings("unchecked")
-    public static <T extends Region> T open(String name, SshConnection connection, String attention, Supplier<T> build,
+    public static <T extends Region> T open(String name, ServerConnection connection, String attention, Supplier<T> build,
                                             Consumer<T> onHidden, Consumer<T> onResume) {
         Map<String, ScreenWindow> windows = OPEN.computeIfAbsent(connection, key -> new HashMap<>());
         ScreenWindow window = windows.get(name);
@@ -83,7 +82,7 @@ public final class ScreenWindow {
     }
 
     /** Closes every screen opened this way for one server: called when that server is left. */
-    public static void closeAll(SshConnection connection) {
+    public static void closeAll(ServerConnection connection) {
         Map<String, ScreenWindow> windows = OPEN.remove(connection);
         if (windows == null) {
             return;

@@ -2,7 +2,7 @@ package com.kubo.ui.secrets;
 
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.privilege.RootSession;
 import com.kubo.secrets.SecretsService;
 import com.kubo.ui.RootButton;
@@ -14,8 +14,13 @@ public final class KeysWindow {
     private KeysWindow() {
     }
 
-    public static void open(SshConnection connection, CommandService commands, RootSession root) {
-        ScreenWindow.open("keys", connection, KeysScope.ATTENTION, () -> {
+    public static void open(ServerConnection connection, CommandService commands, RootSession root) {
+        open(connection, commands, root, "");
+    }
+
+    /** @param wanted the file of a secret to show first, empty for none */
+    public static void open(ServerConnection connection, CommandService commands, RootSession root, String wanted) {
+        KeysScope shown = ScreenWindow.open("keys", connection, KeysScope.ATTENTION, () -> {
             RemoteRunner runner = new RemoteRunner(connection, commands, root, CommandService.Origin.KEYS);
             SecretsService service = new SecretsService(runner);
             KeysScope scope = new KeysScope(service, connection.target().toString(), new KeysBoard.Hands() {
@@ -45,5 +50,8 @@ public final class KeysWindow {
             scope.start();
             return scope;
         }, KeysScope::shutdown);
+        if (!wanted.isEmpty()) {
+            shown.want(wanted);
+        }
     }
 }

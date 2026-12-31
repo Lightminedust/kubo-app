@@ -1,6 +1,5 @@
 package com.kubo.ui.packages;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.conf.LineDiff;
@@ -18,6 +17,8 @@ import com.kubo.model.packages.Update;
 import com.kubo.model.packages.Vendors.Vendor;
 import com.kubo.packages.PackageReading.Found;
 import com.kubo.ui.Flow;
+import com.kubo.ui.look.Scenery;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.packages.PackagePicture.Detail;
 import com.kubo.ui.packages.PackagePicture.Working;
 import com.kubo.ui.packages.PackageShelves.Pick;
@@ -69,6 +70,7 @@ public final class PackagesPreview {
                 working(output);
                 servers(output);
                 cards(output);
+                computer(output);
             } catch (IOException | RuntimeException e) {
                 e.printStackTrace();
             } finally {
@@ -148,6 +150,37 @@ public final class PackagesPreview {
     }
 
     /** The history and the sources take the place of what is picked. */
+    /** The programs of the computer itself, where Windows and macOS have no packages of a system. */
+    private static void computer(Path output) throws IOException {
+        StringBuilder said = new StringBuilder("Name                           ID                             Version        Available  Source\n" + "-".repeat(90) + "\n");
+        for (String[] one : new String[][]{{"7-Zip", "7zip.7zip", "24.09", "25.01"}, {"Blender", "BlenderFoundation.Blender", "4.5.3", "5.0.0"},
+                {"Git", "Git.Git", "2.51.0", "2.52.0"}, {"Mozilla Firefox (x64 fr)", "Mozilla.Firefox.fr", "144.0.2", "145.0.1"}, {"Node.js", "OpenJS.NodeJS.LTS", "22.20.0", "24.11.1"},
+                {"Bitwarden", "Bitwarden.Bitwarden", "2025.10.0", ""}, {"Docker Desktop", "Docker.DockerDesktop", "4.50.0", ""}, {"Inkscape", "Inkscape.Inkscape", "1.4.2", ""},
+                {"KeePassXC", "KeePassXCTeam.KeePassXC", "2.7.10", ""}, {"Notepad++ (64-bit x64)", "Notepad++.Notepad++", "8.8.7", ""}, {"OBS Studio", "OBSProject.OBSStudio", "32.0.2", ""},
+                {"PowerToys (Preview) x64", "Microsoft.PowerToys", "0.95.1", ""}, {"PuTTY release 0.83", "PuTTY.PuTTY", "0.83.0.0", ""}, {"Thunderbird", "Mozilla.Thunderbird", "145.0", ""},
+                {"VLC media player", "VideoLAN.VLC", "3.0.21", ""}, {"WireGuard", "WireGuard.WireGuard", "0.5.3", ""}}) {
+            said.append(String.format("%-31s%-31s%-15s%-11s%s%n", one[0], one[1], one[2], one[3], "winget"));
+        }
+        said.append(String.format("%-31s%-31s%-15s%n", "Shop Label Printer 3", "ARP\\Machine\\X86\\ShopLabel", "3.1"));
+        computer(output, "packages-computer", said.toString(), "", false);
+        computer(output, "packages-computer-picked", said.toString(), "Git", false);
+        computer(output, "packages-computer-reading", "", "", false);
+        computer(output, "packages-computer-narrow", said.toString(), "", true);
+    }
+
+    private static void computer(Path output, String name, String said, String picked, boolean narrow) throws IOException {
+        if (!name.matches(System.getProperty("kubo.only", ".*"))) {
+            return;
+        }
+        HomePrograms page = new HomePrograms(com.kubo.packages.HomeKeeper.WINGET, null, null, null, null, null, () -> { }, card -> { });
+        page.showForPreview(said.isEmpty() ? null : com.kubo.packages.HomeKeeper.WINGET.read(said), picked);
+        Worn.style(page, "-fx-padding: 24;");
+        Scene scene = new Scene(Scenery.behind(page), narrow ? 900 : WIDE, TALL, Color.web("#050508"));
+        page.getScene().getRoot().applyCss();
+        page.getScene().getRoot().layout();
+        ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png", output.resolve(name + ".png").toFile());
+    }
+
     private static void places(Path output) throws IOException {
         Server shop = PackagesSample.shop();
         render(output, "packages-history", shop, PackagesScope::historyForPreview);
@@ -449,8 +482,7 @@ public final class PackagesPreview {
             return;
         }
         PackagesScope scope = new PackagesScope(null, null, null, null);
-        Scene scene = new Scene(scope, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(scope), width, height, Color.web("#050508"));
         if (server != null) {
             if (root) {
                 scope.allowForPreview();
@@ -473,15 +505,15 @@ public final class PackagesPreview {
     /** What is put off to the next turn happens here, as it does in a window. */
     private static void settle(Parent root) {
         for (int i = 0; i < 4; i++) {
-            root.applyCss();
-            root.layout();
+            root.getScene().getRoot().applyCss();
+            root.getScene().getRoot().layout();
             freeze(root);
             Object turn = new Object();
             Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
             Platform.enterNestedEventLoop(turn);
         }
-        root.applyCss();
-        root.layout();
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
     }
 
     private static void freeze(Parent parent) {

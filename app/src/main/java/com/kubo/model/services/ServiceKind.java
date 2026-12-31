@@ -70,6 +70,10 @@ public enum ServiceKind {
             "epmd");
 
     public static ServiceKind of(String unit) {
+        // The one Windows holds its registry in, with its capital: the store of images is written without.
+        if ("Registry".equals(unit)) {
+            return SYSTEM;
+        }
         String base = base(unit);
         if (WEBS.contains(base) || base.matches("php[0-9.]*-fpm[0-9.]*") || base.matches("tomcat[0-9]+")) {
             return WEB;

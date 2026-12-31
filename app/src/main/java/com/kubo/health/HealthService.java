@@ -5,11 +5,12 @@ import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.NoAnswer;
 import com.kubo.command.RemoteRunner;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.docker.DockerService;
 import com.kubo.files.ShellQuote;
 import com.kubo.model.apps.App;
 import com.kubo.model.apps.Lives;
+import com.kubo.model.network.Firewall;
 import com.kubo.model.packages.PackageBook;
 import com.kubo.model.packages.PackagesReport;
 import com.kubo.model.packages.Uses;
@@ -25,7 +26,9 @@ import com.kubo.users.UserService;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -37,18 +40,61 @@ import static com.kubo.i18n.Words.t;
  */
 public final class HealthService {
 
-    /** What one check found, what it measured, and what it read of the last days. */
-    public record Answer(List<Finding> findings, Gauge gauge, List<Moment> moments) {
+    /** What one check found, what it measured, what it read of the last days, and what no verdict needs. */
+    public record Answer(List<Finding> findings, Gauge gauge, List<Moment> moments, Aside aside) {
 
         public Answer {
             findings = List.copyOf(findings);
             gauge = gauge == null ? Gauge.NONE : gauge;
             moments = List.copyOf(moments);
+            aside = aside == null ? Aside.NOTHING : aside;
+        }
+
+        public Answer(List<Finding> findings, Gauge gauge, List<Moment> moments) {
+            this(findings, gauge, moments, Aside.NOTHING);
         }
 
         public Answer(List<Finding> findings, Gauge gauge) {
             this(findings, gauge, List.of());
         }
+    }
+
+    /**
+     * What was read on the way and says nothing of how the server is: its home is drawn with it.
+     *
+     * @param tasks how many tasks are switched on, negative when nobody read them
+     * @param day   how many of them start at each hour of the coming day, on the clock of the server
+     * @param next  when each of them starts in the coming day, the first one first
+     * @param zone  that clock, null when it was not read
+     * @param wall  what the firewall is called, empty when there is none or nobody read it
+     * @param holds whether it holds, null when nobody could tell
+     */
+    public record Aside(int tasks, List<Integer> day, List<Start> next, ZoneId zone, String wall, Boolean holds) {
+
+        public static final Aside NOTHING = new Aside(-1, List.of(), List.of(), null, "", null);
+
+        public Aside {
+            day = List.copyOf(day);
+            next = List.copyOf(next);
+        }
+
+        static Aside tasks(int on, List<Integer> day, List<Start> next, ZoneId zone) {
+            return new Aside(on, day, next, zone, "", null);
+        }
+
+        static Aside wall(Firewall firewall) {
+            return new Aside(-1, List.of(), List.of(), null, firewall.kind() == Firewall.Kind.NONE ? "" : firewall.kind().title().toLowerCase(Locale.ROOT),
+                    firewall.isKnown() ? firewall.isEnforcing() : null);
+        }
+    }
+
+    /**
+     * When a task starts next.
+     *
+     * @param key    what its screen knows it by
+     * @param system whether the distribution brought it, to look after itself
+     */
+    public record Start(String task, Instant at, String key, boolean system) {
     }
 
     /** One check: the screen it reads, and what it looks at, in a few words. */
@@ -75,12 +121,12 @@ public final class HealthService {
     /** The machine under the server: a line of its own, only for a server that has a machine to look at. */
     public static final Check HARDWARE = new Check("hardware", "the hardware");
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final Privilege privilege;
 
-    public HealthService(SshConnection connection, CommandService commands, RootSession root) {
+    public HealthService(ServerConnection connection, CommandService commands, RootSession root) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.root = root;
@@ -124,7 +170,7 @@ public final class HealthService {
         found.add(Finding.silent(area, silent.size() == sent.size() ? t("the server did not answer") : silent.size() == 1
                 ? t("1 reading of {0} had no answer", sent.size())
                 : t("{0} readings of {1} had no answer", silent.size(), sent.size()), silent.get(0).error()));
-        return new Answer(found, silent.size() == sent.size() ? Gauge.NONE : read.gauge(), read.moments());
+        return new Answer(found, silent.size() == sent.size() ? Gauge.NONE : read.gauge(), read.moments(), read.aside());
     }
 
     private Answer read(String area, CommandService commands) {
@@ -161,7 +207,7 @@ public final class HealthService {
             case "tasks" -> {
                 TaskService service = new TaskService(connection, commands, privilege);
                 TasksReport report = service.look(service.read());
-                yield new Answer(HealthCheck.tasks(report), HealthCheck.taskGauge(report));
+                yield new Answer(HealthCheck.tasks(report), HealthCheck.taskGauge(report), List.of(), HealthCheck.taskDay(report));
             }
             case "users" -> {
                 var report = new UserService(connection, commands, privilege).read();
@@ -172,7 +218,7 @@ public final class HealthService {
                 DockerService docker = new DockerService(connection, commands, privilege);
                 docker.detect();
                 var map = new NetworkService(connection, commands, privilege, docker).read();
-                yield new Answer(HealthCheck.network(map, Instant.now()), HealthCheck.networkGauge(map));
+                yield new Answer(HealthCheck.network(map, Instant.now()), HealthCheck.networkGauge(map), List.of(), Aside.wall(map.firewall()));
             }
             case "packages" -> {
                 PackageService service = new PackageService(connection, commands, privilege);

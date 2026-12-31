@@ -7,7 +7,7 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -79,7 +79,7 @@ final class RestartFlow extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         List<Case> cases = cases();
         double at = SIDE;
         if (!name.isEmpty()) {
@@ -116,7 +116,7 @@ final class RestartFlow extends Flow {
         }
     }
 
-    private static double write(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    private static double write(Brush gc, String words, double x, double y, Color colour, Font font) {
         text(gc, "", x, y, colour);
         gc.setFont(font);
         gc.fillText(words, x, y);

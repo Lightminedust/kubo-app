@@ -14,6 +14,7 @@ import com.kubo.ui.KuboCard;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.files.YamlPane;
+import com.kubo.ui.look.Worn;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +60,7 @@ final class PaperSide extends VBox {
         said.setWrapText(true);
         said.setMinWidth(0);
         said.setMaxWidth(Double.MAX_VALUE);
-        said.setStyle("-fx-text-fill: " + KuboCard.hex(FineSigns.FAULT) + ";");
+        Worn.style(said, "-fx-text-fill: " + KuboCard.hex(FineSigns.FAULT) + ";");
         save.getStyleClass().setAll("button", "bench-chip");
         save.setMnemonicParsing(false);
         save.setMinWidth(Region.USE_PREF_SIZE);
@@ -75,7 +76,7 @@ final class PaperSide extends VBox {
     }
 
     private static void tint(Button chip, Color ink) {
-        chip.setStyle("-fx-text-fill: " + KuboCard.hex(ink) + "; -fx-border-color: " + KuboCard.hex(ink) + "; -fx-background-color: "
+        Worn.style(chip, "-fx-text-fill: " + KuboCard.hex(ink) + "; -fx-border-color: " + KuboCard.hex(ink) + "; -fx-background-color: "
                 + KuboCard.rgba(ink,
                 0.12) + ";");
     }

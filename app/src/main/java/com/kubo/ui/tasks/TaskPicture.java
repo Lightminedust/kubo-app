@@ -16,7 +16,7 @@ import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
@@ -106,15 +106,15 @@ final class TaskPicture extends ClickMap {
 
     /** How tall the whole picture is. */
     double needed() {
-        if (task == null) {
-            return 0;
-        }
-        return troubles().size() * TROUBLE + (troubles().isEmpty() ? 0 : 6) + middle();
+        return needs(getWidth());
     }
 
     @Override
     protected double content(double width) {
-        return needed();
+        if (task == null) {
+            return 0;
+        }
+        return troubles().size() * TROUBLE + (troubles().isEmpty() ? 0 : 6) + middle();
     }
 
     /** The clock with its words on one side, the script with what it does on the other. */
@@ -234,7 +234,7 @@ final class TaskPicture extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (task == null) {
             return;
         }
@@ -253,7 +253,7 @@ final class TaskPicture extends ClickMap {
     }
 
     /** What is wrong, in words, and beside it what sets it right. */
-    private void trouble(GraphicsContext gc, Trouble trouble, double y, double w, Instant now) {
+    private void trouble(Brush gc, Trouble trouble, double y, double w, Instant now) {
         Color ink = TaskInk.of(trouble);
         gc.setFill(ink);
         gc.fillRect(0, Math.round(y) - 6, 3, 12);
@@ -295,7 +295,7 @@ final class TaskPicture extends ClickMap {
                 trouble.weight() == Trouble.Weight.BROKEN) && rows.stream().noneMatch(Row::broken);
     }
 
-    private void clock(GraphicsContext gc, double top, Instant now) {
+    private void clock(Brush gc, double top, Instant now) {
         double cy = top + Dial.reach(RADIUS) + 2;
         Dial.draw(gc, DIAL, cy, RADIUS, face(task, report, now));
         double y = cy + Dial.reach(RADIUS) + 12;
@@ -325,7 +325,7 @@ final class TaskPicture extends ClickMap {
             above = Words.context("task", "running");
             big = TaskWords.left(Duration.between(task.last().at(), now));
             ink = MapSigns.CYAN;
-        } else if (task.schedule() != null && task.schedule().atReboot()) {
+        } else if (task.schedule() != null && task.schedule().atReboot() || task.next() == null && task.written().matches("On(Boot|Startup)Sec=0")) {
             big = t("at boot");
         } else if (task.next() == null) {
             big = "…";
@@ -344,7 +344,7 @@ final class TaskPicture extends ClickMap {
     }
 
     /** The cabinet of its script, a line in it for each thing it does, and what it does it to on the other side. */
-    private void script(GraphicsContext gc, double top, double w, double t) {
+    private void script(Brush gc, double top, double w, double t) {
         boolean running = task.state() == Task.State.RUNNING;
         boolean never = task.state() == Task.State.NEVER;
         boolean failed = task.state() == Task.State.FAILED;
@@ -391,7 +391,7 @@ final class TaskPicture extends ClickMap {
     }
 
     /** The clock starts it, unless something is in the way. */
-    private void started(GraphicsContext gc, double top, double middle, double t) {
+    private void started(Brush gc, double top, double middle, double t) {
         boolean running = task.state() == Task.State.RUNNING;
         boolean barred = barred();
         double from = DIAL + Dial.reach(RADIUS) + 8;
@@ -411,7 +411,7 @@ final class TaskPicture extends ClickMap {
         MapSigns.arrow(gc, cabinet - 3, middle, 1, barred ? MapSigns.ALERT : running ? MapSigns.CYAN : MapSigns.MUTED);
     }
 
-    private void row(GraphicsContext gc, Row row, String verb, double y, double w, boolean running, double t) {
+    private void row(Brush gc, Row row, String verb, double y, double w, boolean running, double t) {
         boolean lit = !stopped() && !row.broken();
         Color ink = row.broken() ? row.step() == null ? MapSigns.AMBER : MapSigns.ALERT : lit ? TEXT : MUTED;
         double said = write(gc, verb, cabinet + 12, y, ink, SMALL);
@@ -457,7 +457,7 @@ final class TaskPicture extends ClickMap {
         return said;
     }
 
-    private static void sign(GraphicsContext gc, Row row, double x, double y, Color colour) {
+    private static void sign(Brush gc, Row row, double x, double y, Color colour) {
         Step step = row.step();
         Thing thing = step == null ? Thing.SCRIPT : step.thing();
         if (thing == Thing.DATABASE) {
@@ -481,7 +481,7 @@ final class TaskPicture extends ClickMap {
     }
 
     /** A database, the way every drawing of one has it. */
-    private static void cylinder(GraphicsContext gc, double x, double y, double w, double h, Color colour) {
+    private static void cylinder(Brush gc, double x, double y, double w, double h, Color colour) {
         gc.setLineDashes();
         gc.setStroke(colour);
         gc.setLineWidth(1.1);

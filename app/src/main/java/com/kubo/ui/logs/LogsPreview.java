@@ -1,9 +1,9 @@
 package com.kubo.ui.logs;
 
-import com.kubo.KuboApp;
 import com.kubo.logs.LogBook;
 import com.kubo.logs.SessionHistory.Command;
 import com.kubo.logs.SessionHistory.Session;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -82,14 +82,13 @@ public final class LogsPreview {
 
     private static void shot(Path output, String name, List<Session> sessions, Session live, Consumer<LogsView> then) throws IOException {
         LogsView view = new LogsView(LogBook.of(sessions), sessions.size() == 1 ? null : live.path(), "alex@203.0.113.42");
-        Scene scene = new Scene(view, 1365, 732, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.applyCss();
-        view.layout();
+        Scene scene = new Scene(Scenery.behind(view), 1365, 732, Color.web("#050508"));
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         then.accept(view);
-        view.applyCss();
-        view.layout();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
+        view.getScene().getRoot().layout();
         WritableImage image = scene.snapshot(null);
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", output.resolve(name + ".png").toFile());
         view.shutdown();

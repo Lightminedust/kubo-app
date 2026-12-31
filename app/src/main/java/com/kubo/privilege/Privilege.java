@@ -39,6 +39,8 @@ public final class Privilege {
 
     private volatile RootAccess access;
     private char[] password;
+    /** The system asked, and the owner of this computer said yes. */
+    private volatile boolean granted;
     /** Sudo said no to this account with the right password: it is not in the sudoers. */
     private boolean refused;
 
@@ -94,6 +96,9 @@ public final class Privilege {
     }
 
     public boolean hasPassword() {
+        if (access == RootAccess.SYSTEM_ASKS) {
+            return granted;
+        }
         return password != null && password.length > 0;
     }
 
@@ -105,8 +110,18 @@ public final class Privilege {
         this.password = password == null ? null : password.clone();
     }
 
+    /** The owner of this computer said yes to it. */
+    public void grant() {
+        granted = true;
+    }
+
     public void wipe() {
+        if (granted) {
+            granted = false;
+            com.kubo.here.Twin.leave();
+        }
         if (password != null) {
+            com.kubo.here.Twin.leave(password);
             Arrays.fill(password, '\0');
             password = null;
         }
@@ -159,6 +174,9 @@ public final class Privilege {
         if (!access.needsPassword()) {
             return new Command("true", null);
         }
+        if (access == RootAccess.SYSTEM_ASKS) {
+            return new Command("sudo -n -- true", null);
+        }
         // In the C locale sudo answers in English whatever the server's language, so its words can be read.
         return new Command("LC_ALL=C sudo -S -p '' -k -- true", passwordLine());
     }
@@ -171,7 +189,7 @@ public final class Privilege {
      */
     private String sudo(String ticket) {
         return switch (access) {
-            case SUDO_NOPASSWD -> "sudo -n -- /bin/sh -c ";
+            case SUDO_NOPASSWD, SYSTEM_ASKS -> "sudo -n -- /bin/sh -c ";
             // -S reads the password from stdin, -p '' silences the prompt.
             case SUDO_PASSWORD -> "sudo " + ticket + "-S -p '' -- /bin/sh -c ";
             case ROOT, NONE, UNKNOWN -> throw new IllegalStateException("This user cannot act as root");
@@ -185,7 +203,7 @@ public final class Privilege {
 
     /** The password sudo waits for, or null when it asks for none. */
     private byte[] passwordLine() {
-        if (!access.needsPassword()) {
+        if (!access.needsPassword() || access == RootAccess.SYSTEM_ASKS && granted) {
             return null;
         }
         if (!hasPassword()) {

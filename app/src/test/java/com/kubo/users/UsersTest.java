@@ -304,12 +304,11 @@ class UsersTest {
 
     @Test
     void kubosSshSettingsChangeOneLineAndSayWhoWroteThem() {
-        String first = UserCommands.withSetting("", "PasswordAuthentication", "no");
-        assertEquals("# Written by Kubo. Read before the other files, so these values win.\nPasswordAuthentication no\n",
-                first);
-        String second = UserCommands.withSetting(first, "PermitRootLogin", "no");
+        String first = UserCommands.withSetting("", "# note", "PasswordAuthentication", "no");
+        assertEquals("# note\nPasswordAuthentication no\n", first);
+        String second = UserCommands.withSetting(first, "# note", "PermitRootLogin", "no");
         assertTrue(second.contains("PasswordAuthentication no\nPermitRootLogin no"));
-        assertEquals(second, UserCommands.withSetting(second, "permitrootlogin", "no").replace("permitrootlogin", "PermitRootLogin"));
+        assertEquals(second, UserCommands.withSetting(second, "# note", "permitrootlogin", "no").replace("permitrootlogin", "PermitRootLogin"));
     }
 
     @Test

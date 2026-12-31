@@ -4,7 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.i18n.Words;
 import com.kubo.model.shell.Pm2Process;
 import com.kubo.ui.Missed;
@@ -43,7 +43,7 @@ public final class ProcessView extends VBox {
     private static final Duration READ = Duration.ofSeconds(20);
     private static final Duration ACT = Duration.ofSeconds(40);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final ObservableList<Pm2Process> rows = FXCollections.observableArrayList();
     private final ListView<Pm2Process> table = new ListView<>(rows);
@@ -64,7 +64,7 @@ public final class ProcessView extends VBox {
     /**
      * @param connection null to build the view without a server, for the previews
      */
-    public ProcessView(SshConnection connection, CommandService commands) {
+    public ProcessView(ServerConnection connection, CommandService commands) {
         this.connection = connection;
         this.commands = commands;
         getStyleClass().add("files-view");

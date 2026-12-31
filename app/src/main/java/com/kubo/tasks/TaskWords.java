@@ -56,6 +56,9 @@ public final class TaskWords {
         Matcher after = MONOTONIC.matcher(task.written());
         if (after.matches()) {
             String span = span(after.group(2));
+            if (after.group(2).equals("0")) {
+                return after.group(1).equals("Startup") ? t("when a session opens") : t("at every boot");
+            }
             // Hours and minutes are of one gender in French, days and weeks of the other.
             return after.group(1).startsWith("Unit") ? span.matches(".*(h|min|s)") ? t("every {0}", span)
                     : Words.context("days", "every {0}").replace("{0}", span) : after.group(1).equals("Boot")
@@ -390,15 +393,11 @@ public final class TaskWords {
             case "timeout" -> t("took too long, stopped");
             case "oom-kill" -> t("killed, no memory left");
             case "signal", "core-dump" -> Words.context("task", "killed");
-            default -> switch (code) {
-                case -1 -> Words.context("task", "failed");
-                case 126 -> t("no right to run it");
-                case 127 -> t("command not found");
-                case 137 -> Words.context("task", "killed");
-                case 139 -> t("native crash");
-                case Kept.STOPPED -> Words.context("task", "stopped");
-                default -> t("exit code {0}", code);
-            };
+            default -> {
+                String known = com.kubo.command.ExitCodes.known(code);
+                yield code == -1 ? Words.context("task", "failed") : code == Kept.STOPPED ? Words.context("task", "stopped")
+                        : known != null ? known : t("exit code {0}", com.kubo.command.ExitCodes.written(code));
+            }
         };
     }
 

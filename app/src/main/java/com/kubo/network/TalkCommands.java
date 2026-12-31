@@ -22,11 +22,12 @@ public final class TalkCommands {
     /**
      * What a container's sockets say, counted on the server: how many times each address is on a port the container
      * listens on, or is called by it. A container thousands of people visit is then a few lines, not thousands. Those
-     * that are over count for none: the kernel remembers them for a minute, and most calls are over in no time.
+     * that are over count for none: the kernel remembers them for a minute, and most calls are over in no time. The
+     * ports it listens on come first.
      */
     private static final String COUNTED = "awk '$4 == \"0A\" { split($2, a, \":\"); held[a[2]] = 1 } "
             + "$4 == \"01\" { pair[$2 \" \" $3] = 1 } $4 == \"06\" { pair[$2 \" \" $3] += 0 } "
-            + "END { for (p in pair) { split(p, e, /[: ]/); "
+            + "END { if (NR) { s = \"held\"; for (h in held) s = s \" \" h; print s } for (p in pair) { split(p, e, /[: ]/); "
             + "n[(e[2] in held) ? \"in \" e[2] \" \" e[3] : \"out \" e[4] \" \" e[3]] += pair[p] } "
             + "for (k in n) print k, n[k] }'";
 
@@ -50,12 +51,18 @@ public final class TalkCommands {
      *
      * @param pid       the process it runs as on the server, 0 when that was not said
      * @param addresses its address on each of its networks
+     * @param held      the ports it listens on, null when that was not said
      */
-    public record Box(String name, int pid, List<String> addresses, List<Line> lines) {
+    public record Box(String name, int pid, List<String> addresses, List<Line> lines, Set<Integer> held) {
 
         public Box {
             addresses = List.copyOf(addresses);
             lines = List.copyOf(lines);
+            held = held == null ? null : Set.copyOf(held);
+        }
+
+        public Box(String name, int pid, List<String> addresses, List<Line> lines) {
+            this(name, pid, addresses, lines, null);
         }
 
         public Box(String name, List<String> addresses, List<Line> lines) {
@@ -98,14 +105,21 @@ public final class TalkCommands {
         int pid = 0;
         List<String> addresses = List.of();
         List<Line> lines = new ArrayList<>();
+        Set<Integer> held = null;
         for (String line : (LinkCommands.section(text, "boxes") + "@").split("\\R")) {
+            if (line.startsWith("held")) {
+                held = java.util.Arrays.stream(line.strip().split("\\s+")).skip(1).filter(one -> one.matches("[0-9A-Fa-f]{1,4}"))
+                        .map(one -> Integer.parseInt(one, 16)).collect(java.util.stream.Collectors.toSet());
+                continue;
+            }
             if (!line.startsWith("@")) {
                 read(line, lines);
                 continue;
             }
             if (name != null) {
-                boxes.add(new Box(name, pid, addresses, lines));
+                boxes.add(new Box(name, pid, addresses, lines, held));
             }
+            held = null;
             String[] parts = line.substring(1).split("\\|");
             String[] called = parts[0].replaceFirst("^/", "").split("#");
             name = called[0];

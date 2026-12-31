@@ -113,7 +113,7 @@ public record Serving(List<Program> programs) {
                     + "/*.socket " + GROUPS + "/*.scope " + GROUPS + "/*.slice/*.service 2>/dev/null;; esac",
             "echo '@@docker'; docker ps --no-trunc --format '{{.ID}}\t{{.Names}}\t"
                     + "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.Ports}}"
-                    + "\t{{.Image}}' 2>/dev/null",
+                    + "\t{{.Image}}' 2>/dev/null && echo '@@told'",
             // PM2 and supervisor say in the environment of what they start which application it is. That and the port
             // it was given are all that is taken: the rest can hold passwords. A port several processes share is held
             // by PM2 itself, for the ones it started.
@@ -135,7 +135,7 @@ public record Serving(List<Program> programs) {
     private static final String PM2 = "PM2 v";
 
     /** A container that runs: how to call it, what it is made of, and the ports of the server it answers on. */
-    private record Contained(String id, String name, List<Integer> ports, String image) {
+    private record Contained(String id, String name, String whole, String project, List<Integer> ports, String image) {
     }
 
     /** An application PM2 or supervisor started, and the port it was told to answer on, 0 when it was told none. */
@@ -316,11 +316,33 @@ public record Serving(List<Program> programs) {
         return all;
     }
 
+    /** Whether Docker said which containers run: without it, that none is named says nothing. */
+    public static boolean dockerTold(String output) {
+        return Sections.split(output == null ? "" : output).containsKey("told");
+    }
+
     /** What each container that runs is made of, by what it is called. */
     public static Map<String, String> images(String output) {
         Map<String, String> all = new HashMap<>();
         containers(Sections.split(output == null ? "" : output).getOrDefault("docker", List.of()))
                 .forEach(one -> all.put(one.name(), one.image()));
+        return all;
+    }
+
+    /**
+     * A container as Docker knows it.
+     *
+     * @param whole   its whole name, which its own screen goes by
+     * @param project what it is part of, empty for nothing
+     */
+    public record Kept(String whole, String project) {
+    }
+
+    /** Each container that runs, by what it is called here. */
+    public static Map<String, Kept> kept(String output) {
+        Map<String, Kept> all = new HashMap<>();
+        containers(Sections.split(output == null ? "" : output).getOrDefault("docker", List.of()))
+                .forEach(one -> all.put(one.name(), new Kept(one.whole(), one.project())));
         return all;
     }
 
@@ -349,7 +371,7 @@ public record Serving(List<Program> programs) {
                     }
                 }
             }
-            all.add(new Contained(f[0], alike.get(called) == 1 ? called : f[1], ports, f.length > 5 ? f[5] : ""));
+            all.add(new Contained(f[0], alike.get(called) == 1 ? called : f[1], f[1], f[2], ports, f.length > 5 ? f[5] : ""));
         }
         return all;
     }

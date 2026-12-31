@@ -6,7 +6,7 @@ import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.NoAnswer;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.docker.DockerService;
 import com.kubo.model.docker.DockerContainer;
 import com.kubo.model.docker.PortMapping;
@@ -44,6 +44,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Reads the whole network path in one pass and cross-references it: UFW at the edge, the Nginx server blocks behind
@@ -57,10 +58,18 @@ public final class NetworkService {
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
     private static final Duration ACTION_TIMEOUT = Duration.ofSeconds(45);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
     private final DockerService docker;
+
+    /** Held by whoever reads: what is kept from one reading to the next is for one at a time. */
+    private final Object turn = new Object();
+    /** Whether what is kept is to be asked again. Whoever reads next throws it away, never somebody else under a reading. */
+    private volatile boolean stale;
+    /** The last map, and when it was there. */
+    private NetworkMap last;
+    private Instant lastAt;
 
     /** The previous byte counters and when they were read. A rate needs two readings; this is the first one. */
     private Map<String, Counter> previousCounters = Map.of();
@@ -73,6 +82,8 @@ public final class NetworkService {
     // These are null until the first look, and forget() puts them back to null. A refusal is kept too: it is an
     // answer, and repeating the question does not change it.
     private List<Firewall.Kind> firewallTools;
+    /** Whether the firewall at work is firewalld, which is told of zones and not of numbers. */
+    private boolean zoned;
     private Firewall firewallRefusal;
     private List<com.kubo.model.network.WebServer> webServers;
     private List<Vhost> nginxSites;
@@ -80,9 +91,13 @@ public final class NetworkService {
     private String nginxProblem = "";
     private Boolean fail2banInstalled;
     private List<com.kubo.model.docker.DockerNetwork> dockerNets;
+    /** The networks a container was on when they were read: another one means there is something new to read. */
+    private final java.util.Set<String> netsSeen = new java.util.HashSet<>();
     private com.kubo.model.network.Edge edge;
     /** The address this session came from never changes. */
     private String client;
+    /** The port of the server it came in by, null until it is asked. */
+    private Integer door;
     /** The ports somebody of the internet was seen on. One visitor is enough, whenever it was. */
     private final java.util.Set<Integer> cameFromOutside = new java.util.TreeSet<>();
     /** Whether the last read went through sudo, so a change of root state can throw the rest away by itself. */
@@ -94,7 +109,7 @@ public final class NetworkService {
     /** The application found behind each port PM2 holds: it is seen there only while somebody is on the line. */
     private final Map<Integer, String> behindPm2 = new HashMap<>();
 
-    public NetworkService(SshConnection connection, CommandService commands, Privilege privilege,
+    public NetworkService(ServerConnection connection, CommandService commands, Privilege privilege,
                           DockerService docker) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
@@ -110,6 +125,22 @@ public final class NetworkService {
      * answer.
      */
     public void forget() {
+        stale = true;
+    }
+
+    /** Reads with what is kept, one at a time. */
+    private <T> T kept(Supplier<T> reading) {
+        synchronized (turn) {
+            if (stale) {
+                stale = false;
+                clear();
+            }
+            return OnlyReading.of(reading);
+        }
+    }
+
+    private void clear() {
+        last = null;
         firewallTools = null;
         firewallRefusal = null;
         webServers = null;
@@ -118,6 +149,7 @@ public final class NetworkService {
         nginxProblem = "";
         fail2banInstalled = null;
         dockerNets = null;
+        netsSeen.clear();
         edge = null;
         ways = null;
         talks.forget();
@@ -130,7 +162,7 @@ public final class NetworkService {
      */
     private List<com.kubo.model.network.Way> readWays(List<DockerContainer> containers) {
         if (ways == null) {
-            boolean proxy = webServers().stream().anyMatch(one -> one.running()
+            boolean proxy = webServersNow().stream().anyMatch(one -> one.running()
                     && one.kind() != com.kubo.model.network.WebServer.Kind.NGINX);
             try {
                 ways = docker == null || docker.hiddenWithoutRoot() || containers.isEmpty() && !proxy ? List.of()
@@ -167,13 +199,23 @@ public final class NetworkService {
      * @throws NoAnswer when the server did not say what listens on it, or what it serves
      */
     public NetworkMap read() {
-        return OnlyReading.of(() -> readNow());
+        return kept(() -> {
+            NetworkMap map = readNow();
+            last = map;
+            lastAt = Instant.now();
+            return map;
+        });
+    }
+
+    /** The last map when it is no older than that, or is being read; a new one else. Two screens that open together ask the server once. */
+    public NetworkMap recent(Duration within) {
+        return kept(() -> last != null && rootLastRead == usesSudo() && lastAt.plus(within).isAfter(Instant.now()) ? last : read());
     }
 
     private NetworkMap readNow() {
         boolean root = usesSudo();
         if (rootLastRead != null && rootLastRead != root) {
-            forget();
+            clear();
         }
         rootLastRead = root;
         List<String> notes = new ArrayList<>();
@@ -211,7 +253,7 @@ public final class NetworkService {
         List<Jail> jails = readJails(notes);
         com.kubo.model.network.Edge edge = readEdge(identity, connections, jails, sockets, notes);
         List<Endpoint> endpoints = correlate(sockets, socket -> appOf(socket, kin, pm2, connections), containers,
-                vhosts, upstreams(), firewall).stream().map(edge::judge).toList();
+                vhosts, upstreamsNow(), firewall).stream().map(edge::judge).toList();
         List<Risk> risks = risksOf(endpoints);
 
         Map<String, Counter.Rate> rates = readRates(machine);
@@ -221,8 +263,7 @@ public final class NetworkService {
 
         // Certificates are not read here. They change once every few months, and this runs every twelve
         // seconds. The edge card asks for them when it opens.
-        // Which containers are on which network is read once a session; which of them run is read every time, so
-        // a container stopped since is not drawn plugged in.
+        // Which of them run is read every time, so a container stopped since is not drawn plugged in.
         java.util.Set<String> running = docker == null || docker.hiddenWithoutRoot() ? null
                 : containers.stream().filter(container -> container.state().isRunning())
                         .map(DockerContainer::name).collect(java.util.stream.Collectors.toSet());
@@ -231,10 +272,10 @@ public final class NetworkService {
             containers.stream().filter(container -> container.state().isRunning())
                     .forEach(container -> ports.put(container.name(), container.ports()));
         }
-        Naming naming = Naming.of(identity, dockerNetworks(), running, ports).calling(containers);
+        Naming naming = Naming.of(identity, dockerNetworks(containers), running, ports).calling(containers);
         List<com.kubo.model.network.Way> names = readWays(containers);
         return new NetworkMap(firewall, vhosts, endpoints, pm2, risks, notes, identity, rates, jails, List.of(), naming,
-                edge, names, talks.read(talk, endpoints, naming, kin, pm2, TalkBook.routes(vhosts, upstreams()), names,
+                edge, names, talks.read(talk, endpoints, naming, kin, pm2, TalkBook.routes(vhosts, upstreamsNow()), names,
                         Instant.now()));
     }
 
@@ -261,7 +302,8 @@ public final class NetworkService {
         com.kubo.model.network.Edge edge = this.edge;
         if (edge == null) {
             CommandEntry front = runAsRoot(EdgeCommands.READ, TIMEOUT);
-            edge = EdgeCommands.parse(front.output(), identity, cameFrom());
+            // Nobody came to this computer by a session: only its own addresses tell.
+            edge = EdgeCommands.parse(front.output(), identity, connection.here() ? "127.0.0.1" : cameFrom());
             if (front.ran()) {
                 this.edge = edge;
             } else {
@@ -411,7 +453,7 @@ public final class NetworkService {
      * @param notes told why the history could not be read, when that is the case
      */
     public List<com.kubo.model.network.BlockedAddress> blocked(List<String> notes) {
-        return OnlyReading.of(() -> blockedNow(notes));
+        return kept(() -> blockedNow(notes));
     }
 
     private List<com.kubo.model.network.BlockedAddress> blockedNow(List<String> notes) {
@@ -440,14 +482,7 @@ public final class NetworkService {
         found.addAll(GuardCommands.parseHistory(output));
         // What the firewall is holding out on its own. These have no date and no count: a rule does not
         // remember when it was written, and saying so is better than inventing one.
-        for (com.kubo.model.network.FirewallRule rule : wall.rules()) {
-            if (rule.action().letsThrough() || rule.from() == null) {
-                continue;
-            }
-            String from = rule.from().replace(" (v6)", "").strip();
-            if (!from.matches("[0-9A-Fa-f.:]{3,45}(/\\d{1,3})?")) {
-                continue;
-            }
+        for (String from : refused(wall)) {
             found.add(new com.kubo.model.network.BlockedAddress(from, "",
                     com.kubo.model.network.BlockedAddress.Source.FIREWALL, null, null, 1, 0, true));
         }
@@ -456,6 +491,17 @@ public final class NetworkService {
             history.answered();
         }
         return List.copyOf(found);
+    }
+
+    /** The addresses a rule keeps out. A network of the server that does not come to one port is nobody who was shut out. */
+    static List<String> refused(Firewall wall) {
+        return wall.rules().stream().filter(rule -> rule.comesIn() && !rule.action().letsThrough() && rule.from() != null)
+                .filter(rule -> rule.place().zone().isEmpty() || rule.place().outside())
+                .filter(rule -> rule.source().matches("[0-9A-Fa-f.:]{3,45}(/\\d{1,3})?"))
+                .filter(rule -> rule.ports().isEmpty() || !rule.source().contains("/")
+                        || com.kubo.model.server.ListeningPort.exposureOf(rule.source().replaceFirst("/.*", ""))
+                        != com.kubo.model.server.ListeningPort.Exposure.INTERNAL)
+                .map(com.kubo.model.network.FirewallRule::source).toList();
     }
 
     private List<Jail> readJails(List<String> notes) {
@@ -504,28 +550,30 @@ public final class NetworkService {
     }
 
     /**
-     * The Docker networks, which give a bridge interface the name Docker knows it by.
+     * The networks of Docker with who is on each: they give a bridge the name somebody wrote in a compose file, and
+     * say what is closed.
      *
-     * <p>A bridge is called br- followed by the first twelve characters of the network id, so this is the whole
-     * of what it takes to turn br-41317674355a into the name somebody wrote in a compose file.
-     *
-     * <p>Read once a session: a network's subnet is fixed when the network is created and does not move after.
+     * <p>How they are made is read once, since none of it moves after, and again as soon as a container is on one that
+     * was not there. Who is on them comes with the containers.
      */
-    private List<com.kubo.model.docker.DockerNetwork> dockerNetworks() {
-        if (dockerNets != null) {
-            return dockerNets;
-        }
+    private List<com.kubo.model.docker.DockerNetwork> dockerNetworks(List<DockerContainer> containers) {
         if (docker == null) {
             return List.of();
         }
-        try {
-            dockerNets = docker.networks();
-        } catch (NoAnswer unsaid) {
-            return List.of();
-        } catch (RuntimeException e) {
-            dockerNets = List.of();
+        List<String> on = containers.stream().flatMap(container -> container.networks().stream()).distinct().toList();
+        if (dockerNets == null || !netsSeen.containsAll(on)) {
+            try {
+                dockerNets = docker.networksMade();
+                netsSeen.addAll(on);
+            } catch (NoAnswer unsaid) {
+                // Asked again next time; what was read before still holds.
+            } catch (RuntimeException e) {
+                dockerNets = List.of();
+                netsSeen.addAll(on);
+            }
         }
-        return dockerNets;
+        return dockerNets == null ? List.of() : dockerNets.stream().map(network -> network.withContainers(containers.stream()
+                .filter(container -> container.networks().contains(network.name())).map(DockerContainer::name).toList())).toList();
     }
 
     /**
@@ -554,7 +602,7 @@ public final class NetworkService {
      */
     private Firewall closeExpired(Firewall firewall, List<String> notes) {
         List<com.kubo.model.network.FirewallRule> expired = firewall.expired(java.time.Instant.now());
-        if (expired.isEmpty() || firewall.kind() != Firewall.Kind.UFW) {
+        if (expired.isEmpty() || firewall.kind() != Firewall.Kind.UFW && firewall.kind() != Firewall.Kind.WINDOWS) {
             return firewall;
         }
         if (!usesSudo()) {
@@ -608,9 +656,10 @@ public final class NetworkService {
             return Firewall.absent();
         }
         Firewall firewall = Firewall.absent();
+        Firewall off = null;
         for (Firewall.Kind kind : tools) {
             firewall = switch (kind) {
-                case UFW -> FirewallCommands.parseUfw(runAsRoot(FirewallCommands.UFW, TIMEOUT).answered().output());
+                case UFW, WINDOWS, MAC -> FirewallCommands.parseUfw(runAsRoot(FirewallCommands.UFW, TIMEOUT).answered().output());
                 case FIREWALLD ->
                         FirewallCommands.parseFirewalld(runAsRoot(FirewallCommands.FIREWALLD, TIMEOUT).answered().output());
                 case NFTABLES ->
@@ -624,7 +673,13 @@ public final class NetworkService {
             if (firewall.state() != Firewall.State.INACTIVE) {
                 break;
             }
+            off = off == null && firewall.canBeSwitched() ? firewall : off;
         }
+        if (off != null && firewall.state() == Firewall.State.INACTIVE) {
+            // Nothing is at work: the one that can be switched on again is the one to name, not what lies under it.
+            firewall = off;
+        }
+        zoned = firewall.kind() == Firewall.Kind.FIREWALLD;
         if (firewall.state() == Firewall.State.UNREADABLE) {
             firewall = withoutRoot(firewall);
         }
@@ -660,7 +715,7 @@ public final class NetworkService {
      * the web depends on knowing whether there is an Nginx here at all.
      */
     public List<com.kubo.model.network.WebServer> webServers() {
-        return OnlyReading.of(() -> webServersNow());
+        return kept(() -> webServersNow());
     }
 
     private List<com.kubo.model.network.WebServer> webServersNow() {
@@ -692,10 +747,10 @@ public final class NetworkService {
     private void lookForNginx() {
         nginxProblem = "";
         nginxUpstreams = List.of();
-        if (!com.kubo.model.network.WebServer.hasNginx(webServers())) {
+        if (!com.kubo.model.network.WebServer.hasNginx(webServersNow())) {
             // Not an empty answer: whatever else is serving this machine is named, so the screen can say which
             // rather than leave somebody to read "no Nginx" as "no web server".
-            nginxProblem = com.kubo.model.network.WebServer.noteFor(webServers());
+            nginxProblem = com.kubo.model.network.WebServer.noteFor(webServersNow());
             nginxSites = List.of();
             return;
         }
@@ -794,15 +849,13 @@ public final class NetworkService {
     public CommandEntry open(java.util.List<String> sources, int port, Protocol protocol, java.time.Instant until) {
         long now = java.time.Instant.now().getEpochSecond();
         long end = until == null ? 0 : until.getEpochSecond();
-        java.util.List<String> steps = new java.util.ArrayList<>();
-        if (sources == null || sources.isEmpty()) {
-            steps.add(NetworkCommands.ufwOpen("", port, protocol, end, now));
-        } else {
-            for (String source : sources) {
-                steps.add(NetworkCommands.ufwOpen(source, port, protocol, end, now));
-            }
+        if (zoned) {
+            // firewalld closes by itself what is opened for a time, and forgets it when it starts again.
+            long seconds = end == 0 ? 0 : Math.max(1, end - now);
+            return zones(orders -> some(sources).forEach(source -> orders.open(source.isEmpty() ? orders.outside() : orders.of(source), source,
+                    port, NetworkCommands.suffix(protocol), seconds)));
         }
-        return runAsRoot(String.join(" && ", steps), ACTION_TIMEOUT);
+        return runAsRoot(NetworkCommands.ufwOpen(sources, port, protocol, end, now), ACTION_TIMEOUT);
     }
 
     /**
@@ -836,16 +889,50 @@ public final class NetworkService {
         return client;
     }
 
+    /**
+     * The port of the server this session came in by, asked once. It is not always the one that was dialled: a router or a
+     * published port may stand in between. 0 when the server does not say.
+     */
+    public int cameInBy() {
+        return OnlyReading.of(() -> {
+            if (door == null) {
+                String[] words = run("printf '%s' \"$SSH_CONNECTION\"").answered().output().strip().split("\\s+");
+                door = words.length == 4 && words[3].matches("\\d{1,5}") ? Integer.parseInt(words[3]) : 0;
+            }
+            return door;
+        });
+    }
+
     public CommandEntry allow(int port, Protocol protocol) {
-        return runAsRoot(NetworkCommands.ufwAllow(port, protocol), ACTION_TIMEOUT);
+        return zoned ? open(java.util.List.of(), port, protocol, null)
+                : runAsRoot(NetworkCommands.ufwAllow(port, protocol), ACTION_TIMEOUT);
     }
 
     public CommandEntry closePort(int port, Protocol protocol) {
-        return runAsRoot(NetworkCommands.ufwDeleteAllow(port, protocol), ACTION_TIMEOUT);
+        return zoned ? zones(orders -> orders.let(orders.outside(), "", port, NetworkCommands.suffix(protocol), false, 0))
+                : runAsRoot(NetworkCommands.ufwDeleteAllow(port, protocol), ACTION_TIMEOUT);
     }
 
-    public CommandEntry deny(int port, Protocol protocol) {
-        return runAsRoot(NetworkCommands.ufwDeny(port, protocol), ACTION_TIMEOUT);
+    /** The addresses somebody named, or everybody, as an empty one, when there are none. */
+    private static java.util.List<String> some(java.util.List<String> sources) {
+        return sources == null || sources.isEmpty() ? java.util.List.of("")
+                : sources.stream().map(GuardCommands::checkedAddress).toList();
+    }
+
+    /**
+     * Changes firewalld, now and after a restart. What it says is read anew first: what has to be told depends on what is
+     * already there.
+     */
+    private CommandEntry zones(java.util.function.Consumer<ZoneOrders> what) {
+        Firewall wall = FirewallCommands.parseFirewalld(OnlyReading.of(() -> runAsRoot(FirewallCommands.FIREWALLD, TIMEOUT)
+                .answered().output()));
+        if (!wall.isEnforcing()) {
+            // It was stopped since, or does not answer this account: it says which itself, and nothing is changed blind.
+            return runAsRoot("firewall-cmd --state; exit 1", ACTION_TIMEOUT);
+        }
+        ZoneOrders orders = new ZoneOrders(wall);
+        what.accept(orders);
+        return runAsRoot(orders.script(), ACTION_TIMEOUT);
     }
 
     /**
@@ -854,11 +941,16 @@ public final class NetworkService {
      * @throws IllegalArgumentException when the source is not an address
      */
     public CommandEntry allowFrom(String source, int port, Protocol protocol) {
-        return runAsRoot(NetworkCommands.ufwAllowFrom(source, port, protocol), ACTION_TIMEOUT);
+        return zoned ? open(java.util.List.of(source), port, protocol, null)
+                : runAsRoot(NetworkCommands.ufwAllowFrom(source, port, protocol), ACTION_TIMEOUT);
     }
 
     /** Refuses a port to each of the sources, or to everyone when there are none. */
     public CommandEntry block(java.util.List<String> sources, int port, Protocol protocol) {
+        if (zoned) {
+            return zones(orders -> some(sources).forEach(source -> orders.refuse(source.isEmpty() ? orders.outside() : orders.of(source),
+                    source, port, NetworkCommands.suffix(protocol))));
+        }
         if (sources == null || sources.isEmpty()) {
             return runAsRoot(NetworkCommands.ufwDenyFrom("", port, protocol), ACTION_TIMEOUT);
         }
@@ -871,10 +963,10 @@ public final class NetworkService {
 
     /** Refuses a port to one source, or to everyone when the source is empty. */
     public CommandEntry denyFrom(String source, int port, Protocol protocol) {
-        return runAsRoot(NetworkCommands.ufwDenyFrom(source, port, protocol), ACTION_TIMEOUT);
+        return zoned ? block(source == null || source.isBlank() ? java.util.List.of() : java.util.List.of(source), port, protocol)
+                : runAsRoot(NetworkCommands.ufwDenyFrom(source, port, protocol), ACTION_TIMEOUT);
     }
 
-    /** Removes several UFW rules, highest number first. The caller re-reads afterwards: the numbers move. */
     /**
      * Switches the firewall on or off, and forgets what was read: its whole state just changed.
      *
@@ -887,15 +979,12 @@ public final class NetworkService {
         return entry;
     }
 
-    public CommandEntry deleteRules(java.util.List<Integer> numbers) {
-        return runAsRoot(NetworkCommands.ufwDeleteRules(numbers), ACTION_TIMEOUT);
-    }
-
-    /**
-     * Removes a UFW rule by the number printed beside it. The caller re-reads afterwards: the numbers move.
-     */
-    public CommandEntry deleteRule(int number) {
-        return runAsRoot(NetworkCommands.ufwDeleteRule(number), ACTION_TIMEOUT);
+    /** Takes a rule out, with its half for IPv6 when it has one. The caller re-reads afterwards: UFW's numbers move. */
+    public CommandEntry deleteRules(Firewall.RuleGroup group) {
+        com.kubo.model.network.FirewallRule rule = group.rule();
+        return runAsRoot(rule.place().zone().isEmpty() ? NetworkCommands.ufwDeleteRules(group.numbers())
+                : ZoneOrders.script(java.util.List.of(new ZoneOrders.Order(rule.place().zone(), false, rule.place().element(), 0))),
+                ACTION_TIMEOUT);
     }
 
     /**
@@ -974,7 +1063,7 @@ public final class NetworkService {
 
     /** Every pool of servers the configuration names, from the reading already kept. */
     public List<com.kubo.model.network.Upstream> upstreams() {
-        return OnlyReading.of(() -> upstreamsNow());
+        return kept(() -> upstreamsNow());
     }
 
     private List<com.kubo.model.network.Upstream> upstreamsNow() {

@@ -4,6 +4,8 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.SpineList;
+import com.kubo.ui.look.Framed;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -76,6 +78,7 @@ final class LocalCard extends VBox {
     LocalCard(FilesView view) {
         this.view = view;
         getStyleClass().addAll("float-card", "local-card");
+        Framed.on(this);
         setSpacing(10);
 
         Label title = label(t("this computer"), "card-title");
@@ -403,7 +406,7 @@ final class LocalCard extends VBox {
      */
     static javafx.scene.image.Image tag(String text, String accent) {
         Label tag = new Label(text);
-        tag.setStyle("-fx-background-color: #06070b; -fx-border-color: " + accent + "; -fx-border-width: 0 0 0 2; "
+        Worn.style(tag, "-fx-background-color: #06070b; -fx-border-color: " + accent + "; -fx-border-width: 0 0 0 2; "
                 + "-fx-text-fill: #e6e6ec; -fx-font-family: 'Consolas'; -fx-font-size: 11px; -fx-padding: 6 12 6 10;");
         new javafx.scene.Scene(new javafx.scene.Group(tag));
         javafx.scene.SnapshotParameters parameters = new javafx.scene.SnapshotParameters();

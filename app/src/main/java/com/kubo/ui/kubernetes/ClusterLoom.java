@@ -6,7 +6,7 @@ import com.kubo.kubernetes.Kube;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Heart;
 import com.kubo.ui.KuboCard;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -157,7 +157,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (cluster == null) {
             return;
         }
@@ -210,7 +210,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     /** How many pods run, and what the others do. */
-    private void count(GraphicsContext gc, double w) {
+    private void count(Brush gc, double w) {
         List<Kube.Pod> pods = cluster.pods().stream().filter(one -> one.health() != Kube.Health.DONE).toList();
         long up = pods.stream().filter(one -> one.health() == Kube.Health.RUNNING).count();
         long failing = pods.stream().filter(one -> one.health() == Kube.Health.FAILING && !unplaced(one)).count();
@@ -235,7 +235,7 @@ final class ClusterLoom extends ClickMap {
         }
     }
 
-    private static double said(GraphicsContext gc, double x, long count, String words, Color colour) {
+    private static double said(Brush gc, double x, long count, String words, Color colour) {
         if (count == 0) {
             return x;
         }
@@ -243,7 +243,7 @@ final class ClusterLoom extends ClickMap {
         return x + write(gc, words, x, 15, MUTED, SMALL) + 18;
     }
 
-    private static double legend(GraphicsContext gc, double right, String word, Color colour) {
+    private static double legend(Brush gc, double right, String word, Color colour) {
         double wide = writeTo(gc, word, right, 46, QUIET, SMALL);
         gc.setFill(colour);
         gc.fillRect(right - wide - 12, 45, 7, 3);
@@ -251,7 +251,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     /** The head of a thread down: the machine, and how much of it is used and asked for. */
-    private void machine(GraphicsContext gc, Column column, double x, double step) {
+    private void machine(Brush gc, Column column, double x, double step) {
         Kube.Node node = column.node();
         double wide = Math.min(step - 14, 170);
         double left = x - wide / 2;
@@ -303,7 +303,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     /** What is used fills it; what is asked for is a mark on it, or fills it when use is not measured. */
-    private static void gauge(GraphicsContext gc, double x, double y, double wide, double used, double asked) {
+    private static void gauge(Brush gc, double x, double y, double wide, double used, double asked) {
         boolean words = wide >= 84;
         double bar = words ? wide - 40 : wide;
         double shown = used >= 0 ? used : asked;
@@ -323,7 +323,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     /** With a machine every few pixels: its memory only, upright. */
-    private void upright(GraphicsContext gc, Kube.Node node, double x) {
+    private void upright(Brush gc, Kube.Node node, double x) {
         if (node == null) {
             return;
         }
@@ -336,7 +336,7 @@ final class ClusterLoom extends ClickMap {
         gc.fillRect(x - 1, 122 - tall, 3, tall);
     }
 
-    private void space(GraphicsContext gc, String name, double top, double w) {
+    private void space(Brush gc, String name, double top, double w) {
         List<Kube.Strand> all = spaces.get(name);
         boolean open = open(name, all);
         double y = top + 19;
@@ -364,7 +364,7 @@ final class ClusterLoom extends ClickMap {
         line(gc, x, y, end, y, hot ? QUIET : RULE);
     }
 
-    private void thread(GraphicsContext gc, Kube.Strand strand, double top, double w, double t, int index) {
+    private void thread(Brush gc, Kube.Strand strand, double top, double w, double t, int index) {
         Kube.Workload one = strand.workload();
         boolean on = one.key().equals(strandKey);
         boolean hot = hit(0, top + 1, w - 6, ROW - 2, () -> picks.strand(strand));
@@ -422,7 +422,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     /** What is typed to reach it from outside, or the service that reaches it from inside. */
-    private void address(GraphicsContext gc, List<Kube.Service> services, List<Kube.Ingress> addresses, double x,
+    private void address(Brush gc, List<Kube.Service> services, List<Kube.Ingress> addresses, double x,
                          double top, double w, boolean answers) {
         double room = w - x - 10;
         Kube.Service open = services.stream().filter(Kube.Service::open).findFirst().orElse(null);
@@ -444,7 +444,7 @@ final class ClusterLoom extends ClickMap {
     }
 
     /** The pods of one thing on one machine, side by side on the crossing. */
-    private void knots(GraphicsContext gc, List<Kube.Pod> pods, double x, double y, double step) {
+    private void knots(Brush gc, List<Kube.Pod> pods, double x, double y, double step) {
         int fit = Math.max(1, (int) ((step - 6) / (POD_W + 4)));
         boolean more = pods.size() > fit;
         // The ones in trouble are among those drawn, whatever the room.
@@ -463,7 +463,7 @@ final class ClusterLoom extends ClickMap {
         }
     }
 
-    private void knot(GraphicsContext gc, Kube.Pod pod, double x, double top) {
+    private void knot(Brush gc, Kube.Pod pod, double x, double top) {
         Color colour = KubeWords.colour(pod.health());
         boolean on = (pod.namespace() + "/" + pod.name()).equals(podKey);
         boolean hot = hit(x - 2, top - 3, POD_W + 4, POD_H + 6, () -> picks.pod(pod));

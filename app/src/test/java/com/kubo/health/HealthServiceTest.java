@@ -45,4 +45,12 @@ class HealthServiceTest {
                 told.findings());
         assertEquals(MEASURED, told.gauge());
     }
+
+    @Test
+    void whatWasReadOnTheWayIsKeptWhenAPartIsMissing() {
+        HealthService.Aside aside = new HealthService.Aside(2, List.of(1, 0, 1), List.of(), java.time.ZoneOffset.UTC, "", null);
+        HealthService.Answer read = new HealthService.Answer(List.of(GOOD), MEASURED, List.of(), aside);
+        assertEquals(aside, HealthService.told("tasks", read, List.of(sent(true), sent(false))).aside());
+        assertSame(HealthService.Aside.NOTHING, new HealthService.Answer(List.of(GOOD), MEASURED).aside());
+    }
 }

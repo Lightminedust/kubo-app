@@ -5,6 +5,10 @@ import com.kubo.connection.ssh.LineState;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.Flow.Strand;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Looks;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import javafx.beans.InvalidationListener;
 import javafx.beans.WeakInvalidationListener;
 import javafx.geometry.Insets;
@@ -14,12 +18,12 @@ import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
@@ -80,6 +84,13 @@ public final class HeadBar extends HBox {
         });
         sceneProperty().addListener((observable, before, scene) -> placed());
         placed();
+    }
+
+    /** It follows the look the user chose, with what is under it. */
+    public HeadBar dressed() {
+        way.dressed = true;
+        way.draw();
+        return this;
     }
 
     /** In a window of Kubo's the bar is the window's own. */
@@ -162,12 +173,14 @@ public final class HeadBar extends HBox {
         private double from;
         private double to;
         private boolean hot;
+        private boolean dressed;
 
         Way(ScreenSigns.Sign sign) {
             this.sign = sign;
             getChildren().add(canvas);
             setMinWidth(USE_PREF_SIZE);
             setMinHeight(TALL - 2);
+            Looks.shared().nowProperty().addListener(new WeakInvalidationListener(changed));
             setOnMouseMoved(event -> over(event.getX() >= from && event.getX() <= to && server != null));
             setOnMouseExited(event -> over(false));
             setOnMouseClicked(event -> {
@@ -175,7 +188,7 @@ public final class HeadBar extends HBox {
                     home();
                 }
             });
-            draw();
+            Worn.follow(this, style -> draw());
         }
 
         private void over(boolean on) {
@@ -250,14 +263,24 @@ public final class HeadBar extends HBox {
             return server != null && server.connection() != null ? server.connection().target().username() : saidAccount;
         }
 
+        private Style style() {
+            return dressed ? Looks.shared().style() : Style.KUBO;
+        }
+
         private void draw() {
-            String host = ClickMap.cut(host(), FineSigns.HEAD, MOST);
+            Worn.as(this, this::drawn);
+        }
+
+        private void drawn() {
+            Style style = style();
+            Font head = style.bold(13);
+            Font plain = style.plain(12);
+            String host = ClickMap.cut(host(), head, MOST);
             String account = root ? "root" : account();
             double brand = brand();
             double wide = LEFT + brand;
             if (!host.isEmpty()) {
-                wide += 12 + LINE + 6 + RACK + 9 + Flow.width(host, FineSigns.HEAD) + (account.isEmpty() ? 0 : 9 + Flow.width(account, FineSigns.LINE)
-                        + (root ? 14 : 0));
+                wide += 12 + LINE + 6 + RACK + 9 + Flow.width(host, head) + (account.isEmpty() ? 0 : 9 + Flow.width(account, plain) + (root ? 14 : 0));
             }
             if (sign != null) {
                 wide += (host.isEmpty() ? 12 + LINE : 10 + LINE) + 6 + RACK;
@@ -268,7 +291,7 @@ public final class HeadBar extends HBox {
                 canvas.setHeight(TALL - 2);
                 setPrefWidth(wide);
             }
-            GraphicsContext gc = canvas.getGraphicsContext2D();
+            Brush gc = Brush.of(canvas);
             gc.clearRect(0, 0, wide, TALL);
             gc.setTextBaseline(VPos.CENTER);
             double middle = (TALL - 2) / 2;
@@ -283,18 +306,18 @@ public final class HeadBar extends HBox {
                 Color ink = !up ? now.stage() == LineState.Stage.QUIET ? MapSigns.AMBER : FineSigns.FAULT : root ? MapSigns.ALERT : MapSigns.GREEN;
                 MapSigns.rack(gc, x, middle, RACK, 22, ink, hot || up, !up);
                 x += RACK + 9;
-                x += FineSigns.text(gc, host, x, middle, hot ? Color.WHITE : Flow.TEXT, FineSigns.HEAD);
+                x += FineSigns.text(gc, host, x, middle, hot ? Color.WHITE : dressed ? style.text() : Flow.TEXT, head);
                 if (!account.isEmpty()) {
                     x += 9;
-                    double its = Flow.width(account, FineSigns.LINE);
+                    double its = Flow.width(account, plain);
                     if (root) {
                         // The one state that has to be impossible to miss.
                         gc.setFill(MapSigns.ALERT);
                         gc.fillRoundRect(x, middle - 9, its + 14, 18, 5, 5);
-                        FineSigns.text(gc, account, x + 7, middle, Color.web("#08080d"), FineSigns.STRONG);
+                        FineSigns.text(gc, account, x + 7, middle, Color.web("#08080d"), style.bold(12));
                         x += its + 14;
                     } else {
-                        FineSigns.text(gc, account, x, middle, MapSigns.MUTED, FineSigns.LINE);
+                        FineSigns.text(gc, account, x, middle, style.quiet(), plain);
                         x += its;
                     }
                 }
@@ -311,7 +334,7 @@ public final class HeadBar extends HBox {
         }
 
         /** The line to the server, as whole as it is. */
-        private void line(GraphicsContext gc, double x, double y) {
+        private void line(Brush gc, double x, double y) {
             LineState now = server == null ? null : server.line();
             if (now == null || now.up()) {
                 FineSigns.cable(gc, Strand.line(x, y, x + LINE, y), MapSigns.faded(root ? MapSigns.ALERT : MapSigns.GREEN, 0.7), 1.2);
@@ -330,15 +353,22 @@ public final class HeadBar extends HBox {
             }
         }
 
-        private static double brand() {
-            return Flow.width("Kubo", FineSigns.TITLE) + 12;
+        private Font title() {
+            return style().bold(dressed ? 18 : 17);
+        }
+
+        private double brand() {
+            return Flow.width("Kubo", title()) + 12;
         }
 
         /** The name and its cursor. */
-        private static void brand(GraphicsContext gc, double x, double y) {
-            double wide = FineSigns.text(gc, "Kubo", x, y, Color.web("#f4f4f7"), FineSigns.TITLE);
-            gc.setFill(MapSigns.ALERT);
-            gc.fillRect(Math.round(x + wide + 2), Math.round(y + 5), 9, 2.5);
+        private void brand(Brush gc, double x, double y) {
+            Style style = style();
+            double wide = FineSigns.text(gc, "Kubo", x, y, style.text(), title());
+            boolean dots = (dressed ? style : gc.style()).frame() == Style.Frame.DOTS;
+            Brush its = gc.plain();
+            its.setFill(Looks.shared().style().accent());
+            its.fillRect(Math.round(x + wide + 2), Math.round(y + (dots ? 6 : 5)), 9, dots ? 3 : 2.5);
         }
     }
 }

@@ -3,6 +3,7 @@ package com.kubo.ui.files;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.FolderSign;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.Label;
@@ -26,8 +27,8 @@ final class EntryName {
         if (opens || packed) {
             double scale = size / 11.5;
             Canvas sign = new Canvas(Math.ceil((FolderSign.WIDE + 8) * scale), Math.ceil(FolderSign.TALL * scale) + 3);
-            FolderSign.draw(sign.getGraphicsContext2D(), 0, sign.getHeight() / 2, scale, colour, BranchStyle.BACKGROUND,
-                    opens ? FolderSign.State.CLOSED : FolderSign.State.PACKED, 1);
+            Worn.still(sign, gc -> FolderSign.draw(gc, 0, sign.getHeight() / 2, scale, colour, BranchStyle.BACKGROUND,
+                    opens ? FolderSign.State.CLOSED : FolderSign.State.PACKED, 1));
             name.getChildren().add(sign);
         }
         String whole = ActionCard.displayName(entry).replace('\n', ' ');
@@ -44,7 +45,7 @@ final class EntryName {
         label.getStyleClass().add("kmenu-name");
         label.setMnemonicParsing(false);
         label.setMinWidth(Region.USE_PREF_SIZE);
-        label.setStyle("-fx-font-size: " + size + "px;"
+        Worn.style(label, "-fx-font-size: " + size + "px;"
                 + (colour == null ? "" : " -fx-text-fill: " + KuboCard.hex(colour) + ";"));
         return label;
     }

@@ -201,7 +201,7 @@ final class BoxWords {
             case SLOW -> words.isEmpty() ? t("its check does not pass") : words;
             case LOG -> t("nothing limits it");
             case TIGHT -> t("{0} of {1}", size(box.memory()), size(trouble.figure()));
-            case STAYS_OFF -> t("once the server restarts");
+            case STAYS_OFF -> t("once the machine restarts");
             case NAMELESS -> t("lost if it is made again");
             case PAUSED -> "";
         };

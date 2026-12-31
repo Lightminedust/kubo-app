@@ -2,15 +2,19 @@ package com.kubo.ui.connection;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.connection.SavedSession.Auth;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
+import java.util.List;
+
 /**
- * What a connection goes through, one sign after another: the key or the password, the network, the server's own key, the account. Each
+ * What a connection goes through, one sign after another: the key or the password, the network, the servers in between when it has some,
+ * the server's own key, the account. Each
  * lights as it is reached and says how long it took; the one it stopped at is cut, in red.
  */
 final class Passage extends Flow {
@@ -23,18 +27,27 @@ final class Passage extends Flow {
     static final int REACH = 1;
     static final int HOST_KEY = 2;
     static final int SIGN_IN = 3;
-    private static final int MANY = 4;
+    /** The servers in between, all on one sign: there only when there are some. */
+    static final int BETWEEN = 4;
+    private static final int MANY = 5;
+    private static final int[] STRAIGHT = {KEY, REACH, HOST_KEY, SIGN_IN};
+    private static final int[] THROUGH = {KEY, REACH, BETWEEN, HOST_KEY, SIGN_IN};
     static final double HEIGHT = 74;
     private static final double SIGN = 32;
 
-    private final Mark[] marks = {Mark.WAITING, Mark.WAITING, Mark.WAITING, Mark.WAITING};
-    private final long[] took = {-1, -1, -1, -1};
+    private final Mark[] marks = {Mark.WAITING, Mark.WAITING, Mark.WAITING, Mark.WAITING, Mark.WAITING};
+    private final long[] took = {-1, -1, -1, -1, -1};
     private final long[] began = new long[MANY];
     private Phase phase = Phase.IDLE;
-    private boolean key;
+    private Auth with = Auth.PASSWORD;
     private String outcome = "";
     /** Whether somebody was asked to trust the server, rather than finding it already known. */
     private boolean asked;
+    /** What those in between are called, the nearest first, and the one it is at. */
+    private List<String> hops = List.of();
+    private int hop;
+    /** Whether it stopped past that one, on the way to the next. */
+    private boolean past;
     private Runnable onMove = () -> { };
 
     Passage() {
@@ -49,9 +62,46 @@ final class Passage extends Flow {
         this.onMove = onMove;
     }
 
-    void setKey(boolean key) {
-        this.key = key;
+    void setWith(Auth with) {
+        this.with = with;
         paint();
+    }
+
+    /** What the servers in between are called, the nearest first; none to go straight. */
+    void setThrough(List<String> names) {
+        if (!names.equals(hops)) {
+            hops = List.copyOf(names);
+            hop = 0;
+            paint();
+        }
+    }
+
+    boolean goesThrough() {
+        return !hops.isEmpty();
+    }
+
+    private int[] steps() {
+        return hops.isEmpty() ? STRAIGHT : THROUGH;
+    }
+
+    private int place(int step) {
+        int[] all = steps();
+        for (int i = 0; i < all.length; i++) {
+            if (all[i] == step) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /** It is at this one of those in between. */
+    void between(int one) {
+        hop = Math.clamp(one, 0, Math.max(0, hops.size() - 1));
+        if (marks[BETWEEN] != Mark.ACTIVE) {
+            reach(BETWEEN);
+        } else {
+            moved();
+        }
     }
 
     /** Back to nothing happening. */
@@ -64,6 +114,8 @@ final class Passage extends Flow {
         phase = Phase.IDLE;
         outcome = "";
         asked = false;
+        hop = 0;
+        past = false;
         for (int i = 0; i < MANY; i++) {
             marks[i] = Mark.WAITING;
             took[i] = -1;
@@ -71,11 +123,11 @@ final class Passage extends Flow {
     }
 
     /** An attempt begins. With a password there is no key to unlock: that step is through at once. */
-    void begin(boolean withKey) {
+    void begin(Auth its) {
         clear();
-        key = withKey;
+        with = its;
         phase = Phase.CONNECTING;
-        if (withKey) {
+        if (its != Auth.PASSWORD) {
             activate(KEY);
         } else {
             marks[KEY] = Mark.DONE;
@@ -86,7 +138,10 @@ final class Passage extends Flow {
     /** The connection reached this step: the ones before it are through. */
     void reach(int step) {
         long now = System.nanoTime();
-        for (int i = 0; i < step; i++) {
+        for (int i : steps()) {
+            if (i == step) {
+                break;
+            }
             if (marks[i] == Mark.ACTIVE) {
                 took[i] = (now - began[i]) / 1_000_000;
             }
@@ -99,9 +154,20 @@ final class Passage extends Flow {
         moved();
     }
 
+    /** The server shows another key than the one it is known by: it goes no further until somebody says so. */
+    void changed(String words) {
+        marks[marks[BETWEEN] == Mark.ACTIVE ? BETWEEN : HOST_KEY] = Mark.FAILED;
+        outcome = words;
+        moved();
+    }
+
     /** Somebody trusted the server: the sign in comes next. */
     void trusted() {
-        marks[HOST_KEY] = Mark.DONE;
+        if (marks[BETWEEN] == Mark.FAILED) {
+            marks[BETWEEN] = Mark.ACTIVE;
+        } else if (marks[BETWEEN] != Mark.ACTIVE) {
+            marks[HOST_KEY] = Mark.DONE;
+        }
         phase = Phase.CONNECTING;
         moved();
     }
@@ -120,11 +186,44 @@ final class Passage extends Flow {
 
     /** It stopped at this step, in these words. */
     void failed(int step, String words) {
-        for (int i = 0; i < MANY; i++) {
-            marks[i] = i < step ? Mark.DONE : i == step ? Mark.FAILED : Mark.WAITING;
+        int stop = place(step);
+        for (int i : steps()) {
+            marks[i] = place(i) < stop ? Mark.DONE : i == step ? Mark.FAILED : Mark.WAITING;
         }
         outcome = words == null ? "" : words;
         phase = Phase.FAILED;
+        moved();
+    }
+
+    /**
+     * It stopped at this one of those in between, in these words.
+     *
+     * @param past true when that one was signed in to and did not reach the next
+     */
+    void failedAt(int one, boolean past, String words) {
+        failed(BETWEEN, words);
+        hop = Math.clamp(one, 0, Math.max(0, hops.size() - 1));
+        this.past = past;
+        moved();
+    }
+
+    /** How far it is with one of those in between, or with what follows the last of them. */
+    Mark hop(int one) {
+        if (marks[BETWEEN] == Mark.WAITING || marks[BETWEEN] == Mark.DONE) {
+            return marks[BETWEEN];
+        }
+        int at = past ? hop + 1 : hop;
+        return one < at ? Mark.DONE : one == at ? marks[BETWEEN] : Mark.WAITING;
+    }
+
+    int hops() {
+        return hops.size();
+    }
+
+    /** Somebody is asked to trust this one of those in between. */
+    void asked(int one) {
+        between(one);
+        phase = Phase.HOST_KEY;
         moved();
     }
 
@@ -171,16 +270,18 @@ final class Passage extends Flow {
     // Drawing
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         double y = 20;
-        double margin = 40;
-        double step = (w - 2 * margin) / (MANY - 1);
+        int[] steps = steps();
+        double margin = hops.isEmpty() ? 40 : 30;
+        double step = (w - 2 * margin) / (steps.length - 1);
         if (step < SIGN + 10) {
             return;
         }
-        for (int i = 1; i < MANY; i++) {
-            double from = margin + (i - 1) * step + SIGN / 2 + 3;
-            double to = margin + i * step - SIGN / 2 - 3;
+        for (int at = 1; at < steps.length; at++) {
+            int i = steps[at];
+            double from = margin + (at - 1) * step + SIGN / 2 + 3;
+            double to = margin + at * step - SIGN / 2 - 3;
             if (marks[i] == Mark.WAITING) {
                 FineSigns.dashed(gc, Strand.line(from, y, to, y), phase == Phase.IDLE ? FineSigns.UNDER : FineSigns.DEAD, 1.2);
             } else {
@@ -192,13 +293,14 @@ final class Passage extends Flow {
                 }
             }
         }
-        for (int i = 0; i < MANY; i++) {
-            double x = margin + i * step;
+        for (int at = 0; at < steps.length; at++) {
+            int i = steps[at];
+            double x = margin + at * step;
             Color colour = colour(marks[i]);
             gc.setGlobalAlpha(marks[i] == Mark.ACTIVE ? breath(t) : 1);
             FineSigns.sign(gc, x - SIGN / 2, y, SIGN, 26, sign(i), colour, marks[i] != Mark.WAITING);
             gc.setGlobalAlpha(1);
-            String name = name(i);
+            String name = hops.isEmpty() ? name(i) : fit(name(i), FineSigns.SAID, step - 2);
             FineSigns.text(gc, name, Math.max(0, Math.min(w - width(name, FineSigns.SAID), x - width(name, FineSigns.SAID) / 2)), 45,
                     marks[i] == Mark.WAITING ? MUTED : TEXT, FineSigns.SAID);
             String said = said(i);
@@ -210,18 +312,24 @@ final class Passage extends Flow {
 
     private Glyph.Kind sign(int step) {
         return switch (step) {
-            case KEY -> key ? Glyph.Kind.KEY : Glyph.Kind.LOCK;
+            case KEY -> with == Auth.PASSWORD ? Glyph.Kind.LOCK : Glyph.Kind.KEY;
             case REACH -> Glyph.Kind.GLOBE;
             case HOST_KEY -> Glyph.Kind.SHIELD;
+            case BETWEEN -> Glyph.Kind.SERVER;
             default -> Glyph.Kind.USER;
         };
     }
 
     private String name(int step) {
         return switch (step) {
-            case KEY -> key ? t("key file") : t("password");
+            case KEY -> switch (with) {
+                case KEY -> hops.isEmpty() ? t("key file") : t("key");
+                case AGENT -> hops.isEmpty() ? t("key agent") : t("agent");
+                case PASSWORD -> t("password");
+            };
             case REACH -> t("network");
             case HOST_KEY -> t("host key");
+            case BETWEEN -> hops.isEmpty() ? "" : hops.get(hop);
             default -> t("account");
         };
     }
@@ -230,8 +338,8 @@ final class Passage extends Flow {
         return switch (marks[step]) {
             case FAILED -> outcome;
             case DONE -> took[step] >= 0 ? took[step] + " ms" : step == HOST_KEY ? asked ? t("accepted") : t("known") : "";
-            case ACTIVE -> step == HOST_KEY ? t("never seen") : "";
-            case WAITING -> "";
+            case ACTIVE -> step == HOST_KEY ? t("never seen") : step == BETWEEN && hops.size() > 1 ? (hop + 1) + " / " + hops.size() : "";
+            case WAITING -> step == BETWEEN && hops.size() > 1 ? "+ " + (hops.size() - 1) : "";
         };
     }
 }

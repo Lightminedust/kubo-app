@@ -7,14 +7,14 @@ import com.kubo.model.docker.Yard;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 
 /** What the panels beside the map have in common: what happened. */
 abstract class SideMap extends SidePane {
 
     /** What happened to one of them, the last first. */
-    protected final void moments(GraphicsContext gc, List<Moment> its, Yard yard, double w, double y, int many, Runnable all) {
+    protected final void moments(Brush gc, List<Moment> its, Yard yard, double w, double y, int many, Runnable all) {
         head(gc, t("what happened"), MapSigns.CYAN, "", w, y);
         if (many < its.size()) {
             wordTo(gc, t("everything"), w, y, MUTED, all);

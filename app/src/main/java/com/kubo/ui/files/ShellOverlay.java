@@ -2,6 +2,7 @@ package com.kubo.ui.files;
 
 import com.kubo.shell.ShellLexer;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.application.Platform;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
@@ -9,7 +10,6 @@ import javafx.geometry.Point2D;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
@@ -160,7 +160,7 @@ final class ShellOverlay extends Pane {
     void paintNow() {
         double w = canvas.getWidth();
         double h = canvas.getHeight();
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Brush gc = Brush.of(canvas);
         gc.clearRect(0, 0, w, h);
         Node content = area.lookup(".content");
         Node viewport = area.lookup(".viewport");
@@ -180,7 +180,7 @@ final class ShellOverlay extends Pane {
         gc.beginPath();
         gc.rect(view.getMinX(), view.getMinY(), view.getWidth(), view.getHeight());
         gc.clip();
-        gc.setFont(font);
+        gc.setColumns(font);
         gc.setTextBaseline(VPos.BASELINE);
         gc.setTextAlign(TextAlignment.LEFT);
 
@@ -202,7 +202,7 @@ final class ShellOverlay extends Pane {
     }
 
     /** One line: each piece in its colour, what no word covers in the plain colour. */
-    private void paintLine(GraphicsContext gc, int start, int end, int index, double left, double y, Bounds view) {
+    private void paintLine(Brush gc, int start, int end, int index, double left, double y, Bounds view) {
         int column = 0;
         int k = start;
         int t = index;
@@ -237,7 +237,7 @@ final class ShellOverlay extends Pane {
         flush(gc, run, runColumn, runColour, left, y, view);
     }
 
-    private void flush(GraphicsContext gc, StringBuilder run, int column, Color colour, double left, double y,
+    private void flush(Brush gc, StringBuilder run, int column, Color colour, double left, double y,
                        Bounds view) {
         if (run.length() == 0) {
             return;
@@ -251,7 +251,7 @@ final class ShellOverlay extends Pane {
         run.setLength(0);
     }
 
-    private void paintMarks(GraphicsContext gc, double left, double top, int first, int last) {
+    private void paintMarks(Brush gc, double left, double top, int first, int last) {
         gc.setLineWidth(1);
         for (Mark mark : marks) {
             int line = mark.line() - 1;
@@ -276,7 +276,7 @@ final class ShellOverlay extends Pane {
         }
     }
 
-    private void paintCaret(GraphicsContext gc, double left, double top) {
+    private void paintCaret(Brush gc, double left, double top) {
         if (!area.isFocused() || !area.isEditable()) {
             return;
         }

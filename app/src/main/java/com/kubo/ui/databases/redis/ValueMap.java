@@ -17,13 +17,14 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -75,17 +76,28 @@ final class ValueMap extends ClickMap {
         this.value = value;
         this.colour = colour;
         spotsFor = -1;
-        names = switch (value) {
-            case Fields its -> its.all().stream().mapToDouble(one -> width(Value.shown(one.name()), FineSigns.LINE)).max().orElse(0);
-            case Ranks its -> its.all().stream().mapToDouble(one -> width(Value.shown(one.member()), FineSigns.LINE)).max().orElse(0);
-            default -> 0;
-        };
+        Worn.as(this, this::measure);
         moments = value instanceof Ranks its && !its.all().isEmpty() && its.all().stream().allMatch(one -> moment(one.score()) > 0);
         if (fresh) {
             picked = -1;
             scrollTo(0);
         }
         paint();
+    }
+
+    /** How wide the longest name is. */
+    private void measure() {
+        names = switch (value) {
+            case Fields its -> its.all().stream().mapToDouble(one -> width(Value.shown(one.name()), FineSigns.LINE)).max().orElse(0);
+            case Ranks its -> its.all().stream().mapToDouble(one -> width(Value.shown(one.member()), FineSigns.LINE)).max().orElse(0);
+            default -> 0;
+        };
+    }
+
+    @Override
+    protected void forget() {
+        spotsFor = -1;
+        Worn.as(this, this::measure);
     }
 
     void pick(int index) {
@@ -136,7 +148,7 @@ final class ValueMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         String what = switch (value) {
             case Fields its -> its.total() == 1 ? t("1 field") : t("{0} fields", DataWords.many(its.total()));
             case Items its -> its.total() == 1 ? t("1 item") : t("{0} items", DataWords.many(its.total()));
@@ -189,7 +201,7 @@ final class ValueMap extends ClickMap {
     }
 
     /** What holds the items of a queue or of a stream together, from the first to the last. */
-    private void rail(GraphicsContext gc, double top, double h) {
+    private void rail(Brush gc, double top, double h) {
         if (!(value instanceof Items) && !(value instanceof Entries) || read() == 0) {
             return;
         }
@@ -199,7 +211,7 @@ final class ValueMap extends ClickMap {
         gc.strokeLine(44.5, Math.max(HEAD, top + ROW / 2), 44.5, end);
     }
 
-    private void row(GraphicsContext gc, int index, double w, double y) {
+    private void row(Brush gc, int index, double w, double y) {
         double middle = y + ROW / 2;
         boolean hot = on(index, 0, y, w, ROW - 1);
         if (index == picked || hot) {
@@ -216,7 +228,7 @@ final class ValueMap extends ClickMap {
         }
     }
 
-    private void field(GraphicsContext gc, Pair its, double w, double y, boolean hot) {
+    private void field(Brush gc, Pair its, double w, double y, boolean hot) {
         double names = Math.min(Math.min(w * 0.34, 260), Math.max(110, this.names + 14));
         String name = cut(Value.shown(its.name()), FineSigns.LINE, names - 20);
         writeTo(gc, name, names, y, hot ? Color.WHITE : colour, FineSigns.LINE);
@@ -226,7 +238,7 @@ final class ValueMap extends ClickMap {
     }
 
     /** A value on one line, in the colour of what it is. */
-    private static void value(GraphicsContext gc, byte[] bytes, double x, double y, double room, boolean hot) {
+    private static void value(Brush gc, byte[] bytes, double x, double y, double room, boolean hot) {
         String said = Value.shown(bytes).replace('\n', ' ').replace('\r', ' ');
         Color ink = said.matches("-?\\d+(\\.\\d+)?") ? MapSigns.AMBER : said.matches("true|false|null") ? FineSigns.VIOLET : hot ? Color.WHITE : TEXT;
         write(gc, said.isEmpty() ? t("empty") : cut(said.length() > 400 ? said.substring(0, 400) : said, FineSigns.LINE, room), x, y,
@@ -234,7 +246,7 @@ final class ValueMap extends ClickMap {
                 FineSigns.LINE);
     }
 
-    private void item(GraphicsContext gc, Items its, int index, double w, double y, boolean hot) {
+    private void item(Brush gc, Items its, int index, double w, double y, boolean hot) {
         long at = its.from() + index;
         writeTo(gc, String.valueOf(at), 32, y, QUIET, FineSigns.SAID);
         FineSigns.dot(gc, 45, y, colour, 3.2);
@@ -249,7 +261,7 @@ final class ValueMap extends ClickMap {
         value(gc, its.all().get(index), x, y, w - x - 6, hot);
     }
 
-    private void rank(GraphicsContext gc, Ranks its, int index, double w, double y, boolean hot) {
+    private void rank(Brush gc, Ranks its, int index, double w, double y, boolean hot) {
         Rank one = its.all().get(index);
         double low = Math.min(0, its.all().stream().mapToDouble(Rank::score).min().orElse(0));
         double most = its.all().stream().mapToDouble(Rank::score).max().orElse(1);
@@ -272,7 +284,7 @@ final class ValueMap extends ClickMap {
         return score > 1.2e9 && score < 2.5e9 ? Math.round(score * 1000) : score > 1.2e12 && score < 2.5e12 ? Math.round(score) : 0;
     }
 
-    private void entry(GraphicsContext gc, Entries its, int index, double w, double y, boolean hot) {
+    private void entry(Brush gc, Entries its, int index, double w, double y, boolean hot) {
         Entry one = its.all().get(index);
         FineSigns.dot(gc, 45, y, colour, 3.2);
         // Those who follow it are where they got to.
@@ -293,7 +305,7 @@ final class ValueMap extends ClickMap {
         }
     }
 
-    private void groups(GraphicsContext gc, Entries its, double w, double top) {
+    private void groups(Brush gc, Entries its, double w, double top) {
         double y = top + 8;
         for (Group one : its.groups()) {
             boolean late = one.behind() > 100 || one.waiting() > 100;
@@ -334,7 +346,7 @@ final class ValueMap extends ClickMap {
         spots = all;
     }
 
-    private void members(GraphicsContext gc, Members its, double w, double h, double top) {
+    private void members(Brush gc, Members its, double w, double h, double top) {
         spots(its, w);
         for (int i = 0; i < spots.size(); i++) {
             Spot spot = spots.get(i);

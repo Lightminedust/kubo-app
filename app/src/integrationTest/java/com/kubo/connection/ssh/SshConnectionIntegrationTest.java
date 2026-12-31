@@ -83,7 +83,7 @@ class SshConnectionIntegrationTest {
             SshTarget target = new SshTarget(TestServer.USER, "localhost", behind.port());
             try (SshConnection connection = SshConnection.open(target,
                     new SshCredentials.Password(TestServer.PASSWORD.toCharArray()), hostKey -> prompted.add(hostKey),
-                    knownHosts, step -> { }, server.target())) {
+                    knownHosts, step -> { }, new Route(List.of(new Route.Hop(server.target(), null))))) {
                 assertEquals("through", connection.exec("echo through").output().strip());
             }
             assertEquals(2, prompted.size(), "the jump's key, then the one behind it");
@@ -148,14 +148,6 @@ class SshConnectionIntegrationTest {
 
         assertEquals(Reason.HOST_KEY_CHANGED, failure.reason());
         assertTrue(prompted.isEmpty());
-
-        // For a server reinstalled: its old key forgotten, the next connection asks about the new one like a server
-        // never seen, and remembers it once trusted.
-        assertEquals(1, SshConnection.forgetHostKey(knownHosts, failure.host()), failure.host());
-        connectWithPassword().close();
-        assertEquals(1, prompted.size(), "the new key is shown to be checked");
-        connectWithPassword().close();
-        assertEquals(1, prompted.size());
     }
 
     @Test

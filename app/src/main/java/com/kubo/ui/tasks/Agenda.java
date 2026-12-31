@@ -9,7 +9,7 @@ import com.kubo.model.tasks.Trouble;
 import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 
@@ -217,7 +217,7 @@ final class Agenda extends ClickMap {
         if (task.state() == Task.State.RUNNING) {
             return Part.NOW;
         }
-        if (task.schedule() != null && task.schedule().atReboot()) {
+        if (task.schedule() != null && task.schedule().atReboot() || task.next() == null && task.written().matches("On(Boot|Startup)Sec=0")) {
             return Part.BOOT;
         }
         if (TaskWords.pace(task.schedule()) != null) {
@@ -326,7 +326,7 @@ final class Agenda extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Instant now = clock.get();
         spine(gc);
         for (Piece piece : pieces) {
@@ -346,7 +346,7 @@ final class Agenda extends ClickMap {
     }
 
     /** The line of time, from now to the last task that has an hour. */
-    private void spine(GraphicsContext gc) {
+    private void spine(Brush gc) {
         double from = -1;
         double to = -1;
         for (Piece piece : pieces) {
@@ -363,12 +363,12 @@ final class Agenda extends ClickMap {
     }
 
     /** The clock of the server, where the line starts, and the time here when it is not the same. */
-    private void clock(GraphicsContext gc, double y, double w, Instant now) {
+    private void clock(Brush gc, double y, double w, Instant now) {
         ZoneId zone = report.zone();
         writeTo(gc, TaskWords.clock(now, zone), LINE - 11, y, MapSigns.CYAN, NAME);
         gc.setFill(MapSigns.CYAN);
         gc.fillPolygon(new double[]{LINE - 4, LINE + 4, LINE}, new double[]{y - 4, y - 4, y + 3}, 3);
-        String zoned = t("now on the server, {0}", TaskWords.zone(zone));
+        String zoned = t("now on this machine, {0}", TaskWords.zone(zone));
         String yours = TaskWords.yours(now, zone);
         double end = w - 6;
         if (!yours.isEmpty()) {
@@ -380,7 +380,7 @@ final class Agenda extends ClickMap {
         }
     }
 
-    private void title(GraphicsContext gc, Piece piece, double y, double w) {
+    private void title(Brush gc, Piece piece, double y, double w) {
         String name = switch (piece.part()) {
             case STOPPED -> report.host().daemon() == TasksReport.Daemon.ABSENT ? t("cron is not installed") : t("cron is stopped");
             case WRONG -> t("to look at");
@@ -406,14 +406,14 @@ final class Agenda extends ClickMap {
         heading(gc, name, bad ? MapSigns.ALERT : timed ? MUTED : MapSigns.DIM, "", x, w - 6, y);
     }
 
-    private void closed(GraphicsContext gc, double y, double w) {
+    private void closed(Brush gc, double y, double w) {
         String cure = t("read as root");
         double wide = width(cure, SMALL);
         verb(gc, cure, w - 6 - wide, y + ONE / 2, MapSigns.CYAN, onRoot);
         write(gc, cut(t("how they went: needs root"), SMALL, w - wide - 24), 0, y + ONE / 2, MapSigns.AMBER, SMALL);
     }
 
-    private void system(GraphicsContext gc, double y, double w) {
+    private void system(Brush gc, double y, double w) {
         long count = tasks.stream().filter(this::found).filter(task -> part(task) == Part.SYSTEM).count();
         String many = count == 1 ? t("1 of the system") : t("{0} of the system", count);
         String word = open ? t("hide") : t("show");
@@ -431,14 +431,14 @@ final class Agenda extends ClickMap {
         line(gc, from, y + ONE / 2, end, y + ONE / 2, RULE);
     }
 
-    private void nothing(GraphicsContext gc, double y, double w) {
+    private void nothing(Brush gc, double y, double w) {
         double wide = write(gc, wanted.isEmpty() ? t("no task yet") : t("nothing with these words"), NAMES, y, MUTED, SMALL);
         if (wanted.isEmpty() && onNew != null) {
             verb(gc, t("new task"), NAMES + wide + 16, y, MapSigns.CYAN, onNew);
         }
     }
 
-    private void row(GraphicsContext gc, Piece piece, double y, double w, Instant now) {
+    private void row(Brush gc, Piece piece, double y, double w, Instant now) {
         Task task = piece.task();
         boolean on = task.key().equals(chosen);
         boolean hot = hit(0, y, w - 5, piece.tall(), () -> onSelect.accept(task));
@@ -516,7 +516,7 @@ final class Agenda extends ClickMap {
     }
 
     /** How it went last, by its shape and by its colour. */
-    static void mark(GraphicsContext gc, Task task, double x, double y) {
+    static void mark(Brush gc, Task task, double x, double y) {
         Color colour = TaskInk.of(task);
         gc.setFill(WELL);
         gc.fillOval(x - 6, y - 6, 12, 12);
@@ -552,7 +552,7 @@ final class Agenda extends ClickMap {
     }
 
     /** Its last runs, the newest on the right, each in the colour of how it went. Gives back how wide they are. */
-    private double ticks(GraphicsContext gc, Task task, double end, double y) {
+    private double ticks(Brush gc, Task task, double end, double y) {
         List<Run> runs = task.runs();
         if (runs.isEmpty()) {
             return 0;

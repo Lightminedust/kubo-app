@@ -6,7 +6,7 @@ import com.kubo.ui.Figures;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.TextAlignment;
 
@@ -41,7 +41,7 @@ final class LimitFlow extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         double left = 122;
         double right = w - 96;
         double y1 = h * 0.26;
@@ -89,7 +89,7 @@ final class LimitFlow extends Flow {
         text(gc, cpu < 0 ? t("no limit") : "", right + 14, y2, MUTED);
     }
 
-    private static void track(GraphicsContext gc, double left, double right, double y, boolean open) {
+    private static void track(Brush gc, double left, double right, double y, boolean open) {
         gc.setStroke(Color.web("#2a2a36"));
         gc.setLineWidth(1);
         gc.strokeLine(left, y, right - (open ? 22 : 0), y);
@@ -101,7 +101,7 @@ final class LimitFlow extends Flow {
         }
     }
 
-    private static void centred(GraphicsContext gc, String words, double x, double y, Color colour, double left,
+    private static void centred(Brush gc, String words, double x, double y, Color colour, double left,
                                 double right) {
         double half = width(words, SMALL) / 2;
         gc.setFont(SMALL);

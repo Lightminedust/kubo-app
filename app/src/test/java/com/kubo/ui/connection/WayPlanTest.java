@@ -75,10 +75,29 @@ class WayPlanTest {
                 way("deeper", INTERNET, "deploy@10.0.0.12", 2)), null, 846, 560);
         Band band = plan.bands().get(0);
         assertEquals(List.of("front", "10.0.0.12", "deeper"), band.spots().stream().map(one -> one.way().id()).toList());
-        assertEquals(List.of(-1, 0, 0), band.spots().stream().map(Spot::from).toList());
-        assertEquals("root@bastion:2200", WayPlan.jump("bastion:2200", "root").toString());
-        assertNull(WayPlan.jump("", "root"));
-        assertNull(WayPlan.jump("not an address", "root"));
+        assertEquals(List.of(-1, 0, 1), band.spots().stream().map(Spot::from).toList(), "each under the one it is reached from");
+        assertEquals(List.of(0, 1, 2), band.spots().stream().map(Spot::deep).toList());
+    }
+
+    @Test
+    void oneBehindSeveralStandsUnderTheLastOfThem() {
+        WayPlan plan = WayPlan.of(List.of(way("front", INTERNET, "", 1), way("inner", INTERNET, "deploy@front", 1),
+                way("db", INTERNET, "deploy@front,deploy@inner", 9), way("side", INTERNET, "deploy@front", 2)), null, 846, 560);
+        Band band = plan.bands().get(0);
+        assertEquals(List.of("front", "inner", "db", "side"), band.spots().stream().map(one -> one.way().id()).toList());
+        assertEquals(List.of(-1, 0, 1, 0), band.spots().stream().map(Spot::from).toList());
+    }
+
+    @Test
+    void aLongChainNeverRunsOutOfTheMap() {
+        List<Way> all = new ArrayList<>(List.of(way("s0", INTERNET, "", 0)));
+        for (int i = 1; i < 8; i++) {
+            all.add(way("s" + i, INTERNET, "deploy@s" + (i - 1), i));
+        }
+        List<Spot> spots = spots(WayPlan.of(all, null, 846, 900));
+        assertEquals(8, spots.size());
+        assertEquals(WayPlan.DEEPEST, spots.stream().mapToInt(Spot::deep).max().orElse(0));
+        spots.forEach(one -> assertEquals(one.deep(), one.from() < 0 ? 0 : spots.get(one.from()).deep() + 1, one.way().id()));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.kubo.ui.network;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.i18n.Words;
+import com.kubo.model.docker.DockerNetwork;
 import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
@@ -13,10 +14,16 @@ import com.kubo.model.network.NetworkMap;
 import com.kubo.model.network.Program;
 import com.kubo.model.network.Programs;
 import com.kubo.model.network.Risk;
+import com.kubo.model.network.ServiceOwner;
 import com.kubo.model.network.Way;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Earth;
+import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.ProgramSign;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.network.ServerGrid.Lane;
 import com.kubo.ui.network.ServerLines.Kind;
 import com.kubo.ui.network.ServerLines.Line;
@@ -24,7 +31,6 @@ import com.kubo.ui.network.ServerLines.Link;
 import com.kubo.ui.network.ServerLines.Mark;
 import com.kubo.ui.network.ServerLines.Out;
 import com.kubo.ui.network.ServerLines.Place;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
@@ -63,10 +69,11 @@ final class NetworkTree extends ServerMap {
     /**
      * One line of the server.
      *
+     * @param sign what its program is for, null when nobody knows
      * @param name what it is called
      * @param note what is said beside it, or under it when there is no room for both
      */
-    private record Row(Line line, List<Mark> marks, String name, Color ink, String note, Color noteInk) {
+    private record Row(Line line, List<Mark> marks, Glyph.Kind sign, String name, Color ink, String note, Color noteInk) {
     }
 
     /**
@@ -131,6 +138,9 @@ final class NetworkTree extends ServerMap {
     private static final double PLAIN = 0.52;
     private static final double BEHIND = 0.15;
     private static final double HELD = 0.44;
+    private static final int MOST_OPEN = 6;
+    /** How wide the sign is of somebody who stands elsewhere on the map. */
+    private static final double ALSO = 12;
 
     private final Map<String, Boolean> folds = new LinkedHashMap<>();
     private final List<Placed> placed = new ArrayList<>();
@@ -144,6 +154,8 @@ final class NetworkTree extends ServerMap {
     private Endpoint selected;
     private Object chosen;
     private Look look;
+    /** What its words were measured in. */
+    private Style worn;
     /** When the first answer landed, on the clock the picture is drawn with; negative before. */
     private double since = -1;
     /** What is to be brought in sight at the next drawing. */
@@ -255,10 +267,17 @@ final class NetworkTree extends ServerMap {
             return lines.outs().stream().filter(one -> one.where() == out.where() && one.port() == out.port())
                     .findFirst().orElse(null);
         }
+        if (way instanceof DockerNetwork network) {
+            return map.naming().networks().stream().filter(one -> one.name().equals(network.name())).findFirst().orElse(null);
+        }
         if (way instanceof Program || way instanceof ServerLines.Within || way instanceof ServerLines.Several) {
+            // One of a network that is only counted there runs all the same.
+            Program program = way instanceof Program one ? one : way instanceof ServerLines.Within within ? within.program() : null;
+            boolean on = program != null && program.kind() == ServiceOwner.Kind.DOCKER && map.naming().withPorts()
+                    .contains(program.name());
             return lines.groups().stream().flatMap(group -> group.lines().stream()).map(Line::what)
                     .filter(one -> one.equals(way) || one instanceof ServerLines.Several
-                            && way instanceof ServerLines.Several).findFirst().orElse(null);
+                            && way instanceof ServerLines.Several).findFirst().orElse(on ? way : null);
         }
         return way;
     }
@@ -312,6 +331,18 @@ final class NetworkTree extends ServerMap {
         paint();
     }
 
+    /** Where somebody a network only names is really drawn; the network itself for those it names together. */
+    private void pick(ServerLines.Also also, Object network) {
+        Line its = also.programs().size() > 1 ? null : lines.of(also.programs().get(0));
+        if (its == null) {
+            pick(network);
+        } else if (its.endpoint() != null) {
+            pick(its.endpoint());
+        } else {
+            pick(its.what());
+        }
+    }
+
     private void nothing() {
         selected = null;
         chosen = null;
@@ -341,17 +372,25 @@ final class NetworkTree extends ServerMap {
 
     private static String keyOf(Kind kind, Object of) {
         return kind + (of instanceof Edge.Tunnel tunnel ? tunnel.by() : of instanceof Edge.Private network
-                ? network.link() : "");
+                ? network.link() : of instanceof DockerNetwork network ? network.name() : "");
     }
 
+    /** When there are many networks, only who talks is under each until one asks for the others. */
     private boolean open(ServerLines.Group group) {
-        return folds.getOrDefault(keyOf(group.kind(), group.of()), true);
+        return folds.getOrDefault(keyOf(group.kind(), group.of()), group.kind() != Kind.NETWORK || lines.groups().stream()
+                .filter(one -> one.kind() == Kind.NETWORK).count() <= MOST_OPEN);
     }
 
     private Look look(double w, double h) {
-        if (look != null && look.w() == w && look.h() == h) {
+        Style its = Worn.in(this);
+        if (look != null && look.w() == w && look.h() == h && worn == its) {
             return look;
         }
+        worn = its;
+        return Worn.as(this, () -> laid(w, h));
+    }
+
+    private Look laid(double w, double h) {
         List<Color> hues = lines.links().stream().map(this::hue).toList();
         ServerGrid grid = new ServerGrid(lines, hues, group -> !open(lines.groups().get(group)));
         List<Block> blocks = new ArrayList<>();
@@ -363,10 +402,11 @@ final class NetworkTree extends ServerMap {
                 .stream()).filter(mark -> mark.from() == mark.to()).map(Mark::words), lines.outs().stream()
                 .map(out -> String.valueOf(out.port()))).mapToDouble(MapSigns::port).max().orElse(0);
         List<List<NetworkPlan.Ask>> asked = blocks.stream().map(block -> block.rows().stream().map(row ->
-                new NetworkPlan.Ask(row.marks().stream().map(mark -> Math.max(wide, MapSigns.port(mark.words()))).toList(),
+                new NetworkPlan.Ask(row.line().what() instanceof ServerLines.Also ? List.of(ALSO) : row.marks().stream()
+                        .map(mark -> Math.max(wide, MapSigns.port(mark.words()))).toList(), wide(row.sign()),
                         width(row.name(), LABEL), width(row.note(), SMALL))).toList()).toList();
         List<NetworkPlan.Ask> outs = lines.outs().stream().map(out -> new NetworkPlan.Ask(out.port() == 0 ? List.of()
-                : List.of(wide), width(calledAs(out), LABEL), width(many(out), SMALL))).toList();
+                : List.of(wide), wide(signOf(out)), width(calledAs(out), LABEL), width(many(out), SMALL))).toList();
         NetworkPlan plan = new NetworkPlan(lines, grid, new NetworkPlan.Asked(asked, blocks.stream().map(block ->
                 width(block.title(), HEADING) + (block.said().isEmpty() ? 0 : 9 + width(block.said(), SMALL))
                         + (block.quiet() > 0 ? 16 : 0)).toList(), outs, signs()), w, h);
@@ -377,7 +417,7 @@ final class NetworkTree extends ServerMap {
     private NetworkPlan.Signs signs() {
         double wall = width(ServerMap.calledAs(map.firewall()), HEADING) + 8 + width(wallState(), SMALL) + 6;
         double router = !edge().behind() ? -1 : Math.max(width(t("local network"), HEADING), width(edge().lan(), SMALL));
-        List<Double> doors = lines.groups().stream().filter(group -> group.of() != null).map(group -> group.of()
+        List<Double> doors = lines.groups().stream().filter(group -> group.way() != null).map(group -> group.of()
                 instanceof Edge.Private network ? width(makerOf(network), HEADING) : 0).toList();
         return new NetworkPlan.Signs(Math.max(width(t("internet"), HEADING), width(waysIn(), SMALL)), router, wall,
                 width(hostname, NAME), width(listening(), SMALL), doors);
@@ -410,12 +450,12 @@ final class NetworkTree extends ServerMap {
         for (int i = 0; i < group.lines().size(); i++) {
             Line line = group.lines().get(i);
             boolean talks = grid.talks(new Place(index, i));
-            quiet += talks || group.of() != null ? 0 : 1;
+            quiet += talks || group.way() != null ? 0 : 1;
             Said said = said(group, line);
             Color ink = inkOf(group, line);
             boolean away = !talks && (group.kind().inside() || group.kind() == Kind.SHIELDED);
-            rows.add(new Row(line, line.marks(), nameOf(group, line), away && ink == DIM ? ClickMap.MUTED : ink,
-                    said.words(), said.ink()));
+            rows.add(new Row(line, line.marks(), signOf(line.what(), line.program(), map.naming()), nameOf(group, line),
+                    away && ink == DIM ? ClickMap.MUTED : ink, said.words(), said.ink()));
         }
         Color colour = colourOf(group.kind());
         String said = "";
@@ -424,6 +464,9 @@ final class NetworkTree extends ServerMap {
             colour = tunnel.cut() ? MUTED : TUNNEL;
             said = tunnel.cut() ? t("not connected") : !tunnel.told() ? t("names not read") : "";
             ink = tunnel.cut() ? AMBER : MUTED;
+        } else if (group.of() instanceof DockerNetwork network) {
+            said = network.subnet() + (network.subnet().isEmpty() || narrow ? "" : "  " + stateOf(network))
+                    + (quiet > 0 && !open(group) ? "  +" + quiet : "");
         } else if (group.kind().ported()) {
             said = String.valueOf(group.lines().stream().mapToInt(line -> 1 + line.others().size()).sum());
         } else if (quiet > 0 && !open(group)) {
@@ -476,8 +519,8 @@ final class NetworkTree extends ServerMap {
         }
         if (port.reach() == Endpoint.Reach.TRUSTED) {
             Set<String> who = new LinkedHashSet<>();
-            map.firewall().trusted(port.port()).stream().map(FirewallRule::source).forEach(who::add);
-            return new Said(who.size() == 1 ? who.iterator().next() : t("{0} addresses", who.size()), SAPPHIRE);
+            map.firewall().trusted(port.port()).stream().map(FirewallRule::whom).forEach(who::add);
+            return new Said(FirewallFlow.some(List.copyOf(who)), SAPPHIRE);
         }
         return new Said(port.socket().protocol() == com.kubo.model.server.ListeningPort.Protocol.UDP ? "udp" : "", MUTED);
     }
@@ -488,6 +531,10 @@ final class NetworkTree extends ServerMap {
         }
         if (line.what() instanceof ServerLines.Several several) {
             return t("{0} more", several.programs().size());
+        }
+        if (line.what() instanceof ServerLines.Also also) {
+            return also.programs().size() > 1 ? t("{0} more", also.programs().size()) : name(also.programs().get(0),
+                    map.naming());
         }
         if (line.what() instanceof Edge.Tunnel tunnel) {
             return t("{0} more", tunnel.passages().size() - group.lines().size() + 1);
@@ -524,6 +571,7 @@ final class NetworkTree extends ServerMap {
         return switch (group.kind()) {
             case TUNNEL -> t("{0} tunnel", ((Edge.Tunnel) group.of()).by());
             case MEMBERS -> t("members only");
+            case NETWORK -> ((DockerNetwork) group.of()).name();
             default -> title(group.kind());
         };
     }
@@ -540,8 +588,18 @@ final class NetworkTree extends ServerMap {
             case PRIVATE -> t("private network");
             case LOCAL -> t("this machine only");
             case DOCKER -> t("docker network");
-            case TUNNEL, MEMBERS -> "";
+            case TUNNEL, MEMBERS, NETWORK -> "";
         };
+    }
+
+    /** How far a port reaches, in the words of its heading. */
+    static String reachOf(Endpoint endpoint) {
+        return title(ServerLines.kindOf(endpoint));
+    }
+
+    /** Whether who is on it goes out. */
+    static String stateOf(DockerNetwork network) {
+        return network.internal() ? Words.context("network", "closed") : Words.context("network", "open");
     }
 
     /** The same in one word or two, for a narrow window. */
@@ -555,7 +613,7 @@ final class NetworkTree extends ServerMap {
             case PRIVATE -> Words.context("ports", "private");
             case LOCAL -> Words.context("ports", "local");
             case TUNNEL -> of instanceof Edge.Tunnel tunnel ? tunnel.by() : title;
-            case UNREAD, MEMBERS, CALLERS, DOCKER -> title;
+            case UNREAD, MEMBERS, CALLERS, NETWORK, DOCKER -> title;
         };
     }
 
@@ -572,7 +630,7 @@ final class NetworkTree extends ServerMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         placed.clear();
         if (!read) {
             return;
@@ -597,7 +655,7 @@ final class NetworkTree extends ServerMap {
         }
     }
 
-    private void picture(GraphicsContext gc, Look now, double t, double done) {
+    private void picture(Brush gc, Look now, double t, double done) {
         gc.save();
         gc.scale(now.plan().scale(), now.plan().scale());
         horizon(gc, now.plan(), done);
@@ -625,7 +683,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** All of it, wherever it is scrolled to, for a second picture. */
-    void whole(GraphicsContext gc) {
+    void whole(Brush gc) {
         if (!read) {
             return;
         }
@@ -650,7 +708,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** Light on a line, which the small picture has none of. */
-    private void runs(GraphicsContext gc, Strand strand, Color colour, int count, double t, double offset) {
+    private void runs(Brush gc, Strand strand, Color colour, int count, double t, double offset) {
         if (!small) {
             light(gc, strand, colour, count, t, offset);
         }
@@ -713,10 +771,10 @@ final class NetworkTree extends ServerMap {
 
     /** A line in a colour of its own, not a clear one: where many go together, it is the same line. */
     private static Color mixed(Color colour, double strength) {
-        return WELL.interpolate(colour, strength);
+        return Worn.over(colour, strength);
     }
 
-    private void sheath(GraphicsContext gc, Strand strand, Color colour, double strength) {
+    private void sheath(Brush gc, Strand strand, Color colour, double strength) {
         if (small) {
             return;
         }
@@ -726,7 +784,7 @@ final class NetworkTree extends ServerMap {
         strand.stroke(gc);
     }
 
-    private void core(GraphicsContext gc, Strand strand, Color colour, double strength, boolean dashed) {
+    private void core(Brush gc, Strand strand, Color colour, double strength, boolean dashed) {
         gc.setStroke(mixed(colour, strength));
         gc.setLineWidth(small ? 2 : strength >= 1 ? 1.4 : 1);
         if (dashed) {
@@ -746,7 +804,7 @@ final class NetworkTree extends ServerMap {
 
     // The horizon, and what is over it
 
-    private void horizon(GraphicsContext gc, NetworkPlan plan, double done) {
+    private void horizon(Brush gc, NetworkPlan plan, double done) {
         double shown = MapSigns.share(done, 0, 0.35, 0, 1, 0.35);
         double y = plan.horizon();
         double left = 14;
@@ -774,7 +832,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** Where people come from: the internet, the router of the house, the sign of each private network. */
-    private void sky(GraphicsContext gc, Look now, double t, double done) {
+    private void sky(Brush gc, Look now, double t, double done) {
         NetworkPlan plan = now.plan();
         double x = plan.axis();
         double r = plan.earth();
@@ -804,7 +862,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** A line of the sky, with light on it while somebody is there. */
-    private void way(GraphicsContext gc, Strand whole, Color colour, double drawn, boolean lit, double t) {
+    private void way(Brush gc, Strand whole, Color colour, double drawn, boolean lit, double t) {
         Strand strand = whole.upTo(drawn);
         sheath(gc, strand, colour, 0.6);
         core(gc, strand, colour, 0.6, false);
@@ -814,7 +872,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** What goes round the firewall: from the Earth through a tunnel, or from the sign of a private network. */
-    private void door(GraphicsContext gc, NetworkPlan plan, Block block, int group, double t, double drawn) {
+    private void door(Brush gc, NetworkPlan plan, Block block, int group, double t, double drawn) {
         int door = plan.door(group);
         Shown how = shown(group);
         Strand whole = Strand.bent(NetworkPlan.ROUND, plan.way(door));
@@ -860,7 +918,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** The box between the internet and the house: what it lets in is not known from here, only what was seen. */
-    private void router(GraphicsContext gc, double x, double y, double words, double shown) {
+    private void router(Brush gc, double x, double y, double words, double shown) {
         double wide = MapSigns.ROUTER_WIDE;
         double tall = MapSigns.ROUTER_TALL;
         boolean on = chosen instanceof Edge;
@@ -886,7 +944,7 @@ final class NetworkTree extends ServerMap {
 
     private String wallState() {
         return switch (map.firewall().state()) {
-            case ACTIVE -> t("on · {0} allowed", map.openPorts().size());
+            case ACTIVE -> t("on · {0} open", map.openPorts().size());
             case INACTIVE -> t("off, lets everything in");
             case ABSENT -> t("none");
             case UNREADABLE, UNRECOGNISED -> t("rules need root");
@@ -897,12 +955,12 @@ final class NetworkTree extends ServerMap {
     // The ways in
 
     private static boolean dashed(Block block) {
-        return block.kind() == Kind.SHIELDED || block.kind() == Kind.UNREAD
+        return block.kind() == Kind.SHIELDED || block.kind() == Kind.UNREAD || block.kind() == Kind.NETWORK
                 || block.of() instanceof Edge.Tunnel tunnel && tunnel.cut();
     }
 
     /** From the horizon to each heading, and from there to each of its ports. */
-    private void ways(GraphicsContext gc, Look now, double t, double done) {
+    private void ways(Brush gc, Look now, double t, double done) {
         NetworkPlan plan = now.plan();
         int count = now.blocks().size();
         for (Shown pass : Shown.values()) {
@@ -942,7 +1000,7 @@ final class NetworkTree extends ServerMap {
         });
     }
 
-    private void one(GraphicsContext gc, Strand strand, Color colour, Shown how, boolean dashed, boolean under) {
+    private void one(Brush gc, Strand strand, Color colour, Shown how, boolean dashed, boolean under) {
         double strength = dashed && how == Shown.PLAIN ? HELD : strength(how);
         if (!under) {
             core(gc, strand, colour, strength, dashed);
@@ -952,7 +1010,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** The firewall on the horizon, what it does to each kind of port, and what opens beside it. */
-    private void doors(GraphicsContext gc, Look now, double done) {
+    private void doors(Brush gc, Look now, double done) {
         NetworkPlan plan = now.plan();
         double y = plan.horizon();
         double shown = MapSigns.share(done, 0.1, 0.4, 0, 1, 0.3);
@@ -979,7 +1037,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** A cross on what is turned back, a ring on what a few get through, a question on what nobody could read. */
-    private static void mark(GraphicsContext gc, Kind kind, double x, double y, Color colour) {
+    private static void mark(Brush gc, Kind kind, double x, double y, Color colour) {
         if (kind == Kind.SHIELDED) {
             gc.setFill(WELL);
             gc.fillRect(x - 5, y - 7, 10, 14);
@@ -1009,7 +1067,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** Each call from who makes it to what answers. Those that go together are one line, and pass over the others. */
-    private void calls(GraphicsContext gc, Look now, double t, double done) {
+    private void calls(Brush gc, Look now, double t, double done) {
         List<NetworkPlan.Wire> wires = now.plan().wires();
         Focus on = focus != null ? focus : pointed(now);
         for (Shown pass : new Shown[]{Shown.FAR, Shown.PLAIN, Shown.LIT}) {
@@ -1040,7 +1098,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** Where a call starts and where it arrives, and the light on it while the two are connected. */
-    private void ends(GraphicsContext gc, NetworkPlan.Wire wire, Strand strand, Shown how, int index, double t) {
+    private void ends(Brush gc, NetworkPlan.Wire wire, Strand strand, Shown how, int index, double t) {
         Color colour = hue(wire);
         double alpha = how == Shown.FAR ? FAR : 1;
         int back = wire.route().back();
@@ -1067,7 +1125,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** What is called outside: its port, what it usually is, and how many addresses answer. */
-    private void outside(GraphicsContext gc, Look now, double shown) {
+    private void outside(Brush gc, Look now, double shown) {
         for (int i = 0; i < lines.outs().size(); i++) {
             Out out = lines.outs().get(i);
             NetworkPlan.Node node = now.plan().outs().get(i);
@@ -1078,7 +1136,7 @@ final class NetworkTree extends ServerMap {
                 MapSigns.port(gc, String.valueOf(out.port()), chip.x(), chip.y(), chip.wide(), colourOf(out.where()), false,
                         on, hot);
             }
-            write(gc, calledAs(out), node.nameX(), node.nameY(), on || hot ? TEXT : DIM, LABEL);
+            named(gc, signOf(out), calledAs(out), node, colourOf(out.where()), on || hot ? TEXT : DIM);
             if (node.noted()) {
                 write(gc, many(out), node.noteX(), node.noteY(), ClickMap.MUTED, SMALL);
             }
@@ -1088,7 +1146,7 @@ final class NetworkTree extends ServerMap {
 
     // What runs on it
 
-    private void block(GraphicsContext gc, Look now, int index, double shown) {
+    private void block(Brush gc, Look now, int index, double shown) {
         Block block = now.blocks().get(index);
         NetworkPlan plan = now.plan();
         NetworkPlan.Head head = plan.heads().get(index);
@@ -1105,27 +1163,43 @@ final class NetworkTree extends ServerMap {
         }
     }
 
-    private void heading(GraphicsContext gc, NetworkPlan plan, Block block, int index, NetworkPlan.Head head,
+    private void heading(Brush gc, NetworkPlan plan, Block block, int index, NetworkPlan.Head head,
                          double shown) {
         boolean way = block.of() != null;
+        boolean net = block.of() instanceof DockerNetwork;
         boolean folds = block.quiet() > 0;
         boolean hot = (way || folds) && at(head.x() - 24, head.y() - 11, head.right() - head.x() + 28, 22, way
                 ? () -> pick(block.of()) : () -> fold(block));
         gc.setGlobalAlpha(shown * (shown(index) == Shown.FAR ? 0.5 : 1));
         if (plan.drops().containsKey(index)) {
             ring(gc, plan.ring(), head.y(), block.colour(), way && block.of().equals(chosen) || hot);
+        } else if (block.of() instanceof DockerNetwork network) {
+            sign(gc, plan.ring(), head.y(), network, block.colour(), hot || network.equals(chosen));
         }
         double x = head.x() + write(gc, block.title(), head.x(), head.y(), hot ? block.colour().interpolate(TEXT, 0.4)
                 : block.colour(), HEADING) + 9;
         x += block.said().isEmpty() ? 0 : write(gc, block.said(), x, head.y(), block.saidInk(), SMALL) + 9;
-        if (folds && (hot || !block.open())) {
-            chevron(gc, x + 2, head.y(), block.open(), hot ? TEXT : MUTED);
+        // A click on the words of a network is for the network itself.
+        boolean its = folds && net && at(x - 6, head.y() - 11, 18, 22, () -> fold(block));
+        if (folds && (hot || its || !block.open())) {
+            chevron(gc, x + 2, head.y(), block.open(), (net ? its : hot) ? TEXT : MUTED);
         }
         gc.setGlobalAlpha(1);
     }
 
+    /** What a network of Docker is: a lock on a closed one, a globe on one its containers go out by. */
+    private static void sign(Brush gc, double x, double y, DockerNetwork network, Color colour, boolean lit) {
+        gc.setFill(WELL);
+        gc.fillRect(x - 7, y - 8, 14, 16);
+        if (lit) {
+            gc.setFill(faded(colour, 0.25));
+            gc.fillOval(x - 10, y - 10, 20, 20);
+        }
+        Glyph.drawThin(gc, network.internal() ? Glyph.Kind.LOCK : Glyph.Kind.GLOBE, x - 6.5, Math.round(y - 6.5), 13, colour);
+    }
+
     /** Where the lines of a heading part from one another. */
-    private static void ring(GraphicsContext gc, double x, double y, Color colour, boolean lit) {
+    private static void ring(Brush gc, double x, double y, Color colour, boolean lit) {
         gc.setFill(WELL);
         gc.fillOval(x - 5.5, y - 5.5, 11, 11);
         gc.setFill(faded(colour, lit ? 0.4 : 0.12));
@@ -1137,7 +1211,7 @@ final class NetworkTree extends ServerMap {
         gc.fillOval(x - 1.8, y - 1.8, 3.6, 3.6);
     }
 
-    private static void chevron(GraphicsContext gc, double x, double y, boolean open, Color colour) {
+    private static void chevron(Brush gc, double x, double y, boolean open, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1.2);
         if (open) {
@@ -1148,7 +1222,7 @@ final class NetworkTree extends ServerMap {
     }
 
     /** What a line stands on, lit when it is chosen or under the pointer, which it tells. */
-    private boolean ground(GraphicsContext gc, NetworkPlan.Node node, boolean on, Runnable act) {
+    private boolean ground(Brush gc, NetworkPlan.Node node, boolean on, Runnable act) {
         double left = node.x() - 4;
         double top = node.top() - 2;
         double wide = node.right() + 4 - left;
@@ -1162,9 +1236,17 @@ final class NetworkTree extends ServerMap {
     }
 
     /** One line: its ports, who answers on them, and what is said of it. */
-    private void row(GraphicsContext gc, Look now, Block block, Row row, Place place, NetworkPlan.Node node,
+    private void row(Brush gc, Look now, Block block, Row row, Place place, NetworkPlan.Node node,
                      double shown) {
         Line line = row.line();
+        if (line.what() instanceof ServerLines.Also also) {
+            boolean hot = ground(gc, node, false, () -> pick(also, block.of()));
+            gc.setGlobalAlpha(shown * (shown(place) == Shown.FAR ? FAR : 1));
+            Glyph.drawThin(gc, Glyph.Kind.LINK, node.x(), Math.round(node.y() - 6), ALSO, hot ? TEXT : MUTED);
+            write(gc, cut(row.name(), LABEL, node.room()), node.nameX(), node.nameY(), hot ? TEXT : row.ink(), LABEL);
+            gc.setGlobalAlpha(1);
+            return;
+        }
         boolean on = line.endpoint() != null ? selected != null && holds(line, selected) : line.what().equals(chosen);
         boolean hot = ground(gc, node, on, line.endpoint() != null ? () -> pick(line.endpoint())
                 : () -> pick(on ? null : line.what()));
@@ -1187,11 +1269,20 @@ final class NetworkTree extends ServerMap {
         if (line.endpoint() != null) {
             place(line.endpoint(), node.x(), node.top(), node.right() - node.x(), node.bottom() - node.top());
         }
-        write(gc, cut(row.name(), LABEL, node.room()), node.nameX(), node.nameY(), on || hot ? TEXT : row.ink(), LABEL);
+        Color hue = row.marks().isEmpty() ? row.ink() : line.endpoint() == null ? block.colour() : colourOf(line.endpoint());
+        named(gc, row.sign(), row.name(), node, on || hot || !quiet ? hue : faded(hue, 0.6), on || hot ? TEXT : row.ink());
         if (node.noted()) {
             write(gc, row.note(), node.noteX(), node.noteY(), row.noteInk(), SMALL);
         }
         gc.setGlobalAlpha(1);
+    }
+
+    /** A name, and the sign of what it is for. */
+    private static void named(Brush gc, Glyph.Kind sign, String name, NetworkPlan.Node node, Color colour, Color ink) {
+        if (sign != null) {
+            ProgramSign.draw(gc, sign, node.signX(), node.signY(), colour);
+        }
+        write(gc, cut(name, LABEL, node.room()), node.nameX(), node.nameY(), ink, LABEL);
     }
 
     /** Whether the pointer is on one of the ports of a line rather than on its first one or its name. */
@@ -1226,18 +1317,45 @@ final class NetworkTree extends ServerMap {
         if (chosen instanceof Out out) {
             return of(line -> false, link -> link.out() >= 0 && same(lines.outs().get(link.out()), out), out, null);
         }
+        if (chosen instanceof DockerNetwork network) {
+            return on(network);
+        }
         List<Edge.Passage> passages = ServerLines.passagesOf(chosen);
-        return of(line -> line.what().equals(chosen) || line.what() instanceof Edge.Passage passage
+        return of(line -> lines.real(line).what().equals(chosen) || line.what() instanceof Edge.Passage passage
                 && passages.contains(passage), link -> lines.at(link.from()) == null
                 && chosen.equals(lines.groups().get(link.from().group()).of())
                 || link.to() != null && lines.at(link.to()).what().equals(chosen), null, null);
+    }
+
+    /** Everybody on a network, wherever they are drawn, and what they ask of one another there. */
+    private Focus on(DockerNetwork network) {
+        Set<Place> near = new HashSet<>();
+        for (int i = 0; i < lines.groups().size(); i++) {
+            ServerLines.Group group = lines.groups().get(i);
+            near.addAll(network.equals(group.of()) ? List.of(new Place(i, -1)) : List.of());
+            for (int j = 0; j < group.lines().size(); j++) {
+                Program program = group.lines().get(j).program();
+                if (network.equals(group.of()) || program != null && program.kind() == ServiceOwner.Kind.DOCKER
+                        && network.containers().contains(program.name())) {
+                    near.add(new Place(i, j));
+                }
+            }
+        }
+        Set<Integer> links = new HashSet<>();
+        for (int i = 0; i < lines.links().size(); i++) {
+            Link link = lines.links().get(i);
+            if (link.to() != null && near.contains(link.from()) && near.contains(link.to())) {
+                links.add(i);
+            }
+        }
+        return new Focus(links, near, Set.of());
     }
 
     /** The same for what is under the pointer: null when it talks to nobody. */
     private Focus pointed(Look now) {
         for (Map.Entry<Place, NetworkPlan.Node> one : now.plan().nodes().entrySet()) {
             if (pointed(one.getValue())) {
-                Line on = lines.at(one.getKey());
+                Line on = lines.real(lines.at(one.getKey()));
                 Focus found = of(line -> line == on || on.program() != null && on.program().known()
                         && on.program().equals(line.program()), link -> link.to() != null && lines.at(link.to()) == on,
                         null, null);
@@ -1339,7 +1457,7 @@ final class NetworkTree extends ServerMap {
             case UNREAD, CALLERS -> ClickMap.MUTED;
             case TRUSTED, MEMBERS -> SAPPHIRE;
             case SHIELDED -> CYAN;
-            case PRIVATE, DOCKER -> VIOLET;
+            case PRIVATE, NETWORK, DOCKER -> VIOLET;
             case LOCAL -> GREEN;
         };
     }

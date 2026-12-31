@@ -8,6 +8,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.drawn.PartRows;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -112,7 +113,7 @@ final class ServerSide extends PartRows<ServerSide.Part> {
         name.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(name, Priority.ALWAYS);
         if (its.own()) {
-            name.setStyle("-fx-text-fill: #f0f0f5;");
+            Worn.style(name, "-fx-text-fill: #f0f0f5;");
         }
         Node value;
         if (its.started()) {

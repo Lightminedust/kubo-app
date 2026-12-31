@@ -1,5 +1,6 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Worn;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
@@ -39,7 +40,7 @@ public final class ConfirmCard extends KuboCard {
             if (danger) {
                 VBox box = new VBox(words);
                 box.getStyleClass().add("kdanger");
-                words.setStyle("-fx-text-fill: #e8b4be;");
+                Worn.style(words, "-fx-text-fill: #e8b4be;");
                 add(box);
             } else {
                 add(words);

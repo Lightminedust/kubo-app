@@ -306,4 +306,22 @@ class SessionStoreTest {
         assertEquals("web-01", store.list().get(0).name());
         assertArrayEquals("secret".toCharArray(), store.secret(store.list().get(0)));
     }
+
+    @Test
+    void serversReadElsewhereComeAllAtOnceAfterThoseThatWereUsed() throws Exception {
+        SessionStore store = store();
+        SavedSession used = store.remember(VPS, Auth.KEY, KEY, true, "secret".toCharArray());
+        store.bring(java.util.List.of(new SavedSession("a", "deploy", "10.0.0.1", 22, Auth.PASSWORD, "", "", 0, "", "", "", "web"),
+                used.moved(SshTarget.parse("deploy@203.0.113.50"), "lea@gate", "shop"),
+                new SavedSession("b", "deploy", "10.0.0.2", 22, Auth.AGENT, "", "", 0, "", "", "", "cache")));
+        assertEquals(java.util.List.of("shop", "web", "cache"), store.list().stream().map(SavedSession::title).toList(), "in the order of the file");
+        assertEquals(used.id(), store.list().get(0).id());
+        assertArrayEquals("secret".toCharArray(), store.secret(store.list().get(0)));
+        store.called("10.0.0.1", 22, "srv-83a1");
+        SavedSession web = store.list().get(1);
+        assertEquals("web", web.title(), "its owner's name for it comes before its own");
+        assertEquals("srv-83a1", web.name());
+        store.remember(web.target(), Auth.PASSWORD, null, false, null);
+        assertEquals("web", store.list().get(0).title(), "and it stays once it is used");
+    }
 }

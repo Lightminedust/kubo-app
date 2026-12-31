@@ -7,8 +7,8 @@ import com.kubo.shell.ScriptSteps.Shape;
 import com.kubo.shell.ScriptSteps.Step;
 import com.kubo.ui.Flow;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.scene.text.TextAlignment;
@@ -134,7 +134,7 @@ final class ScriptStepsView extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         if (steps.isEmpty()) {
             return;
         }
@@ -161,7 +161,7 @@ final class ScriptStepsView extends Flow {
         }
     }
 
-    private void row(GraphicsContext gc, int k, double w) {
+    private void row(Brush gc, int k, double w) {
         Step step = steps.get(k);
         double y = TOP + k * ROW;
         double mid = middle(k);

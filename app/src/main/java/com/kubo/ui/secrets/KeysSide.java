@@ -14,7 +14,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.SidePane;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.time.Instant;
@@ -96,7 +96,7 @@ final class KeysSide extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (read == null) {
             tall = 0;
             return;
@@ -108,7 +108,7 @@ final class KeysSide extends SidePane {
 
     // All of them
 
-    private double overview(GraphicsContext gc, double w, double y) {
+    private double overview(Brush gc, double w, double y) {
         List<Secret> flaws = base.stream().filter(one -> one.tone() == Tone.BAD || one.tone() == Tone.WARN).toList();
         boolean grave = flaws.stream().anyMatch(one -> one.tone() == Tone.BAD);
         head(gc, flaws.isEmpty() ? t("nothing to fix") : t("to fix"), flaws.isEmpty() ? MapSigns.GREEN : grave ? FineSigns.FAULT : MapSigns.AMBER,
@@ -163,7 +163,7 @@ final class KeysSide extends SidePane {
                 && one.kind() != Kind.REMOTE;
     }
 
-    private void flaw(GraphicsContext gc, Secret one, double w, double y) {
+    private void flaw(Brush gc, Secret one, double w, double y) {
         Color ink = KeysWords.ink(one.tone());
         String flag = one.flags().isEmpty() ? "" : one.flags().get(0);
         boolean hot = hit(0, y - 18, w, FLAW - 4, () -> hands.pick(one));
@@ -183,7 +183,7 @@ final class KeysSide extends SidePane {
         }
     }
 
-    private void place(GraphicsContext gc, String place, List<Secret> its, double w, double y) {
+    private void place(Brush gc, String place, List<Secret> its, double w, double y) {
         boolean hot = hit(0, y - 11, w, 22, () -> hands.place(place));
         Glyph.drawThin(gc, KeysWords.placeSign(place), 1, Math.round(y - 7), 14, KeysWords.placeInk(place));
         double each = Math.min(9, 90.0 / Math.max(1, its.size()));
@@ -195,7 +195,7 @@ final class KeysSide extends SidePane {
         }
     }
 
-    private double identities(GraphicsContext gc, double w, double y) {
+    private double identities(Brush gc, double w, double y) {
         head(gc, t("who commits as whom"), FineSigns.VIOLET, "", w, y);
         y += TITLE;
         if (read.identities().isEmpty()) {
@@ -252,7 +252,7 @@ final class KeysSide extends SidePane {
 
     // One of them
 
-    private double one(GraphicsContext gc, Secret one, double w, double y) {
+    private double one(Brush gc, Secret one, double w, double y) {
         Color ink = KeysWords.ink(one.tone());
         FineSigns.sign(gc, 0, y + 12, 40, 32, KeysWords.sign(one.kind()), ink, true);
         double x = 54;
@@ -321,7 +321,7 @@ final class KeysSide extends SidePane {
     }
 
     /** The three doors of a file: its owner, its group, everyone. */
-    private double reads(GraphicsContext gc, Secret one, double w, double y) {
+    private double reads(Brush gc, Secret one, double w, double y) {
         if (one.mode().isEmpty()) {
             return y;
         }
@@ -345,7 +345,7 @@ final class KeysSide extends SidePane {
         return one.kind() == Kind.CERTIFICATE || one.kind() == Kind.HOST_KEY ? "root" : one.owner();
     }
 
-    private double door(GraphicsContext gc, String name, String who, int bits, Color ink, double w, double y) {
+    private double door(Brush gc, String name, String who, int bits, Color ink, double w, double y) {
         boolean open = (bits & 6) != 0;
         write(gc, name, 0, y, QUIET, FineSigns.LINE);
         String can = (bits & 6) == 6 ? t("reads and writes") : (bits & 4) != 0 ? t("reads") : (bits & 2) != 0 ? t("writes") : t("nothing");
@@ -356,7 +356,7 @@ final class KeysSide extends SidePane {
     }
 
     /** Where it goes, and what the place said when it was tried. */
-    private double opens(GraphicsContext gc, Secret one, double w, double y) {
+    private double opens(Brush gc, Secret one, double w, double y) {
         List<String> places = one.places();
         boolean key = one.kind() == Kind.SSH_KEY;
         // A locked key asks for its passphrase, which only its owner knows.
@@ -393,7 +393,7 @@ final class KeysSide extends SidePane {
         return y + 12;
     }
 
-    private static double told(GraphicsContext gc, Tried tried, double w, double y) {
+    private static double told(Brush gc, Tried tried, double w, double y) {
         if (tried == null) {
             return y;
         }
@@ -412,7 +412,7 @@ final class KeysSide extends SidePane {
         return y;
     }
 
-    private double about(GraphicsContext gc, Secret one, double w, double y) {
+    private double about(Brush gc, Secret one, double w, double y) {
         head(gc, t(one.kind().word()), FineSigns.VIOLET, "", w, y);
         y += TITLE;
         if (one.kind() == Kind.SSH_KEY) {

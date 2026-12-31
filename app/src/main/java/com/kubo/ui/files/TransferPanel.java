@@ -3,7 +3,7 @@ package com.kubo.ui.files;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.files.ArchiveCommands;
 import com.kubo.files.ArchiveFormat;
 import com.kubo.files.ArchiveSource;
@@ -19,6 +19,7 @@ import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.LiveTimer;
 import com.kubo.ui.files.Transfer.State;
+import com.kubo.ui.look.Framed;
 import com.kubo.ui.scope.Format;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -74,7 +75,7 @@ final class TransferPanel extends VBox {
 
     private final Map<Transfer, TransferRow> transfers = new LinkedHashMap<>();
     /** The lines looked at because something broke with them, and what ends it. */
-    private final Map<SshConnection, Runnable> watched = new HashMap<>();
+    private final Map<ServerConnection, Runnable> watched = new HashMap<>();
     private final VBox rows = new VBox(2);
     private final ScrollPane scroll = new ScrollPane(rows);
     private final Label summary = label("", "metric-label");
@@ -86,6 +87,7 @@ final class TransferPanel extends VBox {
     TransferPanel(FilesView view) {
         this.view = view;
         getStyleClass().addAll("float-card", "upload-card");
+        Framed.on(this);
         setPrefWidth(WIDTH);
         setMaxWidth(WIDTH);
         setMaxHeight(Region.USE_PREF_SIZE);
@@ -637,7 +639,7 @@ final class TransferPanel extends VBox {
             transfer.again++;
             transfer.cut = true;
             transfer.state = State.WAITING;
-            for (SshConnection line : lines(transfer)) {
+            for (ServerConnection line : lines(transfer)) {
                 watched.computeIfAbsent(line, one -> one.onState(now -> Platform.runLater(this::startAgain)));
             }
             startAgain();
@@ -667,8 +669,8 @@ final class TransferPanel extends VBox {
     }
 
     /** The lines a transfer goes through: this server's, and the other one's for a copy between the two. */
-    private List<SshConnection> lines(Transfer transfer) {
-        List<SshConnection> all = new ArrayList<>();
+    private List<ServerConnection> lines(Transfer transfer) {
+        List<ServerConnection> all = new ArrayList<>();
         for (FileBrowser end : new FileBrowser[]{transfer.outgoing() ? transfer.to : view.browser(), transfer.from}) {
             if (end != null && end.connection() != null) {
                 all.add(end.connection());

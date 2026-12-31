@@ -8,7 +8,7 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.Heart;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -36,7 +36,7 @@ final class RepoTrack extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         if (repository == null) {
             return;
         }
@@ -78,8 +78,13 @@ final class RepoTrack extends Flow {
         String remoteSaid = !follows ? r.upstreamGone() ? t("gone from github") : ""
                 : r.behind() > 0 ? r.behind() == 1 ? t("1 to pull") : t("{0} to pull", r.behind()) : t("up to date");
         String seen = r.fetched() == null ? t("never asked") : t("asked {0} ago", Parts.duration(Math.max(0, java.time.Instant.now().getEpochSecond() - r.fetched().getEpochSecond())));
-        text(gc, remoteSaid + (follows ? "  ·  " + seen : ""), upTip + 34, up + 9, r.behind() > 0 ? KuboCard.AMBER
-                : QUIET, SMALL);
+        // Both on a line, or when it was asked on its own under it.
+        String both = remoteSaid + "  ·  " + seen;
+        boolean one = Flow.width(both, SMALL) < w - upTip - 42;
+        text(gc, !follows || !one ? remoteSaid : both, upTip + 34, up + 9, r.behind() > 0 ? KuboCard.AMBER : QUIET, SMALL);
+        if (follows && !one) {
+            text(gc, seen, upTip + 34, up + 23, QUIET, SMALL);
+        }
 
         // The server, below.
         Color local = r.ahead() > 0 ? Heart.LILAC : Heart.ROSE;
@@ -116,7 +121,7 @@ final class RepoTrack extends Flow {
         }
     }
 
-    private static void curve(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
+    private static void curve(Brush gc, double x1, double y1, double x2, double y2, Color colour) {
         gc.setStroke(colour.deriveColor(0, 1, 1, 0.8));
         gc.setLineWidth(1);
         gc.beginPath();
@@ -125,7 +130,7 @@ final class RepoTrack extends Flow {
         gc.stroke();
     }
 
-    private static void dot(GraphicsContext gc, double x, double y, Color colour, boolean full) {
+    private static void dot(Brush gc, double x, double y, Color colour, boolean full) {
         gc.setFill(WELL);
         gc.fillOval(x - 4, y - 4, 8, 8);
         gc.setStroke(colour);
@@ -137,7 +142,7 @@ final class RepoTrack extends Flow {
         }
     }
 
-    private static void text(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    private static void text(Brush gc, String words, double x, double y, Color colour, Font font) {
         gc.setFont(font);
         gc.setFill(colour);
         gc.fillText(words, x, y);

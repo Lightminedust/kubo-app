@@ -5,7 +5,7 @@ import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.tools.Tool;
 
 import java.time.Duration;
@@ -19,10 +19,10 @@ public final class ToolService {
     /** Three pings, three rounds of mtr or a whois to the other side of the world all fit inside this. */
     private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(40);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
 
-    public ToolService(SshConnection connection, CommandService commands) {
+    public ToolService(ServerConnection connection, CommandService commands) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
     }

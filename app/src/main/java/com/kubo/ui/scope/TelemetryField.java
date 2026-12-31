@@ -1,7 +1,8 @@
 package com.kubo.ui.scope;
 
+import com.kubo.ui.look.Brush;
+
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 
@@ -20,7 +21,7 @@ final class TelemetryField extends Region {
         double w = getWidth(), h = getHeight();
         canvas.setWidth(w);
         canvas.setHeight(h);
-        GraphicsContext g = canvas.getGraphicsContext2D();
+        Brush g = Brush.of(canvas);
         g.clearRect(0, 0, w, h);
         g.setStroke(Color.web("#121421"));
         g.setLineWidth(0.5);

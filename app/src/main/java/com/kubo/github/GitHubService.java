@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -76,7 +76,7 @@ public final class GitHubService {
     private final Function<String, CommandEntry> server;
     private final CommandService commands;
 
-    public GitHubService(SshConnection connection, CommandService commands) {
+    public GitHubService(ServerConnection connection, CommandService commands) {
         this(LocalGitHubCli::execute, connection == null ? null
                 : command -> connection.exec(command, (byte[]) null, Duration.ofSeconds(30)), commands);
     }

@@ -22,6 +22,9 @@ public enum RootAccess {
      */
     SUDO_PASSWORD,
 
+    /** The computer Kubo runs on asks its owner by itself, in a window of its own: nothing is typed in Kubo. */
+    SYSTEM_ASKS,
+
     /**
      * No way to become root: the user is not root and sudo is not installed.
      */
@@ -38,6 +41,7 @@ public enum RootAccess {
      */
     public static final String DETECT = "if [ \"$(id -u)\" = 0 ]; then echo ROOT; "
             + "elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then echo SUDO_NOPASSWD; "
+            + "elif sudo -V 2>/dev/null | grep -q Windows; then echo SYSTEM_ASKS; "
             + "elif command -v sudo >/dev/null 2>&1; then echo SUDO_PASSWORD; else echo NONE; fi";
 
     public static RootAccess parse(String output) {
@@ -45,6 +49,7 @@ public enum RootAccess {
             case "ROOT" -> ROOT;
             case "SUDO_NOPASSWD" -> SUDO_NOPASSWD;
             case "SUDO_PASSWORD" -> SUDO_PASSWORD;
+            case "SYSTEM_ASKS" -> SYSTEM_ASKS;
             case "NONE" -> NONE;
             default -> UNKNOWN;
         };
@@ -55,9 +60,9 @@ public enum RootAccess {
     }
 
     /**
-     * True when acting as root is possible but a sudo password is still needed.
+     * True when acting as root is possible but a sudo password is still needed, or the word of the owner.
      */
     public boolean needsPassword() {
-        return this == SUDO_PASSWORD;
+        return this == SUDO_PASSWORD || this == SYSTEM_ASKS;
     }
 }

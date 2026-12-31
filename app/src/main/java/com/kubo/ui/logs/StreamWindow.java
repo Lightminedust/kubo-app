@@ -1,10 +1,10 @@
 package com.kubo.ui.logs;
 
-import com.kubo.KuboApp;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.shell.StreamCall;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
@@ -24,14 +24,13 @@ public final class StreamWindow {
     private final Stage stage = new Stage();
     private final StreamView view;
 
-    public StreamWindow(SshConnection connection, StreamCall call) {
+    public StreamWindow(ServerConnection connection, StreamCall call) {
         view = new StreamView(connection, call.command());
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.installBare(stage, view),
+        Scene scene = new Scene(KuboWindow.installBare(stage, Scenery.behind(view)),
                 Math.min(1080, screen.getWidth() - 120), Math.min(620, screen.getHeight() - 160),
                 Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — " + call.title());
         Servers.bind(stage, Servers.of(connection), null);

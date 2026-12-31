@@ -195,9 +195,12 @@ public record Doing(List<Step> steps, String script, String folder, String log, 
         return new Doing(steps, "", folder.path(), "", Reading.NONE, Map.of());
     }
 
+    /** A place on a disk of Windows, by the letters its disks have: {@code s:\n:} is how sed is told things. */
+    private static final Pattern DISK = Pattern.compile("(?<![\\w/])([A-Zc-e]):[\\\\/](?=[\\w$. -])");
+
     /** The command without what stands before it: a lock, a time it may take, a lower priority. */
     static String bare(String command) {
-        String text = command;
+        String text = DISK.matcher(command).find() ? DISK.matcher(command).replaceAll("/$1:/").replace('\\', '/') : command;
         for (int i = 0; i < 4; i++) {
             String less = BEFORE.matcher(text).replaceAll("$1 ").strip();
             if (less.equals(text)) {

@@ -9,7 +9,13 @@ Kubo est une application de bureau pour Windows, macOS et Linux. Elle se connect
 [ok] chaque commande est dans le journal, au moment où elle part
 
 ## se connecter
-Avec l'accès SSH que vous avez déjà : un mot de passe ou une clé (OpenSSH, PEM, PuTTY). La clé d'hôte du serveur est vérifiée la première fois, et refusée si elle change.
+Avec l'accès SSH que vous avez déjà : un mot de passe, une clé (OpenSSH, PEM, PuTTY), ou une clé tenue par un agent : Pageant, l'agent d'OpenSSH, 1Password, KeePassXC, Bitwarden. La clé d'hôte du serveur est vérifiée la première fois, et refusée si elle change.
+
+Un serveur qui n'est pas sur Internet se joint à travers d'autres : un bastion, ou plusieurs à la suite. Chacun s'ouvre avec sa propre clé, son mot de passe ou son agent. `ProxyJump` et `ProxyCommand ssh -W` sont lus dans `~/.ssh/config`.
+
+Les serveurs de `~/.ssh/config` s'importent d'un coup, avec leurs noms, leurs clés et les bastions par lesquels ils passent. Kubo lit ce fichier et n'y écrit jamais.
+
+Kubo lit aussi `~/.ssh/known_hosts` : un serveur que ssh connaît n'est pas redemandé. Quand un serveur montre une autre clé que celle par laquelle il est connu, rien ne lui est envoyé et les deux clés s'affichent côte à côte. La nouvelle se refuse, ou s'accepte une fois comparée. Kubo n'écrit dans le fichier de ssh que si `dans ~/.ssh/known_hosts aussi` est coché, et garde celui d'avant dans `known_hosts.old`.
 
 ## quand la ligne tombe
 Kubo la rouvre tout seul, et les fenêtres restent où elles en étaient. Une commande qui change quelque chose n'est envoyée qu'une fois : si sa réponse se perd, Kubo le dit. Un fichier en route repart dès que la ligne revient. Après un redémarrage du serveur, la page du serveur se relit tout seul.
@@ -53,9 +59,9 @@ Certaines commandes font sortir **le serveur**, parce que vous l'avez demandé :
 - Lisez le code : [github.com/Lightminedust/kubo-app](https://github.com/Lightminedust/kubo-app).
 - Vérifiez une version : le jar reconstruit depuis le tag est le même fichier, octet pour octet, et chaque paquet a son SHA-256.
 
-$ git checkout v2.0.0
-$ ./gradlew jar -PappVersion=2.0.0
-$ sha256sum app/build/libs/app-2.0.0.jar
+$ git checkout v2.1.0
+$ ./gradlew jar -PappVersion=2.1.0
+$ sha256sum app/build/libs/app-2.1.0.jar
 
 === vos données
 # Ce qu'il garde, et comment c'est scellé
@@ -82,11 +88,13 @@ Les serveurs enregistrés, les clés d'hôte acceptées et la liste des clés so
 Les journaux de session sont scellés avec une clé qui n'est jamais écrite nulle part. À chaque connexion, Kubo la calcule à partir de l'identifiant machine du serveur, du compte, et du secret de votre clé privée quand vous vous connectez avec une clé. Rien n'est écrit sur le serveur. La clé reste en mémoire pendant la connexion, puis elle est effacée.
 
 [ok] quelqu'un qui a votre disque mais aucun accès à votre serveur ne lit rien de son historique, pas même quels serveurs vous visitez
-[warn] avec un mot de passe, quiconque peut se connecter à ce serveur peut lire son identifiant machine : préférez une clé, avec une phrase de passe
+[warn] avec un mot de passe ou un agent, quiconque peut se connecter à ce serveur peut lire son identifiant machine : préférez une clé, avec une phrase de passe
 [warn] un serveur réinstallé tire un nouvel identifiant machine, et l'historique d'avant ne s'ouvre plus
 
 ## mots de passe
 La phrase de passe d'une clé est effacée dès que la clé est lue. La clé, ou votre mot de passe, reste en mémoire pendant la connexion, pour que Kubo puisse rouvrir la ligne quand elle tombe. Un mot de passe sudo reste tant que root est actif.
+
+Avec un agent, Kubo n'a jamais la clé : il lui remet ce que le serveur demande de signer, et l'agent signe ou refuse. Une clé que vous mettez dans un agent depuis Kubo est lue une fois, pour lui être remise.
 
 Un mot de passe ou une phrase de passe n'est écrit sur le disque que si vous cochez **se souvenir**, et alors seulement sous Windows, chiffré par DPAPI. Un mot de passe sudo n'est jamais écrit sur le disque.
 
@@ -171,6 +179,9 @@ Qui est connecté en ce moment, sur quel port, à quel programme. Quels programm
 Chaque règle face au programme qui écoute derrière, pour UFW, firewalld, nftables et iptables. Ouvrir, fermer, ou limiter un port à une adresse. Kubo bloque un changement qui couperait votre propre session SSH. Un pare-feu éteint, ou illisible sans root, est dit tel quel et jamais compté comme une protection.
 
 ![Les règles du pare-feu, lues comme on les dirait](firewall.png)
+
+## l'éditeur de réseaux
+Créer un réseau Docker fermé ou ouvert, y brancher un conteneur, relier un conteneur au port d'un autre, choisir qui entre par un port : tout se dessine sur une copie de la carte, et rien ne change sur le serveur pendant ce temps. Kubo montre ensuite la nouvelle carte, ce qui sera coupé et chaque commande. Il les applique en root, une fois le nom du compte tapé. Si SSH ne s'ouvre plus après, le serveur remet tout en place.
 
 ## adresses bloquées
 Chaque adresse que fail2ban et le pare-feu ont refoulée : combien de fois, depuis quand, pour combien de temps, à qui elle appartient. Celles qui reviennent passent en premier.

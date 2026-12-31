@@ -1,6 +1,5 @@
 package com.kubo.ui.docker;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandEntry;
 import com.kubo.docker.ComposeCommands.Doing;
 import com.kubo.docker.ComposeCommands.Order;
@@ -26,6 +25,8 @@ import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootAccess;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.github.RepoGlance;
+import com.kubo.ui.look.Scenery;
+import com.kubo.ui.look.Worn;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -296,6 +297,8 @@ public final class DockerPreview {
         window("docker-join", "", (scope, box) -> scope.deskForPreview().show(new JoinSheet(scope.deskForPreview(), networks(scope).get(1))));
         window("docker-new-network", "", (scope, box) -> scope.deskForPreview()
                 .show(new NetSheet(scope.deskForPreview(), List.of("bridge", "shop_default"))));
+        window("docker-network-held", "", (scope, box) -> scope.netsForPreview().remove(networks(scope).stream()
+                .filter(one -> one.name().equals("old_default")).findFirst().orElseThrow()));
         window("docker-delete", "kuma", (scope, box) -> scope.deskForPreview().act(box, YardHands.Verb.DELETE));
         window("docker-take-down", "", (scope, box) -> {
             Stack stack = stack(scope, 0);
@@ -382,12 +385,17 @@ public final class DockerPreview {
             }
             SudoPrompt prompt = new SudoPrompt(new Privilege(RootAccess.SUDO_PASSWORD), (command, done) -> { }, () -> { }, () -> { });
             StackPane holder = new StackPane(prompt);
-            holder.setStyle("-fx-background-color: #050508;");
+            Worn.style(holder, "-fx-background-color: #050508;");
             new Scene(holder);
             prompt.answerForPreview(new CommandEntry(Instant.now(), "sudo", false, answer[1].isEmpty() ? CommandEntry.NOT_RUN : 1, "", answer[1],
                     Duration.ZERO));
             holder.getScene().setRoot(new StackPane());
             shot(answer[0], holder, 700, 360);
+        }
+        if (wanted("sudo-windows")) {
+            StackPane holder = new StackPane(new SudoPrompt(new Privilege(RootAccess.SYSTEM_ASKS), (command, done) -> { }, () -> { }, () -> { }));
+            Worn.style(holder, "-fx-background-color: #050508;");
+            shot("sudo-windows", holder, 700, 360);
         }
         session.privilege().refuse();
         room("docker-no-access-refused", Availability.NO_PERMISSION, session);
@@ -416,21 +424,19 @@ public final class DockerPreview {
             return;
         }
         DockerScope scope = scope();
-        Scene scene = new Scene(scope, WIDE, HIGH, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(scope), WIDE, HIGH, Color.web("#050508"));
         Yard yard = server.get().yard(true);
         List<Moment> noted = yard.named("shop-api-1") == null ? List.of() : YardSample.noted();
         scope.fill(yard, noted, news(), SAID, networks(yard));
-        scope.applyCss();
-        scope.layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         set.accept(scope);
         write(name, scene);
         scope.shutdown();
     }
 
     private static void shot(String name, Region root, double wide, double high) throws IOException {
-        Scene scene = new Scene(root, wide, high, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(root), wide, high, Color.web("#050508"));
         write(name, scene);
     }
 

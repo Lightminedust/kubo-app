@@ -6,7 +6,7 @@ import com.kubo.kubernetes.Kube;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.time.Duration;
@@ -73,7 +73,7 @@ final class WarningList extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (events.isEmpty()) {
             write(gc, t("no warning over the last hour"), 2, 16, QUIET, SMALL);
             return;

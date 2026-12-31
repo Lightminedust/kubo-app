@@ -3,7 +3,7 @@ package com.kubo.ui.docker;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
@@ -36,7 +36,7 @@ public final class BoxSigns {
      * @param y     the middle of it
      * @param share 0 to 1
      */
-    public static void box(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, double share, Look look, Cut cut) {
+    public static void box(Brush gc, double x, double y, double wide, double tall, Color colour, double share, Look look, Cut cut) {
         double top = Math.round(y - tall / 2);
         gc.setFill(Flow.WELL);
         gc.fillRect(x, top, wide, tall);
@@ -74,26 +74,29 @@ public final class BoxSigns {
     }
 
     /** The one of the map. */
-    public static void box(GraphicsContext gc, double x, double y, Color colour, double share, Look look) {
+    public static void box(Brush gc, double x, double y, Color colour, double share, Look look) {
         box(gc, x, y, WIDE, TALL, colour, share, look, Cut.MAP);
     }
 
     /** One in a line of words, or one of another stack. */
-    public static void small(GraphicsContext gc, double x, double y, Color colour, double share, Look look) {
+    public static void small(Brush gc, double x, double y, Color colour, double share, Look look) {
         box(gc, x, y, 30, 20, colour, share, look, Cut.SMALL);
     }
 
     /** Several in a row, when there are too many to draw. */
-    public static void tiny(GraphicsContext gc, double x, double y, Color colour, double share, Look look) {
+    public static void tiny(Brush gc, double x, double y, Color colour, double share, Look look) {
         box(gc, x, y, 18, 13, colour, share, look, Cut.TINY);
     }
 
     /** What a volume is. */
-    public static void disc(GraphicsContext gc, double x, double y, double wide, double tall, Color colour, boolean off) {
+    public static void disc(Brush gc, double x, double y, double wide, double tall, Color colour, boolean off) {
         double e = wide * 0.2;
         double top = y - tall / 2 + e;
         double bottom = y + tall / 2 - e;
         double left = x + 0.5;
+        gc.save();
+        // Written with characters, one as small as this is not a disk any more.
+        gc.fine();
         gc.setFill(MapSigns.faded(colour, 0.13));
         gc.fillRect(left, top, wide, bottom - top);
         gc.fillOval(left, top - e, wide, 2 * e);
@@ -110,21 +113,22 @@ public final class BoxSigns {
         gc.setStroke(MapSigns.faded(colour, 0.6));
         gc.strokeArc(left, y - e, wide, 2 * e, 180, 180, ArcType.OPEN);
         gc.setLineDashes();
+        gc.restore();
     }
 
-    public static void disc(GraphicsContext gc, double x, double y, Color colour) {
+    public static void disc(Brush gc, double x, double y, Color colour) {
         disc(gc, x, y, 15, 15, colour, false);
     }
 
     /** There is a newer one. */
-    public static void newer(GraphicsContext gc, double x, double y, Color colour) {
+    public static void newer(Brush gc, double x, double y, Color colour) {
         gc.setFill(colour);
         gc.fillPolygon(new double[]{x, x + 4.5, x + 1.5, x + 1.5, x - 1.5, x - 1.5, x - 4.5},
                 new double[]{y - 5.5, y - 0.5, y - 0.5, y + 5.5, y + 5.5, y - 0.5, y - 0.5}, 7);
     }
 
     /** Where a call stops that nobody answers. */
-    public static void cross(GraphicsContext gc, double x, double y, double r, Color colour) {
+    public static void cross(Brush gc, double x, double y, double r, Color colour) {
         gc.setStroke(colour);
         gc.setLineWidth(1.5);
         gc.strokeLine(x - r, y - r, x + r, y + r);
@@ -132,7 +136,7 @@ public final class BoxSigns {
     }
 
     /** A network of Docker's. */
-    public static void hub(GraphicsContext gc, double x, double y, double r, Color colour) {
+    public static void hub(Brush gc, double x, double y, double r, Color colour) {
         gc.setFill(Flow.WELL);
         gc.fillOval(x - r, y - r, 2 * r, 2 * r);
         gc.setStroke(colour);
@@ -154,7 +158,7 @@ public final class BoxSigns {
      * @param y     the bottom of the lowest
      * @param fresh how many of them, from the top, are not on the server
      */
-    public static void layers(GraphicsContext gc, double x, double y, double wide, int count, int fresh, Color colour) {
+    public static void layers(Brush gc, double x, double y, double wide, int count, int fresh, Color colour) {
         double half = wide / 2;
         double tall = wide * 0.125;
         double step = wide * 0.165;
@@ -182,7 +186,7 @@ public final class BoxSigns {
      *
      * @param step how far one rib is from the next
      */
-    public static void ribs(GraphicsContext gc, double x, double y, double wide, double tall, java.util.List<Part> parts, double total, double step) {
+    public static void ribs(Brush gc, double x, double y, double wide, double tall, java.util.List<Part> parts, double total, double step) {
         int all = (int) Math.floor(wide / step);
         int at = 0;
         double said = x - 20;

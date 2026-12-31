@@ -7,10 +7,10 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.StillMap;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.users.PersonDays.Line;
 import com.kubo.ui.users.PersonDays.View;
 import com.kubo.ui.users.PersonRows.Verb;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
@@ -102,7 +102,7 @@ final class DaysSheet extends Sheet {
         }
 
         @Override
-        protected void draw(GraphicsContext gc, double w, double h, double t) {
+        protected void draw(Brush gc, double w, double h, double t) {
             // What runs as it has no hour: no empty column before it.
             double hours = all.stream().mapToDouble(line -> width(line.hour(), FineSigns.SAID)).max().orElse(0);
             hours = hours == 0 ? 0 : hours + 16;
@@ -139,7 +139,7 @@ final class DaysSheet extends Sheet {
             return verbs.stream().mapToDouble(verb -> width(verb.words(), FineSigns.SAID) + BETWEEN).sum();
         }
 
-        private double word(GraphicsContext gc, String words, double x, double y, Verb verb) {
+        private double word(Brush gc, String words, double x, double y, Verb verb) {
             double wide = width(words, FineSigns.SAID);
             boolean hot = hit(x - 7, y - 12, wide + 14, 24, verb.act());
             write(gc, words, x, y, hot ? TEXT : verb.ink(), FineSigns.SAID);
@@ -147,7 +147,7 @@ final class DaysSheet extends Sheet {
             return wide;
         }
 
-        private void line(GraphicsContext gc, Line line, double right, double y, double hours, double names, double figures, double t) {
+        private void line(Brush gc, Line line, double right, double y, double hours, double names, double figures, double t) {
             double end = right;
             for (int i = line.verbs().size() - 1; i >= 0; i--) {
                 Verb verb = line.verbs().get(i);
@@ -183,7 +183,7 @@ final class DaysSheet extends Sheet {
         }
 
         /** Why there is nothing, or what is left out, and right after it the word that changes that. */
-        private void note(GraphicsContext gc, Line line, double y) {
+        private void note(Brush gc, Line line, double y) {
             double x = write(gc, line.words(), 0, y, line.ink(), FineSigns.LINE) + BETWEEN;
             for (Verb verb : line.verbs()) {
                 x += word(gc, verb.words(), x, y, verb) + BETWEEN;

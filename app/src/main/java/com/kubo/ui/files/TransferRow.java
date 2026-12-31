@@ -3,9 +3,9 @@ package com.kubo.ui.files;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.ui.files.Transfer.State;
+import com.kubo.ui.look.Brush;
 import javafx.geometry.Pos;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -98,7 +98,7 @@ final class TransferRow extends VBox {
      * An upload fills from the left, a download from the right, as the flow goes toward this computer.
      */
     private void drawBar(double clock) {
-        GraphicsContext gc = bar.getGraphicsContext2D();
+        Brush gc = Brush.of(bar);
         double width = bar.getWidth();
         double height = bar.getHeight();
         gc.clearRect(0, 0, width, height);

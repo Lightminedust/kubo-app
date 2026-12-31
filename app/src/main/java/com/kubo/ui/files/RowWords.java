@@ -23,11 +23,12 @@ final class RowWords {
 
     /**
      * What stands on the right of a row: how long ago it changed in a column sorted by date, what it weighs
-     * otherwise, a folder by its bytes once its column was weighed, by its entries until then.
+     * otherwise, a folder by its bytes once its column was weighed, by its entries until then. Nothing for a folder
+     * that is closed to this account.
      */
     static String value(Column column, RemoteEntry entry, Instant now) {
         if (entry.isDirectory() && !entry.readable()) {
-            return t("no access");
+            return ""; // Its folder and its name in red say it.
         }
         if (column.sortKey == SortKey.DATE) {
             return age(entry.modified(), now);

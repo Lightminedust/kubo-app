@@ -151,13 +151,14 @@ public record NetworkMap(Firewall firewall, List<Vhost> vhosts, List<Endpoint> e
     }
 
     /**
-     * The ports the firewall lets through from anywhere, in order.
+     * The ports the firewall lets everybody in on, in order: one that is open to an address or by one way only is not among them.
      */
     public List<Integer> openPorts() {
         return firewall.rules().stream()
-                .filter(rule -> rule.action().letsThrough() && !rule.v6())
+                .filter(rule -> rule.comesIn() && rule.action().letsThrough() && !rule.v6())
                 .flatMap(rule -> rule.ports().stream())
                 .distinct()
+                .filter(port -> !firewall.blocks(port))
                 .sorted()
                 .toList();
     }

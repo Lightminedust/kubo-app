@@ -3,7 +3,7 @@ package com.kubo.ui.server;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.List;
@@ -54,7 +54,7 @@ final class MachinePicture extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (machine == null) {
             return;
         }
@@ -80,7 +80,7 @@ final class MachinePicture extends ClickMap {
         write(gc, "↑ " + machine.up(), x, 49, MapSigns.GREEN, LABEL);
     }
 
-    private static void column(GraphicsContext gc, double x, double wide, String name, String aside, Color ink, String value,
+    private static void column(Brush gc, double x, double wide, String name, String aside, Color ink, String value,
                                List<String> facts, double part, double once, Color own) {
         Color colour = part > 0.9 ? MapSigns.ALERT : own;
         double room = aside.isEmpty() ? wide : wide - width(aside, SMALL) - 10;

@@ -4,7 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.i18n.Words;
 import com.kubo.ui.Flow.Strand;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -126,7 +126,7 @@ final class Answers extends Flow {
     }
 
     /** This computer, the line, the server. */
-    static void link(GraphicsContext gc, double x, double y, double wide, Color colour, double strength, boolean cut) {
+    static void link(Brush gc, double x, double y, double wide, Color colour, double strength, boolean cut) {
         MapSigns.laptop(gc, x + 21, y, 42, true, false);
         double from = x + 48;
         double to = x + wide - 40;
@@ -155,7 +155,7 @@ final class Answers extends Flow {
     }
 
     /** Whether it went well: a tick, a cross, a dash for what is not there. */
-    static void mark(GraphicsContext gc, double x, double y, Told told) {
+    static void mark(Brush gc, double x, double y, Told told) {
         gc.setStroke(colour(told));
         gc.setLineWidth(1.6);
         switch (told) {
@@ -169,7 +169,7 @@ final class Answers extends Flow {
     }
 
     /** A stretch of time, in ribs. */
-    private static void ribs(GraphicsContext gc, double from, double to, double y, Color colour) {
+    private static void ribs(Brush gc, double from, double to, double y, Color colour) {
         gc.setFill(colour);
         double x = Math.floor(from / 4) * 4;
         do {
@@ -179,7 +179,7 @@ final class Answers extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         boolean over = ended >= 0;
         boolean bad = !trouble.isEmpty();
         double now = now();
@@ -256,6 +256,6 @@ final class Answers extends Flow {
     }
 
     static String waitingWords(String words) {
-        return words == null || words.isBlank() ? t("waiting for the server") : words;
+        return words == null || words.isBlank() ? t("waiting for the answer") : words;
     }
 }

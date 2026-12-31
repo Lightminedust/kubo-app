@@ -18,6 +18,7 @@ import com.kubo.model.files.PlaceBook;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.scope.Format;
 import com.kubo.ui.files.BranchCanvas.MenuRequest;
+import com.kubo.ui.look.Framed;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -46,7 +47,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -68,11 +71,13 @@ public final class FilesView extends StackPane {
     }
 
     private final FileBrowser browser;
-    private final ExecutorService worker = Executors.newCachedThreadPool(runnable -> {
+    // A window closed while a folder was being read still asks for the next one: that is dropped, not a fault.
+    private final ExecutorService worker = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), runnable -> {
         Thread thread = new Thread(runnable, "kubo-files");
         thread.setDaemon(true);
         return thread;
-    });
+    }, new ThreadPoolExecutor.DiscardPolicy());
     private final BranchCanvas canvas = new BranchCanvas();
     private final CommandPrompt prompt;
     private final DetailsPanel details;
@@ -174,6 +179,7 @@ public final class FilesView extends StackPane {
         VBox center = new VBox(14, treeTile, prompt);
         VBox.setVgrow(treeTile, Priority.ALWAYS);
         HBox.setHgrow(center, Priority.ALWAYS);
+        Framed.on(prompt);
         prompt.setOnHide(() -> setShellVisible(false));
         prompt.setOnActivity(() -> {
             if (!prompt.isVisible()) {

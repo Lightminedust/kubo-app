@@ -10,10 +10,10 @@ import com.kubo.databases.sql.SqlReady;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Beside the editor: what was asked so far, questions ready to be asked, and the tables with their columns, each put in the text by a click. */
@@ -79,7 +79,7 @@ final class AskedSide extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = 6 - Math.round(offset());
         if (!asked.isEmpty()) {
             head(gc, t("asked here"), MapSigns.GREEN, "", w, y);

@@ -13,6 +13,7 @@ import com.kubo.packages.PackageCommands;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import javafx.scene.control.Button;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.FlowPane;
@@ -156,7 +157,7 @@ final class SourceCard extends KuboCard {
     /** What is wrong with it is said where it is written, before anything is sent. */
     private void check() {
         SourceDraft draft = draft();
-        known.forEach((one, button) -> button.setStyle(one.equals(vendor) ? "-fx-border-color: #d8d8e2; -fx-text-fill: #ffffff;" : ""));
+        known.forEach((one, button) -> Worn.style(button, one.equals(vendor) ? "-fx-border-color: #d8d8e2; -fx-text-fill: #ffffff;" : ""));
         for (Field field : List.of(suite, components, key, name)) {
             field.setDisable(draft.ppa());
         }

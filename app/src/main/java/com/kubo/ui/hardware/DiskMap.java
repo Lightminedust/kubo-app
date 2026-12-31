@@ -9,8 +9,8 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.Heart;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.scope.Format;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -102,7 +102,7 @@ final class DiskMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (machine == null) {
             return;
         }
@@ -167,7 +167,7 @@ final class DiskMap extends ClickMap {
         gc.restore();
     }
 
-    private void heads(GraphicsContext gc, DiskPlan at, double dx) {
+    private void heads(Brush gc, DiskPlan at, double dx) {
         at.columns().forEach((column, x) -> {
             String words = switch (column) {
                 case MACHINE -> t("machine");
@@ -226,7 +226,7 @@ final class DiskMap extends ClickMap {
                 .filter(java.util.Objects::nonNull).toList();
     }
 
-    private void machine(GraphicsContext gc, double x, double y, double wide, double tall, int under) {
+    private void machine(Brush gc, double x, double y, double wide, double tall, int under) {
         boolean on = picked.column() == DiskPlan.Column.MACHINE;
         boolean hot = hit(x, y, wide, tall, () -> pick.accept(Pick.MACHINE));
         body(gc, x, y, wide, tall, Heart.ROSE, on || hot, false);
@@ -269,7 +269,7 @@ final class DiskMap extends ClickMap {
     }
 
     /** A name and what it says on one line; what it says alone when there is no room for both. */
-    private static void both(GraphicsContext gc, String name, String says, double x, double right, double y,
+    private static void both(Brush gc, String name, String says, double x, double right, double y,
                              Color colour) {
         if (width(name, SMALL) + width(says, SMALL) + 6 > right - x) {
             write(gc, says, x, y, colour, SMALL);
@@ -280,7 +280,7 @@ final class DiskMap extends ClickMap {
     }
 
     /** A thermometer lying down: how far to where this part is in danger. */
-    private static void heat(GraphicsContext gc, String name, Hardware.Sensor one, double x, double right, double y) {
+    private static void heat(Brush gc, String name, Hardware.Sensor one, double x, double right, double y) {
         Color colour = colour(one.level(), Heart.ICE);
         write(gc, name, x, y, one.level() == Hardware.Level.GOOD ? MUTED : colour, SMALL);
         double from = x + 64;
@@ -316,7 +316,7 @@ final class DiskMap extends ClickMap {
     // The disks
 
     /** Its box is its case: what it has inside on the left, its label on the right. */
-    private void disk(GraphicsContext gc, DiskPlan.Box box, Hardware.Disk disk, double x, double y, double t) {
+    private void disk(Brush gc, DiskPlan.Box box, Hardware.Disk disk, double x, double y, double t) {
         Pick me = new Pick(DiskPlan.Column.DISKS, disk.name(), 0);
         boolean on = me.equals(picked);
         boolean hot = hit(x, y, box.wide(), box.tall(), () -> pick.accept(me));
@@ -368,7 +368,7 @@ final class DiskMap extends ClickMap {
     }
 
     /** A memory card has a corner cut off, to go in one way only. */
-    static void caseOf(GraphicsContext gc, Hardware.Kind kind, double x, double y, double wide, double tall,
+    static void caseOf(Brush gc, Hardware.Kind kind, double x, double y, double wide, double tall,
                        Color edge, boolean lit, boolean dashed) {
         if (kind != Hardware.Kind.CARD) {
             body(gc, x, y, wide, tall, edge, lit, dashed);
@@ -451,7 +451,7 @@ final class DiskMap extends ClickMap {
 
     // What they are joined into
 
-    private void pool(GraphicsContext gc, DiskPlan.Box box, Hardware.Pool pool, double x, double y, double t) {
+    private void pool(Brush gc, DiskPlan.Box box, Hardware.Pool pool, double x, double y, double t) {
         Pick me = new Pick(DiskPlan.Column.POOLS, pool.name(), 0);
         boolean on = me.equals(picked);
         boolean hot = hit(x, y, box.wide(), box.tall(), () -> pick.accept(me));
@@ -521,7 +521,7 @@ final class DiskMap extends ClickMap {
 
     // The folders
 
-    private void folder(GraphicsContext gc, DiskPlan.Box box, double x, double y) {
+    private void folder(Brush gc, DiskPlan.Box box, double x, double y) {
         if (box.rest() > 0) {
             write(gc, box.rest() == 1 ? t("1 more") : t("{0} more", box.rest()), x + 10, y + box.tall() / 2, MUTED,
                     SMALL);
@@ -561,7 +561,7 @@ final class DiskMap extends ClickMap {
     }
 
     /** Who uses it, by name for the first: only where their column has no room. */
-    private void told(GraphicsContext gc, DiskPlan.Box box, Hardware.Mount mount, double x, double room, double y) {
+    private void told(Brush gc, DiskPlan.Box box, Hardware.Mount mount, double x, double room, double y) {
         if (box.tall() > DiskPlan.FOLDER_TALL) {
             List<Hardware.Use> all = uses.of(mount.path());
             String more = all.size() > 1 ? " +" + (all.size() - 1) : "";
@@ -582,7 +582,7 @@ final class DiskMap extends ClickMap {
 
     // Who uses them
 
-    private void user(GraphicsContext gc, DiskPlan.Box box, double x, double y) {
+    private void user(Brush gc, DiskPlan.Box box, double x, double y) {
         Pick folder = new Pick(DiskPlan.Column.FOLDERS, box.id(), 0);
         double middle = y + box.tall() / 2;
         if (box.rest() > 0) {
@@ -627,7 +627,7 @@ final class DiskMap extends ClickMap {
 
     // The lines
 
-    private void wire(GraphicsContext gc, DiskPlan.Wire wire, double dx, double dy, double t, boolean dim) {
+    private void wire(Brush gc, DiskPlan.Wire wire, double dx, double dy, double t, boolean dim) {
         double x1 = wire.from().right() + dx;
         double x2 = wire.to().x() + dx;
         double y1 = wire.from().middle() + dy;
@@ -660,12 +660,12 @@ final class DiskMap extends ClickMap {
         gc.setGlobalAlpha(1);
     }
 
-    private static void arrow(GraphicsContext gc, double x, double y, int way, Color colour) {
+    private static void arrow(Brush gc, double x, double y, int way, Color colour) {
         gc.setFill(colour);
         gc.fillPolygon(new double[]{x, x - way * 7, x - way * 7}, new double[]{y, y - 3.5, y + 3.5}, 3);
     }
 
-    private static void cord(GraphicsContext gc, Strand strand, Color colour, boolean moves, double t, double offset) {
+    private static void cord(Brush gc, Strand strand, Color colour, boolean moves, double t, double offset) {
         gc.setStroke(faded(colour, moves ? 0.75 : 0.5));
         gc.setLineWidth(1.2);
         strand.stroke(gc);
@@ -674,7 +674,7 @@ final class DiskMap extends ClickMap {
         }
     }
 
-    private static void body(GraphicsContext gc, double x, double y, double wide, double tall, Color edge, boolean lit,
+    private static void body(Brush gc, double x, double y, double wide, double tall, Color edge, boolean lit,
                              boolean dashed) {
         double left = Math.round(x) + 0.5;
         double top = Math.round(y) + 0.5;

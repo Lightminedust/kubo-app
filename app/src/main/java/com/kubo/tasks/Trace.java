@@ -25,7 +25,7 @@ public record Trace(List<JournalEntry> lines, boolean ended, int code, Duration 
 
     private static final Pattern ROW = Pattern.compile("^(\\S+)\\s+\\S+\\s+cron-[A-Za-z0-9_-]+(?:\\[\\d+])?:\\s?(.*)$");
     private static final String START = "start";
-    private static final Pattern END = Pattern.compile("exit (\\d{1,3})");
+    private static final Pattern END = Pattern.compile("exit (\\d{1,10})");
     /** What a shell and runuser say of what they started, once it was stopped. */
     private static final Pattern STOPPED = Pattern.compile("\\s*(?:Session terminated, killing shell\\.\\.\\..*|\\.\\.\\.killed\\.|Terminated|Killed)");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss[.SSSSSS][XXX][XX]");
@@ -54,7 +54,7 @@ public record Trace(List<JournalEntry> lines, boolean ended, int code, Duration 
             Matcher end = END.matcher(rows.get(i));
             if (end.matches()) {
                 // What comes after it is said by those who started it.
-                with = Integer.parseInt(end.group(1));
+                with = (int) Long.parseLong(end.group(1));
                 rows.subList(i, rows.size()).clear();
                 break;
             }
@@ -97,7 +97,7 @@ public record Trace(List<JournalEntry> lines, boolean ended, int code, Duration 
         }
         Instant ended = time(last.group(1));
         rows.remove(rows.size() - 1);
-        int code = Integer.parseInt(end.group(1));
+        int code = (int) Long.parseLong(end.group(1));
         return new Trace(JournalEntry.read(String.join("\n", own(rows, code))).entries(), true, code,
                 begun == null || ended == null ? null : Duration.between(begun, ended));
     }

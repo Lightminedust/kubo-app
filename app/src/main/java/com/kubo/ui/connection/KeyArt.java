@@ -3,9 +3,9 @@ package com.kubo.ui.connection;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.Base64;
@@ -75,7 +75,7 @@ final class KeyArt {
     static Canvas picture(String fingerprint, Color colour, double cell) {
         double tall = cell * 1.25;
         Canvas canvas = new Canvas(WIDE * cell + 18, TALL * tall + 18);
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Brush gc = Brush.of(canvas);
         FineSigns.box(gc, 0, 0, canvas.getWidth(), canvas.getHeight(), colour, 0.05, MapSigns.faded(colour, 0.8), 1.2);
         gc.setTextBaseline(VPos.CENTER);
         int[][] field = of(fingerprint);

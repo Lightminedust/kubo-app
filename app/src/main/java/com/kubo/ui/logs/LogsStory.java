@@ -12,7 +12,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.DrawnMap;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 
@@ -182,6 +182,12 @@ final class LogsStory extends DrawnMap {
 
     // Where every line stands
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        laid = -1;
+    }
+
     private void lay(double w) {
         laid = w;
         List<Line> found = new ArrayList<>();
@@ -251,7 +257,7 @@ final class LogsStory extends DrawnMap {
     // The drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (laid != w) {
             lay(w);
         }
@@ -298,7 +304,7 @@ final class LogsStory extends DrawnMap {
         }
     }
 
-    private void draw(GraphicsContext gc, Line one, double y, double w) {
+    private void draw(Brush gc, Line one, double y, double w) {
         if (one.kind() != null) {
             kind(gc, one.kind(), y, w);
             return;
@@ -311,7 +317,7 @@ final class LogsStory extends DrawnMap {
         }
     }
 
-    private void head(GraphicsContext gc, Head head, double y, double w) {
+    private void head(Brush gc, Head head, double y, double w) {
         double middle = y + 22;
         boolean session = head.path() != null;
         boolean hot = session && hit(0, y + 6, w, 30, () -> picks.session(head.path()));
@@ -336,7 +342,7 @@ final class LogsStory extends DrawnMap {
         line(gc, x, middle, w, middle, FineSigns.HAIR);
     }
 
-    private void did(GraphicsContext gc, Line line, Did did, double y, double w) {
+    private void did(Brush gc, Line line, Did did, double y, double w) {
         double middle = y + 15;
         boolean open = picked != null && key(picked).equals(key(did));
         boolean hot = hit(0, y + 1, w, line.tall() - 2, () -> picks.pick(did));
@@ -399,7 +405,7 @@ final class LogsStory extends DrawnMap {
     }
 
     /** Taken with the others, to be copied or kept together. */
-    private void box(GraphicsContext gc, Did did, double middle) {
+    private void box(Brush gc, Did did, double middle) {
         boolean on = ticked.contains(key(did));
         boolean hot = hit(-4, middle - 11, 24, 22, () -> picks.tick(did));
         gc.setStroke(on ? MapSigns.GREEN : hot ? TEXT : FineSigns.UNDER);
@@ -411,7 +417,7 @@ final class LogsStory extends DrawnMap {
         }
     }
 
-    private void reads(GraphicsContext gc, Reads reads, double y, double w) {
+    private void reads(Brush gc, Reads reads, double y, double w) {
         double middle = y + 12;
         Instant key = reads.runs().getFirst().at();
         boolean open = unfolded.contains(key);
@@ -454,7 +460,7 @@ final class LogsStory extends DrawnMap {
     }
 
     /** One kind of reading, how often and how long it took. */
-    private void kind(GraphicsContext gc, Did kind, double y, double w) {
+    private void kind(Brush gc, Did kind, double y, double w) {
         double middle = y + 11;
         boolean open = picked != null && key(picked).equals(key(kind));
         boolean hot = hit(TEXT_AT - 10, y, w - TEXT_AT + 10, 22, () -> picks.pick(kind));
@@ -473,7 +479,7 @@ final class LogsStory extends DrawnMap {
         writeTo(gc, name, w - 62, middle, QUIET, FineSigns.SAID);
     }
 
-    private void silent(GraphicsContext gc, Silent silent, double y, double w) {
+    private void silent(Brush gc, Silent silent, double y, double w) {
         gc.setFill(WELL);
         gc.fillRect(WIRE - 3, y + 2, 6, 38);
         FineSigns.dashed(gc, com.kubo.ui.Flow.Strand.line(WIRE, y + 3, WIRE, y + 39), MapSigns.AMBER, 1.4);
@@ -486,7 +492,7 @@ final class LogsStory extends DrawnMap {
 
     // What stays on top
 
-    private void figures(GraphicsContext gc) {
+    private void figures(Brush gc) {
         double x = 0;
         x = figure(gc, x, figures.done(), LogsWords.actions(figures.done()), MapSigns.GREEN, Only.DONE);
         x = figure(gc, x, figures.failed(), LogsWords.failures(figures.failed()), FineSigns.FAULT, Only.FAILED);
@@ -495,7 +501,7 @@ final class LogsStory extends DrawnMap {
         figure(gc, x, figures.read(), LogsWords.readings(figures.read()), MapSigns.MUTED, Only.READ);
     }
 
-    private double figure(GraphicsContext gc, double x, int count, String words, Color ink, Only its) {
+    private double figure(Brush gc, double x, int count, String words, Color ink, Only its) {
         if (count == 0 && only != its) {
             return x;
         }
@@ -508,7 +514,7 @@ final class LogsStory extends DrawnMap {
     }
 
     /** The same hours from afar: what was read under, what was done over it, and what part is in sight. */
-    private void hours(GraphicsContext gc, double w, Line first, Line last) {
+    private void hours(Brush gc, double w, Line first, Line last) {
         Instant from = all.getFirst().at();
         Instant to = all.getLast().at().plusMillis(all.getLast().durationMs());
         double span = Math.max(20_000, Duration.between(from, to).toMillis());
@@ -562,7 +568,7 @@ final class LogsStory extends DrawnMap {
 
     private static final long[] STEPS = {10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 10_800, 21_600, 43_200};
 
-    private void marks(GraphicsContext gc, double w, Instant from, double span) {
+    private void marks(Brush gc, double w, Instant from, double span) {
         long step = STEPS[STEPS.length - 1];
         for (long one : STEPS) {
             if (one * 1000 / span * w >= 74) {

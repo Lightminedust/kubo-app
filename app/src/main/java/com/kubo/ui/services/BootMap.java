@@ -10,7 +10,7 @@ import com.kubo.model.services.ServicesReport;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.time.Duration;
@@ -91,7 +91,7 @@ final class BootMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double right = w - 4;
         whole(gc, right);
         double left = names;
@@ -127,7 +127,7 @@ final class BootMap extends ClickMap {
     }
 
     /** All of it on one line, and the services opened under it. */
-    private void whole(GraphicsContext gc, double right) {
+    private void whole(Brush gc, double right) {
         double all = Math.max(1, boot.total().toMillis());
         double firmware = boot.firmware().plus(boot.loader()).toMillis() / all * right;
         double kernel = boot.kernel().plus(boot.initrd()).toMillis() / all * right;
@@ -157,7 +157,7 @@ final class BootMap extends ClickMap {
         gc.fillPolygon(new double[]{from, right, right - 64, this.names}, new double[]{BAND + 5, BAND + 5, AXIS, AXIS}, 4);
     }
 
-    private void axis(GraphicsContext gc, double left, double end, double h) {
+    private void axis(Brush gc, double left, double end, double h) {
         double step = STEPS[STEPS.length - 1];
         for (double one : STEPS) {
             if (lasts / 1000 / one <= 8) {
@@ -178,7 +178,7 @@ final class BootMap extends ClickMap {
         }
     }
 
-    private void row(GraphicsContext gc, Row row, double y, double left, double end, double right, Color ink) {
+    private void row(Brush gc, Row row, double y, double left, double end, double right, Color ink) {
         ServiceUnit unit = report.unit(row.unit());
         boolean hot = unit != null && hit(0, y - ROW / 2 + 1, right, ROW - 2, () -> onPick.accept(unit.name()));
         if (hot) {

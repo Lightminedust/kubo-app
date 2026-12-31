@@ -11,12 +11,12 @@ import com.kubo.packages.PackageReading.Found;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.packages.PackageShelves.Item;
 import com.kubo.ui.packages.PackageShelves.Kind;
 import com.kubo.ui.packages.PackageShelves.Pick;
 import com.kubo.ui.packages.PackageShelves.Shelf;
 import com.kubo.ui.packages.PackageWords.Said;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 
@@ -202,6 +202,12 @@ final class PackagesList extends ClickMap {
 
     // Where it all is
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
+    }
+
     private Plan plan() {
         if (plan != null && planned == getWidth()) {
             return plan;
@@ -273,7 +279,7 @@ final class PackagesList extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         PackagesReport report = book.report();
         if (!report.apt()) {
             return;
@@ -304,7 +310,7 @@ final class PackagesList extends ClickMap {
         gc.restore();
     }
 
-    private void frame(GraphicsContext gc, Frame frame, double w) {
+    private void frame(Brush gc, Frame frame, double w) {
         double y = Math.round(frame.top() - offset());
         Color colour = frame.shelf().ink();
         boolean calls = !colour.equals(MapSigns.DIM);
@@ -332,7 +338,7 @@ final class PackagesList extends ClickMap {
         return shelf.count() - (int) shelf.items().stream().filter(item -> item.pick().subject() == PackageShelves.Subject.ALL).count();
     }
 
-    private void fold(GraphicsContext gc, Fold fold, double w) {
+    private void fold(Brush gc, Fold fold, double w) {
         double y = Math.round(fold.top() - offset());
         double from = Math.max(head(), y);
         boolean opens = !fold.shelf().rest().isEmpty();
@@ -357,7 +363,7 @@ final class PackagesList extends ClickMap {
         }
     }
 
-    private void row(GraphicsContext gc, Row row, double w) {
+    private void row(Brush gc, Row row, double w) {
         Item item = row.item();
         double y = Math.round(row.top() - offset());
         boolean on = item.pick().equals(chosen);
@@ -390,7 +396,7 @@ final class PackagesList extends ClickMap {
     }
 
     /** The port its service answers on, in the wall; a mark on the wall for one without. */
-    private void mark(GraphicsContext gc, Item item, double y, boolean on) {
+    private void mark(Brush gc, Item item, double y, boolean on) {
         if (item.port() == 0) {
             gc.setFill(WELL);
             gc.fillOval(WALL - 4.5, y - 4.5, 9, 9);
@@ -405,7 +411,7 @@ final class PackagesList extends ClickMap {
 
     // On top
 
-    private void head(GraphicsContext gc, PackagesReport report, double w) {
+    private void head(Brush gc, PackagesReport report, double w) {
         double label = Math.max(width(t("sources"), SMALL), Math.max(width(t("security"), SMALL), width(t("disk"), SMALL))) + 12;
         String age = PackageWords.ago(report.index(), report.machine());
         boolean old = report.index() == null || report.machine().now() != null && Duration.between(report.index(), report.machine()
@@ -422,7 +428,7 @@ final class PackagesList extends ClickMap {
     }
 
     /** A line of its own words, with what changes it at its end. */
-    private void fact(GraphicsContext gc, String name, double y, double label, Said said, String verb, Runnable act, double w) {
+    private void fact(Brush gc, String name, double y, double label, Said said, String verb, Runnable act, double w) {
         write(gc, name, 0, y, MUTED, SMALL);
         double end = w - 5;
         if (act != null) {
@@ -434,7 +440,7 @@ final class PackagesList extends ClickMap {
     }
 
     /** What is used of the disk, with what the versions that wait would take of it. */
-    private void room(GraphicsContext gc, PackagesReport report, double label, double w) {
+    private void room(Brush gc, PackagesReport report, double label, double w) {
         Room.Disk disk = report.room().of("/usr") != null ? report.room().of("/usr") : report.room().of("/");
         Room.Disk small = book.tooSmall();
         disk = small != null ? small : disk;

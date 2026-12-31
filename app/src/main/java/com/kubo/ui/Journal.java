@@ -5,6 +5,7 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.i18n.Words;
+import com.kubo.ui.look.Framed;
 import javafx.animation.FadeTransition;
 import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
@@ -49,10 +50,13 @@ public final class Journal extends StackPane {
         StackPane block = new StackPane(answers);
         block.getStyleClass().add("reading-block");
         block.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        Framed.on(block);
         getChildren().add(block);
+        Framed.veil(this, 0.88);
 
         spin = new Timeline(new KeyFrame(Duration.millis(50), event -> answers.paint()));
         spin.setCycleCount(Timeline.INDEFINITE);
+        OnScreen.only(this, spin);
         setVisible(false);
         setManaged(false);
     }

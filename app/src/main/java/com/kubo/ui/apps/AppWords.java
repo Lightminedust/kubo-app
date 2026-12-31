@@ -91,7 +91,7 @@ final class AppWords {
         String times = moment.count() + (more ? "+" : "");
         return switch (moment.kind()) {
             case STARTED -> Words.context("app", "started");
-            case REBOOTED -> several ? t("server restarted {0} times", times) : t("server restarted");
+            case REBOOTED -> several ? t("machine restarted {0} times", times) : t("machine restarted");
             case RETURNED -> t("{0} restarted", keeper);
             case RESTARTED -> several ? t("restarted {0} times", times) : Words.context("app", "restarted");
             case RELOADED -> several ? t("reloaded {0} times", times) : Words.context("app", "reloaded");

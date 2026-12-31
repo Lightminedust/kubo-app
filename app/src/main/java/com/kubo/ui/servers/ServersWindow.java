@@ -18,10 +18,25 @@ public final class ServersWindow {
      * @param linking the address to link a server at, empty to open the card without one, null for no card
      */
     public static void open(Server server, CommandService commands, RootSession root, String linking) {
-        if (server == null || server.connection() == null) {
-            return;
+        ServersScope scope = scope(server, commands, root);
+        if (scope != null && linking != null) {
+            scope.link(linking);
         }
-        ServersScope scope = ScreenWindow.open("servers", server.connection(), ServersScope.ATTENTION, () -> {
+    }
+
+    /** The same, with the card that builds a bridge from it. */
+    public static void openBridge(Server server, CommandService commands, RootSession root) {
+        ServersScope scope = scope(server, commands, root);
+        if (scope != null) {
+            scope.newBridge();
+        }
+    }
+
+    private static ServersScope scope(Server server, CommandService commands, RootSession root) {
+        if (server == null || server.connection() == null) {
+            return null;
+        }
+        return ScreenWindow.open("servers", server.connection(), ServersScope.ATTENTION, () -> {
             RemoteRunner runner = new RemoteRunner(server.connection(), commands, root, CommandService.Origin.LINKS);
             ServersScope made = new ServersScope(server, commands, runner, SessionStore.standard());
             made.setRootSession(root, RootButton.verifyWith(task -> {
@@ -36,8 +51,5 @@ public final class ServersWindow {
             made.start();
             return made;
         }, ServersScope::shutdown);
-        if (linking != null) {
-            scope.link(linking);
-        }
     }
 }

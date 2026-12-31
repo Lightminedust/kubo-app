@@ -9,10 +9,10 @@ import com.kubo.model.tasks.TasksReport;
 import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.tasks.When.Pace;
 import com.kubo.ui.tasks.When.Row;
 import javafx.geometry.Orientation;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
@@ -166,7 +166,7 @@ final class WhenMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         cells.clear();
         paces(gc, 11);
         double right = w - SIDE;
@@ -233,7 +233,7 @@ final class WhenMap extends ClickMap {
         return here;
     }
 
-    private void paces(GraphicsContext gc, double y) {
+    private void paces(Brush gc, double y) {
         write(gc, Words.context("every", "every"), 0, y, MUTED, SMALL);
         Pace now = When.pace(schedule);
         double x = LEFT;
@@ -266,7 +266,7 @@ final class WhenMap extends ClickMap {
     }
 
     /** One row of cells; gives back the one under the pointer. */
-    private Cell row(GraphicsContext gc, Row row, double y, double right) {
+    private Cell row(Brush gc, Row row, double y, double right) {
         String name = switch (row) {
             case DAY, DATE -> Words.context("row", "day");
             case HOUR -> Words.context("row", "hour");
@@ -308,7 +308,7 @@ final class WhenMap extends ClickMap {
         return found;
     }
 
-    private void cell(GraphicsContext gc, Cell cell, boolean lit, boolean hot) {
+    private void cell(Brush gc, Cell cell, boolean lit, boolean hot) {
         double gap = cell.wide() > 12 ? 3 : 2;
         double x = cell.x();
         double y = cell.y();
@@ -342,7 +342,7 @@ final class WhenMap extends ClickMap {
     }
 
     /** The minutes by their numbers, and the one that is picked by its own. */
-    private void ruler(GraphicsContext gc, double y, double right) {
+    private void ruler(Brush gc, double y, double right) {
         double each = (right - LEFT - 24) / 60;
         BitSet lit = schedule.atReboot() ? new BitSet() : schedule.minutes();
         boolean few = lit.cardinality() <= 4;

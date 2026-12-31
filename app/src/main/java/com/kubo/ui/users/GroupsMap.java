@@ -12,7 +12,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.StillMap;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -155,7 +155,7 @@ final class GroupsMap extends StillMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Columns its = columns(w);
         List<String> awake = new ArrayList<>();
         double y = TOP - offset();
@@ -171,7 +171,7 @@ final class GroupsMap extends StillMap {
         blinking(awake, t);
     }
 
-    private void kind(GraphicsContext gc, Group.Kind kind, Columns its, double w, double h, double y, double t, List<String> awake) {
+    private void kind(Brush gc, Group.Kind kind, Columns its, double w, double h, double y, double t, List<String> awake) {
         List<Row> rows = kinds.get(kind);
         Color colour = colour(kind);
         double first = y + TITLE + 6;
@@ -197,7 +197,7 @@ final class GroupsMap extends StillMap {
         }
     }
 
-    private void row(GraphicsContext gc, Row row, Group.Kind kind, Columns its, double w, double y, double middle, double t,
+    private void row(Brush gc, Row row, Group.Kind kind, Columns its, double w, double y, double middle, double t,
                      List<String> awake) {
         Color colour = colour(kind);
         boolean hot = hands != null && hit(FROM - 6, y - ROW / 2 + 1, w - FROM - 8, ROW - 2, () -> hands.open(row.group()));
@@ -220,7 +220,7 @@ final class GroupsMap extends StillMap {
     }
 
     /** Their faces, then their names as far as there is room. Gives back where that ends. */
-    private double people(GraphicsContext gc, Row row, Columns its, double y, double t, List<String> awake) {
+    private double people(Brush gc, Row row, Columns its, double y, double t, List<String> awake) {
         List<Person> people = row.people();
         double room = its.chip() - 34 - FROM;
         if (people.isEmpty()) {
@@ -255,7 +255,7 @@ final class GroupsMap extends StillMap {
     }
 
     /** What being in it gives: root for the first ones, a part of the system, the folders that are shared. */
-    private void opens(GraphicsContext gc, Row row, Group.Kind kind, Columns its, double w, double y, double from, double middle) {
+    private void opens(Brush gc, Row row, Group.Kind kind, Columns its, double w, double y, double from, double middle) {
         boolean empty = row.people().isEmpty();
         Color colour = empty ? FineSigns.DEAD : colour(kind);
         String words = kind == Group.Kind.ROOT ? row.group().sudoGroup() ? t("sudo, its password") : t("nothing is asked") : kind
@@ -293,7 +293,7 @@ final class GroupsMap extends StillMap {
     }
 
     /** A place for the next one. */
-    private void create(GraphicsContext gc, Columns its, double y, double from) {
+    private void create(Brush gc, Columns its, double y, double from) {
         String words = t("new group");
         double wide = FineSigns.chip(words) + 16;
         boolean hot = hit(its.chip(), y - 13, wide, 26, create());
@@ -308,7 +308,7 @@ final class GroupsMap extends StillMap {
         write(gc, words, its.chip() + 27, y, hot ? TEXT : MUTED, FineSigns.LINE);
     }
 
-    private void others(GraphicsContext gc, double w, double y) {
+    private void others(Brush gc, double w, double y) {
         FineSigns.node(gc, NODE, y, FineSigns.DEAD, false);
         String said = others.size() == 1 ? t("1 other group") : t("{0} other groups", others.size());
         double wide = width(said, FineSigns.LINE);

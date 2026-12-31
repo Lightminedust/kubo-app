@@ -15,6 +15,7 @@ import com.kubo.model.docker.ComposeFile;
 import com.kubo.model.docker.ComposeFile.Service;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.docker.AddMap.Seen;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -140,7 +141,7 @@ final class AddSheet extends Sheet {
     private static Label side(String words) {
         Label side = new Label(words);
         side.getStyleClass().add("bench-name");
-        side.setStyle("-fx-min-width: 88px; -fx-pref-width: 88px; -fx-padding: 5 0 0 0;");
+        Worn.style(side, "-fx-min-width: 88px; -fx-pref-width: 88px; -fx-padding: 5 0 0 0;");
         return side;
     }
 

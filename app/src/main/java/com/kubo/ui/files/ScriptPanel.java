@@ -16,6 +16,7 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.InstallReadout;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Tips;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -214,7 +215,7 @@ final class ScriptPanel extends VBox {
         from.setTextOverrun(OverrunStyle.LEADING_ELLIPSIS);
         from.setMinWidth(30);
         Tips.later(from, path);
-        targetName.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.CYAN) + ";");
+        Worn.style(targetName, "-fx-text-fill: " + KuboCard.hex(KuboCard.CYAN) + ";");
         targetName.setTextOverrun(OverrunStyle.LEADING_ELLIPSIS);
         target.getChildren().setAll(Glyph.of(Glyph.Kind.FOLDER, 11, KuboCard.CYAN), targetName);
         target.setAlignment(Pos.CENTER_LEFT);
@@ -879,7 +880,7 @@ final class ScriptPanel extends VBox {
                 + " ".repeat((4 - word.length()) / 2);
         Label status = new Label("[ " + padded + " ]");
         status.getStyleClass().add("script-status");
-        status.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(colour)) + ";");
+        Worn.style(status, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(colour)) + ";");
         status.setMinWidth(Region.USE_PREF_SIZE);
         return status;
     }
@@ -887,7 +888,7 @@ final class ScriptPanel extends VBox {
     private static Label tag(String text, Color colour) {
         Label tag = new Label(text);
         tag.getStyleClass().add("script-tag");
-        tag.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + "; -fx-border-color: "
+        Worn.style(tag, "-fx-text-fill: " + KuboCard.hex(colour) + "; -fx-border-color: "
                 + KuboCard.rgba(colour, 0.45) + ";");
         tag.setMnemonicParsing(false);
         return tag;

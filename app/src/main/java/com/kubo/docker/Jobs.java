@@ -106,8 +106,9 @@ public final class Jobs {
      * @param services the services that change
      * @param ids      their containers
      * @param behind   the services that use the network of one of them, and lose it when it is made again
+     * @param anew     made again even when their file says the same as before
      */
-    public record ByFile(Stack stack, List<String> services, List<String> ids, List<String> behind) implements Hand {
+    public record ByFile(Stack stack, List<String> services, List<String> ids, List<String> behind, boolean anew) implements Hand {
         public ByFile {
             services = List.copyOf(services);
             ids = List.copyOf(ids);
@@ -447,7 +448,7 @@ public final class Jobs {
             case ByFile file -> {
                 String its = "docker ps -aq --no-trunc " + "--filter label=com.docker.compose.project=" + ShellQuote.quote(file.stack().name());
                 String services = words(file.services());
-                String up = "up -d --no-deps " + (change.starts() ? "" : "--no-start ");
+                String up = "up -d --no-deps " + (file.anew() ? "--force-recreate " : "") + (change.starts() ? "" : "--no-start ");
                 script.append("compose() { ( ").append(ComposeCommands.compose(file.stack(), true)).append(" \"$@\" ) }\n")
                         .append("sound() { compose config -q; }\n")
                         .append("halt() { docker stop ").append(words(file.ids())).append(" >/dev/null; }\n")

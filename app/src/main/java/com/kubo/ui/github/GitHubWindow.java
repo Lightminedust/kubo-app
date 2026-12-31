@@ -1,8 +1,7 @@
 package com.kubo.ui.github;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.files.FileBrowser;
 import com.kubo.github.GitHubService;
 import com.kubo.github.GitService;
@@ -13,6 +12,7 @@ import com.kubo.ui.Attentive;
 import com.kubo.ui.KuboWindow;
 import com.kubo.ui.PathPicker;
 import com.kubo.ui.RootButton;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
@@ -34,10 +34,10 @@ import java.util.function.Consumer;
 public final class GitHubWindow {
 
     /** One window per server, so every screen that opens it for that server opens the same one. */
-    private static final java.util.Map<SshConnection, GitHubWindow> SHARED = new java.util.IdentityHashMap<>();
+    private static final java.util.Map<ServerConnection, GitHubWindow> SHARED = new java.util.IdentityHashMap<>();
 
     private final Stage stage = new Stage();
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final GitHubScope scope;
     private final ExecutorService lister = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "kubo-github-folders");
@@ -46,7 +46,7 @@ public final class GitHubWindow {
     });
 
     /** Shows the github window of this server, opening it when it is not there yet. */
-    public static GitHubWindow open(SshConnection connection, CommandService commands, RootSession root) {
+    public static GitHubWindow open(ServerConnection connection, CommandService commands, RootSession root) {
         GitHubWindow shared = SHARED.get(connection);
         if (shared == null || !shared.isShowing()) {
             if (shared != null) {
@@ -64,7 +64,7 @@ public final class GitHubWindow {
      *
      * @param followUp what to offer once a pull has brought new code, or null
      */
-    public static void openPath(SshConnection connection, CommandService commands, RootSession root, String path,
+    public static void openPath(ServerConnection connection, CommandService commands, RootSession root, String path,
                                 GitHubScope.FollowUp followUp) {
         GitHubWindow window = open(connection, commands, root);
         if (followUp != null) {
@@ -74,13 +74,13 @@ public final class GitHubWindow {
     }
 
     /** Opens the clone card, set to clone inside this folder. */
-    public static void cloneInto(SshConnection connection, CommandService commands, RootSession root,
+    public static void cloneInto(ServerConnection connection, CommandService commands, RootSession root,
                                  String folder) {
         open(connection, commands, root).scope.cloneInto(folder);
     }
 
     /** Closes this server's github window, when the server is left. */
-    public static void closeShared(SshConnection connection) {
+    public static void closeShared(ServerConnection connection) {
         GitHubWindow shared = SHARED.remove(connection);
         if (shared != null) {
             shared.close();
@@ -103,7 +103,7 @@ public final class GitHubWindow {
     }
 
     /** What a github screen asks of the session around it, wherever it is shown. */
-    public static GitHubScope.Hands hands(SshConnection connection, CommandService commands, RootSession root, ExecutorService checks,
+    public static GitHubScope.Hands hands(ServerConnection connection, CommandService commands, RootSession root, ExecutorService checks,
             Runnable again) {
         FileBrowser browser = new FileBrowser(connection, commands);
         browser.setRootSession(root);
@@ -155,11 +155,11 @@ public final class GitHubWindow {
     }
 
     /** The history of a repository as a graph. */
-    public static void openGraph(SshConnection connection, CommandService commands, RootSession root, String path) {
+    public static void openGraph(ServerConnection connection, CommandService commands, RootSession root, String path) {
         open(connection, commands, root).scope.openGraph(path);
     }
 
-    private GitHubWindow(SshConnection connection, CommandService commands, RootSession root) {
+    private GitHubWindow(ServerConnection connection, CommandService commands, RootSession root) {
         this.connection = connection;
         GitHubScope.Hands hands = hands(connection, commands, root, lister, () -> GitHubWindow.this.scope.start());
         scope = new GitHubScope(new GitService(connection, commands, root), new GitHubService(connection, commands),
@@ -184,9 +184,8 @@ public final class GitHubWindow {
                 }, () -> com.kubo.ui.secrets.KeysWindow.open(connection, commands, root));
 
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        Scene scene = new Scene(KuboWindow.install(stage, scope),
+        Scene scene = new Scene(KuboWindow.install(stage, Scenery.behind(scope)),
                 Math.min(1400, screen.getWidth() - 32), Math.min(860, screen.getHeight() - 48), Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
         stage.setScene(scene);
         stage.setTitle("Kubo — github — " + connection.target());
         com.kubo.session.Servers.bind(stage, com.kubo.session.Servers.of(connection), "github");
@@ -194,6 +193,7 @@ public final class GitHubWindow {
         stage.setMinHeight(Math.min(640, screen.getHeight() - 48));
         KuboWindow.maximize(stage);
         stage.setOnHidden(event -> {
+            SHARED.remove(connection, this);
             scope.shutdown();
             lister.shutdownNow();
         });

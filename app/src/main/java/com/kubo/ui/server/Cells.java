@@ -1,7 +1,7 @@
 package com.kubo.ui.server;
 
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 /** A gauge made of small cells: as many are lit as the part that is taken. */
@@ -29,7 +29,7 @@ final class Cells {
      * @param once  what was taken at the most lately: its cells keep a little light
      * @param works whether a light runs along them
      */
-    static void draw(GraphicsContext gc, double x, double y, double tall, int count, double part, double once, Color colour, boolean works,
+    static void draw(Brush gc, double x, double y, double tall, int count, double part, double once, Color colour, boolean works,
                      double t) {
         double lit = Math.min(1, Math.max(0, part)) * count;
         if (lit > 0) {

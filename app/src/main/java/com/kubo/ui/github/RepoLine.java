@@ -9,7 +9,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -99,7 +99,7 @@ public final class RepoLine extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         line(gc, 0, 0, w, 0, FineSigns.HAIR);
         double y = Math.round(h / 2) + 2;
         String name = path.substring(path.lastIndexOf('/') + 1);
@@ -174,7 +174,7 @@ public final class RepoLine extends ClickMap {
     }
 
     /** In a frame of its colour, dead while something is being asked. */
-    private void button(GraphicsContext gc, Verb one, double x, double y, double wide) {
+    private void button(Brush gc, Verb one, double x, double y, double wide) {
         boolean free = doing.isEmpty();
         boolean hot = free && over(x, y - 13, wide, 26);
         Color colour = free ? one.colour() : FineSigns.DEAD;
@@ -214,7 +214,7 @@ public final class RepoLine extends ClickMap {
         return verbs;
     }
 
-    private void cable(GraphicsContext gc, RepoMap.Need need, double from, double to, double y) {
+    private void cable(Brush gc, RepoMap.Need need, double from, double to, double y) {
         if (repo.upstream().isEmpty()) {
             FineSigns.dashed(gc, Strand.line(from, y, to, y), FineSigns.DEAD, 1.2);
             return;
@@ -233,7 +233,7 @@ public final class RepoLine extends ClickMap {
     }
 
     /** Four squares lit in turn, while the server is asked. */
-    private static void waiting(GraphicsContext gc, double x, double y, double t) {
+    private static void waiting(Brush gc, double x, double y, double t) {
         int lit = (int) (t * 6) % 4;
         for (int i = 0; i < 4; i++) {
             gc.setFill(i == lit ? MapSigns.CYAN : FineSigns.UNDER);

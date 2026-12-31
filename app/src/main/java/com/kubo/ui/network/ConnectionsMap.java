@@ -10,11 +10,13 @@ import com.kubo.model.network.Traffic;
 import com.kubo.ui.Earth;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.network.ServerLines.Line;
 import com.kubo.ui.network.ServerLines.Link;
 import com.kubo.ui.network.ServerLines.Out;
 import com.kubo.ui.network.ServerLines.Place;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -93,6 +95,7 @@ final class ConnectionsMap extends ServerMap {
     private double room = TALLEST;
     private double laidWide;
     private double laidTall;
+    private Style worn;
     private Focus focus;
 
     /** @param hostname what the server is called on the network map */
@@ -259,8 +262,10 @@ final class ConnectionsMap extends ServerMap {
     }
 
     private void lay(double w, double h) {
-        if (plan == null || laidWide != w || laidTall != h) {
-            plan = planned(w, h);
+        Style its = Worn.in(this);
+        if (plan == null || laidWide != w || laidTall != h || worn != its) {
+            plan = Worn.as(this, () -> planned(w, h));
+            worn = its;
             laidWide = w;
             laidTall = h;
         }
@@ -284,12 +289,8 @@ final class ConnectionsMap extends ServerMap {
                 : t("{0} more", comer.who().size());
         String count = comer.count() > comer.who().size() ? "×" + comer.count() : "";
         double wide = width(name, SMALL) + (count.isEmpty() ? 0 : 6 + width(count, SMALL))
-                + (mine ? 8 + tagWide() : 0);
+                + (mine ? 8 + tagWidth(t("you")) : 0);
         return new Said(name, count, mine, stopped, wide);
-    }
-
-    private static double tagWide() {
-        return 22 + t("you").length() * 6.4;
     }
 
     /** The two ends of a long address tell it apart; the list has the whole of it. */
@@ -311,7 +312,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (all.isEmpty()) {
             MapSigns.cabinet(gc, w / 2 - 110, h / 2 - 24, 220, 48, MapSigns.CYAN, 0.025, 0.75);
             MapSigns.titled(gc, cut(hostname, NAME, 180), w / 2 - 94, h / 2 - 24, MapSigns.CYAN, NAME);
@@ -359,7 +360,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     /** Where they come from, their addresses, and a line from each to the port it is on. */
-    private void come(GraphicsContext gc, double dy, double t, Focus pointed) {
+    private void come(Brush gc, double dy, double t, Focus pointed) {
         ConnectionsPlan.Columns at = plan.at();
         for (int i = 0; i < comers.size(); i++) {
             Comer comer = comers.get(i);
@@ -407,7 +408,7 @@ final class ConnectionsMap extends ServerMap {
                 write(gc, said.count(), x + 6, middle, MUTED, SMALL);
             }
             if (said.you()) {
-                tag(gc, at.list() + said.wide() - tagWide(), middle, MapSigns.CYAN, Glyph.Kind.LAPTOP, t("you"));
+                tag(gc, at.list() + said.wide() - tagWidth(t("you")), middle, MapSigns.CYAN, Glyph.Kind.LAPTOP, t("you"));
             }
             gc.setGlobalAlpha(1);
             gc.restore();
@@ -439,7 +440,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     /** One line of the server: its port, in the wall when somebody can come to it, and who answers on it. */
-    private void line(GraphicsContext gc, Place place, double dy) {
+    private void line(Brush gc, Place place, double dy) {
         Across at = plan.at().inside();
         Line line = lines.at(place);
         boolean right = lines.groups().get(place.group()).right();
@@ -472,7 +473,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     /** The calls, in the colour of what they go to. What several have in common is one line. */
-    private void calls(GraphicsContext gc, Focus on, double t) {
+    private void calls(Brush gc, Focus on, double t) {
         Inside inside = plan.inside();
         for (int pass = 0; pass < 2; pass++) {
             for (Wires.Wire wire : inside.lines()) {
@@ -492,7 +493,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     /** Where they start, joined to the name of who calls. */
-    private void starts(GraphicsContext gc) {
+    private void starts(Brush gc) {
         for (Inside.Bracket held : plan.inside().brackets()) {
             gc.setStroke(faded(TEXT, 0.35));
             gc.setLineWidth(1);
@@ -512,7 +513,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     /** What is called at one kind of place: its frame, and what each port is. */
-    private void abroad(GraphicsContext gc, ConnectionsPlan.Abroad one, int first, double dy) {
+    private void abroad(Brush gc, ConnectionsPlan.Abroad one, int first, double dy) {
         double wall = plan.at().abroad();
         Naming.Place where = lines.outs().get(first).where();
         Color colour = NetworkTree.colourOf(where);
@@ -552,7 +553,7 @@ final class ConnectionsMap extends ServerMap {
     }
 
     /** The ports it answers on, in its wall, and where the calls to them leave the server. */
-    private void ports(GraphicsContext gc, ConnectionsPlan.Abroad one, int first, double dy) {
+    private void ports(Brush gc, ConnectionsPlan.Abroad one, int first, double dy) {
         ConnectionsPlan.Columns at = plan.at();
         for (int i = 0; i < one.rows().length; i++) {
             Out out = lines.outs().get(first + i);

@@ -7,8 +7,8 @@ import com.kubo.model.network.Upstream;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.geometry.VPos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.TextAlignment;
 
@@ -68,10 +68,8 @@ final class SiteFlow extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
-        if (charWidth <= 0) {
-            charWidth = width("0000000000", SMALL) / 10;
-        }
+    protected void paint(Brush gc, double w, double h, double t) {
+        charWidth = width("0000000000", SMALL) / 10;
         boolean https = draft.security() == SiteDraft.Security.HTTPS;
         List<Lane> lanes = lanes(https);
         Map<String, Target> targets = targets();
@@ -91,7 +89,7 @@ final class SiteFlow extends Flow {
         gc.strokeRoundRect(serverX + 0.5, 10.5, w - serverX - 8, h - 21, 10, 10);
         String server = t("server");
         gc.setFill(WELL);
-        gc.fillRect(serverX + 10, 4, server.length() * charWidth + 8, 13);
+        gc.fillRect(serverX + 10, 4, room(server, charWidth) + 8, 13);
         text(gc, server, serverX + 14, 10.5, KuboCard.CYAN.deriveColor(0, 1, 1, 0.7));
 
         // Where each kind of lane runs, for the pillars drawn over them afterwards.
@@ -213,7 +211,7 @@ final class SiteFlow extends Flow {
     }
 
     /** A stretch of a lane, with its travellers; both ways for a websocket. */
-    private static void segment(GraphicsContext gc, double x1, double x2, double y, Color colour, boolean both,
+    private static void segment(Brush gc, double x1, double x2, double y, Color colour, boolean both,
                                 boolean flowing, double t, double offset) {
         if (both) {
             path(gc, x1, y - 2.5, x2, y - 2.5, colour, flowing, t, offset);
@@ -233,28 +231,27 @@ final class SiteFlow extends Flow {
      *
      * @return where its line starts
      */
-    private double origin(GraphicsContext gc, Lane lane, double y, double room) {
+    private double origin(Brush gc, Lane lane, double y, double room) {
         double x = 16;
         if (lane.end() == End.LIMITED) {
             gc.setFill(KuboCard.RED);
             gc.fillOval(x + 3, y - 2.5, 5, 5);
-            String words = Flow.fit(t("{0}/s from one address", draft.rateLimit().perSecond() + 1), room - 18,
-                    charWidth);
+            String words = cut(t("{0}/s from one address", draft.rateLimit().perSecond() + 1), room - 18, charWidth);
             text(gc, words, x + 16, y, MUTED);
-            return x + 16 + words.length() * charWidth + 10;
+            return x + 16 + room(words, charWidth) + 10;
         }
         sign(gc, Glyph.Kind.GLOBE, x, y - 6, 12, lane.colour());
         boolean named = !draft.serverNames().isEmpty();
         String host = named ? draft.serverNames().get(0) : t("domain");
-        double free = room - 18 - (lane.scheme().length() + lane.path().length()) * charWidth;
-        host = Flow.fit(host, free, charWidth);
+        double free = room - 18 - room(lane.scheme() + lane.path(), charWidth);
+        host = cut(host, free, charWidth);
         double cx = x + 18;
         text(gc, lane.scheme(), cx, y, lane.colour());
-        cx += lane.scheme().length() * charWidth;
+        cx += room(lane.scheme(), charWidth);
         text(gc, host, cx, y, named ? MUTED : QUIET);
-        cx += host.length() * charWidth;
+        cx += room(host, charWidth);
         text(gc, lane.path(), cx, y, TEXT);
-        cx += lane.path().length() * charWidth;
+        cx += room(lane.path(), charWidth);
         return cx + 10;
     }
 
@@ -317,7 +314,7 @@ final class SiteFlow extends Flow {
     }
 
     /** A pool Nginx already has, drawn as its servers: each lane fans out to every one that takes requests. */
-    private void members(GraphicsContext gc, Upstream pool, List<Double> ys, double fromX, double x, double width,
+    private void members(Brush gc, Upstream pool, List<Double> ys, double fromX, double x, double width,
                          double t, double h) {
         int shown = Math.min(3, pool.servers().size());
         double gap = 26;
@@ -337,14 +334,14 @@ final class SiteFlow extends Flow {
             box(gc, x, y - 11, width, 22, colour, member.address(), "");
         }
         String head = pool.name() + (pool.method().isBlank() ? "" : "  " + pool.method());
-        text(gc, Flow.fit(head, width, charWidth), x, Math.max(20, top - 22), MUTED);
+        text(gc, cut(head, width, charWidth), x, Math.max(20, top - 22), MUTED);
         if (pool.servers().size() > shown) {
             text(gc, "+" + (pool.servers().size() - shown), x, Math.min(h - 16, top + shown * gap - 4), QUIET);
         }
     }
 
     /** The box that answers: two lines when there is room, one when it shares the column. */
-    private void answer(GraphicsContext gc, double x, double y, double width, double height, Target target,
+    private void answer(Brush gc, double x, double y, double width, double height, Target target,
                         boolean two) {
         if (two) {
             box(gc, x, y, width, height, target.colour(), target.name(), target.under());
@@ -354,13 +351,13 @@ final class SiteFlow extends Flow {
         box(gc, x, y, width, height, target.colour(), "", "");
         sign(gc, target.sign(), x + 8, y + height / 2 - 6, 12, target.colour());
         double room = width - 34;
-        String name = Flow.fit(target.name(), room * 0.62, charWidth);
+        String name = cut(target.name(), room * 0.62, charWidth);
         text(gc, name, x + 26, y + height / 2, TEXT);
-        String under = Flow.fit(target.under(), room - name.length() * charWidth - 8, charWidth);
-        text(gc, under, x + 26 + name.length() * charWidth + 8, y + height / 2, MUTED);
+        String under = cut(target.under(), room - room(name, charWidth) - 8, charWidth);
+        text(gc, under, x + 26 + room(name, charWidth) + 8, y + height / 2, MUTED);
     }
 
-    private static void aligned(GraphicsContext gc, String words, double x, double y, Color colour,
+    private static void aligned(Brush gc, String words, double x, double y, Color colour,
                                 TextAlignment align) {
         gc.setFont(SMALL);
         gc.setFill(colour);

@@ -7,8 +7,8 @@ import com.kubo.machines.Vm;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.scope.Format;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -19,8 +19,8 @@ import java.util.function.Consumer;
 
 /**
  * The memory of a host as a shelf as long as it has memory, and on it each machine that runs: a tank as wide as what
- * it was given, filled as high as it uses it, with a chip for each of its processors, lit as far as they work. Given
- * more than there is, the tanks run past the end of the shelf. The machines that are off wait under it, as wide as
+ * it was given, and never too narrow to be read, filled as high as it uses it, with a chip for each of its processors,
+ * lit as far as they work. Given more than there is, the tanks run past the end of the shelf. The machines that are off wait under it, as wide as
  * they would be on it: whether one more fits is seen before it is started.
  */
 final class MachineShelf extends ClickMap {
@@ -31,6 +31,8 @@ final class MachineShelf extends ClickMap {
     private static final double LEAST = 112;
     private static final double MOST = 300;
     private static final double SCALE = 44;
+    /** Between two boards of a shelf that holds many. */
+    private static final double BETWEEN = 8;
     private static final double OFF = 42;
     private static final double GAP = 10;
     private static final double LEFT = 2;
@@ -83,14 +85,13 @@ final class MachineShelf extends ClickMap {
         return w - LEFT - 14;
     }
 
-    /** What the length of a shelf stands for: the memory of its host, or more when more was given. */
-    private double all(Vm.Host host) {
-        return Math.max(1, Math.max(host.maxMemory(), up(host).stream().mapToLong(Vm.Machine::maxMemory).sum()));
+    private ShelfRoom room(Vm.Host host, double w) {
+        return ShelfRoom.of(up(host).stream().mapToLong(Vm.Machine::maxMemory).toArray(), host.maxMemory(), shelf(w));
     }
 
     private List<Waiting> down(Vm.Host host, double w) {
         List<Waiting> waiting = new ArrayList<>();
-        double scale = shelf(w) / all(host);
+        double scale = room(host, w).scale();
         double x = LEFT;
         int row = 0;
         for (Vm.Machine one : inventory.on(host).stream().filter(MachineShelf::off)
@@ -125,8 +126,16 @@ final class MachineShelf extends ClickMap {
         if (inventory.hosts().isEmpty()) {
             return LEAST;
         }
-        double taken = HEAD + inventory.hosts().stream().mapToDouble(one -> around(one, w)).sum();
-        return Math.round(Math.max(LEAST, Math.min(MOST, (getHeight() - taken) / inventory.hosts().size())));
+        int boards = inventory.hosts().stream().mapToInt(one -> room(one, w).rows()).sum();
+        double taken = HEAD + inventory.hosts().stream().mapToDouble(one -> around(one, w)).sum()
+                + (boards - inventory.hosts().size()) * BETWEEN;
+        return Math.round(Math.max(LEAST, Math.min(MOST, (getHeight() - taken) / boards)));
+    }
+
+    /** All the boards of a host, one under the other. */
+    private double boards(Vm.Host host, double w, double tank) {
+        int rows = room(host, w).rows();
+        return rows * tank + (rows - 1) * BETWEEN;
     }
 
     @Override
@@ -137,13 +146,13 @@ final class MachineShelf extends ClickMap {
     @Override
     protected double content(double width) {
         return inventory == null ? 0 : HEAD + inventory.hosts().stream().mapToDouble(one -> around(one, width)
-                + tank(width)).sum();
+                + boards(one, width, tank(width))).sum();
     }
 
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (inventory == null) {
             return;
         }
@@ -155,7 +164,7 @@ final class MachineShelf extends ClickMap {
         double tank = tank(w);
         double y = HEAD - offset();
         for (Vm.Host one : inventory.hosts()) {
-            double tall = around(one, w) + tank;
+            double tall = around(one, w) + boards(one, w, tank);
             if (y > -tall && y < h) {
                 host(gc, one, y, w, tank);
             }
@@ -167,7 +176,7 @@ final class MachineShelf extends ClickMap {
         gc.restore();
     }
 
-    private void host(GraphicsContext gc, Vm.Host one, double top, double w, double tank) {
+    private void host(Brush gc, Vm.Host one, double top, double w, double tank) {
         boolean on = one.name().equals(host);
         boolean hot = hit(0, top, w - 6, TITLE - 6, () -> onHost.accept(one));
         if (on || hot) {
@@ -193,34 +202,38 @@ final class MachineShelf extends ClickMap {
 
         double shelf = Math.round(top + TITLE);
         double wide = shelf(w);
-        double all = all(one);
-        double at = LEFT;
-        for (Vm.Machine machine : up) {
-            double size = wide * machine.maxMemory() / all;
-            tank(gc, machine, at, shelf, Math.max(3, size - 4), tank);
-            at += size;
+        ShelfRoom room = room(one, w);
+        for (int i = 0; i < up.size(); i++) {
+            ShelfRoom.Spot spot = room.spots().get(i);
+            tank(gc, up.get(i), LEFT + spot.x(), shelf + spot.row() * (tank + BETWEEN), spot.size() - 4, tank);
         }
-        double wall = LEFT + wide * one.maxMemory() / all;
-        if (one.maxMemory() > given && wall - at > 6) {
+        double last = shelf + (room.rows() - 1) * (tank + BETWEEN);
+        if (room.freeWide() > 6) {
+            double at = LEFT + room.free();
             gc.setStroke(EMPTY);
             gc.setLineWidth(1);
             gc.setLineDashes(2, 4);
-            gc.strokeRoundRect(Math.round(at) + 0.5, shelf + 0.5, Math.round(wall - at) - 1, tank - 1, 9, 9);
+            gc.strokeRoundRect(Math.round(at) + 0.5, last + 0.5, Math.round(room.freeWide()) - 1, tank - 1, 9, 9);
             gc.setLineDashes();
             String left = t("{0} left to give", Format.bytes(one.maxMemory() - given));
-            if (wall - at > width(left, SMALL) + 16) {
-                write(gc, left, at + (wall - at - width(left, SMALL)) / 2, shelf + tank / 2, MUTED, SMALL);
+            if (room.freeWide() > width(left, SMALL) + 16) {
+                write(gc, left, at + (room.freeWide() - width(left, SMALL)) / 2, last + tank / 2, MUTED, SMALL);
+            } else if (room.freeWide() >= 15 && tank > width(left, SMALL) + 20) {
+                upright(gc, at + room.freeWide() / 2, last + tank - 10, () -> write(gc, left, 0, 0, MUTED, SMALL));
             }
         }
-        if (one.maxMemory() > 0 && given > one.maxMemory()) {
-            line(gc, wall, shelf - 6, wall, shelf + tank + 17, KuboCard.RED);
+        boolean over = room.wallRow() >= 0;
+        if (over) {
+            double from = shelf + room.wallRow() * (tank + BETWEEN);
+            line(gc, LEFT + room.wall(), from - 6, LEFT + room.wall(), from + tank + (room.wallRow() == room.rows() - 1 ? 17 : 4), KuboCard.RED);
         }
-        board(gc, one, given, shelf + tank + 8, wall, wide);
-        waiting(gc, down(one, w), shelf + tank + SCALE);
+        double wall = LEFT + (!over ? wide : room.rows() == 1 ? room.wall() : wide * one.maxMemory() / given);
+        board(gc, one, given, last + tank + 8, wall, wide);
+        waiting(gc, down(one, w), last + tank + SCALE);
     }
 
     /** The shelf itself: what the host really uses of its memory, and where it ends. */
-    private static void board(GraphicsContext gc, Vm.Host one, long given, double y, double wall, double wide) {
+    private static void board(Brush gc, Vm.Host one, long given, double y, double wall, double wide) {
         gc.setFill(RULE);
         gc.fillRect(LEFT, y, wall - LEFT, 4);
         if (one.memory() >= 0 && one.maxMemory() > 0) {
@@ -238,7 +251,7 @@ final class MachineShelf extends ClickMap {
         }
     }
 
-    private void waiting(GraphicsContext gc, List<Waiting> all, double top) {
+    private void waiting(Brush gc, List<Waiting> all, double top) {
         if (all.isEmpty()) {
             return;
         }
@@ -265,7 +278,7 @@ final class MachineShelf extends ClickMap {
         }
     }
 
-    private void tank(GraphicsContext gc, Vm.Machine one, double left, double top, double size, double tall) {
+    private void tank(Brush gc, Vm.Machine one, double left, double top, double size, double tall) {
         double x = Math.round(left);
         double wide = Math.max(2, Math.round(size));
         boolean on = one.id().equals(machine);
@@ -289,7 +302,10 @@ final class MachineShelf extends ClickMap {
             gc.setFill(faded(full, 0.2));
             gc.fillRoundRect(x + 1, top + 1, wide - 2, tall - 2, round, round);
             gc.restore();
-            line(gc, x + 1, level, x + wide - 1, level, faded(full, 0.9));
+            // Of a name that stands up, no letter is cut by it.
+            double side = wide >= 66 || wide < 15 ? wide / 2 : wide / 2 - 8;
+            line(gc, x + 1, level, x + side, level, faded(full, 0.9));
+            line(gc, x + wide - side, level, x + wide - 1, level, faded(full, 0.9));
         }
         gc.setStroke(on ? Color.WHITE : colour);
         gc.setLineWidth(1);
@@ -307,15 +323,27 @@ final class MachineShelf extends ClickMap {
             }
         } else if (wide >= 15) {
             // Too narrow to write across: its name stands up.
-            gc.save();
-            gc.translate(x + wide / 2, top + tall - 10);
-            gc.rotate(-90);
-            write(gc, cut(one.label(), NAME, tall - 20), 0, 0, faint ? QUIET : TEXT, NAME);
-            gc.restore();
+            String name = cut(one.label(), NAME, tall - 20);
+            String memory = Format.bytes(one.maxMemory());
+            upright(gc, x + wide / 2, top + tall - 10, () -> {
+                write(gc, name, 0, 0, faint ? QUIET : TEXT, NAME);
+                if (width(name, NAME) + width(memory, SMALL) + 30 < tall) {
+                    write(gc, memory, width(name, NAME) + 10, 0, faint ? QUIET : MUTED, SMALL);
+                }
+            });
         }
     }
 
-    private static void words(GraphicsContext gc, Vm.Machine one, double x, double top, double room, Color colour,
+    /** Words that go up from a point. */
+    private static void upright(Brush gc, double x, double y, Runnable words) {
+        gc.save();
+        gc.translate(x, y);
+        gc.rotate(-90);
+        words.run();
+        gc.restore();
+    }
+
+    private static void words(Brush gc, Vm.Machine one, double x, double top, double room, Color colour,
                               boolean faint) {
         write(gc, cut(one.label(), NAME, room), x, top + 17, faint ? QUIET : TEXT, NAME);
         String memory = (one.memory() < 0 ? "" : Format.bytes(one.memory()) + " / ") + Format.bytes(one.maxMemory());
@@ -333,7 +361,7 @@ final class MachineShelf extends ClickMap {
     }
 
     /** One chip for each processor it was given, lit as far as they work; marks when there are too many. */
-    private static void processors(GraphicsContext gc, Vm.Machine one, double x, double top, double room,
+    private static void processors(Brush gc, Vm.Machine one, double x, double top, double room,
                                    boolean faint) {
         double lit = one.cpu() < 0 ? 0 : one.cpu() * one.cpus();
         Color colour = faint ? EMPTY : one.cpu() >= 0.9 ? KuboCard.RED : KuboCard.CYAN;

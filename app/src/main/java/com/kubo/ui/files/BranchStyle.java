@@ -2,6 +2,7 @@ package com.kubo.ui.files;
 
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Fibers;
+import com.kubo.ui.look.Worn;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -67,10 +68,11 @@ final class BranchStyle {
      * How wide a text is in a font, measured once and kept: where the font is missing, another stands in for it,
      * and its letters are not all as wide.
      */
-    static double textWidth(String text, Font font) {
+    static double textWidth(String text, Font asked) {
         if (text.isEmpty()) {
             return 0;
         }
+        Font font = Worn.letters(asked);
         if (WIDTHS.size() > 8_000) {
             WIDTHS.clear();
         }

@@ -5,8 +5,8 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.Pipe;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.databases.Elsewhere.Place;
 import com.kubo.databases.Held.Part;
 import com.kubo.databases.Held.State;
@@ -57,7 +57,7 @@ public final class StoreReader implements AutoCloseable {
     private static final Duration LOOK = Duration.ofSeconds(25);
     private static final Duration WITHIN = Duration.ofSeconds(12);
 
-    private final SshConnection server;
+    private final ServerConnection server;
     private final CommandService commands;
     private final RootSession root;
     private final RemoteRunner runner;
@@ -77,7 +77,7 @@ public final class StoreReader implements AutoCloseable {
     /** Those a password was looked for already. */
     private final Set<String> tried = ConcurrentHashMap.newKeySet();
 
-    public StoreReader(SshConnection server, CommandService commands, RootSession root) {
+    public StoreReader(ServerConnection server, CommandService commands, RootSession root) {
         this.server = server;
         this.commands = commands;
         this.root = root;

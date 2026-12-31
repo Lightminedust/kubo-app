@@ -8,11 +8,11 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.Crate;
 import com.kubo.ui.drawn.DrawnMap;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -92,6 +92,12 @@ final class LineMap extends DrawnMap {
         paint();
     }
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        planned = null;
+    }
+
     /** With many of them, those that are about nothing here stand side by side: what counts is seen at once. */
     private void plan(double w) {
         double h = getHeight();
@@ -161,7 +167,7 @@ final class LineMap extends DrawnMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (board == null || w < 300) {
             return;
         }
@@ -203,7 +209,7 @@ final class LineMap extends DrawnMap {
                 && row.lines().get(0).worst() == 0;
     }
 
-    private void small(GraphicsContext gc, Row row, double up) {
+    private void small(Brush gc, Row row, double up) {
         double x = LEFT;
         double y = row.y() + up;
         line(gc, TRUNK, Math.round(y + 10), LEFT - 6, Math.round(y + 10), FineSigns.UNDER);
@@ -219,7 +225,7 @@ final class LineMap extends DrawnMap {
         }
     }
 
-    private void line(GraphicsContext gc, Line one, double y, double w, double up) {
+    private void line(Brush gc, Line one, double y, double w, double up) {
         double middle = Math.round(y + TALL / 2);
         Color colour = one.worst() == 2 ? FineSigns.FAULT : one.tone().colour;
         boolean on = one.key().equals(chosen);
@@ -273,7 +279,7 @@ final class LineMap extends DrawnMap {
     }
 
     /** What the line does to the way it stands on. */
-    private static void gate(GraphicsContext gc, Tone tone, double y) {
+    private static void gate(Brush gc, Tone tone, double y) {
         double to = LEFT - 8;
         gc.setStroke(MapSigns.faded(tone.colour, tone == Tone.IDLE ? 0.6 : 1));
         gc.setLineWidth(1.4);
@@ -291,7 +297,7 @@ final class LineMap extends DrawnMap {
         }
     }
 
-    private void starts(GraphicsContext gc, double from, double w) {
+    private void starts(Brush gc, double from, double w) {
         if (board.starts().isEmpty()) {
             return;
         }

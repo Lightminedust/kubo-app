@@ -161,4 +161,21 @@ class BlockedAddressTest {
         assertNull(fromJail.bannedAt());
         assertFalse(fromJail.repeatOffender());
     }
+
+    /** Who was shut out by hand, and not a network of the server that is kept out of one port. */
+    @Test
+    void refusedByTheFirewall() {
+        com.kubo.model.network.Firewall ufw = FirewallCommands.parseUfw(String.join("\n", "Status: active",
+                "[ 1] Anywhere                   DENY IN     198.51.100.7", "[ 2] 5432/tcp                   DENY IN     198.51.100.8",
+                "[ 3] 9091/tcp                   DENY IN     172.20.0.0/16", "[ 4] Anywhere                   DENY IN     10.9.0.0/16",
+                "[ 5] 443/tcp                    ALLOW IN    198.51.100.9", "[ 6] 25/tcp                     DENY OUT    Anywhere"));
+        assertEquals(List.of("198.51.100.7", "198.51.100.8", "10.9.0.0/16"), NetworkService.refused(ufw));
+
+        com.kubo.model.network.Firewall zones = FirewalldReadingTest.read("br-0ab4b6cfc742 docker0 eth0 lo", FirewalldReadingTest.zone(
+                "docker (active)", "ACCEPT", "docker0 br-0ab4b6cfc742", "", "", "",
+                "rule family=\"ipv4\" source address=\"172.20.0.0/16\" port port=\"5000\" protocol=\"tcp\" drop"),
+                FirewalldReadingTest.zone("public (default, active)", "default", "eth0", "", "ssh", "",
+                "rule family=\"ipv4\" source address=\"198.51.100.0/24\" drop"));
+        assertEquals(List.of("198.51.100.0/24"), NetworkService.refused(zones));
+    }
 }

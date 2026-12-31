@@ -8,14 +8,23 @@ import java.util.Map;
  *
  * @param readable       false when {@code sshd -T} gave nothing: it needs root
  * @param dropIns        true when sshd_config reads /etc/ssh/sshd_config.d, which is where Kubo writes a change
+ * @param kuboFile       what Kubo wrote there, each file after its name
  * @param emptyPasswords true when an account with an empty password signs in with it
  * @param forwarding     true when a key opens tunnels, even for an account whose shell refuses a session
+ * @param absent         true on a computer without an SSH server: people sit down at it, and type their password
  */
 public record SshdSettings(boolean readable, String port, String rootLogin, boolean passwords, boolean keys,
                            boolean keyboard, boolean dropIns, String kuboFile, boolean emptyPasswords,
-                           boolean forwarding) {
+                           boolean forwarding, boolean absent) {
 
     public static final SshdSettings UNKNOWN = new SshdSettings(false, "", "", false, true, false, false, "");
+    /** No SSH server: the password alone opens a session, at its own keyboard. */
+    public static final SshdSettings ABSENT = new SshdSettings(true, "", "no", true, false, false, false, "", false, false, true);
+
+    public SshdSettings(boolean readable, String port, String rootLogin, boolean passwords, boolean keys,
+                        boolean keyboard, boolean dropIns, String kuboFile, boolean emptyPasswords, boolean forwarding) {
+        this(readable, port, rootLogin, passwords, keys, keyboard, dropIns, kuboFile, emptyPasswords, forwarding, false);
+    }
 
     public SshdSettings(boolean readable, String port, String rootLogin, boolean passwords, boolean keys,
                         boolean keyboard, boolean dropIns, String kuboFile) {

@@ -45,6 +45,8 @@ public final class ScreenDriver {
     private static Path reports;
     private static int failures;
     private static int passed;
+    /** Whether what happens now, on the thread of the windows, comes from the test. */
+    private static boolean driving;
 
     private ScreenDriver() {
     }
@@ -154,13 +156,26 @@ public final class ScreenDriver {
         }
         CompletableFuture<T> result = new CompletableFuture<>();
         Platform.runLater(() -> {
+            boolean before = driving;
+            driving = true;
             try {
                 result.complete(call.call());
             } catch (Throwable e) {
                 result.completeExceptionally(e);
+            } finally {
+                driving = before;
             }
         });
         return result.get(60, TimeUnit.SECONDS);
+    }
+
+    /** The mouse of whoever sits at this computer is not heard by this window: only what the test points at counts. */
+    public static void deafToTheMouse(Stage stage) {
+        stage.addEventFilter(MouseEvent.ANY, event -> {
+            if (!driving) {
+                event.consume();
+            }
+        });
     }
 
     public static void act(Runnable action) throws Exception {
@@ -354,7 +369,10 @@ public final class ScreenDriver {
         act(() -> {
             Node map = find(within, simpleName);
             List<Drawn.Word> all = map == null ? List.of() : Drawn.words(canvas(map));
-            Drawn.Word by = all.stream().filter(one -> one.text().equals(others)).findFirst().orElse(null);
+            List<Drawn.Word> named = all.stream().filter(one -> one.text().equals(others)).toList();
+            // Two lines may begin alike: the one that has both words is meant.
+            Drawn.Word by = named.stream().filter(one -> all.stream().anyMatch(its -> its.text().equals(words) && Math.abs(its.y() - one.y()) < 5 && its.x() > one.x()))
+                    .findFirst().orElse(named.isEmpty() ? null : named.get(0));
             // The one on its own line first, then in the same row, both on its right; else the next one down.
             List<Drawn.Word> verbs = by == null ? List.of() : all.stream().filter(one -> one.text().equals(words) && one.y() > by.y() - 5).toList();
             Drawn.Word word = verbs.stream().filter(one -> one.y() < by.y() + 5 && one.x() > by.x())

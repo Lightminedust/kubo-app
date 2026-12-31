@@ -490,7 +490,7 @@ public final class TaskReading {
         }
     }
 
-    private static List<Findings.Alive> alive(List<String> lines, Instant looked) {
+    static List<Findings.Alive> alive(List<String> lines, Instant looked) {
         List<Findings.Alive> alive = new ArrayList<>();
         for (String line : lines) {
             // pid, its parent, its group, whose it is, for how many seconds, and its words as they are.
@@ -528,7 +528,7 @@ public final class TaskReading {
     }
 
     /** The runs whose output was kept, by the name they have: {@code K name time stream start}, newest first. */
-    private static Map<String, List<Run>> own(List<String> lines) {
+    static Map<String, List<Run>> own(List<String> lines) {
         Map<String, Map<String, Run>> runs = new LinkedHashMap<>();
         Map<String, String> last = new HashMap<>();
         for (int i = lines.size() - 1; i >= 0; i--) {

@@ -2,8 +2,8 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.scope.Format;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** The way of a version from where it is published to this computer: brought over, checked, put in place of the one that runs. */
@@ -55,7 +55,7 @@ final class UpdateWay extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         boolean short_ = step == Step.LOOKING || step == Step.CURRENT || step == Step.NONE || step == Step.UNREACHED || step == Step.FOUND && !able;
         double breath = 0.5 + 0.4 * Math.sin(t * 3.2);
         Color out = step == Step.UNREACHED ? FineSigns.FAULT : step == Step.LOOKING ? MapSigns.CYAN : MapSigns.GREEN;
@@ -103,7 +103,7 @@ final class UpdateWay extends Flow {
     }
 
     /** From one place to the next; dark while nothing went through. */
-    private static void leg(GraphicsContext gc, double from, double to, double light) {
+    private static void leg(Brush gc, double from, double to, double light) {
         if (light <= 0) {
             FineSigns.dashed(gc, Strand.line(from, LINE, to, LINE), FineSigns.UNDER, 1.2);
             return;
@@ -113,19 +113,19 @@ final class UpdateWay extends Flow {
     }
 
     /** What came over, in ribs on the line itself. */
-    private static void ribs(GraphicsContext gc, double from, double to, double done) {
+    private static void ribs(Brush gc, double from, double to, double done) {
         for (double x = from; x < to; x += 5) {
             gc.setFill((x - from) / (to - from) < done ? done >= 1 ? MapSigns.GREEN : MapSigns.CYAN : FineSigns.UNDER);
             gc.fillRect(Math.round(x), LINE - 6, 3, 12);
         }
     }
 
-    private static void station(GraphicsContext gc, double x, Glyph.Kind sign, String name, String said, Color colour) {
+    private static void station(Brush gc, double x, Glyph.Kind sign, String name, String said, Color colour) {
         FineSigns.sign(gc, x - 18, LINE, 36, 32, sign, colour, colour != FineSigns.DEAD);
         under(gc, x, name, said, colour == FineSigns.DEAD ? MUTED : TEXT);
     }
 
-    private static void under(GraphicsContext gc, double x, String name, String said, Color colour) {
+    private static void under(Brush gc, double x, String name, String said, Color colour) {
         FineSigns.text(gc, name, x - width(name, FineSigns.SAID) / 2, LINE + 32, MUTED, FineSigns.SAID);
         FineSigns.text(gc, said, x - width(said, FineSigns.HEAD) / 2, LINE + 49, colour, FineSigns.HEAD);
     }

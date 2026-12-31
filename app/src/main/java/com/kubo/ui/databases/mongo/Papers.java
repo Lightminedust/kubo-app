@@ -10,13 +10,14 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.paint.Color;
@@ -108,7 +109,7 @@ final class Papers extends ClickMap {
         boolean other = which != picked;
         picked = which;
         if (other && which >= 0 && getWidth() > 0) {
-            plan(getWidth());
+            Worn.as(this, () -> plan(getWidth()));
             Block its = blocks.get(which);
             reveal(its.top(), Math.min(its.top() + its.tall(), its.top() + getHeight() - 20));
         }
@@ -124,6 +125,11 @@ final class Papers extends ClickMap {
     }
 
     // Where each stands
+
+    @Override
+    protected void forget() {
+        planned = -1;
+    }
 
     private void plan(double w) {
         if (planned == w) {
@@ -210,7 +216,7 @@ final class Papers extends ClickMap {
     // Drawn
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         plan(w);
         double up = -Math.round(offset());
         for (Block one : blocks) {
@@ -228,7 +234,7 @@ final class Papers extends ClickMap {
         }
     }
 
-    private void block(GraphicsContext gc, Block its, double w, double h, double y) {
+    private void block(Brush gc, Block its, double w, double h, double y) {
         boolean on = its.which() == picked;
         boolean hot = hands != null && hit(0, y, w, its.tall(), () -> hands.pick(its.which()));
         gc.setFill(Flow.WELL);
@@ -280,7 +286,7 @@ final class Papers extends ClickMap {
         }
     }
 
-    private void cell(GraphicsContext gc, Block its, Cell one, double x, double wide, double y) {
+    private void cell(Brush gc, Block its, Cell one, double x, double wide, double y) {
         double left = x + one.deep() * 16;
         double names = one.deep() == 0 ? its.names() : 0;
         if (one.deep() > 0) {

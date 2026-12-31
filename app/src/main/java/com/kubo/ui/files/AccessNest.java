@@ -8,8 +8,8 @@ import com.kubo.files.Reach.Pass;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Flow;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.geometry.VPos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.TextAlignment;
 
@@ -85,7 +85,7 @@ final class AccessNest extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         if (steps.isEmpty()) {
             text(gc, t("the way to it could not be read"), 8, h / 2, MUTED);
             return;
@@ -176,7 +176,7 @@ final class AccessNest extends Flow {
     }
 
     /** A frame's name, its rights for owner, group and others, and its owners. */
-    private static void label(GraphicsContext gc, FileFacts.Step step, int k, double x, double y, double room,
+    private static void label(Brush gc, FileFacts.Step step, int k, double x, double y, double room,
                               boolean entry) {
         String name = k == 0 ? "/" : RemoteEntry.folder(step.path()).name();
         boolean known = step.known() && step.mode() >= 0;
@@ -213,7 +213,7 @@ final class AccessNest extends Flow {
     }
 
     /** One right: lit when given, dark when not, amber and asked when unknown. */
-    private static void right(GraphicsContext gc, double x, double y, String letter, Pass pass) {
+    private static void right(Brush gc, double x, double y, String letter, Pass pass) {
         Color colour = switch (pass) {
             case YES -> KuboCard.GREEN;
             case NO -> DIM;

@@ -8,10 +8,10 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.drawn.SidePane;
+import com.kubo.ui.look.Brush;
 import java.time.Instant;
 import java.util.List;
 import java.util.function.Consumer;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What held everybody up, and the channels messages go through. */
@@ -44,7 +44,7 @@ final class LiveSide extends SidePane {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = 6 - Math.round(offset());
         head(gc, t("what took long"), slow.isEmpty() ? MapSigns.GREEN : MapSigns.AMBER, slow.isEmpty() ? "" : String.valueOf(slow.size()), w, y);
         if (!slow.isEmpty()) {

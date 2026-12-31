@@ -3,13 +3,13 @@ package com.kubo.ui.drawn;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.List;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleFunction;
 import javafx.geometry.VPos;
 import javafx.scene.Cursor;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
@@ -105,7 +105,7 @@ public final class RibSlider extends Region {
     }
 
     private void paint() {
-        GraphicsContext gc = canvas.getGraphicsContext2D();
+        Brush gc = Brush.of(canvas);
         double w = getWidth();
         gc.clearRect(0, 0, w, getHeight());
         if (w <= 0) {

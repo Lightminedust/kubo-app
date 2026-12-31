@@ -10,6 +10,9 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Pulse;
 import com.kubo.ui.Tile;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Style;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -18,7 +21,6 @@ import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -349,7 +351,7 @@ final class GraphScreen extends HBox {
         HBox.setHgrow(gap, Priority.ALWAYS);
         Label where = new Label("●  " + where(pickedHash));
         where.getStyleClass().add("home-muted");
-        where.setStyle("-fx-text-fill: " + KuboCard.hex(whereColour(pickedHash)) + ";");
+        Worn.style(where, "-fx-text-fill: " + KuboCard.hex(whereColour(pickedHash)) + ";");
         where.setMinWidth(Region.USE_PREF_SIZE);
         HBox head = new HBox(10, Glyph.of(Glyph.Kind.COMMIT, 16, colour), hash, gap, where);
         head.setAlignment(Pos.CENTER_LEFT);
@@ -408,10 +410,10 @@ final class GraphScreen extends HBox {
         filesHead.getStyleClass().add("ktile-title");
         Label plus = new Label("+" + added);
         plus.getStyleClass().add("mono");
-        plus.setStyle("-fx-text-fill: #35e0a1;");
+        Worn.style(plus, "-fx-text-fill: #35e0a1;");
         Label minus = new Label("−" + deleted);
         minus.getStyleClass().add("mono");
-        minus.setStyle("-fx-text-fill: #ff5a6e;");
+        Worn.style(minus, "-fx-text-fill: #ff5a6e;");
         Region filesGap = new Region();
         HBox.setHgrow(filesGap, Priority.ALWAYS);
         HBox filesLine = new HBox(10, filesHead, filesGap, plus, minus);
@@ -424,7 +426,7 @@ final class GraphScreen extends HBox {
             if (file.file().equals(diffFile)) {
                 VBox box = new VBox(1);
                 box.setPadding(new Insets(8, 10, 8, 10));
-                box.setStyle("-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
+                Worn.style(box, "-fx-background-color: #08080d; -fx-border-color: #262633; -fx-border-width: 1;");
                 box.getChildren().add(diffLoading || diffText == null ? Pulse.waiting(t("reading"))
                         : GitHubScope.diffLines(diffText));
                 detail.getChildren().add(box);
@@ -491,7 +493,7 @@ final class GraphScreen extends HBox {
         row.setPadding(new Insets(4, 8, 4, 8));
         row.getStyleClass().add("kmenu-item");
         if (file.file().equals(diffFile)) {
-            row.setStyle("-fx-background-color: rgba(53, 232, 255, 0.08);");
+            Worn.style(row, "-fx-background-color: rgba(53, 232, 255, 0.08);");
         }
         row.setCursor(Cursor.HAND);
         row.setOnMouseClicked(event -> loadDiff(file));
@@ -502,7 +504,7 @@ final class GraphScreen extends HBox {
         Region part = new Region();
         part.setMinSize(width, 5);
         part.setMaxSize(width, 5);
-        part.setStyle("-fx-background-color: " + colour + ";");
+        Worn.style(part, "-fx-background-color: " + colour + ";");
         return part;
     }
 
@@ -555,7 +557,12 @@ final class GraphScreen extends HBox {
 
         GraphCell() {
             getStyleClass().add("redis-row");
-            setStyle("-fx-padding: 0 6 0 0;");
+            Worn.style(this, "-fx-padding: 0 6 0 0;");
+            Worn.still(canvas, brush -> {
+                if (getItem() != null && !isEmpty()) {
+                    paint(brush, getItem());
+                }
+            });
         }
 
         @Override
@@ -567,7 +574,7 @@ final class GraphScreen extends HBox {
                 return;
             }
             canvas.setWidth(graphWidth());
-            paint(canvas.getGraphicsContext2D(), row);
+            paint(Brush.of(canvas), row);
 
             Git.GraphCommit commit = row.commit();
             HBox message = new HBox(6);
@@ -585,7 +592,7 @@ final class GraphScreen extends HBox {
             Label subject = new Label(commit.subject());
             subject.getStyleClass().add(commit.hash().equals(headHash) ? "redis-row-name" : "fetch-value");
             subject.setMinWidth(0);
-            subject.setStyle(commit.merge() ? "-fx-text-fill: #8a8ca0;" : "");
+            Worn.style(subject, commit.merge() ? "-fx-text-fill: #8a8ca0;" : "");
             message.getChildren().add(subject);
             HBox.setHgrow(message, Priority.ALWAYS);
             message.setMaxWidth(Double.MAX_VALUE);
@@ -600,7 +607,7 @@ final class GraphScreen extends HBox {
             when.setPrefWidth(92);
             Label hash = new Label(commit.shortHash());
             hash.getStyleClass().add("redis-row-ttl");
-            hash.setStyle("-fx-font-size: 10.5px;");
+            Worn.style(hash, "-fx-font-size: 10.5px;");
             hash.setMinWidth(62);
 
             HBox words = new HBox(10, message, author, when, hash);
@@ -622,7 +629,7 @@ final class GraphScreen extends HBox {
     }
 
     /** Draws one row of the graph: the lines through it, into its commit and out of it, then the commit's dot. */
-    private void paint(GraphicsContext g, GitGraph.Row row) {
+    private void paint(Brush g, GitGraph.Row row) {
         double width = graphWidth();
         g.setFill(Color.TRANSPARENT);
         g.clearRect(0, 0, width, ROW);
@@ -649,6 +656,9 @@ final class GraphScreen extends HBox {
         boolean mine = inHead.contains(hash);
         boolean notPushed = mine && hasUpstream && !inUpstream.contains(hash);
         g.setLineDashes();
+        // Drawn as fine as a letter: one made of dots or of characters would fall to pieces at this size.
+        g.save();
+        g.fine();
         if (here) {
             g.setFill(colour.deriveColor(0, 1, 1, 0.18));
             g.fillOval(node - 11, middle - 11, 22, 22);
@@ -666,10 +676,11 @@ final class GraphScreen extends HBox {
             g.setStroke(colour);
             g.setLineWidth(1.8);
             if (inUpstream.contains(hash)) {
-                g.setLineDashes(2.2, 2.2);
+                coming(g, 2.2);
             }
             g.strokeOval(node - 5, middle - 5, 10, 10);
             g.setLineDashes();
+            g.setGlobalAlpha(1);
         } else {
             double radius = row.commit().merge() ? 3.6 : 5;
             g.setFill(GROUND);
@@ -682,9 +693,10 @@ final class GraphScreen extends HBox {
             g.setLineWidth(1.3);
             g.strokeOval(node - 9, middle - 9, 18, 18);
         }
+        g.restore();
     }
 
-    private static void curve(GraphicsContext g, double x1, double y1, double x2, double y2) {
+    private static void curve(Brush g, double x1, double y1, double x2, double y2) {
         g.beginPath();
         g.moveTo(x1, y1);
         if (Math.abs(x1 - x2) < 0.5) {
@@ -694,6 +706,15 @@ final class GraphScreen extends HBox {
             g.bezierCurveTo(x1, turn, x2, turn, x2, y2);
         }
         g.stroke();
+    }
+
+    /** The ring of what comes with a pull: dashed, or fainter where a ring this small has too few dots for that. */
+    private static void coming(Brush g, double dash) {
+        if (g.style().frame() == Style.Frame.DOTS) {
+            g.setGlobalAlpha(0.5);
+        } else {
+            g.setLineDashes(dash, dash);
+        }
     }
 
     private double x(int lane) {
@@ -729,16 +750,17 @@ final class GraphScreen extends HBox {
     static HBox authorBox(String author) {
         String name = author == null || author.isBlank() ? "?" : author.strip();
         Color colour = LANES[Math.floorMod(name.toLowerCase(Locale.ROOT).hashCode(), LANES.length)];
-        Circle disc = new Circle(9, colour.deriveColor(0, 1, 1, 0.9));
+        Circle disc = new Circle(9);
+        Worn.style(disc, "-fx-fill: " + KuboCard.rgba(colour, 0.9) + ";");
         Label initials = new Label(initials(name));
-        initials.setStyle("-fx-font-family: \"Consolas\"; -fx-font-size: 8.5px; -fx-font-weight: bold; "
+        Worn.style(initials, "-fx-font-family: \"Consolas\"; -fx-font-size: 8.5px; -fx-font-weight: bold; "
                 + "-fx-text-fill: #0a0a10;");
         StackPane mark = new StackPane(disc, initials);
         mark.setMinSize(18, 18);
         mark.setMaxSize(18, 18);
         Label words = new Label(name.toLowerCase(Locale.ROOT));
         words.getStyleClass().add("redis-row-ttl");
-        words.setStyle("-fx-font-size: 10.5px; -fx-text-fill: #9a9caf;");
+        Worn.style(words, "-fx-font-size: 10.5px; -fx-text-fill: #9a9caf;");
         words.setMinWidth(0);
         HBox box = new HBox(7, mark, words);
         box.setAlignment(Pos.CENTER_LEFT);
@@ -796,10 +818,13 @@ final class GraphScreen extends HBox {
     }
 
     private static Canvas dot(boolean here, boolean hollow, boolean special) {
-        Canvas canvas = new Canvas(20, 20);
-        GraphicsContext g = canvas.getGraphicsContext2D();
+        return Worn.still(new Canvas(20, 20), g -> dot(g, here, hollow, special));
+    }
+
+    private static void dot(Brush g, boolean here, boolean hollow, boolean special) {
         Color colour = LANES[0];
         double c = 10;
+        g.fine();
         if (here) {
             g.setStroke(colour);
             g.setLineWidth(2);
@@ -810,7 +835,7 @@ final class GraphScreen extends HBox {
             g.setStroke(colour);
             g.setLineWidth(1.6);
             if (special) {
-                g.setLineDashes(2, 2);
+                coming(g, 2);
             }
             g.strokeOval(c - 4.5, c - 4.5, 9, 9);
         } else {
@@ -822,7 +847,6 @@ final class GraphScreen extends HBox {
                 g.strokeOval(c - 8, c - 8, 16, 16);
             }
         }
-        return canvas;
     }
 
     private static HBox key(Node mark, String words) {

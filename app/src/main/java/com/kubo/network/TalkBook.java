@@ -126,7 +126,16 @@ public final class TalkBook {
                     && published(box, one.remotePort()).isPresent()) {
                 return null;
             }
-            return asked(programs.of(one.pid(), one.process(), one.unit()), other, one.remotePort());
+            return gone(other, one.remotePort()) ? null : asked(programs.of(one.pid(), one.process(), one.unit()), other, one.remotePort());
+        }
+
+        /**
+         * Whether the one that answered there is gone: a container that is taken off a network can leave those that called it with
+         * an open line to an address that another one, which does not listen on that port, was given since.
+         */
+        private boolean gone(String address, int port) {
+            TalkCommands.Box box = byAddress.get(address);
+            return box != null && box.held() != null && !box.held().contains(port);
         }
 
         /** The programs at work in each service, by the ports they hold and by the connections they have. */
@@ -173,7 +182,7 @@ public final class TalkBook {
                 for (TalkCommands.Line line : box.lines()) {
                     Place where = naming.kindOf(line.address());
                     TalkCommands.Box other = byAddress.get(line.address());
-                    if (where == Place.LOOPBACK || CHORES.contains(line.port())) {
+                    if (where == Place.LOOPBACK || CHORES.contains(line.port()) || !line.in() && gone(line.address(), line.port())) {
                         continue;
                     }
                     if (line.in()) {

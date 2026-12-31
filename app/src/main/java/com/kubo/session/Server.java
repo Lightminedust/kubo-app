@@ -1,8 +1,8 @@
 package com.kubo.session;
 
 import com.kubo.command.CommandService;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.LineState;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.links.Link;
 import com.kubo.privilege.RootSession;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -44,6 +44,8 @@ public final class Server {
 
     private final javafx.beans.property.ReadOnlyStringWrapper name;
     private final Server via;
+    /** Whether it is the computer Kubo runs on. */
+    private final boolean computer;
     /** Read again with the links of the server it goes out of: its rights can change while it is open. */
     private final ReadOnlyObjectWrapper<Link> link;
     private final ReadOnlyObjectWrapper<State> state;
@@ -53,11 +55,11 @@ public final class Server {
     /** How to reach it from this computer: one per account saved for it, the last used first. */
     private java.util.List<com.kubo.connection.SavedSession> saved = java.util.List.of();
     /** A connection already open to it that no screen holds yet, taken by the next opening. */
-    private SshConnection standby;
+    private ServerConnection standby;
     /** Where the line to it stands, while it is open. */
     private final ReadOnlyObjectWrapper<LineState> line = new ReadOnlyObjectWrapper<>();
     private Runnable unfollow = () -> { };
-    private volatile SshConnection connection;
+    private volatile ServerConnection connection;
     private volatile CommandService commands;
     private volatile String problem = "";
     private volatile Met met = Met.NOTHING;
@@ -65,10 +67,25 @@ public final class Server {
     private Consumer<Consumer<String>> linkReader = done -> done.accept(null);
 
     Server(String name, Server via, Link link, State state) {
+        this(name, via, link, state, false);
+    }
+
+    private Server(String name, Server via, Link link, State state, boolean computer) {
+        this.computer = computer;
         this.name = new javafx.beans.property.ReadOnlyStringWrapper(Objects.requireNonNull(name, "name"));
         this.via = via;
         this.link = new ReadOnlyObjectWrapper<>(link);
         this.state = new ReadOnlyObjectWrapper<>(state);
+    }
+
+    /** The computer Kubo runs on: always known, and opened without signing in. */
+    static Server computer(String name) {
+        return new Server(name, null, null, State.KNOWN, true);
+    }
+
+    /** Whether it is the computer Kubo runs on. */
+    public boolean computer() {
+        return computer;
     }
 
     /** What to call it: its host name, or the link's name. */
@@ -82,7 +99,7 @@ public final class Server {
 
     /** Names the server by what it says it is, once read: only one connected to from this computer. */
     public void named(String hostname) {
-        if (link.get() == null && hostname != null && !hostname.isBlank()) {
+        if (link.get() == null && !computer && hostname != null && !hostname.isBlank()) {
             name.set(hostname);
         }
     }
@@ -120,18 +137,18 @@ public final class Server {
     }
 
     /** Lends a connection already open to it: the next opening takes it instead of making another. */
-    public void lend(SshConnection open) {
+    public void lend(ServerConnection open) {
         standby = open;
     }
 
     /** The connection lent, still open or not; it stays lent. */
-    public SshConnection lent() {
+    public ServerConnection lent() {
         return standby;
     }
 
     /** Takes the connection lent, or null when there is none that still answers. */
-    public SshConnection takeLent() {
-        SshConnection taken = standby;
+    public ServerConnection takeLent() {
+        ServerConnection taken = standby;
         standby = null;
         return taken != null && taken.isConnected() ? taken : null;
     }
@@ -173,7 +190,7 @@ public final class Server {
         return root.get();
     }
 
-    public SshConnection connection() {
+    public ServerConnection connection() {
         return connection;
     }
 
@@ -186,7 +203,7 @@ public final class Server {
         return line.get();
     }
 
-    private void followLine(SshConnection open) {
+    private void followLine(ServerConnection open) {
         unfollow.run();
         unfollow = open == null ? () -> { } : open.onState(now -> javafx.application.Platform.runLater(() -> {
             if (connection == open) {
@@ -280,7 +297,7 @@ public final class Server {
 
     // Set by the screen that holds the server, on the JavaFX thread.
 
-    void opened(SshConnection connection) {
+    void opened(ServerConnection connection) {
         this.connection = connection;
         this.problem = "";
         followLine(connection);
@@ -312,7 +329,7 @@ public final class Server {
         screens = screen -> { };
         linkReader = done -> done.accept(null);
         problem = "";
-        state.set(link.get() == null && saved.isEmpty() ? State.FAILED : State.KNOWN);
+        state.set(link.get() == null && saved.isEmpty() && !computer ? State.FAILED : State.KNOWN);
     }
 
     /** Gives the server what its screen made for it: its journal, its root state, its screens. */

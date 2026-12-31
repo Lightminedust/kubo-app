@@ -6,6 +6,8 @@ import com.kubo.command.CommandEntry;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Region;
@@ -25,6 +27,8 @@ public final class RootButton extends Button {
     private final BiConsumer<Privilege.Command, Consumer<com.kubo.command.CommandEntry>> verify;
     private final Consumer<Region> showCard;
     private final Runnable hideCard;
+    /** Held by the button and not by the session, which outlives the windows that show one. */
+    private final ChangeListener<Object> turned = (observable, before, now) -> update();
 
     /**
      * @param verify   runs a command on the server and hands back its success on the UI thread
@@ -41,9 +45,10 @@ public final class RootButton extends Button {
         setMinWidth(Region.USE_PREF_SIZE);
         setOnAction(event -> clicked());
         if (session != null) {
-            session.elevatedProperty().addListener((observable, before, value) -> update());
-            session.refusedProperty().addListener((observable, before, value) -> update());
-            session.accessProperty().addListener((observable, before, value) -> update());
+            WeakChangeListener<Object> weak = new WeakChangeListener<>(turned);
+            session.elevatedProperty().addListener(weak);
+            session.refusedProperty().addListener(weak);
+            session.accessProperty().addListener(weak);
         }
         update();
     }

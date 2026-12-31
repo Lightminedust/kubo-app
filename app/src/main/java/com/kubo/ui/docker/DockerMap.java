@@ -23,6 +23,8 @@ import com.kubo.ui.docker.YardPlan.Shelf;
 import com.kubo.ui.docker.YardPlan.Store;
 import com.kubo.ui.docker.YardPlan.Unit;
 import com.kubo.ui.docker.YardPlan.Wire;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -32,7 +34,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
@@ -177,15 +178,20 @@ final class DockerMap extends ClickMap {
         return plan(width, getHeight()).tall;
     }
 
-    /** How tall it is where it may be so tall at most: as what it has to tell, and no more. */
     /** How tall all of it is with nothing left out, whatever is shown of it now. */
     double whole(double width) {
-        return Math.ceil(YardPlan.of(yard, order, new YardPlan.Asked(news, words, unfolded, stack, false), Math.max(LEAST, width), 100_000).tall);
+        return Worn.as(this, () -> Math.ceil(YardPlan.of(yard, order, new YardPlan.Asked(news, words, unfolded, stack, false), Math.max(LEAST, width), 100_000).tall));
     }
 
+    /** How tall it is where it may be so tall at most: as what it has to tell, and no more. */
     double tall(double width, double most) {
-        YardPlan its = YardPlan.of(yard, order, asked(), Math.max(LEAST, width), most);
+        YardPlan its = Worn.as(this, () -> YardPlan.of(yard, order, asked(), Math.max(LEAST, width), most));
         return Math.min(most, Math.ceil(its.tall));
+    }
+
+    @Override
+    protected void forget() {
+        plan = null;
     }
 
     private YardPlan.Asked asked() {
@@ -199,7 +205,7 @@ final class DockerMap extends ClickMap {
     private YardPlan plan(double width, double height) {
         double w = Math.max(LEAST, width);
         if (plan == null || planWide != w || planTall != height) {
-            plan = YardPlan.of(yard, order, asked(), w, height);
+            plan = Worn.as(this, () -> YardPlan.of(yard, order, asked(), w, height));
             planWide = w;
             planTall = height;
             strands.clear();
@@ -319,7 +325,7 @@ final class DockerMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double width, double h, double t) {
+    protected void draw(Brush gc, double width, double h, double t) {
         YardPlan its = plan(width, h);
         double w = its.w;
         double up = -Math.round(offset());
@@ -365,7 +371,7 @@ final class DockerMap extends ClickMap {
 
     // The internet, what is taken, the wall
 
-    private void top(GraphicsContext gc, double w, double up, double t) {
+    private void top(Brush gc, double w, double up, double t) {
         gc.setStroke(MapSigns.faded(outside(), 0.8));
         gc.setLineWidth(1.5);
         gc.strokeLine(YardPlan.TRUNK + 0.5, up + 77, YardPlan.TRUNK + 0.5, up + DOOR - 21);
@@ -390,7 +396,7 @@ final class DockerMap extends ClickMap {
         return home() ? t("your network") : t("internet");
     }
 
-    private void world(GraphicsContext gc, double x, double y, double r, double t) {
+    private void world(Brush gc, double x, double y, double r, double t) {
         if (home()) {
             BoxSigns.hub(gc, x, y, r * 0.86, MapSigns.CYAN);
         } else {
@@ -399,7 +405,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** The memory and the cores of the server, by who takes them. */
-    private void taken(GraphicsContext gc, double w, double up) {
+    private void taken(Brush gc, double w, double up) {
         Pulse.Machine machine = yard.machine();
         double x = 286;
         double wide = w - 410;
@@ -470,7 +476,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** What lets people in, and what of it Docker goes around. */
-    private void wall(GraphicsContext gc, double w, double y) {
+    private void wall(Brush gc, double w, double y) {
         Around around = yard.around();
         Color colour = wallColour(around);
         List<double[]> gaps = new ArrayList<>();
@@ -526,7 +532,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** From the shield to each stack the firewall lets in, and beside it to each port Docker opened around it. */
-    private void trunk(GraphicsContext gc, YardPlan its, double up) {
+    private void trunk(Brush gc, YardPlan its, double up) {
         double from = up + DOOR + 21;
         for (int i = its.shelves.size() - 1; i >= 0; i--) {
             Shelf shelf = its.shelves.get(i);
@@ -558,7 +564,7 @@ final class DockerMap extends ClickMap {
         gc.setGlobalAlpha(1);
     }
 
-    private static void around(GraphicsContext gc, List<Double> doors, double up, double alpha) {
+    private static void around(Brush gc, List<Double> doors, double up, double alpha) {
         if (doors.isEmpty()) {
             return;
         }
@@ -575,7 +581,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** With one stack alone the internet is right in front of its door. */
-    private void entrance(GraphicsContext gc, YardPlan its, double up, double t) {
+    private void entrance(Brush gc, YardPlan its, double up, double t) {
         for (Group group : its.groups) {
             List<Door> open = group.doors.stream().filter(door -> door.reach.ordinal() <= Reach.AROUND.ordinal()).toList();
             if (!open.isEmpty()) {
@@ -590,7 +596,7 @@ final class DockerMap extends ClickMap {
 
     // One stack
 
-    private void group(GraphicsContext gc, YardPlan its, Group group, double up, double t, boolean small) {
+    private void group(Brush gc, YardPlan its, Group group, double up, double t, boolean small) {
         title(gc, its, group, up);
         doors(gc, group, up, small);
         for (int pass = 0; pass < 2; pass++) {
@@ -619,7 +625,7 @@ final class DockerMap extends ClickMap {
                 || reach == Reach.AROUND ? PAPER : colour(reach);
     }
 
-    private void title(GraphicsContext gc, YardPlan its, Group group, double up) {
+    private void title(Brush gc, YardPlan its, Group group, double up) {
         double y = up + group.y;
         gc.setGlobalAlpha(alpha(group, group));
         Color colour = colour(group);
@@ -651,7 +657,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** The addresses people type, as many as there is room for. */
-    private double names(GraphicsContext gc, Group group, double from, double y, double right) {
+    private double names(Brush gc, Group group, double from, double y, double right) {
         double x = from;
         List<Way> ways = group.ways;
         for (int i = 0; i < ways.size(); i++) {
@@ -677,7 +683,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** What is at the end of the line of a stack: those that are stopped, and its file. Gives back where that starts. */
-    private double right(GraphicsContext gc, YardPlan its, Group group, double y) {
+    private double right(Brush gc, YardPlan its, Group group, double y) {
         double right = its.w;
         if (group.asleep > 0 || group.unfolded) {
             long many = group.all.stream().filter(Box::asleep).count();
@@ -727,7 +733,7 @@ final class DockerMap extends ClickMap {
         return cut(rest, font, room);
     }
 
-    private void doors(GraphicsContext gc, Group group, double up, boolean small) {
+    private void doors(Brush gc, Group group, double up, boolean small) {
         double y = up + group.y + 6;
         List<Door> hooked = new ArrayList<>(group.doors.stream().filter(door -> door.reach != Reach.AROUND).toList());
         hooked.sort(Comparator.comparingDouble((Door door) -> -door.y));
@@ -775,20 +781,20 @@ final class DockerMap extends ClickMap {
     }
 
     /** From what lets in to the container it lets in to. */
-    private static void into(GraphicsContext gc, double x, double y, Unit unit, Color colour) {
+    private static void into(Brush gc, double x, double y, Unit unit, Color colour) {
         FineSigns.cable(gc, Strand.line(x, y, unit.x - 8, y), colour, 1.6);
         MapSigns.arrow(gc, unit.x - 2, y, 1, colour);
     }
 
     /** A word that only shows under the pointer, over what is there. */
-    private static void beside(GraphicsContext gc, String words, double x, double y) {
+    private static void beside(Brush gc, String words, double x, double y) {
         double wide = Flow.width(words, FineSigns.SAID) + 14;
         gc.setFill(Color.web("#15151f"));
         gc.fillRoundRect(x - wide / 2, y - 9, wide, 18, 6, 6);
         write(gc, words, x - wide / 2 + 7, y, TEXT, FineSigns.SAID);
     }
 
-    private void wire(GraphicsContext gc, Group group, Wire wire, double up, double t, double alpha) {
+    private void wire(Brush gc, Group group, Wire wire, double up, double t, double alpha) {
         Strand strand = strands.get(wire);
         double[] p = wire.points();
         double x = p[p.length - 2];
@@ -823,7 +829,7 @@ final class DockerMap extends ClickMap {
         gc.restore();
     }
 
-    private void unit(GraphicsContext gc, Unit unit, double up) {
+    private void unit(Brush gc, Unit unit, double up) {
         double y = up + unit.y;
         Box box = unit.box;
         boolean lit = box != null && !chosen.isEmpty() && unit.is(chosen);
@@ -870,13 +876,13 @@ final class DockerMap extends ClickMap {
         return unit.same.stream().mapToDouble(box -> BoxWords.share(yard, box)).max().orElse(0);
     }
 
-    private static void lines(GraphicsContext gc, List<String> lines, double x, double y, Color ink, Font font) {
+    private static void lines(Brush gc, List<String> lines, double x, double y, Color ink, Font font) {
         for (int i = 0; i < lines.size(); i++) {
             write(gc, lines.get(i), x, lines.size() == 1 ? y : y - 6 + i * 13.5, ink, font);
         }
     }
 
-    private void store(GraphicsContext gc, YardPlan its, Store store, double up) {
+    private void store(Brush gc, YardPlan its, Store store, double up) {
         double y = up + store.y;
         double x = its.data;
         if (store.mount == null) {
@@ -901,7 +907,7 @@ final class DockerMap extends ClickMap {
 
     // The others
 
-    private void shelf(GraphicsContext gc, YardPlan its, Shelf shelf, double up) {
+    private void shelf(Brush gc, YardPlan its, Shelf shelf, double up) {
         double y = up + shelf.y();
         gc.setGlobalAlpha(stack == null ? 1 : DIM);
         Color colour = colour(shelf.reach());
@@ -922,7 +928,7 @@ final class DockerMap extends ClickMap {
         gc.setGlobalAlpha(1);
     }
 
-    private void cell(GraphicsContext gc, Cell cell, double y) {
+    private void cell(Brush gc, Cell cell, double y) {
         double x = cell.x();
         Runnable open = hands == null ? null : cell.alone() ? () -> hands.open(cell.boxes().get(0)) : () -> hands.stack(cell.stack());
         boolean hot = open != null && on(x - 4, y - 15, cell.wide() + 8, 30, open);
@@ -959,7 +965,7 @@ final class DockerMap extends ClickMap {
         writeTo(gc, size, x + cell.wide(), y, MUTED, FineSigns.SAID);
     }
 
-    private void rest(GraphicsContext gc, YardPlan.Rest rest, double up) {
+    private void rest(Brush gc, YardPlan.Rest rest, double up) {
         double y = up + rest.y();
         gc.setGlobalAlpha(stack == null ? 1 : DIM);
         FineSigns.node(gc, rest.x() - (YardPlan.NAME - YardPlan.NODE), y, FineSigns.DEAD, false);
@@ -982,7 +988,7 @@ final class DockerMap extends ClickMap {
     }
 
     /** A word that acts, underlined. Gives back how wide it is. */
-    private double link(GraphicsContext gc, String words, double x, double y, Color ink, Font font, Runnable act) {
+    private double link(Brush gc, String words, double x, double y, Color ink, Font font, Runnable act) {
         double wide = Flow.width(words, font);
         boolean hot = on(x - 5, y - 11, wide + 10, 23, act);
         write(gc, words, x, y, hot ? TEXT : ink, font);

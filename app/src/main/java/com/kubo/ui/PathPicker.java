@@ -5,6 +5,7 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.PathKind;
 import com.kubo.model.files.RemoteEntry;
+import com.kubo.ui.look.Framed;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -106,7 +107,7 @@ public final class PathPicker extends VBox {
 
         list.setPrefHeight(300);
         list.setMinHeight(220);
-        list.setWaitingText(t("waiting for the server"));
+        list.setWaitingText(t("waiting for the answer"));
         VBox.setVgrow(list, Priority.ALWAYS);
         list.setOnPick(this::picked);
         list.setOnOpen(index -> open(shown.get(index).path()));
@@ -140,6 +141,7 @@ public final class PathPicker extends VBox {
         bottom.setAlignment(Pos.CENTER_LEFT);
 
         getChildren().addAll(top, shortcuts, crumbs, list, bottom);
+        Framed.on(this);
         showPicked();
         open(start == null || !start.startsWith("/") ? kind.start() : start);
         // A folder read before root came on said "denied": read it again as root.

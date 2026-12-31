@@ -332,6 +332,14 @@ public class Sheet extends KuboCard {
             return chosen;
         }
 
+        /** For a narrow place: the answers stay on one line, closer to their words. */
+        public Segments<T> tight() {
+            for (int i = 0; i < buttons.size(); i++) {
+                buttons.get(i).setMinWidth(Math.ceil(Flow.width(cells.get(i).words(), SEGMENT)) + 16);
+            }
+            return this;
+        }
+
         private void pick(Cell<T> cell) {
             if (cell.locked() != null) {
                 tell(cell.locked(), "warn");

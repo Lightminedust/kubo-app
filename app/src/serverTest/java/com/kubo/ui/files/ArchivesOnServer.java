@@ -14,7 +14,6 @@ import static com.kubo.ui.files.ScreenDriver.waitFor;
 import static com.kubo.ui.files.TwoServers.PASSWORD;
 import static com.kubo.ui.files.TwoServers.WEB;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
@@ -44,6 +43,7 @@ import com.kubo.privilege.RootSession;
 import com.kubo.session.Server;
 import com.kubo.session.Servers;
 import com.kubo.ui.KuboWindow;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.scene.Node;
@@ -387,10 +387,9 @@ public final class ArchivesOnServer {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new StackPane());
             Scene scene = new Scene(window, 1365, 735, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> { });
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(connection);
             return stage;

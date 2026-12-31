@@ -5,11 +5,14 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.model.network.Counter;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.MachineSketch;
+import com.kubo.model.network.ServiceOwner;
 import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.ProgramSign;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.paint.Color;
@@ -71,6 +74,7 @@ final class MachineMap extends Flow {
     }
 
     private MachineSketch sketch = MachineSketch.empty();
+    private boolean here;
     private Consumer<Endpoint> onPort = endpoint -> { };
     private final Set<String> unfolded = new HashSet<>();
     private final List<Hit> hits = new ArrayList<>();
@@ -96,6 +100,11 @@ final class MachineMap extends Flow {
             setCursor(Cursor.DEFAULT);
         });
         setOnMouseClicked(event -> click(event.getX(), event.getY()));
+    }
+
+    /** It is the computer Kubo runs on, and it is named so. */
+    void setHere(boolean here) {
+        this.here = here;
     }
 
     /** What a click on a port does: the map picks that port. */
@@ -148,7 +157,7 @@ final class MachineMap extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         hits.clear();
         piercings.clear();
         lay(gc, w, t);
@@ -160,10 +169,8 @@ final class MachineMap extends Flow {
      *
      * @return where the drawing ends
      */
-    private double lay(GraphicsContext gc, double w, double t) {
-        if (charWidth <= 0) {
-            charWidth = width("0000000000", SMALL) / 10;
-        }
+    private double lay(Brush gc, double w, double t) {
+        charWidth = width("0000000000", SMALL) / 10;
         MachineSketch.Door way = sketch.way();
         if (!sketch.read()) {
             // Nothing read yet: nothing is drawn as missing that was only not asked for.
@@ -179,6 +186,11 @@ final class MachineMap extends Flow {
         double dnsX = Math.max(PAD + 108, w * 0.5);
         int resolvers = Math.min(MOST_RESOLVERS, sketch.resolvers().size());
         double trunkX = PAD + 22;
+        if (!Worn.plain()) {
+            // Wider letters start a little sooner rather than end cut.
+            double most = sketch.resolvers().stream().limit(resolvers).mapToDouble(MachineMap::wide).max().orElse(0);
+            dnsX = Math.max(trunkX + 14 + wide(t("internet")) + 10, Math.min(dnsX, w - 16 - most));
+        }
         if (gc != null) {
             sign(gc, Glyph.Kind.GLOBE, trunkX - 8, y - 8, 16, INTERNET);
             text(gc, t("internet"), trunkX + 14, y, MUTED);
@@ -192,8 +204,7 @@ final class MachineMap extends Flow {
                 gc.fillOval(dnsX + 1, rowY - 2, 4, 4);
                 text(gc, shown, dnsX + 10, rowY, MUTED);
                 if (last) {
-                    text(gc, "+" + (sketch.resolvers().size() - resolvers), dnsX + 10 + (shown.length() + 1)
-                            * charWidth, rowY, QUIET);
+                    text(gc, "+" + (sketch.resolvers().size() - resolvers), dnsX + 10 + wide(shown) + charWidth, rowY, QUIET);
                 }
                 hit(dnsX, rowY, w - dnsX - PAD, Act.COPY, address);
             }
@@ -207,7 +218,7 @@ final class MachineMap extends Flow {
         double gatewayY = outside + 30;
         String gatewayWords = !sketch.routed() ? t("no route")
                 : sketch.gateway().isEmpty() ? t("direct") : sketch.gateway();
-        double gatewayW = Math.max(84, gatewayWords.length() * charWidth + 22);
+        double gatewayW = Math.max(84, wide(gatewayWords) + 22);
         double frameTop = gatewayY + 11 + 40;
         Counter.Rate doorRate = way == null ? null : way.rate();
         if (gc != null) {
@@ -222,8 +233,11 @@ final class MachineMap extends Flow {
                 if (doorRate != null) {
                     stream(gc, in, doorRate.received(), t, false);
                     stream(gc, out, doorRate.sent(), t, true);
-                    text(gc, "↓ " + perSecond(doorRate.received()) + "   ↑ " + perSecond(doorRate.sent()),
-                            trunkX + 16, (gatewayY + frameTop) / 2, QUIET);
+                    String rate = "↓ " + perSecond(doorRate.received()) + "   ↑ " + perSecond(doorRate.sent());
+                    if (trunkX + 16 + wide(rate) > w) {
+                        rate = "↓ " + compact(doorRate.received()) + "   ↑ " + compact(doorRate.sent());
+                    }
+                    text(gc, rate, trunkX + 16, (gatewayY + frameTop) / 2, QUIET);
                 }
                 if (resolvers > 0) {
                     fibre(gc, PAD + gatewayW - 12, gatewayY - 11, dnsX + 3, y + LINE + 4, KuboCard.VIOLET, 0.3);
@@ -304,11 +318,11 @@ final class MachineMap extends Flow {
                 if (gc != null) {
                     double cableX = ringX + 14;
                     elbow(gc, ringX, y - LINE * 0.8, cableX - 4, y, OWN, 0.4);
-                    square(gc, cableX, y, OWN);
-                    double taken = ports(gc, wallX, y, program.ports());
+                    double nameX = sign(gc, signOf(program), cableX, y, OWN);
                     String name = program.name().isEmpty() ? t("unnamed") : program.name();
-                    String written = fit(name, wallX - 14 - taken - (cableX + 9) - 6);
-                    text(gc, written, cableX + 9, y, program.name().isEmpty() ? QUIET : MUTED);
+                    double taken = ports(gc, wallX, y, program.ports(), beside(name, nameX, wallX));
+                    String written = fit(name, wallX - 14 - taken - nameX - 6);
+                    text(gc, written, nameX, y, program.name().isEmpty() ? QUIET : MUTED);
                 }
                 lastY = y;
                 y += LINE;
@@ -336,16 +350,16 @@ final class MachineMap extends Flow {
                 String name = network.name();
                 double nameX = ringX + 10;
                 String state = network.up() ? "" : t("down");
-                double stateRoom = state.isEmpty() ? 0 : (state.length() + 1) * charWidth;
+                double stateRoom = state.isEmpty() ? 0 : wide(state) + charWidth;
                 double room = wallX - 6 - nameX - stateRoom;
                 // A network with nothing on it says all it has on one line, its name first: the range goes when
                 // the line is too short for both.
                 boolean subnetFits = !busy && !network.subnet().isEmpty()
-                        && (name.length() + 2 + network.subnet().length()) * charWidth <= room;
-                String shown = fit(name, room - (subnetFits ? (network.subnet().length() + 2) * charWidth : 0));
+                        && wide(name) + 2 * charWidth + wide(network.subnet()) <= room;
+                String shown = fit(name, room - (subnetFits ? wide(network.subnet()) + 2 * charWidth : 0));
                 text(gc, shown, nameX, headY, busy ? TEXT : MUTED);
                 if (!state.isEmpty()) {
-                    text(gc, state, nameX + (shown.length() + 1) * charWidth, headY, QUIET);
+                    text(gc, state, nameX + wide(shown) + charWidth, headY, QUIET);
                 }
                 boolean folds = network.plugged() > FOLDS_ABOVE;
                 if (subnetFits) {
@@ -368,16 +382,16 @@ final class MachineMap extends Flow {
                 if (gc != null) {
                     text(gc, network.subnet(), ringX + 10, y, QUIET);
                     if (!network.subnet().isEmpty()) {
-                        hit(ringX + 10, y, network.subnet().length() * charWidth, Act.COPY, network.subnet());
+                        hit(ringX + 10, y, wide(network.subnet()), Act.COPY, network.subnet());
                     }
                     if (network.rate() != null && network.rate().total() > 0) {
                         String rate = "↓" + perSecond(network.rate().sent()) + " ↑"
                                 + perSecond(network.rate().received());
-                        double free = wallX - 6 - (ringX + 10 + (network.subnet().length() + 2) * charWidth);
-                        if (rate.length() * charWidth > free) {
+                        double free = wallX - 6 - (ringX + 10 + wide(network.subnet()) + 2 * charWidth);
+                        if (wide(rate) > free) {
                             rate = "↓" + compact(network.rate().sent()) + " ↑" + compact(network.rate().received());
                         }
-                        if (rate.length() * charWidth <= free) {
+                        if (wide(rate) <= free) {
                             aligned(gc, rate, wallX - 6, y, MUTED, TextAlignment.RIGHT);
                         }
                     }
@@ -399,13 +413,14 @@ final class MachineMap extends Flow {
                 String name = rows.get(i);
                 if (gc != null) {
                     elbow(gc, ringX, y - LINE * 0.8, cableX - 4, y, CABLE, 0.4);
-                    square(gc, cableX, y, name == null ? QUIET : CABLE);
+                    double nameX = sign(gc, name == null ? null : ProgramSign.of(sketch.use(name), Glyph.Kind.BOX), cableX, y,
+                            name == null ? QUIET : CABLE);
                     String words = name == null ? t("container") : sketch.called(name);
-                    double taken = name == null ? 0 : ports(gc, wallX, y, sketch.portsOf(name));
-                    String written = fit(words, wallX - 14 - taken - (cableX + 9) - 6);
-                    text(gc, written, cableX + 9, y, name == null ? QUIET : MUTED);
+                    double taken = name == null ? 0 : ports(gc, wallX, y, sketch.portsOf(name), beside(words, nameX, wallX));
+                    String written = fit(words, wallX - 14 - taken - nameX - 6);
+                    text(gc, written, nameX, y, name == null ? QUIET : MUTED);
                     if (name != null) {
-                        hit(cableX - 4, y, 13 + written.length() * charWidth, Act.COPY, name);
+                        hit(cableX - 4, y, nameX - cableX + 4 + wide(written), Act.COPY, name);
                     }
                 }
                 lastY = y;
@@ -414,7 +429,7 @@ final class MachineMap extends Flow {
             if (folded) {
                 if (gc != null) {
                     elbow(gc, ringX, y - LINE * 0.8, cableX - 4, y, CABLE, 0.25);
-                    text(gc, t("+{0}", rows.size() - shown), cableX + 9, y, CABLE);
+                    text(gc, t("+{0}", rows.size() - shown), cableX + ProgramSign.WIDE, y, CABLE);
                     hit(cableX - 4, y, wallX - cableX - 2, Act.FOLD, network.link());
                     // A folded network still shows a port that goes out, so it cannot hide behind the fold.
                     List<MachineSketch.Port> outward = new ArrayList<>();
@@ -424,7 +439,7 @@ final class MachineMap extends Flow {
                                     .forEach(outward::add);
                         }
                     }
-                    ports(gc, wallX, y, outward);
+                    ports(gc, wallX, y, outward, Double.MAX_VALUE);
                 }
                 lastY = y;
                 y += LINE;
@@ -444,10 +459,12 @@ final class MachineMap extends Flow {
                 elbow(gc, trunkX, headY - LINE * 0.8, ringX - 5, headY, colour, 0.4);
                 ring(gc, ringX, headY, colour, door.up());
                 String role = role(door);
-                text(gc, door.name(), ringX + 10, headY, TEXT);
                 String state = door.up() ? role : t("down");
+                // A computer names its cards in whole sentences.
+                String shown = fit(door.name(), wallX - 6 - ringX - 10 - (state.isEmpty() ? 0 : wide(state) + charWidth));
+                text(gc, shown, ringX + 10, headY, TEXT);
                 if (!state.isEmpty()) {
-                    text(gc, state, ringX + 10 + (door.name().length() + 1) * charWidth, headY, QUIET);
+                    text(gc, state, ringX + 10 + wide(shown) + charWidth, headY, QUIET);
                 }
             }
             y += LINE;
@@ -490,12 +507,12 @@ final class MachineMap extends Flow {
     // The pieces
 
     /** The server's edge, and its name written into it on the right. */
-    private void edge(GraphicsContext gc, double wallX, double top, double bottom) {
+    private void edge(Brush gc, double wallX, double top, double bottom) {
         gc.setStroke(EDGE.deriveColor(0, 1, 1, 0.3));
         gc.setLineWidth(1);
         gc.strokeRoundRect(2.5, top + 0.5, wallX - 2.5, bottom - top, 10, 10);
-        String name = t("server");
-        double width = name.length() * charWidth;
+        String name = here ? t("computer") : t("server");
+        double width = wide(name);
         gc.setFill(WELL);
         gc.fillRect(wallX - 14 - width - 4, top - 6, width + 8, 12);
         text(gc, name, wallX - 14 - width, top, EDGE.deriveColor(0, 1, 1, 0.7));
@@ -505,7 +522,7 @@ final class MachineMap extends Flow {
      * Where each port meets the wall: through it and out for one the internet reaches, a cross on it for one the
      * firewall stops, a question for one behind a firewall that was not read.
      */
-    private void pierce(GraphicsContext gc, double wallX, double w) {
+    private void pierce(Brush gc, double wallX, double w) {
         for (Piercing piercing : piercings) {
             double y = piercing.y();
             Color colour = piercing.colour();
@@ -527,8 +544,8 @@ final class MachineMap extends Flow {
     }
 
     /** The way in and out, sitting on the edge. */
-    private void door(GraphicsContext gc, MachineSketch.Door way, double top) {
-        double width = way.name().length() * charWidth + 26;
+    private void door(Brush gc, MachineSketch.Door way, double top) {
+        double width = wide(way.name()) + 26;
         Color colour = way.up() ? KuboCard.GREEN : KuboCard.RED;
         frame(gc, PAD, top - 11, width, 22, colour);
         gc.setFill(colour);
@@ -537,22 +554,22 @@ final class MachineMap extends Flow {
         hit(PAD, top, width, Act.COPY, way.name());
     }
 
-    private void spot(GraphicsContext gc, double wallX, double x, double y, String cidr, String address,
+    private void spot(Brush gc, double wallX, double x, double y, String cidr, String address,
                       Color colour, boolean you) {
         double room = wallX - 6 - x - (you ? youWidth() + 8 : 0);
         String shown = fit(cidr, room);
         text(gc, shown, x, y, colour);
         if (you) {
-            youTag(gc, x + shown.length() * charWidth + 8, y, KuboCard.CYAN);
+            youTag(gc, x + wide(shown) + 8, y, KuboCard.CYAN);
         }
         hit(x, y, wallX - 6 - x, Act.COPY, address);
     }
 
     private double youWidth() {
-        return 22 + t("you").length() * 6.4;
+        return tagWidth(t("you"));
     }
 
-    private void youTag(GraphicsContext gc, double x, double y, Color colour) {
+    private void youTag(Brush gc, double x, double y, Color colour) {
         tag(gc, x + 4, y, colour, Glyph.Kind.LAPTOP, t("you"));
     }
 
@@ -560,20 +577,25 @@ final class MachineMap extends Flow {
      * The ports of one row, written from the wall inwards, the furthest reaching nearest the wall, and that one
      * joined to the wall when it goes that far.
      *
+     * @param room how much of the line is free beside the name: fewer of them are written rather than half of it, one
+     *             at least
      * @return how much of the line they took
      */
-    private double ports(GraphicsContext gc, double wallX, double y, List<MachineSketch.Port> ports) {
+    private double ports(Brush gc, double wallX, double y, List<MachineSketch.Port> ports, double room) {
         if (ports.isEmpty()) {
             return 0;
         }
         double right = wallX - 14;
         int shown = Math.min(MOST_PORTS, ports.size());
+        while (shown > 1 && width(ports, shown) > room) {
+            shown--;
+        }
         MachineSketch.Port furthest = ports.get(ports.size() - 1);
         double end = right;
         for (int i = ports.size() - 1; i >= ports.size() - shown; i--) {
             MachineSketch.Port port = ports.get(i);
             String words = ":" + port.number();
-            double width = words.length() * charWidth;
+            double width = wide(words);
             right -= width;
             text(gc, words, right, y, colourOf(port));
             if (port.endpoint() != null) {
@@ -583,7 +605,7 @@ final class MachineMap extends Flow {
         }
         if (ports.size() > shown) {
             String more = "+" + (ports.size() - shown);
-            right -= more.length() * charWidth;
+            right -= wide(more);
             text(gc, more, right, y, QUIET);
             right -= charWidth;
         }
@@ -599,6 +621,20 @@ final class MachineMap extends Flow {
             piercings.add(new Piercing(y, furthest.out(), colour));
         }
         return wallX - 14 - right;
+    }
+
+    /** How much of a line the ports nearest the wall take, with how many more there are. */
+    private double width(List<MachineSketch.Port> ports, int shown) {
+        double all = ports.size() > shown ? wide("+" + (ports.size() - shown)) + charWidth : 0;
+        for (MachineSketch.Port port : ports.subList(ports.size() - shown, ports.size())) {
+            all += wide(":" + port.number()) + charWidth;
+        }
+        return all;
+    }
+
+    /** What is left of a line once a name is written whole on it. */
+    private double beside(String name, double nameX, double wallX) {
+        return wallX - 14 - nameX - 6 - wide(name);
     }
 
     /** A port in the colours of the map: red or amber out in the world, cyan stopped, green on the server. */
@@ -618,7 +654,7 @@ final class MachineMap extends Flow {
         };
     }
 
-    private static void frame(GraphicsContext gc, double x, double y, double width, double height, Color colour) {
+    private static void frame(Brush gc, double x, double y, double width, double height, Color colour) {
         gc.setFill(WELL);
         gc.fillRoundRect(x, y, width, height, 8, 8);
         gc.setStroke(colour);
@@ -626,7 +662,7 @@ final class MachineMap extends Flow {
         gc.strokeRoundRect(x + 0.5, y + 0.5, width - 1, height - 1, 8, 8);
     }
 
-    private static void ring(GraphicsContext gc, double x, double y, Color colour, boolean lit) {
+    private static void ring(Brush gc, double x, double y, Color colour, boolean lit) {
         gc.setFill(WELL);
         gc.fillOval(x - 4.5, y - 4.5, 9, 9);
         gc.setStroke(colour);
@@ -638,7 +674,24 @@ final class MachineMap extends Flow {
         }
     }
 
-    private static void square(GraphicsContext gc, double x, double y, Color colour) {
+    /** What one of the server's own programs is for, null when the server would not say which one it is. */
+    private static Glyph.Kind signOf(MachineSketch.Program program) {
+        boolean app = program.ports().stream().anyMatch(port -> port.endpoint() != null && port.endpoint().owner().kind()
+                == ServiceOwner.Kind.PM2);
+        return program.name().isEmpty() ? null : app ? Glyph.Kind.WINDOW : ProgramSign.of(program.name());
+    }
+
+    /** The end of a cable: what is there, or a plain socket when nobody knows. Gives back where its name starts. */
+    private static double sign(Brush gc, Glyph.Kind sign, double x, double y, Color colour) {
+        if (sign == null) {
+            square(gc, x, y, colour);
+        } else {
+            ProgramSign.draw(gc, sign, x - 1, y, colour);
+        }
+        return x + ProgramSign.WIDE;
+    }
+
+    private static void square(Brush gc, double x, double y, Color colour) {
         gc.setFill(WELL);
         gc.fillRect(x - 3, y - 3, 6, 6);
         gc.setStroke(colour);
@@ -647,7 +700,7 @@ final class MachineMap extends Flow {
     }
 
     /** A line that leaves and arrives upright, the way a fibre hangs. */
-    private static void fibre(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
+    private static void fibre(Brush gc, double x1, double y1, double x2, double y2, Color colour,
                               double alpha) {
         double middle = (y1 + y2) / 2;
         gc.setStroke(colour.deriveColor(0, 1, 1, alpha));
@@ -659,7 +712,7 @@ final class MachineMap extends Flow {
     }
 
     /** From a spine down and round to the right, where a row hangs off it. */
-    private static void elbow(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour,
+    private static void elbow(Brush gc, double x1, double y1, double x2, double y2, Color colour,
                               double alpha) {
         gc.setStroke(colour.deriveColor(0, 1, 1, alpha));
         gc.setLineWidth(1);
@@ -689,6 +742,9 @@ final class MachineMap extends Flow {
         /** Down and round to the right, the curve a row hangs off a spine by. */
         Route bend(double x, double y) {
             double[] from = points.get(points.size() - 1);
+            if (Worn.square()) {
+                return to(from[0], y).to(x, y);
+            }
             for (int i = 1; i <= 12; i++) {
                 double k = i / 12.0;
                 double u = 1 - k;
@@ -712,7 +768,7 @@ final class MachineMap extends Flow {
         }
     }
 
-    private static void hairline(GraphicsContext gc, Route route, Color colour, double alpha) {
+    private static void hairline(Brush gc, Route route, Color colour, double alpha) {
         gc.setStroke(colour.deriveColor(0, 1, 1, alpha));
         gc.setLineWidth(1);
         gc.beginPath();
@@ -729,7 +785,7 @@ final class MachineMap extends Flow {
      * What went through a route: dots at one speed everywhere, the more bytes the closer together, none at all
      * when nothing went through. Backwards for what goes out.
      */
-    private static void stream(GraphicsContext gc, Route route, double bytes, double t, boolean backwards) {
+    private static void stream(Brush gc, Route route, double bytes, double t, boolean backwards) {
         if (bytes < 1 || route.length < 4) {
             return;
         }
@@ -777,7 +833,7 @@ final class MachineMap extends Flow {
     }
 
     /** The row under the pointer, lit; a copied one says so for a moment. */
-    private void hover(GraphicsContext gc) {
+    private void hover(Brush gc) {
         Hit pointed = pointerX < 0 ? null : hitAt(pointerX, pointerY);
         if (pointed != null) {
             gc.setFill(Color.web("#d8d8e2", 0.05));
@@ -787,7 +843,7 @@ final class MachineMap extends Flow {
             for (Hit hit : hits) {
                 if (hit.act() == Act.COPY && hit.value().equals(copied)) {
                     String words = t("copied");
-                    double width = 8 + words.length() * charWidth;
+                    double width = 8 + wide(words);
                     double x = hit.x() + hit.w() - width - 2;
                     gc.setFill(WELL);
                     gc.fillRoundRect(x - 2, hit.y() + 1, width + 4, hit.h() - 2, 6, 6);
@@ -798,7 +854,7 @@ final class MachineMap extends Flow {
         }
     }
 
-    private static void aligned(GraphicsContext gc, String words, double x, double y, Color colour,
+    private static void aligned(Brush gc, String words, double x, double y, Color colour,
                                 TextAlignment align) {
         gc.setFont(SMALL);
         gc.setFill(colour);
@@ -809,7 +865,11 @@ final class MachineMap extends Flow {
     }
 
     private String fit(String words, double room) {
-        return Flow.fit(words, room, charWidth);
+        return room < 3 * charWidth ? Flow.fit(words, room, charWidth) : Flow.fit(words, SMALL, room);
+    }
+
+    private static double wide(String words) {
+        return width(words, SMALL);
     }
 
     /** A short word for what a link is, where its name does not say it. */

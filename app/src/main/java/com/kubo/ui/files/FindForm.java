@@ -9,6 +9,7 @@ import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.animation.PauseTransition;
 import javafx.geometry.Pos;
@@ -291,7 +292,7 @@ final class FindForm {
             number.setAlignment(Pos.CENTER_RIGHT);
             Label line = new Label(one.text());
             line.getStyleClass().add("kmenu-name");
-            line.setStyle("-fx-font-size: 11px;");
+            Worn.style(line, "-fx-font-size: 11px;");
             line.setMnemonicParsing(false);
             line.setWrapText(true);
             line.setMinWidth(0);

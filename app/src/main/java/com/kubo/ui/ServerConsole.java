@@ -4,11 +4,13 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.i18n.Words;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -58,7 +60,7 @@ public final class ServerConsole extends VBox {
 
     private enum Page { LOGS, SHELL }
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final RootSession root;
     private final CommandService commands;
     /** What typed commands are logged under: the screen this console sits in. */
@@ -86,6 +88,8 @@ public final class ServerConsole extends VBox {
     private final Label rootNote = label("", "prompt-meta");
     private final List<String> history = new ArrayList<>();
     private final Runnable stopListening;
+    /** Held here and not by the session, which outlives the windows that have a console. */
+    private final ChangeListener<Object> rootTurned = (observable, before, now) -> updateRootMark();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "kubo-console");
         thread.setDaemon(true);
@@ -94,7 +98,7 @@ public final class ServerConsole extends VBox {
 
     private int historyIndex;
     /** The command still running, or null. While it is there, the field answers instead of starting one. */
-    private volatile SshConnection.Live live;
+    private volatile ServerConnection.Live live;
     /** The same field, masked. Swapped in rather than toggled, because a text field cannot become a password
      * field after the fact. */
     private final javafx.scene.control.PasswordField hidden = new javafx.scene.control.PasswordField();
@@ -132,7 +136,7 @@ public final class ServerConsole extends VBox {
      * @param typedAs the origin commands typed here are logged under
      * @param shows   the origins whose commands this console lists; typedAs is always one of them
      */
-    public ServerConsole(SshConnection connection, CommandService commands, RootSession root, String service,
+    public ServerConsole(ServerConnection connection, CommandService commands, RootSession root, String service,
                          CommandService.Origin typedAs, java.util.Set<CommandService.Origin> shows) {
         this.connection = connection;
         this.root = root;
@@ -224,7 +228,7 @@ public final class ServerConsole extends VBox {
         stop.setVisible(false);
         stop.setManaged(false);
         stop.setOnAction(event -> {
-            SshConnection.Live running = live;
+            ServerConnection.Live running = live;
             if (running != null) {
                 running.interrupt();
             }
@@ -254,7 +258,7 @@ public final class ServerConsole extends VBox {
             }
         });
         if (root != null) {
-            root.elevatedProperty().addListener((observable, before, value) -> updateRootMark());
+            root.elevatedProperty().addListener(new WeakChangeListener<>(rootTurned));
         }
         updateRootMark();
         show(Page.LOGS);
@@ -406,7 +410,7 @@ public final class ServerConsole extends VBox {
      * and it has no business in a history, in an arrow-up list, or in a file on disk.
      */
     private void run() {
-        SshConnection.Live running = live;
+        ServerConnection.Live running = live;
         if (running != null) {
             if (input.isEditable() || hidden.isEditable()) {
                 answer(running);
@@ -504,7 +508,7 @@ public final class ServerConsole extends VBox {
     }
 
     /** One line the command answered with, and what it tells the field to do. */
-    private void heard(SshConnection.Line line) {
+    private void heard(ServerConnection.Line line) {
         String text = com.kubo.model.shell.Prompt.tidy(line.text());
         // Not read out of the words. The command stopped on this line without ending it, which is what asking
         // looks like from here whether the line says "Password:" or draws a shell prompt.
@@ -534,7 +538,7 @@ public final class ServerConsole extends VBox {
     }
 
     /** Sends one answer, and keeps no trace of it. */
-    private void answer(SshConnection.Live running) {
+    private void answer(ServerConnection.Live running) {
         javafx.scene.control.TextField field = masked ? hidden : input;
         String typed = field.getText();
         if (!masked && shellFolder != null && intercepted(typed)) {
@@ -607,7 +611,7 @@ public final class ServerConsole extends VBox {
         if (event.getCode() != javafx.scene.input.KeyCode.C || !event.isControlDown()) {
             return;
         }
-        SshConnection.Live running = live;
+        ServerConnection.Live running = live;
         javafx.scene.control.TextField field = masked ? hidden : input;
         if (running == null || !field.getSelectedText().isEmpty()) {
             return;

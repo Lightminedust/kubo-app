@@ -1,10 +1,10 @@
 package com.kubo.ui.databases;
 
 import com.kubo.databases.Held;
-import com.kubo.KuboApp;
 import com.kubo.ui.ScreenFrame;
 import com.kubo.ui.Tile;
 import com.kubo.ui.drawn.Pair;
+import com.kubo.ui.look.Scenery;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
@@ -131,12 +131,11 @@ public final class DataPreview {
             return;
         }
         Parent root = made.get();
-        Scene scene = new Scene(root, width, height);
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        root.applyCss();
-        root.layout();
-        root.applyCss();
-        root.layout();
+        Scene scene = new Scene(Scenery.behind(root), width, height);
+        for (int i = 0; i < 2; i++) {
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
+        }
         if (root.getUserData() instanceof String its && root.lookup(".tiles-map") instanceof com.kubo.ui.databases.sql.TiedMap map) {
             map.lookForPreview(its);
         }

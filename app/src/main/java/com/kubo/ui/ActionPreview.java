@@ -8,12 +8,13 @@ import com.kubo.ui.ActionStory.Mark;
 import com.kubo.ui.ActionStory.Piece;
 import com.kubo.ui.ActionStory.Sign;
 import com.kubo.ui.ActionStory.State;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
 import javafx.animation.PauseTransition;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Labeled;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Region;
@@ -253,7 +254,7 @@ public final class ActionPreview extends Flow {
         }
 
         String host() {
-            return host.isEmpty() ? t("the server restarts") : host;
+            return host.isEmpty() ? t("the machine restarts") : host;
         }
 
         /** What was said of it, or what its verb says. */
@@ -364,7 +365,7 @@ public final class ActionPreview extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         double y = 12 + 8;
         if (named) {
             sign(gc, scene.sign(), SIDE, y - 6.5, 13, MapSigns.DIM);
@@ -478,7 +479,7 @@ public final class ActionPreview extends Flow {
         return right;
     }
 
-    private static void mark(GraphicsContext gc, Mark mark, double x, double y, double top, double bottom) {
+    private static void mark(Brush gc, Mark mark, double x, double y, double top, double bottom) {
         boolean click = mark.sign() == Sign.CLICK;
         Color ink = click ? MapSigns.CYAN : mark.sign() == Sign.LATER ? MapSigns.DIM : MUTED;
         if (click) {
@@ -495,7 +496,7 @@ public final class ActionPreview extends Flow {
     }
 
     /** The pointer, where the click is. */
-    private static void pointer(GraphicsContext gc, double x, double y, Color ink) {
+    private static void pointer(Brush gc, double x, double y, Color ink) {
         gc.setFill(ink);
         gc.fillPolygon(new double[]{x, x, x + 2.5, x + 4.1, x + 5.6, x + 4, x + 7.2},
                 new double[]{y, y + 10, y + 7.7, y + 11, y + 10.3, y + 7.1, y + 6.9}, 7);
@@ -511,13 +512,13 @@ public final class ActionPreview extends Flow {
      *
      * @param before whether it already did before what is drawn, and {@code on} whether it goes on after it
      */
-    public static void runs(GraphicsContext gc, double x, double y, double wide, String words, boolean before, boolean on) {
+    public static void runs(Brush gc, double x, double y, double wide, String words, boolean before, boolean on) {
         block(gc, x, y, wide, MapSigns.GREEN, before, on, false);
         ClickMap.write(gc, words, x + (before ? 20 : 9), y + TALL / 2, TEXT, SMALL);
     }
 
     /** A state for another drawing: it does not run, {@code words} saying why or for how long. */
-    public static void down(GraphicsContext gc, double x, double y, double wide, String words, Color ink) {
+    public static void down(Brush gc, double x, double y, double wide, String words, Color ink) {
         double after = words.isEmpty() ? x : x + 4 + ClickMap.write(gc, words, x + 4, y + TALL / 2, ink, SMALL) + 7;
         if (x + wide - after > 6) {
             gc.setStroke(ink.deriveColor(0, 1, 1, 0.6));
@@ -528,7 +529,7 @@ public final class ActionPreview extends Flow {
         }
     }
 
-    private static void piece(GraphicsContext gc, Piece piece, double from, double to, double y) {
+    private static void piece(Brush gc, Piece piece, double from, double to, double y) {
         boolean first = piece.from() <= 0;
         boolean last = piece.to() >= 1;
         double x = from + (first ? 0 : 3);
@@ -564,7 +565,7 @@ public final class ActionPreview extends Flow {
     }
 
     /** It is there. What was before the click, or goes on after, has no end on that side. */
-    private static void block(GraphicsContext gc, double x, double y, double wide, Color ink, boolean before, boolean on,
+    private static void block(Brush gc, double x, double y, double wide, Color ink, boolean before, boolean on,
                               boolean dashed) {
         double fade = Math.min(0.4, 26 / Math.max(1, wide));
         gc.setFill(faded(x, wide, ink, dashed ? 0.05 : 0.13, before ? fade : 0, on ? fade : 0));
@@ -609,7 +610,7 @@ public final class ActionPreview extends Flow {
         return SIDE + Math.max(width(t("deleted"), SMALL), width(t("kept"), SMALL)) + 14;
     }
 
-    private static double things(GraphicsContext gc, String title, List<String> things, Color ink, boolean stays, double y,
+    private static double things(Brush gc, String title, List<String> things, Color ink, boolean stays, double y,
                                  double w) {
         if (things.isEmpty()) {
             return y;
@@ -707,7 +708,7 @@ public final class ActionPreview extends Flow {
         StackPane frame = new StackPane(alone(scene));
         frame.setPadding(new Insets(1));
         frame.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        frame.setStyle("-fx-background-color: #0b0b11; -fx-background-radius: 8; -fx-border-color: #2a2a36;"
+        Worn.style(frame, "-fx-background-color: #0b0b11; -fx-background-radius: 8; -fx-border-color: #2a2a36;"
                 + " -fx-border-radius: 8;");
         return frame;
     }

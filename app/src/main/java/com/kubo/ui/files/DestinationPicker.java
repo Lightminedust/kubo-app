@@ -6,6 +6,7 @@ import com.kubo.command.CommandEntry;
 import com.kubo.files.FileCommands;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.RemoteEntry;
+import com.kubo.ui.look.Framed;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.geometry.Insets;
@@ -52,6 +53,7 @@ final class DestinationPicker extends VBox {
         this.move = move;
         this.account = view.account();
         getStyleClass().add("picker-card");
+        Framed.on(this);
 
         String verb = move ? t("move to…") : t("copy to…");
         Label kicker = label(verb, "series");
@@ -94,6 +96,7 @@ final class DestinationPicker extends VBox {
         working = new Timeline(new KeyFrame(Duration.millis(300), event ->
                 status.setText((move ? t("moving") : t("copying")) + frames[frame[0]++ % frames.length])));
         working.setCycleCount(Timeline.INDEFINITE);
+        com.kubo.ui.OnScreen.only(this, working);
 
         tree.setOnOpen(directory -> view.load(tree, directory));
         tree.setOnSelect(this::choose);

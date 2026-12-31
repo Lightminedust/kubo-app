@@ -1,5 +1,8 @@
 package com.kubo.ui.network;
 
+import static com.kubo.i18n.Words.t;
+
+import com.kubo.i18n.Words;
 import com.kubo.model.network.Edge;
 import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
@@ -8,6 +11,7 @@ import com.kubo.model.network.PortNames;
 import com.kubo.model.server.ListeningPort.Protocol;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -31,8 +35,8 @@ import java.util.stream.Collectors;
  * six, with the families beside each, and deleting one deletes both halves. Deleting the rule that lets SSH in is
  * the one click here that can cost the server: Kubo knows which port it came in on, and asks for it typed back.
  *
- * <p>Writing is offered for UFW only. Kubo reads firewalld, nftables and iptables; editing those safely means
- * zones and chains it does not model.
+ * <p>Writing is offered for UFW and firewalld. Kubo reads nftables and iptables; editing those safely means chains it
+ * does not model.
  */
 final class FirewallCard extends KuboCard {
 
@@ -76,7 +80,7 @@ final class FirewallCard extends KuboCard {
         this.sshPort = sshPort;
         this.behind = edge.behind();
         setPrefWidth(720);
-        boolean writable = firewall.kind() == Firewall.Kind.UFW;
+        boolean writable = firewall.takesRules();
         // With no firewall to name, how it is doing is the title already.
         boolean there = firewall.kind() != Firewall.Kind.NONE;
         setSubtitle(there ? subtitle() : "");
@@ -98,28 +102,30 @@ final class FirewallCard extends KuboCard {
             add(line(lower(firewall.problem())));
         } else if (there && firewall.rules().isEmpty()) {
             // Two different things: a firewall enforcing nothing, and one switched off that shows nobody its rules.
-            add(line(firewall.isEnforcing() ? "no rule" : "off: rules unreadable"));
+            add(line(firewall.isEnforcing() ? t("no rule") : t("off: rules unreadable")));
         } else if (there) {
-            List<Firewall.RuleGroup> groups = firewall.grouped();
+            // What everybody meets, then what is for those who come by another way.
+            List<Firewall.RuleGroup> groups = firewall.grouped().stream()
+                    .sorted(java.util.Comparator.comparing(group -> !group.rule().place().outside())).toList();
             VBox rows = new VBox(6);
             for (Firewall.RuleGroup group : groups) {
                 rows.getChildren().add(row(group, writable));
             }
-            section("rules  " + groups.size(), rows);
+            section(t("rules") + "  " + groups.size(), rows);
         }
         if (writable) {
-            section("add a rule", ruleForm());
+            section(t("add a rule"), ruleForm());
         } else if (there && firewall.isKnown()) {
-            add(locked("ufw only", null));
+            add(locked(t("read only"), null));
         }
     }
 
     private static String state(Firewall firewall) {
         return switch (firewall.shortState()) {
-            case "ON" -> "on";
-            case "OFF" -> "off";
-            case "NONE" -> "not installed";
-            default -> "not readable";
+            case "ON" -> Words.context("firewall", "on");
+            case "OFF" -> Words.context("firewall", "off");
+            case "NONE" -> t("not installed");
+            default -> t("not readable");
         };
     }
 
@@ -127,8 +133,28 @@ final class FirewallCard extends KuboCard {
         if (!firewall.defaults().known()) {
             return state(firewall);
         }
-        return state(firewall) + "  ·  default in " + firewall.defaults().incoming().toLowerCase(Locale.ROOT)
-                + ", out " + firewall.defaults().outgoing().toLowerCase(Locale.ROOT);
+        return t("{0}  ·  default in {1}, out {2}", state(firewall), told(firewall.defaults().incoming()),
+                told(firewall.defaults().outgoing()));
+    }
+
+    /** What is done with what comes. A word Kubo does not know stays as the server wrote it. */
+    private static String told(String action) {
+        String word = action.toLowerCase(Locale.ROOT);
+        return switch (word) {
+            case "allow" -> Words.context("rule", "allow");
+            case "accept" -> Words.context("rule", "accept");
+            case "deny" -> Words.context("rule", "deny");
+            case "drop" -> Words.context("rule", "drop");
+            case "reject" -> Words.context("rule", "reject");
+            case "limit" -> Words.context("rule", "limit");
+            default -> word;
+        };
+    }
+
+    /** What a rule is about: a port, a name, or every port when it names none. */
+    private static String about(FirewallRule rule) {
+        String to = bare(rule.to());
+        return to.equalsIgnoreCase("Anywhere") ? t("every port") : to;
     }
 
     /** After a change: how it went, said at the bottom; a working line until then. */
@@ -161,16 +187,16 @@ final class FirewallCard extends KuboCard {
         if (firewall.defaults().known()) {
             Firewall.Defaults defaults = firewall.defaults();
             boolean open = defaults.letsEverythingIn();
-            tiles.getChildren().add(stateTile(open ? Glyph.Kind.GLOBE : Glyph.Kind.SHIELD_CHECK, "coming in",
-                    open ? "allowed" : defaults.incoming().toLowerCase(Locale.ROOT), open ? RED : GREEN));
-            tiles.getChildren().add(stateTile(Glyph.Kind.ARROWS, "going out", defaults.outgoing()
-                    .toLowerCase(Locale.ROOT), GREY));
+            tiles.getChildren().add(stateTile(open ? Glyph.Kind.GLOBE : Glyph.Kind.SHIELD_CHECK,
+                    Words.context("rule", "coming in"), open ? t("allowed") : told(defaults.incoming()), open ? RED : GREEN));
+            tiles.getChildren().add(stateTile(Glyph.Kind.ARROWS, Words.context("rule", "going out"),
+                    told(defaults.outgoing()), GREY));
         }
         if (firewall.canBeSwitched() && firewall.isKnown()) {
             boolean on = firewall.isEnforcing();
-            String locked = writable ? null : "ufw only";
-            VBox tile = actionTile(on ? Glyph.Kind.CROSS : Glyph.Kind.SHIELD_CHECK, on ? "switch off"
-                    : "switch on", "", on ? RED : GREEN, locked,
+            String locked = writable ? null : t("read only");
+            VBox tile = actionTile(on ? Glyph.Kind.CROSS : Glyph.Kind.SHIELD_CHECK, on ? t("switch off")
+                    : t("switch on"), "", on ? RED : GREEN, locked,
                     () -> {
                         if (!busy) {
                             askToSwitch(!on);
@@ -196,14 +222,14 @@ final class FirewallCard extends KuboCard {
         name.getStyleClass().add("ktile-line");
         Label value = new Label(line);
         value.getStyleClass().add("ktile-title");
-        value.setStyle("-fx-text-fill: " + hex(colour) + ";");
+        Worn.style(value, "-fx-text-fill: " + hex(colour) + ";");
         value.setWrapText(true);
         value.setMaxWidth(220);
         HBox top = new HBox(8, Glyph.of(icon, 15, colour), name);
         top.setAlignment(Pos.CENTER_LEFT);
         VBox tile = new VBox(5, top, value);
         tile.getStyleClass().add("ktile");
-        tile.setStyle("-fx-padding: 9 12 10 11; -fx-border-color: " + rgba(colour, 0.35) + "; -fx-background-color: "
+        Worn.style(tile, "-fx-padding: 9 12 10 11; -fx-border-color: " + rgba(colour, 0.35) + "; -fx-background-color: "
                 + rgba(colour, 0.05) + ";");
         return tile;
     }
@@ -213,33 +239,37 @@ final class FirewallCard extends KuboCard {
         FirewallRule rule = group.rule();
         boolean through = rule.action().letsThrough();
         Color colour = through ? GREEN : RED;
-        Label to = mono(bare(rule.to()));
+        Label to = mono(about(rule));
         String meaning = meaning(rule);
         VBox words = new VBox(2, to, line((meaning.isEmpty() ? "" : meaning + "  ·  ") + group.families()));
         words.setMinWidth(170);
         words.setPrefWidth(220);
-        Label verb = pill(rule.action().name().toLowerCase(Locale.ROOT), colour);
-        String source = rule.source();
-        boolean anywhere = source.isEmpty() || source.toLowerCase(Locale.ROOT).startsWith("anywhere");
-        Label from = pill(anywhere ? "anywhere" : source, anywhere ? (through ? AMBER : GREY) : NetworkTree.SAPPHIRE);
-        HBox who = new HBox(8, line("from"), from);
+        String done = told(rule.action().name());
+        Label verb = pill(switch (rule.place().way()) {
+            case IN -> done;
+            case OUT -> Words.context("rule", "{0} out", done);
+            case THROUGH -> Words.context("rule", "{0} through", done);
+        }, colour);
+        boolean anywhere = rule.whom().isEmpty();
+        Label from = pill(anywhere ? t("anywhere") : rule.whom(), anywhere ? (through ? AMBER : GREY) : NetworkTree.SAPPHIRE);
+        HBox who = new HBox(8, line(!rule.comesIn() ? t("to") : anywhere || !rule.anySource() ? t("from") : t("by")), from);
         who.setAlignment(Pos.CENTER_LEFT);
         java.time.Instant until = rule.expiresAt();
         if (until != null) {
             long minutes = Math.max(0, java.time.Duration.between(java.time.Instant.now(), until).toMinutes());
             who.getChildren().add(new HBox(5, Glyph.of(Glyph.Kind.CLOCK, 12, AMBER), line(minutes >= 60
-                    ? (minutes / 60) + " h " + (minutes % 60) + " min left" : minutes + " min left")) {{
+                    ? t("{0} h {1} min left", minutes / 60, minutes % 60) : t("{0} min left", minutes))) {{
                         setAlignment(Pos.CENTER_LEFT); }});
         }
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox row = new HBox(12, Glyph.of(through ? Glyph.Kind.PORT : Glyph.Kind.LOCK, 15, colour), words, verb, who,
                 gap);
-        if (writable) {
+        if (writable && (rule.place().zone().isEmpty() || !rule.place().element().isEmpty())) {
             Button bin = new Button();
             bin.setGraphic(Glyph.of(Glyph.Kind.TRASH, 13, RED));
             bin.getStyleClass().add("kicon-button");
-            bin.setTooltip(new Tooltip("delete this rule"));
+            bin.setTooltip(new Tooltip(t("delete this rule")));
             bin.setOnAction(event -> askToDelete(group));
             bin.setOnMouseEntered(event -> {
                 if (!confirmBox.isVisible()) {
@@ -256,15 +286,15 @@ final class FirewallCard extends KuboCard {
         }
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("krow");
-        row.setStyle("-fx-padding: 6 8 6 10; -fx-background-color: rgba(255, 255, 255, 0.02); -fx-border-color: "
+        Worn.style(row, "-fx-padding: 6 8 6 10; -fx-background-color: rgba(255, 255, 255, 0.02); -fx-border-color: "
                 + "transparent transparent transparent " + rgba(colour, 0.7) + "; -fx-border-width: 0 0 0 2;");
         return row;
     }
 
     /** A rule for one address: let it in, or keep it out, on a port and a protocol. */
     private VBox ruleForm() {
-        Field source = Field.text("from", "203.0.113.9", "");
-        Field port = Field.text("port", "5432", "");
+        Field source = Field.text(t("from"), "203.0.113.9", "");
+        Field port = Field.text(t("port"), "5432", "");
         port.setPrefWidth(110);
         port.setMaxWidth(110);
         port.setMinWidth(110);
@@ -272,12 +302,12 @@ final class FirewallCard extends KuboCard {
         HBox.setHgrow(source, Priority.ALWAYS);
         Runnable[] draw = {() -> { }};
         Choice<Verb> verb = new Choice<>(List.of(
-                new Option<>(Verb.ALLOW, Glyph.Kind.SHIELD_CHECK, "let it in", "only from there", GREEN),
-                new Option<>(Verb.DENY, Glyph.Kind.LOCK, "keep it out", "from there, or everyone", RED)),
+                new Option<>(Verb.ALLOW, Glyph.Kind.SHIELD_CHECK, t("let it in"), t("only from there"), GREEN),
+                new Option<>(Verb.DENY, Glyph.Kind.LOCK, t("keep it out"), t("from there, or everyone"), RED)),
                 Verb.ALLOW, chosen -> draw[0].run());
         Choice<Protocol> protocol = new Choice<>(List.of(
-                new Option<>(Protocol.TCP, Glyph.Kind.PORT, "tcp", "web, databases, ssh", CYAN),
-                new Option<>(Protocol.UDP, Glyph.Kind.PORT, "udp", "dns, vpn, games", VIOLET)),
+                new Option<>(Protocol.TCP, Glyph.Kind.PORT, "tcp", t("web, databases, ssh"), CYAN),
+                new Option<>(Protocol.UDP, Glyph.Kind.PORT, "udp", t("dns, vpn, games"), VIOLET)),
                 Protocol.TCP, chosen -> draw[0].run());
         // What the rule would do, drawn as a dashed lane while it is being typed.
         draw[0] = () -> {
@@ -296,7 +326,7 @@ final class FirewallCard extends KuboCard {
         source.input().textProperty().addListener((observable, before, now) -> draw[0].run());
         port.input().textProperty().addListener((observable, before, now) -> draw[0].run());
         HBox choices = new HBox(10, verb, protocol);
-        Button add = smallQuiet("add the rule", () -> submit(source, port, verb.chosen(), protocol.chosen()));
+        Button add = smallQuiet(t("add the rule"), () -> submit(source, port, verb.chosen(), protocol.chosen()));
         busyButtons.add(add);
         HBox go = new HBox(add);
         go.setAlignment(Pos.CENTER_RIGHT);
@@ -311,20 +341,20 @@ final class FirewallCard extends KuboCard {
             number = 0;
         }
         if (number < 1 || number > 65535) {
-            port.say("1 to 65535", false);
+            port.say(t("1 to 65535"), false);
             return;
         }
         port.say("", true);
         String from = source.text().strip();
         String proto = protocol.name().toLowerCase(Locale.ROOT);
         if (verb == Verb.DENY) {
-            working("keeping " + number + "/" + proto + " out" + (from.isEmpty() ? "" : " for " + from));
+            working(from.isEmpty() ? t("keeping {0} out", number + "/" + proto) : t("keeping {0} out for {1}", number + "/" + proto, from));
             hands.denyFrom(from, number, protocol);
         } else if (from.isEmpty()) {
-            source.say("an address", false);
+            source.say(t("an address"), false);
         } else {
             source.say("", true);
-            working("letting " + from + " in on " + number + "/" + proto);
+            working(t("letting {0} in on {1}", from, number + "/" + proto));
             hands.allowFrom(from, number, protocol);
         }
     }
@@ -354,15 +384,15 @@ final class FirewallCard extends KuboCard {
         Firewall.Lockout warning = on ? firewall.ifSwitchedOn(sshPort) : firewall.ifSwitchedOff(behind);
         flow.pending(new FirewallFlow.Switching(on));
         if (!warning.risky()) {
-            working(on ? "switching it on" : "switching it off");
+            working(on ? t("switching it on") : t("switching it off"));
             hands.setOn(on);
             return;
         }
-        Button anyway = smallDanger(on ? "switch it on anyway" : "switch it off anyway", () -> {
-            working(on ? "switching it on" : "switching it off");
+        Button anyway = smallDanger(on ? t("switch it on anyway") : t("switch it off anyway"), () -> {
+            working(on ? t("switching it on") : t("switching it off"));
             hands.setOn(on);
         });
-        confirm(on ? "may lock you out" : "stops all filtering", warning.reason(),
+        confirm(on ? t("may lock you out") : t("stops all filtering"), warning.reason(),
                 on ? "on" : "off", anyway);
     }
 
@@ -378,28 +408,28 @@ final class FirewallCard extends KuboCard {
         Firewall.Lockout lockout = firewall.ifDeleted(group, sshPort);
         flow.pending(new FirewallFlow.Removing(group));
         if (!lockout.risky()) {
-            working("deleting " + bare(group.rule().to()) + (lockout.reason().isEmpty() ? ""
-                    : ": " + lower(lockout.reason())));
+            String what = t("deleting the rule on {0}", about(group.rule()));
+            working(lockout.reason().isEmpty() ? what : t("{0}: {1}", what, lower(lockout.reason())));
             hands.delete(group);
             return;
         }
-        Button anyway = smallDanger("delete it anyway", () -> {
-            working("deleting " + bare(group.rule().to()));
+        Button anyway = smallDanger(t("delete it anyway"), () -> {
+            working(t("deleting the rule on {0}", about(group.rule())));
             hands.delete(group);
         });
-        confirm("this rule lets ssh in", lockout.reason(), String.valueOf(sshPort), anyway);
+        confirm(t("this rule lets ssh in"), lockout.reason(), String.valueOf(sshPort), anyway);
     }
 
     /** The red box at the top: what is about to happen, why it matters, and the word that lets it. */
     private void confirm(String title, String reason, String word, Button anyway) {
         Label heading = new Label(title);
         heading.getStyleClass().add("ktile-title");
-        heading.setStyle("-fx-text-fill: " + hex(RED) + ";");
+        Worn.style(heading, "-fx-text-fill: " + hex(RED) + ";");
         Label why = line(lower(reason));
-        why.setStyle("-fx-text-fill: #e8b4be;");
+        Worn.style(why, "-fx-text-fill: #e8b4be;");
         Field typed = typedGuard(word, anyway);
         HBox.setHgrow(typed, Priority.ALWAYS);
-        Button keep = smallQuiet("leave it", () -> {
+        Button keep = smallQuiet(Words.context("rule", "leave it"), () -> {
             show(confirmBox, false);
             flow.pending(null);
         });

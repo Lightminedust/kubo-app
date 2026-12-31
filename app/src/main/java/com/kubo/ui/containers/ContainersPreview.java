@@ -1,11 +1,11 @@
 package com.kubo.ui.containers;
 
-import com.kubo.KuboApp;
 import com.kubo.kubernetes.Kube;
 import com.kubo.machines.Vm;
 import com.kubo.ui.Doors;
 import com.kubo.ui.docker.DockerScope;
 import com.kubo.ui.kubernetes.KubeScope;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.machines.MachinesScope;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
@@ -84,6 +84,11 @@ public final class ContainersPreview {
         snap(output, "machines", machines("101", "", detail), 1365, 767);
         snap(output, "machines-narrow", machines("101", "", detail), 1040, 700);
         snap(output, "machines-host", machines("", "pve1", null), 1365, 767);
+        snap(output, "machines-small", shelf(small(), "110"), 1365, 732);
+        snap(output, "machines-small-narrow", shelf(small(), ""), 1100, 640);
+        snap(output, "machines-many", shelf(many(44, 128), ""), 1365, 732);
+        snap(output, "machines-many-narrow", shelf(many(44, 128), ""), 1100, 640);
+        snap(output, "machines-many-over", shelf(many(30, 32), ""), 1365, 732);
         MachinesScope missing = new MachinesScope(null, "");
         missing.setDoors(doors("machines"));
         missing.showMissingForPreview();
@@ -122,12 +127,41 @@ public final class ContainersPreview {
         return scope;
     }
 
+    private static MachinesScope shelf(Vm.Inventory inventory, String machine) {
+        MachinesScope scope = new MachinesScope(null, "");
+        scope.setDoors(doors("machines"));
+        scope.showForPreview(List.of(Vm.Platform.PROXMOX), inventory, machine, "", null);
+        return scope;
+    }
+
+    private static Vm.Machine box(int id, String name, long memory, double used, boolean container) {
+        return new Vm.Machine(String.valueOf(id), name, container ? Vm.Kind.CONTAINER : Vm.Kind.VM, Vm.State.RUNNING, "pve", 0.08, container ? 1 : 4,
+                (long) (memory * used), memory, 0, 8 * GB, 86400L * 12, false, -1);
+    }
+
+    /** A small server at home: one large machine, and containers of next to nothing beside it. */
+    private static Vm.Inventory small() {
+        List<Vm.Machine> all = new ArrayList<>(List.of(box(100, "nas", 32 * GB, 0.7, false), box(101, "home-assistant", 4 * GB, 0.5, false)));
+        String[] names = {"pihole", "nginx-proxy", "vaultwarden", "gitea", "uptime", "wireguard", "paperless", "mqtt", "grafana"};
+        for (int i = 0; i < names.length; i++) {
+            all.add(box(110 + i, names[i], (i % 3 == 0 ? 256 : i % 3 == 1 ? 512 : 1024) * MB, 0.2 + 0.08 * i, true));
+        }
+        return new Vm.Inventory(Vm.Platform.PROXMOX, List.of(new Vm.Host("pve", true, 0.2, 16, 40 * GB, 64 * GB, 0, 0)), all, List.of());
+    }
+
+    private static Vm.Inventory many(int count, long has) {
+        List<Vm.Machine> all = new ArrayList<>(List.of(box(100, "shop-db", 24 * GB, 0.8, false), box(101, "shop-search", 16 * GB, 0.6, false)));
+        for (int i = 0; i < count; i++) {
+            all.add(box(200 + i, "customer-" + (i + 1), (i % 4 == 0 ? 2048 : i % 4 == 1 ? 1024 : 512) * MB, 0.3 + 0.015 * i, true));
+        }
+        return new Vm.Inventory(Vm.Platform.PROXMOX, List.of(new Vm.Host("pve", true, 0.4, 32, has * GB / 2, has * GB, 0, 0)), all, List.of());
+    }
+
     private static void snap(Path output, String name, Parent root, int width, int height) throws Exception {
-        Scene scene = new Scene(root, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        root.applyCss();
-        root.layout();
-        root.layout();
+        Scene scene = new Scene(Scenery.behind(root), width, height, Color.web("#050508"));
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
+        root.getScene().getRoot().layout();
         ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png",
                 output.resolve(name + ".png").toFile());
     }

@@ -3,8 +3,8 @@ package com.kubo.ui.logs;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.LineState;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.shell.LogLine;
 import com.kubo.model.shell.Prompt;
 import com.kubo.model.shell.StreamCall;
@@ -53,7 +53,7 @@ public final class StreamView extends VBox {
 
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final String command;
     private final LogLines lines = new LogLines(KEPT);
     private final TextField find = new TextField();
@@ -61,7 +61,7 @@ public final class StreamView extends VBox {
     private final Label count = new Label();
     private final Label state = new Label();
     private final Button again = button(t("follow again"));
-    private final AtomicReference<SshConnection.Live> live = new AtomicReference<>();
+    private final AtomicReference<ServerConnection.Live> live = new AtomicReference<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "kubo-stream");
         thread.setDaemon(true);
@@ -84,7 +84,7 @@ public final class StreamView extends VBox {
      *                   build the view without a server, for the previews
      * @param command    the command as it was typed
      */
-    public StreamView(SshConnection connection, String command) {
+    public StreamView(ServerConnection connection, String command) {
         this.connection = connection;
         this.command = Objects.requireNonNull(command, "command");
         getStyleClass().add("stream-view");
@@ -229,7 +229,7 @@ public final class StreamView extends VBox {
         if (unwatch != null) {
             unwatch.run();
         }
-        SshConnection.Live sent = live.getAndSet(null);
+        ServerConnection.Live sent = live.getAndSet(null);
         if (sent != null) {
             sent.stop();
         }

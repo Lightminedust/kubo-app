@@ -22,7 +22,7 @@ public record Kept(String name, String command) {
 
     private static final String PREFIX = "cron-";
     /** What is said before and after it: read back in the journal, and in what is running. */
-    static final String AROUND = "echo start; \"$SHELL\" -c \"$1\"; echo \"exit $?\"";
+    public static final String AROUND = "echo start; \"$SHELL\" -c \"$1\"; echo \"exit $?\"";
     private static final String BODY = "trap : TERM; " + AROUND;
     /** What a command ends with when it was asked to stop. */
     public static final int STOPPED = 143;

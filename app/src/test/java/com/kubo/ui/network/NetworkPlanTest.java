@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.kubo.ui.ProgramSign;
 import com.kubo.ui.network.NetworkPlan.Ask;
 import com.kubo.ui.network.NetworkPlan.Asked;
 import com.kubo.ui.network.NetworkPlan.Chip;
@@ -52,20 +53,31 @@ class NetworkPlanTest {
         List<Object> hues = new ArrayList<>(lines.links().stream().map(link -> link.to() == null ? "out"
                 : lines.groups().get(link.to().group()).kind()).toList());
         ServerGrid grid = new ServerGrid(lines, hues, group -> false);
-        List<List<Ask>> asks = lines.groups().stream().map(group -> group.lines().stream().map(line -> new Ask(line.marks()
-                .stream().map(mark -> mark.from() == mark.to() ? 46.0 : 90.0).toList(), nameOf(line).length() * 6.9,
-                random.nextInt(3) > 0 ? 0 : 30 + random.nextInt(110))).toList()).toList();
+        List<List<Ask>> asks = lines.groups().stream().map(group -> group.lines().stream().map(line -> new Ask(line.what()
+                instanceof ServerLines.Also ? List.of(12.0) : line.marks().stream().map(mark -> mark.from() == mark.to() ? 46.0
+                : 90.0).toList(), signed(line) ? ProgramSign.WIDE : 0, nameOf(line).length() * 6.9, random.nextInt(3) > 0 || group.kind() == Kind.NETWORK ? 0
+                : 30 + random.nextInt(110))).toList()).toList();
         List<Double> titles = lines.groups().stream().map(group -> 90.0 + random.nextInt(100)).toList();
-        List<Ask> outs = lines.outs().stream().map(out -> new Ask(List.of(46.0), 40 + random.nextInt(90),
+        List<Ask> outs = lines.outs().stream().map(out -> new Ask(List.of(46.0), ProgramSign.WIDE, 40 + random.nextInt(90),
                 random.nextBoolean() ? 0 : 65)).toList();
-        List<Double> doors = lines.groups().stream().filter(group -> group.of() != null)
+        List<Double> doors = lines.groups().stream().filter(group -> group.way() != null)
                 .map(group -> group.kind() == Kind.MEMBERS ? 62.0 : 0.0).toList();
         Asked asked = new Asked(asks, titles, outs, new Signs(84, home ? 90 : -1, 110 + random.nextInt(60), 85, 70, doors));
         return new Picture(lines, grid, asked, new NetworkPlan(lines, grid, asked, w, h), w, h);
     }
 
+    /** A program has the sign of what it is for, a name that is published has none. */
+    private static boolean signed(Line line) {
+        return line.program() != null && !(line.what() instanceof ServerLines.Also);
+    }
+
     private static String nameOf(Line line) {
         return line.program() == null ? ((AnyServer.Door) line.what()).name() : line.program().name();
+    }
+
+    private static Box sign(String what, Node node) {
+        return new Box(what, node.signX(), node.signY() - ProgramSign.SIZE / 2, node.signX() + ProgramSign.SIZE, node.signY()
+                + ProgramSign.SIZE / 2);
     }
 
     private static List<Box> words(Picture picture) {
@@ -74,6 +86,9 @@ class NetworkPlanTest {
         plan.nodes().forEach((place, node) -> {
             double name = Math.min(node.room(), picture.asked().lines().get(place.group()).get(place.line()).name());
             all.add(new Box("name " + place, node.nameX(), node.nameY() - 6, node.nameX() + name, node.nameY() + 6));
+            if (picture.asked().lines().get(place.group()).get(place.line()).sign() > 0) {
+                all.add(sign("sign " + place, node));
+            }
             if (node.noted()) {
                 all.add(new Box("note " + place, node.noteX(), node.noteY() - 5, node.noteX() + picture.asked().lines()
                         .get(place.group()).get(place.line()).note(), node.noteY() + 5));
@@ -88,6 +103,7 @@ class NetworkPlanTest {
             Node node = plan.outs().get(i);
             Ask ask = picture.asked().outs().get(i);
             all.add(new Box("out " + i, node.x(), node.y() - 9.5, node.x() + 46, node.y() + 9.5));
+            all.add(sign("sign of out " + i, node));
             all.add(new Box("name of out " + i, node.nameX(), node.nameY() - 6, node.nameX() + ask.name(),
                     node.nameY() + 6));
             if (node.noted()) {
@@ -194,7 +210,7 @@ class NetworkPlanTest {
         for (int i = 0; i < picture.lines().groups().size(); i++) {
             Group group = picture.lines().groups().get(i);
             for (int j = 0; j < group.lines().size(); j++) {
-                if (group.kind().ported() || group.of() != null) {
+                if (group.kind().ported() || group.of() != null && !picture.grid().beside(new Place(i, j))) {
                     hung.add(new Place(i, j));
                 }
             }
@@ -231,6 +247,26 @@ class NetworkPlanTest {
             assertEquals(1, picture.plan().scale(), "at its own size");
             assertTrue(picture.plan().tall() <= size[1], picture.plan().tall() + " in " + size[1]);
             assertEquals(size[0], picture.plan().wide(), "nothing to slide");
+        }
+    }
+
+    @Test
+    void whoIsOnANetworkStandsUnderIt() {
+        for (double[] size : SIZES) {
+            Picture picture = picture(AnyServer.nets(), new Random(6), false, size[0], size[1]);
+            check(picture, "networks at " + size[0]);
+            NetworkPlan plan = picture.plan();
+            for (int i = 0; i < picture.lines().groups().size(); i++) {
+                int group = i;
+                if (picture.lines().groups().get(i).kind() != Kind.NETWORK) {
+                    continue;
+                }
+                assertFalse(plan.drops().containsKey(i), "nothing comes to it from outside");
+                double top = plan.heads().get(i).y();
+                double bottom = plan.heads().values().stream().mapToDouble(Head::y).filter(y -> y > top).min().orElse(plan.tall());
+                plan.nodes().forEach((place, node) -> assertTrue(place.group() != group || node.y() > top && node.y() < bottom,
+                        place + " is out of its network"));
+            }
         }
     }
 

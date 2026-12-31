@@ -78,6 +78,13 @@ public final class TaskCommands {
                 job.shell()) + " > /dev/null 2>&1 &";
     }
 
+    /** A crontab of this line and what is set for it, whatever its hours. */
+    static String alone(CronJob job) {
+        StringBuilder text = new StringBuilder();
+        job.env().forEach((key, value) -> text.append(key).append("=\"").append(value).append("\"\n"));
+        return text + "* * * * * " + job.shell().replace("%", "\\%") + "\n";
+    }
+
     /** The same on a server whose journal takes nothing: attached, what it writes coming back as it does. */
     public static String runHere(CronJob job, String name, TasksReport.Host host, boolean asSomebodyElse) {
         return asCron(job, host, asSomebodyElse) + " " + Kept.said(checked(name, KEPT, "Not a name Kubo gives: "), job.shell())

@@ -2,7 +2,7 @@ package com.kubo.ui.tools;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.model.packages.Forecast;
 import com.kubo.model.tools.Helper;
 import com.kubo.model.tools.HelpersReport;
@@ -126,7 +126,7 @@ public final class ToolBoard extends StackPane {
      * @param show    puts a card over the screen, {@code hide} takes it away
      * @param changed something was installed: that screen reads again
      */
-    public static ToolBoard open(SshConnection connection, CommandService commands, RootSession root, String from, Consumer<Region> show,
+    public static ToolBoard open(ServerConnection connection, CommandService commands, RootSession root, String from, Consumer<Region> show,
                                  Runnable hide, Runnable changed) {
         Executor worker = task -> Thread.ofVirtual().name("kubo-tools").start(task);
         ToolBoard board = new ToolBoard(new HelperService(connection, commands, root), worker, from, new Ways() {

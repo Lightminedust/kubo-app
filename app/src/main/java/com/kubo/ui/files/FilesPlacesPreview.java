@@ -55,6 +55,10 @@ public final class FilesPlacesPreview {
 
     static void render(Path output) throws IOException {
         renderPlaces(output);
+        renderFar(output, "files-far-60", 0.6);
+        renderFar(output, "files-far-45", 0.45);
+        renderFar(output, "files-far-33", 0.33);
+        renderFar(output, "files-far-15", 0.15);
         renderWeights(output);
         renderNarrowed(output);
         renderTogether(output);
@@ -133,6 +137,16 @@ public final class FilesPlacesPreview {
             open(view, null);
             view.canvas().menuFor("/srv/shop-api").ifPresent(found -> view.details().show(found.entry()));
             view.details().weighs(found(view, "/srv/shop-api"), size());
+        });
+    }
+
+    /** The same tree seen from further and further away. */
+    private static void renderFar(Path output, String name, double zoom) throws IOException {
+        FilesView view = new FilesView(null);
+        write(view, output, name, WIDE, HIGH, () -> {
+            open(view, "/srv/shop-api");
+            view.canvas().seenAt(zoom);
+            view.canvas().simulate(4.2, 6);
         });
     }
 

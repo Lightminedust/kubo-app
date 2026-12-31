@@ -14,6 +14,7 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.users.RouteStrip.Chip;
+import com.kubo.users.SshdFiles;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -57,6 +58,7 @@ final class DoorSheet extends Sheet {
     private Segments<Boolean> typed;
     private Segments<String> roots;
     private final Label without = tone(words(""), "warn");
+    private final Label files = quiet("");
 
     /**
      * @param may       whether it may be changed from here
@@ -116,6 +118,7 @@ final class DoorSheet extends Sheet {
             add(quiet(sshd.dropIns() ? t("needs root") : t("sshd_config does not include sshd_config.d")));
         }
         add(without);
+        add(files);
         tried();
         primary(t("apply"), this::apply);
         update();
@@ -136,6 +139,15 @@ final class DoorSheet extends Sheet {
         without.setText(out.isEmpty() ? "" : out.size() == 1 ? t("{0} has no key, and will not get in", out.get(0))
                 : t("{0} have no key, and will not get in", String.join(", ", out)));
         show(without, !out.isEmpty());
+        List<String> settings = new ArrayList<>();
+        if (first) {
+            settings.addAll(List.of("PasswordAuthentication", "KbdInteractiveAuthentication"));
+        }
+        if (second) {
+            settings.add("PermitRootLogin");
+        }
+        files.setText(t("written in {0}", SshdFiles.FOLDER) + "\n" + String.join("\n", SshdFiles.places(settings)));
+        show(files, !settings.isEmpty());
         primaryButton().setDisable(!may || !first && !second);
         if (root.equals("yes")) {
             roots.tell(passwords ? "" : t("with a key, while passwords are refused"), "");

@@ -11,10 +11,16 @@ import java.util.Objects;
  * @param project the Compose project (stack) it belongs to, empty when it is not part of one
  * @param service its service name inside that project, empty when none
  * @param stats   CPU and memory now, or null when the container is not running or figures have not arrived yet
+ * @param networks the networks it is on, by name
  */
 public record DockerContainer(String id, String name, String image, ContainerState state, Health health,
                               String status, String project, String service, List<PortMapping> ports,
-                              ContainerStats stats) {
+                              ContainerStats stats, List<String> networks) {
+
+    public DockerContainer(String id, String name, String image, ContainerState state, Health health, String status,
+                           String project, String service, List<PortMapping> ports, ContainerStats stats) {
+        this(id, name, image, state, health, status, project, service, ports, stats, List.of());
+    }
 
     public DockerContainer {
         Objects.requireNonNull(id, "id");
@@ -26,6 +32,7 @@ public record DockerContainer(String id, String name, String image, ContainerSta
         project = project == null ? "" : project;
         service = service == null ? "" : service;
         ports = List.copyOf(ports == null ? List.of() : ports);
+        networks = List.copyOf(networks == null ? List.of() : networks);
     }
 
     /**
@@ -51,7 +58,7 @@ public record DockerContainer(String id, String name, String image, ContainerSta
     }
 
     public DockerContainer withStats(ContainerStats stats) {
-        return new DockerContainer(id, name, image, state, health, status, project, service, ports, stats);
+        return new DockerContainer(id, name, image, state, health, status, project, service, ports, stats, networks);
     }
 
     public boolean inStack() {

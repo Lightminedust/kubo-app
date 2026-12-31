@@ -1,12 +1,12 @@
 package com.kubo.ui.files;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandEntry;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.DirectoryListing;
 import com.kubo.model.files.FileText;
 import com.kubo.model.files.RemoteEntry;
 import com.kubo.model.files.RemoteEntry.Type;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Node;
@@ -42,10 +42,10 @@ public final class FilesPreview {
     private static void renderLoading(Path output, String name, double seconds) throws java.io.IOException {
         GhostPage page = new GhostPage();
         page.setPrefSize(1365, 620);
-        Scene scene = new Scene(new javafx.scene.layout.StackPane(page), 1365, 620);
+        Scene scene = new Scene(Scenery.behind(new javafx.scene.layout.StackPane(page)), 1365, 620);
         scene.setFill(javafx.scene.paint.Color.web("#06060b"));
-        page.getParent().resize(1365, 620);
-        page.getParent().layout();
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         page.showForPreview(com.kubo.i18n.Words.t("reading"), "/etc/nginx/nginx.conf", seconds);
         ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png", output.resolve(name + ".png").toFile());
     }
@@ -248,12 +248,11 @@ public final class FilesPreview {
         Files.createDirectories(frames);
         FilesView view = new FilesView(null);
         view.setRootSession(new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.SUDO_PASSWORD));
-        Scene scene = new Scene(view, 1440, 880, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(view), 1440, 880, Color.web("#050508"));
         BranchCanvas canvas = view.canvas();
         canvas.stop();
-        view.applyCss();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         view.choose(true);
         openHome(canvas);
         canvas.open(3, "/home/alex/projects");
@@ -271,8 +270,8 @@ public final class FilesPreview {
             }
             canvas.simulate(last, times[i]);
             last = times[i];
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             WritableImage image = scene.snapshot(null);
             Path file = frames.resolve(String.format(Locale.ROOT, "open-%02d.png", i));
             ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
@@ -325,11 +324,10 @@ public final class FilesPreview {
         javafx.scene.control.Button backup = new javafx.scene.control.Button("backup-01");
         backup.getStyleClass().addAll("ghost-button", "files-server-button", "files-server-closed");
         view.setServerButtons(List.of(db, backup));
-        Scene scene = new Scene(view, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(view), width, height, Color.web("#050508"));
         view.canvas().stop();
-        view.applyCss();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         BranchCanvas canvas = view.canvas();
         view.choose(true);
         openHome(canvas);
@@ -347,8 +345,8 @@ public final class FilesPreview {
             }
         });
         view.showServerCard(card);
-        view.applyCss();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         List<RemoteEntry> backups = listing("/srv/backups", List.of(folder("shop", 4), folder("old", 12),
                 file("shop-2026-12-06.sql.gz", 18_500_000), file("shop-2026-12-07.sql.gz", 18_700_000),
                 file("analytics-2026-12-07.sql.gz", 4_200_000), file("redis-dump.rdb", 2_400_000),
@@ -360,8 +358,8 @@ public final class FilesPreview {
         if (menu) {
             view.showCard(canvas.menuFor("/home/alex/dump-2026-09.sql.gz").orElseThrow());
             canvas.simulate(3.6, 4.2);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(view.card());
         } else {
             RemoteEntry projects = canvas.currentDirectory();
@@ -377,8 +375,8 @@ public final class FilesPreview {
             canvas.setDropTarget(RemoteEntry.folder("/home/alex/projects/shop"), null);
             canvas.simulate(3.6, 4.4);
         }
-        view.applyCss();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         card.renderFrame();
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
@@ -497,8 +495,8 @@ public final class FilesPreview {
                 case UNPACK_MEMBER -> card.showUnpack(site, "site/css");
                 case FIND -> {
                     card.showFind();
-                    view.applyCss();
-                    view.layout();
+                    view.getScene().getRoot().applyCss();
+                    view.getScene().getRoot().layout();
                     javafx.scene.control.TextField field = (javafx.scene.control.TextField) card.lookup(".kfield");
                     if (field != null) {
                         field.setText("css");
@@ -517,8 +515,8 @@ public final class FilesPreview {
                 }
             }
             canvas.simulate(4.4, 5.0);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(card);
         });
     }
@@ -530,8 +528,8 @@ public final class FilesPreview {
             openHome(view.canvas());
             view.showCard(view.canvas().menuFor("/home/alex/notes.md").orElseThrow());
             view.canvas().simulate(2.4, 3.0);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(view.card());
         });
     }
@@ -546,8 +544,8 @@ public final class FilesPreview {
             view.canvas().simulate(2.4, 3.6);
             view.showCard(view.canvas().spaceMenuFor("/home/alex/projects").orElseThrow());
             view.canvas().simulate(3.6, 4.2);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(view.card());
         });
     }
@@ -561,8 +559,8 @@ public final class FilesPreview {
             view.showCard(request);
             view.card().showPermissions(request.entry());
             view.canvas().simulate(2.4, 3.0);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(view.card());
         });
     }
@@ -575,8 +573,8 @@ public final class FilesPreview {
             view.showCard(view.canvas().menuFor("/home/alex/backups").orElseThrow());
             view.card().showDelete();
             view.canvas().simulate(2.4, 3.0);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(view.card());
         });
     }
@@ -608,8 +606,8 @@ public final class FilesPreview {
             openHome(canvas);
             var request = canvas.menuFor("/home/alex/notes.md").orElseThrow();
             view.transfer(request.entry(), request.folder(), true);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             BranchCanvas tree = view.picker().tree();
             tree.stop();
             tree.simulate(0, 0.3);
@@ -657,8 +655,8 @@ public final class FilesPreview {
                     new LocalCard.LocalEntry(documents.resolve("promo-video.mp4"), "promo-video.mp4", false, 48_000_000, date),
                     new LocalCard.LocalEntry(documents.resolve("release-notes.pdf"), "release-notes.pdf", false, 910_000, date),
                     new LocalCard.LocalEntry(documents.resolve("seed.sql"), "seed.sql", false, 6_700_000, date));
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             view.localCard().showSample(documents, local, Set.of("dist", "nginx.conf", "shop-2.1.0.tar.gz"));
             view.localCard().setDestination(RemoteEntry.folder("/home/alex/projects"));
             settle(view.localCard());
@@ -676,8 +674,8 @@ public final class FilesPreview {
             canvas.open(4, "/home/alex/projects/shop");
             canvas.setListing(listing("/home/alex/projects/shop", shop()));
             canvas.simulate(3.6, 4.9);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             view.localCard().renderFrame();
         });
     }
@@ -694,8 +692,8 @@ public final class FilesPreview {
             view.toggleLocal();
             Path downloads = Path.of("C:\\Users\\alex\\Downloads");
             Instant date = Instant.parse("2026-09-14T16:00:00Z");
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             view.localCard().showSample(downloads, List.of(
                     new LocalCard.LocalEntry(downloads.resolve("backups"), "backups", true, 0, date),
                     new LocalCard.LocalEntry(downloads.resolve("server-setup.sh"), "server-setup.sh", false, 2_204, date),
@@ -714,8 +712,8 @@ public final class FilesPreview {
             transfers.addSample(true, "server-setup.sh", downloads, notes, Transfer.State.DONE, 2_204, 2_204, 0,
                     com.kubo.i18n.Words.t("saved to {0}", "C:\\Users\\alex\\Downloads\\server-setup.sh"));
             canvas.simulate(2.4, 3.3);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             view.localCard().renderFrame();
         });
     }
@@ -729,8 +727,8 @@ public final class FilesPreview {
             view.showCard(request);
             view.card().showDownload(request.entry());
             view.canvas().simulate(2.4, 3.0);
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
             settle(view.card());
         });
     }
@@ -753,18 +751,17 @@ public final class FilesPreview {
     private static void renderEditor(Path output, String name, boolean readOnly) throws IOException {
         String path = "/home/alex/docker/compose.yml";
         FileEditor editor = new FileEditor(null, path);
-        Scene scene = new Scene(editor, 1180, 820, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        editor.applyCss();
-        editor.layout();
+        Scene scene = new Scene(Scenery.behind(editor), 1180, 820, Color.web("#050508"));
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         String text = composeFile();
         editor.show(new FileText(path, text, "1726400000.123456789:7412:393221", false, readOnly ? "No write permission" : "", ""));
         editor.setViewing(false);
         if (!readOnly) {
             editor.type(text.replace("image: postgres:16", "image: postgres:17\n    shm_size: 256mb"));
         }
-        editor.applyCss();
-        editor.layout();
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
 
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
@@ -776,11 +773,10 @@ public final class FilesPreview {
     /** The editor opened on a file it shows for what it holds. */
     private static void renderView(Path output, String name, String path, String text) throws IOException {
         FileEditor editor = new FileEditor(null, path, true);
-        Scene scene = new Scene(editor, 1180, 820, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(editor), 1180, 820, Color.web("#050508"));
         editor.show(new FileText(path, text, "1726400000.123456789:7412:393221", false, "", ""));
-        editor.applyCss();
-        editor.layout();
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
@@ -827,10 +823,9 @@ public final class FilesPreview {
                                      int propose) throws IOException {
         String path = "/home/alex/backup.sh";
         FileEditor editor = new FileEditor(null, path);
-        Scene scene = new Scene(editor, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        editor.applyCss();
-        editor.layout();
+        Scene scene = new Scene(Scenery.behind(editor), width, height, Color.web("#050508"));
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         String text = BACKUP_SCRIPT;
         if (propose == 3) {
             text = text.replace("set -euo pipefail\n", "").replace("mkdir -p \"$DEST\"\n",
@@ -876,8 +871,8 @@ public final class FilesPreview {
             editor.proposeAt(text.indexOf("/etc/ng") + 7);
         }
         editor.paintScript();
-        editor.applyCss();
-        editor.layout();
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         if (propose == 3) {
             panel.scrollForPreview();
         }
@@ -934,10 +929,9 @@ public final class FilesPreview {
             throws IOException {
         String path = "/home/alex/dep.bash";
         FileEditor editor = new FileEditor(null, path);
-        Scene scene = new Scene(editor, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        editor.applyCss();
-        editor.layout();
+        Scene scene = new Scene(Scenery.behind(editor), width, height, Color.web("#050508"));
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         editor.show(new FileText(path, DEPLOY_SCRIPT, "1726400000.123456789:7412:393221", false, "", ""));
         com.kubo.shell.ScriptCheck.Result check = new com.kubo.shell.ScriptCheck.Result(true, List.of(),
                 Set.of("mkdir", "git", "npm", "systemctl"),
@@ -964,15 +958,15 @@ public final class FilesPreview {
                     "deployed"), 0, 52.3);
         }
         editor.paintScript();
-        editor.applyCss();
-        editor.layout();
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         if (tab == 0 && state == 1) {
             panel.scrollForPreview();
         }
         if (tab == 3) {
             panel.runner().keepInSight();
-            editor.applyCss();
-            editor.layout();
+            editor.getScene().getRoot().applyCss();
+            editor.getScene().getRoot().layout();
         }
         editor.paintScript();
 
@@ -1271,16 +1265,15 @@ public final class FilesPreview {
         }
         // Previews show the ROOT button, so its place in the header is checked like everything else.
         view.setRootSession(new com.kubo.privilege.RootSession(com.kubo.privilege.RootAccess.SUDO_PASSWORD));
-        Scene scene = new Scene(view, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(view), width, height, Color.web("#050508"));
         view.canvas().stop();
-        view.applyCss();
-        view.layout();
+        view.getScene().getRoot().applyCss();
+        view.getScene().getRoot().layout();
         prepare.run();
         // Twice: a card placed once laid out can change its own layout, as on the window's next pulse.
         for (int pass = 0; pass < 2; pass++) {
-            view.applyCss();
-            view.layout();
+            view.getScene().getRoot().applyCss();
+            view.getScene().getRoot().layout();
         }
 
         WritableImage image = scene.snapshot(null);

@@ -4,7 +4,7 @@ import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.files.ListingParser;
 import com.kubo.i18n.Words;
 import com.kubo.model.files.DirectoryListing;
@@ -41,11 +41,11 @@ public final class TaskService {
     /** On a server whose journal takes nothing, a run by hand lasts as long as Kubo listens to it. */
     private static final Duration RUN = Duration.ofMinutes(30);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
 
-    public TaskService(SshConnection connection, CommandService commands, Privilege privilege) {
+    public TaskService(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = privilege;
@@ -61,6 +61,11 @@ public final class TaskService {
 
     public boolean rootPossible() {
         return privilege != null && privilege.available();
+    }
+
+    /** What starts the timers there, by its own name. */
+    public String keeper() {
+        return connection.keeper();
     }
 
     /** True when commands run as root right now, without asking. */
@@ -80,7 +85,29 @@ public final class TaskService {
         if (!entry.output().contains("@@now")) {
             throw failed(entry);
         }
-        return TaskReading.report(entry.output(), List.of());
+        TasksReport report = TaskReading.report(entry.output(), List.of());
+        return !notesItself() ? report : new TasksReport(report.now(), report.zone(), report.login(), report.host().kept(),
+                report.sources(), report.cron(), report.timers(), report.folders(), report.found(), report.notes());
+    }
+
+    /** Windows has no journal to keep what a task writes: Kubo's own tasks note it, and {@code kubo-runs} reads it back. */
+    private boolean notesItself() {
+        return connection.keeper().equals("Windows");
+    }
+
+    /** Always as who opened Kubo: that is who its tasks run as, whoever was asked for since. */
+    private CommandEntry runs(String words, String input) {
+        return send("kubo-runs " + words, null, input, false, READ);
+    }
+
+    /** The tasks with the runs they noted. */
+    private TasksReport noted(TasksReport report, java.util.Set<String> names) {
+        if (names.isEmpty()) {
+            return report.with(report.found().told(java.util.Map.of(), List.of()));
+        }
+        List<String> said = runs(String.join(" ", names), null).answered().output().lines().toList();
+        return report.with(report.found().told(TaskReading.own(said), TaskReading.alive(said.stream()
+                .filter(line -> line.startsWith("A\t")).map(line -> line.substring(2)).toList(), Instant.now())));
     }
 
     /** The same tasks with what the server says of them: what their lines need, what they wrote, how they went. */
@@ -99,6 +126,12 @@ public final class TaskService {
         }
         TasksReport found = TaskReading.found(report, asked, history.with(parts, logs ? asked.names() : List.of(),
                 logs ? asked.units() : List.of()));
+        if (!connection.keeper().equals("systemd")) {
+            found = found.with(found.found().open());
+        }
+        if (notesItself()) {
+            return noted(found, asked.names());
+        }
         TaskReading.Asked more = TaskReading.askMore(found);
         if (more.questions().isEmpty()) {
             return found;
@@ -164,6 +197,13 @@ public final class TaskService {
 
     private Trace writtenNow(Task task, Run run, int lines) {
         boolean timer = task.kind() == Task.Kind.TIMER;
+        if (!timer && !run.log().isEmpty() && notesItself()) {
+            CommandEntry kept = runs("--lines " + com.kubo.files.ShellQuote.quote(run.log()) + " " + lines, null);
+            if (!kept.success()) {
+                throw failed(kept);
+            }
+            return Trace.of(kept.output());
+        }
         if (!run.log().isEmpty()) {
             String text = run(TaskCommands.output(run.log(), timer, lines, run.at().getEpochSecond(), run.end() == null
                     || run.result() == Run.Result.CUT ? 0 : run.end().getEpochSecond())).answered().output();
@@ -182,7 +222,9 @@ public final class TaskService {
     }
 
     private String outputSinceNow(String name, Instant since) {
-        return run(TaskCommands.outputSince(name, since.getEpochSecond())).answered().output();
+        CommandEntry entry = notesItself() ? runs("--since " + com.kubo.files.ShellQuote.quote(name) + " " + since.getEpochSecond(), null)
+                : run(TaskCommands.outputSince(name, since.getEpochSecond()));
+        return entry.answered().output();
     }
 
     /** Why nothing comes out of it: what the server says is wrong, or that it says nothing. */
@@ -223,6 +265,7 @@ public final class TaskService {
      */
     public Instant start(Task task, TasksReport report) {
         CommandEntry entry = task.kind() == Task.Kind.TIMER ? run(TaskCommands.startUnit(task.timer().unit()))
+                : notesItself() ? runs("--start " + com.kubo.files.ShellQuote.quote(task.journal()), TaskCommands.alone(task.cron()))
                 : run(TaskCommands.runNow(task.cron(), task.journal(), report.host(), foreign(task.cron(), report)));
         if (!entry.success()) {
             throw failed(entry);
@@ -270,7 +313,7 @@ public final class TaskService {
         }
         CommandEntry last = null;
         for (Findings.Alive one : task.alive()) {
-            last = run(TaskCommands.stop(one, force));
+            last = notesItself() ? runs("--stop " + one.pid(), null) : run(TaskCommands.stop(one, force));
             if (!last.success()) {
                 return last;
             }

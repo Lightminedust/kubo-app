@@ -22,6 +22,7 @@ import com.kubo.ui.Pulse;
 import com.kubo.ui.ServerConsole;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.Tile;
+import com.kubo.ui.look.Framed;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -153,6 +154,7 @@ public final class DockerScope extends StackPane {
     private BiConsumer<String, Runnable> editor;
     private Runnable onFirstRead = () -> { };
     private Runnable onRefused = () -> { };
+    private Runnable onWiring = () -> { };
     private boolean shown = true;
     private boolean closed;
     private boolean started;
@@ -250,7 +252,7 @@ public final class DockerScope extends StackPane {
         workshop.setMinSize(0, 0);
         // As far from the edges as the map it takes the place of.
         workshop.getStyleClass().addAll("tiles", "people-tiles");
-        StackPane body = new StackPane(buildBody(), workshop, first);
+        StackPane body = new StackPane(buildBody(), workshop, onPane(first));
         body.setMinHeight(0);
         BorderPane layout = new BorderPane(body);
         layout.setTop(buildHeader());
@@ -315,6 +317,11 @@ public final class DockerScope extends StackPane {
     }
 
     /** Told each time Docker itself says that it gives nothing any more. */
+    /** Leads to where the networks of the server are drawn again. */
+    public void setOnWiring(Runnable onWiring) {
+        this.onWiring = onWiring;
+    }
+
     void setOnRefused(Runnable onRefused) {
         this.onRefused = onRefused;
     }
@@ -492,6 +499,16 @@ public final class DockerScope extends StackPane {
         drawHeader(yard);
         drawStatus(yard);
         tiles.requestLayout();
+    }
+
+    /** What is said in the middle of an empty screen has a pane of its own: the picture of a look is right behind it. */
+    private static Region onPane(VBox words) {
+        StackPane pane = new StackPane(words);
+        pane.setPadding(new Insets(20, 26, 20, 26));
+        pane.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        pane.visibleProperty().bind(words.visibleProperty());
+        Framed.on(pane);
+        return pane;
     }
 
     /** Before anything is read, that it is being read or why it is not; then that there is nothing yet. */
@@ -975,7 +992,6 @@ public final class DockerScope extends StackPane {
 
     private Region buildBody() {
         first.setAlignment(Pos.CENTER);
-        first.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         tiles.getStyleClass().addAll("tiles", "people-tiles");
         for (Tile one : List.of(mapTile, logTile, sideTile)) {
             one.getStyleClass().add("tile-drawn");
@@ -1022,7 +1038,7 @@ public final class DockerScope extends StackPane {
             if (w <= 0 || h <= 0) {
                 return;
             }
-            double beside = Math.round(Math.max(340, Math.min(430, w * 0.306)));
+            double beside = Math.round(Math.max(374, Math.min(430, w * 0.306)));
             double wide = w - beside - GAP;
             double inner = wide - FRAME_WIDE;
             boolean typing = consoleTile != null && consoleTile.isVisible();
@@ -1479,6 +1495,18 @@ public final class DockerScope extends StackPane {
         @Override
         public void remove(DockerNetwork network) {
             networksAt = YardReader.longAgo();
+            List<Box> made = com.kubo.docker.Remake.madeOn(reader.yard(), network.id(), network.name());
+            if (!made.isEmpty()) {
+                List<String> names = made.stream().map(box -> BoxWords.among(reader.yard(), box)).toList();
+                desk.show(new YardAsk(t("delete the network {0}?", network.name()), t("network editor"), false, go -> {
+                    desk.hide();
+                    wire();
+                }, desk::hide).picture(List.of(YardStrip.Stop.of(YardStrip.Sign.HUB, com.kubo.ui.FineSigns.DEAD, network.name(), network.subnet())
+                        .gone(), YardStrip.Stop.box(BoxWords.colour(made.get(0)), made.size() == 1 ? names.get(0) : t("{0} containers", made.size()),
+                        made.size() == 1 ? t("starts no more without it") : t("start no more without it"), 0)), List.of(YardStrip.Tie.cut()))
+                        .lose(made.size() == 1 ? "" : String.join(", ", names)));
+                return;
+            }
             desk.ask(go -> new YardAsk(t("delete the network {0}?", network.name()), t("delete"), true, go, desk::hide)
                     .picture(List.of(YardStrip.Stop.of(YardStrip.Sign.HUB, com.kubo.ui.FineSigns.DEAD, network.name(), network.subnet()).gone()),
                     List.of()),
@@ -1489,6 +1517,12 @@ public final class DockerScope extends StackPane {
         public void create() {
             networksAt = YardReader.longAgo();
             desk.show(new NetSheet(desk, networks.stream().map(DockerNetwork::name).toList()));
+        }
+
+        @Override
+        public void wire() {
+            networksAt = YardReader.longAgo();
+            onWiring.run();
         }
     }
 
@@ -1503,6 +1537,10 @@ public final class DockerScope extends StackPane {
 
     LogSource sourceForPreview() {
         return source;
+    }
+
+    NetMap.Hands netsForPreview() {
+        return new Nets();
     }
 
     StoreMap.Hands storeForPreview() {

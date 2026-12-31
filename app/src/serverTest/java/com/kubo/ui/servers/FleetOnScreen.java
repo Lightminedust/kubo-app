@@ -15,7 +15,7 @@ import static com.kubo.ui.files.ScreenDriver.shot;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.SavedSession;
 import com.kubo.connection.SessionStore;
 import com.kubo.connection.ssh.SshConnection;
@@ -29,6 +29,7 @@ import com.kubo.ui.connection.Reaching;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
 import com.kubo.ui.files.VmLab;
+import com.kubo.ui.look.Scenery;
 import com.kubo.ui.scope.ServerDeck;
 import javafx.application.Platform;
 import javafx.scene.Parent;
@@ -118,17 +119,16 @@ public final class FleetOnScreen {
         store.remember(at(VmLab.PORT), SavedSession.Auth.PASSWORD, null, true, DataLab.PASSWORD.toCharArray());
         store.remember(at(DataLab.PORT), SavedSession.Auth.PASSWORD, null, true, DataLab.PASSWORD.toCharArray());
 
-        SshConnection first = SshConnection.open(at(DataLab.PORT),
+        ServerConnection first = SshConnection.open(at(DataLab.PORT),
                 new SshCredentials.Password(DataLab.PASSWORD.toCharArray()), hostKey -> true);
         AtomicBoolean ended = new AtomicBoolean();
         Stage main = fx(() -> {
             Stage stage = new Stage();
             KuboWindow window = KuboWindow.install(stage, new javafx.scene.layout.StackPane());
             Scene scene = new Scene(window, 1365, 767, Color.web("#0a0a0f"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
             stage.setScene(scene);
             ServerDeck deck = new ServerDeck(stage, () -> ended.set(true));
-            window.setContent(deck);
+            window.setContent(Scenery.behind(deck));
             stage.show();
             deck.start(first);
             return stage;
@@ -201,7 +201,7 @@ public final class FleetOnScreen {
         waitFor("its name is kept for next time", () -> kept(store, THIRD_PORT).name().equals("third-01"), 5_000);
 
         // Opened: the connection it was looked at with is the one it goes on with.
-        SshConnection lent = kvm.lent();
+        ServerConnection lent = kvm.lent();
         act(() -> Servers.show(kvm));
         waitFor("one is opened beside the first", () -> kvm.open() && Servers.shown() == kvm, 20_000);
         check("with the connection already there", kvm.connection() == lent);

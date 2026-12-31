@@ -2,6 +2,7 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -119,7 +120,7 @@ public final class PromptCard extends KuboCard {
         }
         Label words = line(lower(note));
         if (danger) {
-            words.setStyle("-fx-text-fill: #e8b4be;");
+            Worn.style(words, "-fx-text-fill: #e8b4be;");
             VBox box = new VBox(words);
             box.getStyleClass().add("kdanger");
             add(box);

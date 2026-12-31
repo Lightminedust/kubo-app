@@ -1,6 +1,8 @@
 package com.kubo.ui.network;
 
 import com.kubo.ui.Flow.Strand;
+import com.kubo.ui.look.Turns;
+import com.kubo.ui.look.Worn;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -107,6 +109,8 @@ final class Wires {
     private final int[] lanes = new int[2];
     private final int[] laneOf;
     private final Star[] starOf;
+    /** How many steps beside the middle the calls from one column to the other turn, where lines only do so at right angles. */
+    private final int[] turns;
 
     /** @param outs the middle of each line that leaves the server */
     Wires(List<Spot> spots, List<Call> calls, double[] outs) {
@@ -124,6 +128,22 @@ final class Wires {
         for (int column = 0; column < 2; column++) {
             arrange(column);
         }
+        turns = turns();
+    }
+
+    private int[] turns() {
+        List<Integer> across = new ArrayList<>();
+        for (int i = 0; i < calls.size(); i++) {
+            if (crosses(calls.get(i))) {
+                across.add(i);
+            }
+        }
+        int[] steps = Turns.of(across.stream().mapToDouble(i -> leaves[i]).toArray(), across.stream().mapToDouble(i -> arrives[i]).toArray());
+        int[] all = new int[calls.size()];
+        for (int i = 0; i < steps.length; i++) {
+            all[across.get(i)] = steps[i];
+        }
+        return all;
     }
 
     /** How many lanes there are beside a column. */
@@ -269,7 +289,9 @@ final class Wires {
             double x2 = tip + (right ? -ASIDE : ASIDE);
             double middle = (x1 + x2) / 2;
             double bend = Math.min(8, Math.abs(x2 - x1) * 0.12) * (right ? 1 : -1);
-            Strand way = Strand.cubic(x1, y1, middle + bend, y1, middle - bend, y2, x2, y2);
+            double turn = Math.round(middle + Math.max(-1, Math.min(1, turns[index] / 4.0)) * Math.min(Math.abs(x2 - x1) / 2 - 8, 4 * LANE));
+            Strand way = Worn.square() ? Strand.bent(0, x1, y1, turn, y1, turn, y2, x2, y2)
+                    : Strand.cubic(x1, y1, middle + bend, y1, middle - bend, y2, x2, y2);
             return new Wire(index, way, way, tip, y2, right ? 1 : -1);
         }
         double ring = rails.rings()[from.column()];

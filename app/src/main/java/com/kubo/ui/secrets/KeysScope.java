@@ -34,6 +34,8 @@ public final class KeysScope extends ScreenFrame {
     private final KeysBoard board;
 
     private Secrets read;
+    /** The file asked for before the secrets were read, empty for none. */
+    private String wanted = "";
     private boolean reading;
     private boolean again;
     private boolean closed;
@@ -82,6 +84,19 @@ public final class KeysScope extends ScreenFrame {
 
     public void start() {
         read(false);
+    }
+
+    /** Shows the secret of this file, now or as soon as it was read. */
+    public void want(String file) {
+        wanted = file;
+        takeWanted();
+    }
+
+    private void takeWanted() {
+        if (read != null && !wanted.isEmpty()) {
+            board.pickFile(wanted);
+            wanted = "";
+        }
     }
 
     /** Root came on or went off: what the account could not open is read again. */
@@ -136,6 +151,7 @@ public final class KeysScope extends ScreenFrame {
                 answered();
                 read = found;
                 draw();
+                takeWanted();
             });
         });
     }

@@ -6,7 +6,7 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.Earth;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 /**
@@ -36,17 +36,17 @@ public abstract class DrawnMap extends ClickMap {
     }
 
     /** @param ways by how many people come in, 0 when nobody does */
-    protected final void world(GraphicsContext gc, double up, double t, int ways) {
+    protected final void world(Brush gc, double up, double t, int ways) {
         world(gc, up, t, ways > 0, ways == 0 ? t("no way in") : ways == 1 ? t("1 way in") : t("{0} ways in", ways));
     }
 
     /** @param out whether something comes from there; @param said how much */
-    protected final void world(GraphicsContext gc, double up, double t, boolean out, String said) {
+    protected final void world(Brush gc, double up, double t, boolean out, String said) {
         world(gc, up, t, out, t("internet"), said);
     }
 
     /** @param name what is out there */
-    protected final void world(GraphicsContext gc, double up, double t, boolean out, String name, String said) {
+    protected final void world(Brush gc, double up, double t, boolean out, String name, String said) {
         if (out) {
             gc.setStroke(MapSigns.faded(MapSigns.MAGENTA, 0.8));
             gc.setLineWidth(1.5);
@@ -58,7 +58,7 @@ public abstract class DrawnMap extends ClickMap {
     }
 
     /** What is wrong: a sign for each, and the first of them when it has to do with nothing that is drawn. */
-    protected final void faults(GraphicsContext gc, double w, double y, int grave, int all, String first, Runnable act) {
+    protected final void faults(Brush gc, double w, double y, int grave, int all, String first, Runnable act) {
         write(gc, t("to fix"), RIGHT, y, QUIET, FineSigns.SAID);
         double x = SAID;
         if (all == 0) {
@@ -74,7 +74,7 @@ public abstract class DrawnMap extends ClickMap {
         write(gc, cut(said, FineSigns.SAID, w - x - 8), x + 6, y, hot ? TEXT : grave > 0 ? FineSigns.FAULT : MapSigns.AMBER, FineSigns.SAID);
     }
 
-    protected static void sign(GraphicsContext gc, double x, double y, Color colour) {
+    protected static void sign(Brush gc, double x, double y, Color colour) {
         gc.setFill(colour);
         gc.fillPolygon(new double[]{x - 4, x, x + 4}, new double[]{y + 4, y - 4, y + 4}, 3);
     }
@@ -85,7 +85,7 @@ public abstract class DrawnMap extends ClickMap {
      * @param out  whether people come in
      * @param here where only this server comes in, 0 for nowhere
      */
-    protected final void wall(GraphicsContext gc, double w, double y, String name, String many, String file, Runnable text, boolean out,
+    protected final void wall(Brush gc, double w, double y, String name, String many, String file, Runnable text, boolean out,
             double here) {
         double x = 68;
         double wide = width(file, FineSigns.LINE);
@@ -108,12 +108,12 @@ public abstract class DrawnMap extends ClickMap {
     }
 
     /** The place of one more. @param less what is said of it when there is no room for the words */
-    protected final void ghost(GraphicsContext gc, double x, double y, double wide, double tall, String words, String less, Runnable act) {
+    protected final void ghost(Brush gc, double x, double y, double wide, double tall, String words, String less, Runnable act) {
         ghost(gc, x, y, wide, tall, width(words, FineSigns.PLAIN) <= wide - 46 ? words : less, act);
     }
 
     /** The place of one more. */
-    protected final void ghost(GraphicsContext gc, double x, double y, double wide, double tall, String words, Runnable act) {
+    protected final void ghost(Brush gc, double x, double y, double wide, double tall, String words, Runnable act) {
         boolean hot = act != null && hit(x, y, wide, tall, act);
         Color colour = hot ? Color.WHITE : MUTED;
         gc.setStroke(MapSigns.faded(colour, hot ? 0.9 : 0.5));

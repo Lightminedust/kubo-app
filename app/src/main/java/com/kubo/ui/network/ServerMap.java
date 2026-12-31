@@ -2,15 +2,20 @@ package com.kubo.ui.network;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.model.network.Endpoint;
 import com.kubo.model.network.Firewall;
 import com.kubo.model.network.Naming;
 import com.kubo.model.network.PortNames;
+import com.kubo.model.network.Program;
 import com.kubo.model.network.ServiceOwner;
+import com.kubo.model.services.ServiceKind;
 import com.kubo.ui.ClickMap;
+import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.ProgramSign;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.network.ServerLines.Line;
 import com.kubo.ui.network.ServerLines.Out;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 import java.util.Locale;
@@ -22,7 +27,7 @@ abstract class ServerMap extends ClickMap {
     enum Shown { PLAIN, LIT, FAR }
 
     /** What a firewall lets in for a few only goes through a ring. */
-    protected static void forSome(GraphicsContext gc, double x, double y, Color colour) {
+    protected static void forSome(Brush gc, double x, double y, Color colour) {
         gc.setFill(WELL);
         gc.fillOval(x - 4, y - 4, 8, 8);
         gc.setStroke(colour);
@@ -48,6 +53,24 @@ abstract class ServerMap extends ClickMap {
     static String many(Out out) {
         return out.spots().size() < 2 || calledAs(out).equals(t("{0} addresses", out.spots().size())) ? ""
                 : t("{0} addresses", out.spots().size());
+    }
+
+    /** What stands before the name of a line: what its program is for, null when it is not one or nobody knows it. */
+    static Glyph.Kind signOf(Object what, Program program, Naming naming) {
+        return what instanceof Endpoint || what instanceof Program || what instanceof ServerLines.Within
+                ? ProgramSign.of(program, naming) : null;
+    }
+
+    /** What stands before what is called outside: what the port is for, or how far it is. */
+    static Glyph.Kind signOf(Out out) {
+        String usual = PortNames.of(out.port());
+        return out.port() == 0 ? null : usual.matches("SMTP|IMAP|POP3") ? Glyph.Kind.MAIL : ProgramSign.of(ServiceKind.of(
+                usual), out.where() == Naming.Place.INTERNET ? Glyph.Kind.GLOBE : Glyph.Kind.SERVER);
+    }
+
+    /** How much of a line a sign takes. */
+    static double wide(Glyph.Kind sign) {
+        return sign == null ? 0 : ProgramSign.WIDE;
     }
 
     static boolean same(Out out, Object chosen) {

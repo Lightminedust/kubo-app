@@ -377,7 +377,7 @@ public final class TasksScope extends StackPane {
             if (chosen() == null) {
                 double only = Math.min(w, 460);
                 listTile.resizeRelocate(Math.round(x + (w - only) / 2), y, only, Math.min(h, Math.max(120,
-                        agenda.content(only - FRAME) + 48)));
+                        agenda.needs(only - FRAME) + 48)));
                 return;
             }
             double side = Math.round(Math.max(330, Math.min(420, w * 0.29)));
@@ -649,7 +649,7 @@ public final class TasksScope extends StackPane {
             return;
         }
         List<String> kind = new ArrayList<>();
-        kind.add(task.kind() == Task.Kind.TIMER ? "systemd" : task.cron().source().kind() == CronSource.Kind.USER
+        kind.add(task.kind() == Task.Kind.TIMER ? service == null ? "systemd" : service.keeper() : task.cron().source().kind() == CronSource.Kind.USER
                 ? t("crontab of {0}", task.cron().source().name()) : task.cron().source().name());
         taskTile.setTitle(task.title());
         taskTile.setTag(String.join("  ·  ", kind));
@@ -1051,7 +1051,7 @@ public final class TasksScope extends StackPane {
             }
             case PILED -> {
                 cures.add(cure(t("stop them"), () -> stop(task)));
-                if (task.cron() != null && Single.read(task.command()) == null) {
+                if (task.cron() != null && Single.read(task.command()) == null && locks()) {
                     cures.add(cure(t("never two at once"), () -> single(task)));
                 }
             }
@@ -1112,6 +1112,11 @@ public final class TasksScope extends StackPane {
 
     private TaskCard card(Task task) {
         return new TaskCard(report, tasks, task, users(), this::now, service == null ? null : new TaskCard.Hands() {
+            @Override
+            public boolean locks() {
+                return TasksScope.this.locks();
+            }
+
             @Override
             public void browse(String start, Consumer<String> chosen) {
                 PathPicker picker = new PathPicker(t("script"), PathKind.SCRIPT, TasksScope.this::list, start, found -> {
@@ -1201,6 +1206,11 @@ public final class TasksScope extends StackPane {
                         t("{0}: done", task.title()), ConfirmCard.closing(done, this::hideOverlay)), done), this::hideOverlay);
         card.picture(ActionPreview.picture(scene(task, ActionPreview.Verb.REMOVE, now(), report)));
         showOverlay(card);
+    }
+
+    /** Windows never starts a task that still runs, and macOS has not the program that says so. */
+    private boolean locks() {
+        return service == null || service.keeper().equals("systemd");
     }
 
     private boolean keepable(Task task) {
@@ -1522,7 +1532,7 @@ public final class TasksScope extends StackPane {
                 items.add(item(t("no longer keep its results"), () -> rewrite(task, Draft.of(task.cron()).keeping(false),
                         Glyph.Kind.LOG, t("no longer keep the results of {0}?", task.title()), t("apply"), "")));
             }
-            if (task.schedule() != null && Single.read(task.command()) == null && report.folder(task.cron().shell()) == null) {
+            if (locks() && task.schedule() != null && Single.read(task.command()) == null && report.folder(task.cron().shell()) == null) {
                 items.add(item(t("never two at once"), () -> single(task)));
             }
             items.add(new SeparatorMenuItem());

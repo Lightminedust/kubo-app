@@ -6,7 +6,7 @@ import com.kubo.hardware.Hardware;
 import com.kubo.ui.Flow;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 /**
@@ -38,7 +38,7 @@ final class PowerLine {
      * @param top where the box of the machine ends
      * @param t   seconds, for the light
      */
-    static void draw(GraphicsContext gc, Hardware.Power power, double x, double top, double wide, double t) {
+    static void draw(Brush gc, Hardware.Power power, double x, double top, double wide, double t) {
         Color colour = colour(power);
         double left = Math.round(x);
         double cord = left + 20.5;
@@ -66,7 +66,7 @@ final class PowerLine {
     }
 
     /** As full as it is, with what is left in it: the share, and the time when it says it. */
-    private static void battery(GraphicsContext gc, Hardware.Power power, double x, double y, double wide,
+    private static void battery(Brush gc, Hardware.Power power, double x, double y, double wide,
                                 Color colour) {
         gc.setFill(Flow.WELL);
         gc.fillRoundRect(x + 0.5, y + 0.5, wide - 1, BATTERY - 1, 8, 8);
@@ -94,7 +94,7 @@ final class PowerLine {
         }
     }
 
-    private static void socket(GraphicsContext gc, double x, double y, Color colour) {
+    private static void socket(Brush gc, double x, double y, Color colour) {
         double half = SOCKET / 2 - 0.5;
         gc.setFill(Flow.WELL);
         gc.fillRoundRect(x - half, y - half, 2 * half, 2 * half, 6, 6);
@@ -107,7 +107,7 @@ final class PowerLine {
         gc.fillOval(x + 1.5, y - 1.2, 2.4, 2.4);
     }
 
-    private static void text(GraphicsContext gc, String words, double x, double y, Color colour) {
+    private static void text(Brush gc, String words, double x, double y, Color colour) {
         gc.setFont(Flow.SMALL);
         gc.setFill(colour);
         gc.fillText(words, x, y);

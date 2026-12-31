@@ -12,6 +12,7 @@ import com.kubo.shell.ShellCompletion.ItemKind;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.files.Insight.Fault;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -266,7 +267,7 @@ final class YamlHelp {
     private static Label words(String words, Color colour, boolean shrinks) {
         Label label = new Label(words);
         label.getStyleClass().add("editor-status");
-        label.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(label, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         label.setMinWidth(shrinks ? 0 : Region.USE_PREF_SIZE);
         label.setTextOverrun(OverrunStyle.ELLIPSIS);
         return label;

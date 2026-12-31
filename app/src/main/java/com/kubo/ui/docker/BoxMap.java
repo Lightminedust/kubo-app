@@ -20,11 +20,11 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.docker.BenchHands.Part;
 import com.kubo.ui.drawn.Crate;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -144,7 +144,7 @@ final class BoxMap extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (its == null || w < 420) {
             return;
         }
@@ -167,7 +167,7 @@ final class BoxMap extends ClickMap {
         return ports.stream().anyMatch(port -> !port.here());
     }
 
-    private void head(GraphicsContext gc, double up, double t) {
+    private void head(Brush gc, double up, double t) {
         long ways = ports.stream().filter(port -> !port.here()).count();
         boolean out = ways > 0;
         if (out) {
@@ -180,7 +180,7 @@ final class BoxMap extends ClickMap {
         write(gc, ways == 0 ? t("no way in") : ways == 1 ? t("1 way in") : t("{0} ways in", ways), 68, up + 40, QUIET, FineSigns.SAID);
     }
 
-    private void wall(GraphicsContext gc, double w, double y) {
+    private void wall(Brush gc, double w, double y) {
         double x = 68;
         if (outside()) {
             line(gc, 0, y, BenchPlan.TRUNK - 6, y, FineSigns.WALL);
@@ -205,7 +205,7 @@ final class BoxMap extends ClickMap {
     }
 
     /** Each network is a rail over it, with the others that are plugged into it. */
-    private void rails(GraphicsContext gc, double w, double up, double x, double wide) {
+    private void rails(Brush gc, double w, double up, double x, double wide) {
         List<String> nets = its.networks();
         int most = Math.min(3, nets.size());
         for (int i = 0; i < most; i++) {
@@ -256,7 +256,7 @@ final class BoxMap extends ClickMap {
 
     // Who comes in
 
-    private void ins(GraphicsContext gc, double x, double up, double t) {
+    private void ins(Brush gc, double x, double up, double t) {
         double y = up + TOP + 21;
         int i = 0;
         for (Port port : ports) {
@@ -305,7 +305,7 @@ final class BoxMap extends ClickMap {
     }
 
     /** A name as long as it is, on two lines when it has to. @return where it ends */
-    private static double named(GraphicsContext gc, String name, double x, double y, double room, Color ink) {
+    private static double named(Brush gc, String name, double x, double y, double room, Color ink) {
         if (width(name, FineSigns.LINE) <= room) {
             return x + write(gc, name, x, y, ink, FineSigns.LINE);
         }
@@ -317,7 +317,7 @@ final class BoxMap extends ClickMap {
         return end;
     }
 
-    private static void call(GraphicsContext gc, Strand strand, double x, double y, Color colour, boolean cut) {
+    private static void call(Brush gc, Strand strand, double x, double y, Color colour, boolean cut) {
         if (cut) {
             FineSigns.dashed(gc, strand, colour, 1.4);
             BoxSigns.cross(gc, x - 5, y, 4, colour);
@@ -340,7 +340,7 @@ final class BoxMap extends ClickMap {
     }
 
     /** The port it listens on, on its wall. */
-    private void plate(GraphicsContext gc, double x, double y, int number, Color colour, boolean hot) {
+    private void plate(Brush gc, double x, double y, int number, Color colour, boolean hot) {
         double top = Math.round(y - 10);
         gc.setFill(WELL);
         gc.fillRect(x, top, PLATE, 20);
@@ -355,7 +355,7 @@ final class BoxMap extends ClickMap {
 
     // Whom it calls
 
-    private void outs(GraphicsContext gc, double w, double x, double up, double t) {
+    private void outs(Brush gc, double w, double x, double up, double t) {
         double y = up + TOP + 21;
         double chip = x + 38;
         double small = chip + PLATE + 26;
@@ -419,7 +419,7 @@ final class BoxMap extends ClickMap {
                 : box != null && !box.runs() && !box.broken() ? Crate.Look.OFF : Crate.Look.PLAIN;
     }
 
-    private void crate(GraphicsContext gc, double x, double y, double wide, double tall) {
+    private void crate(Brush gc, double x, double y, double wide, double tall) {
         Crate.Look look = look();
         Color colour = box == null ? MapSigns.HOUSE : BoxWords.colour(box);
         Crate.draw(gc, x, y, wide, tall, colour, look, false);
@@ -461,7 +461,7 @@ final class BoxMap extends ClickMap {
                 : Words.context("lasting", "since {0}", BoxWords.lasted(box.facts().life().started(), board.yard().at()));
     }
 
-    private boolean word(GraphicsContext gc, String words, double x, double y, Color ink, javafx.scene.text.Font font, Part part) {
+    private boolean word(Brush gc, String words, double x, double y, Color ink, javafx.scene.text.Font font, Part part) {
         double wide = width(words, font);
         boolean hot = hands != null && hit(x - 5, y - 10, wide + 10, 20, part(part, null));
         write(gc, words, x, y, hot ? Color.WHITE : ink, font);
@@ -471,7 +471,7 @@ final class BoxMap extends ClickMap {
         return hot;
     }
 
-    private void image(GraphicsContext gc, double x, double y, double right) {
+    private void image(Brush gc, double x, double y, double right) {
         String version = BenchWords.version(its);
         String newer = board.newer().get(name);
         double fresh = newer == null ? 0 : width(newer, FineSigns.SAID) + 18;
@@ -485,7 +485,7 @@ final class BoxMap extends ClickMap {
         }
     }
 
-    private void runs(GraphicsContext gc, double x, double y, double right) {
+    private void runs(Brush gc, double x, double y, double right) {
         String user = its.user().isEmpty() ? "" : t("as {0}", its.user());
         double wide = user.isEmpty() ? 0 : width(user, FineSigns.SAID) + 10;
         String runs = its.command().isEmpty() ? t("what its image runs") : its.command();
@@ -497,13 +497,13 @@ final class BoxMap extends ClickMap {
         }
     }
 
-    private void bar(GraphicsContext gc, String title, double x, double y, double right, String said, Part part) {
+    private void bar(Brush gc, String title, double x, double y, double right, String said, Part part) {
         boolean hot = hands != null && hit(x - 5, y - 10, right - x + 10, 20, part(part, null));
         write(gc, title, x, y, hot ? TEXT : QUIET, FineSigns.SAID);
         writeTo(gc, said, right, y, hot ? Color.WHITE : MapSigns.DIM, FineSigns.SAID);
     }
 
-    private void memory(GraphicsContext gc, double x, double y, double right) {
+    private void memory(Brush gc, double x, double y, double right) {
         long limit = its.memory();
         long takes = box == null ? 0 : box.memory();
         String said = takes > 0 ? limit > 0 ? BoxRoute.of(takes, limit) : BoxWords.size(takes) : limit > 0 ? t("{0} at most", BoxWords.whole(limit))
@@ -516,7 +516,7 @@ final class BoxMap extends ClickMap {
                 : MapSigns.GREEN, share, limit > 0 ? 1 : 0);
     }
 
-    private void cores(GraphicsContext gc, double x, double y, double right) {
+    private void cores(Brush gc, double x, double y, double right) {
         double now = box == null ? -1 : box.cores();
         double limit = its.cores();
         String most = limit > 0 ? limit == 1 ? t("1 core") : t("{0} cores", BoxWords.cores(limit, 2)) : "";
@@ -544,7 +544,7 @@ final class BoxMap extends ClickMap {
     }
 
     /** Its heart: whether something looks at how it is, and what that says. */
-    private void check(GraphicsContext gc, double x, double y, double right) {
+    private void check(Brush gc, double x, double y, double right) {
         Check check = its.check();
         Health health = box == null ? Health.NONE : box.container().health();
         boolean asked = check != null && !check.off() || check == null && health != Health.NONE;
@@ -560,7 +560,7 @@ final class BoxMap extends ClickMap {
                 ? FineSigns.FAULT : MapSigns.DIM : QUIET, FineSigns.SAID, Part.CHECK);
     }
 
-    private static void beats(GraphicsContext gc, double x, double y, double wide, Color colour, boolean alive) {
+    private static void beats(Brush gc, double x, double y, double wide, Color colour, boolean alive) {
         gc.setStroke(colour);
         gc.setLineWidth(1.3);
         if (!alive) {
@@ -573,7 +573,7 @@ final class BoxMap extends ClickMap {
         gc.strokePolyline(xs, ys, xs.length);
     }
 
-    private void comes(GraphicsContext gc, double x, double y, double right) {
+    private void comes(Brush gc, double x, double y, double right) {
         String policy = its.policy();
         boolean off = policy.equals("no");
         Glyph.drawThin(gc, Glyph.Kind.RESTART, Math.round(x + 16), Math.round(y - 7), 14, off ? FineSigns.DEAD : MapSigns.GREEN);
@@ -584,7 +584,7 @@ final class BoxMap extends ClickMap {
 
     // What it keeps
 
-    private void keeps(GraphicsContext gc, double x, double end, double up) {
+    private void keeps(Brush gc, double x, double end, double up) {
         double y = up + TOP + tall();
         double at = up + under() + 4;
         double from = x + 20;
@@ -633,7 +633,7 @@ final class BoxMap extends ClickMap {
 
     // What it is told, what it writes
 
-    private void told(GraphicsContext gc, double right, double y) {
+    private void told(Brush gc, double right, double y) {
         List<Var> all = its.variables();
         boolean hot = hands != null && hit(-4, y - 12, right + 8, 24, part(Part.VARIABLES, null));
         heading(gc, t("variables"), hot ? Color.WHITE : MapSigns.CYAN, all.isEmpty() ? "" : String.valueOf(all.size()), 0, right, y);
@@ -666,7 +666,7 @@ final class BoxMap extends ClickMap {
     }
 
     /** Its log as the sheets that are kept of it: three of ten megabytes, or one that never ends. */
-    private void log(GraphicsContext gc, double x, double w, double y) {
+    private void log(Brush gc, double x, double w, double y) {
         Log log = board.log(its);
         Log next = board.next(its);
         boolean hot = hands != null && hit(x - 4, y - 12, w - x + 8, 96, part(Part.LOG, null));

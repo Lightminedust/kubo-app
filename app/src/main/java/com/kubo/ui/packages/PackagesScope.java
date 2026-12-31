@@ -7,7 +7,7 @@ import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.Pace;
 import com.kubo.conf.LineDiff;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.files.FileBrowser;
 import com.kubo.i18n.Words;
 import com.kubo.model.files.FileText;
@@ -32,6 +32,7 @@ import com.kubo.model.packages.Update;
 import com.kubo.model.packages.Uses;
 import com.kubo.model.packages.Vendors;
 import com.kubo.model.packages.Vendors.Vendor;
+import com.kubo.packages.HomeKeeper;
 import com.kubo.packages.PackageReading.Found;
 import com.kubo.packages.PackageService;
 import com.kubo.packages.PackageService.Ended;
@@ -133,7 +134,7 @@ public final class PackagesScope extends StackPane {
 
     /** Null in the previews. */
     private final PackageService service;
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession root;
     private final FileBrowser browser;
@@ -156,6 +157,8 @@ public final class PackagesScope extends StackPane {
     private final Journal journal = new Journal(PackagesScope::words);
     private Runnable stopJournal = () -> { };
 
+    /** The programs of the computer Kubo runs on, null where the packages of a Linux are read. */
+    private final HomePrograms home;
     private final TextField find = new TextField();
     private final Label tally = new Label();
     /** Until when the system is corrected: its own colour when that is over. */
@@ -221,7 +224,7 @@ public final class PackagesScope extends StackPane {
     private StackPane topOverlay;
 
     /** @param service null for the previews */
-    public PackagesScope(PackageService service, SshConnection connection, CommandService commands, RootSession root) {
+    public PackagesScope(PackageService service, ServerConnection connection, CommandService commands, RootSession root) {
         this.service = service;
         this.connection = connection;
         this.commands = commands;
@@ -232,6 +235,18 @@ public final class PackagesScope extends StackPane {
             who = connection.target().username() + "@" + connection.target().host();
         }
         console = new ServerConsole(connection, commands, root, "PACKAGES", Origin.PACKAGES, Set.of());
+        HomeKeeper keeper = connection != null && connection.here() ? HomeKeeper.ofThisComputer() : null;
+        home = keeper == null ? null : new HomePrograms(keeper, connection, commands, worker, looker, pace, () -> {
+            if (!everRead) {
+                everRead = true;
+                journal.finish(Words.context("journal", "read"), null);
+            }
+        }, card -> {
+            hideOverlay();
+            if (card != null) {
+                showOverlay(card);
+            }
+        });
         getStyleClass().add("scope-view");
         stopJournal = journal.follow(commands, Origin.PACKAGES);
         list.setOnSelect(this::choose);
@@ -467,6 +482,10 @@ public final class PackagesScope extends StackPane {
 
     /** Everything from the start: what this account sees, or what is there, is not the same any more. */
     private void readAgain() {
+        if (home != null) {
+            home.read();
+            return;
+        }
         trust = null;
         trustTrouble = "";
         refreshNow();
@@ -482,6 +501,10 @@ public final class PackagesScope extends StackPane {
     }
 
     private void refresh() {
+        if (home != null) {
+            home.readWhenOld();
+            return;
+        }
         if (service == null || reading || closed || worker.isShutdown()) {
             return;
         }
@@ -849,6 +872,15 @@ public final class PackagesScope extends StackPane {
 
     /** What there is instead of the tiles on a server whose programs come otherwise, or that did not answer. */
     private void drawEmpty() {
+        if (home != null) {
+            if (!body.getChildren().contains(home)) {
+                tiles.setVisible(false);
+                Parts.show(historyButton, false);
+                Parts.show(sourcesButton, false);
+                body.getChildren().add(1, home);
+            }
+            return;
+        }
         boolean unread = !everRead && lost != null;
         boolean other = everRead && !book.report().apt();
         tiles.setVisible(everRead && !other);
@@ -1681,7 +1713,7 @@ public final class PackagesScope extends StackPane {
                         CommandEntry result = service.reboot();
                         // The line is cut before it answers: that is how it works.
                         return result.ran() ? result : null;
-                    }, t("the server restarts"), ConfirmCard.closing(done, this::hideOverlay)), this::hideOverlay);
+                    }, t("the machine restarts"), ConfirmCard.closing(done, this::hideOverlay)), this::hideOverlay);
             card.picture(ActionPreview.picture(reboot()));
             showOverlay(card);
         });

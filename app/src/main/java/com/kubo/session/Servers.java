@@ -1,6 +1,6 @@
 package com.kubo.session;
 
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.links.Link;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -34,6 +34,14 @@ public final class Servers {
 
         /** Closes an open server's screens and its connection. */
         void close(Server server);
+
+        /** Brings the screen of an open server to the front, over the page another one is asked for on. */
+        default void front(Server server) {
+        }
+
+        /** Asks which server to open beside the others. */
+        default void add() {
+        }
     }
 
     private static final String SCREEN = "kubo.screen";
@@ -55,6 +63,8 @@ public final class Servers {
     private static final Map<Server, Map<String, Stage>> WINDOWS = new HashMap<>();
     private static final Map<Server, List<Consumer<Server>>> WAITING = new HashMap<>();
     private static Opener opener;
+    /** The computer Kubo runs on, open or not. */
+    private static Server computer;
 
     private Servers() {
     }
@@ -63,9 +73,22 @@ public final class Servers {
         opener = value;
     }
 
+    /** The computer Kubo runs on: one more server, which nobody has to sign in to. */
+    public static Server computer() {
+        if (computer == null) {
+            computer = Server.computer(com.kubo.here.HereConnection.name());
+        }
+        return computer;
+    }
+
     /** Every server of the session, in the order they were found. */
     public static ObservableList<Server> all() {
         return READ_ONLY;
+    }
+
+    /** The same without the computer Kubo runs on: those that are reached from it. */
+    public static List<Server> others() {
+        return ALL.stream().filter(one -> !one.computer()).toList();
     }
 
     /** The servers saved on this computer that are not part of the session. */
@@ -92,7 +115,7 @@ public final class Servers {
         return ALL.stream().filter(Server::open).toList();
     }
 
-    public static Server of(SshConnection connection) {
+    public static Server of(ServerConnection connection) {
         if (connection == null) {
             return null;
         }
@@ -138,9 +161,9 @@ public final class Servers {
     }
 
     /** Starts a session on the server connected to from this computer; any other is forgotten. */
-    public static Server direct(SshConnection connection) {
+    public static Server direct(ServerConnection connection) {
         clear();
-        Server server = new Server(connection.target().host(), null, null, Server.State.OPEN);
+        Server server = connection.here() ? computer() : new Server(connection.target().host(), null, null, Server.State.OPEN);
         server.opened(connection);
         ALL.add(server);
         SHOWN.set(server);
@@ -190,6 +213,9 @@ public final class Servers {
     }
 
     private static String placeOf(Server server) {
+        if (server.computer()) {
+            return "";
+        }
         if (server.connection() != null) {
             return place(server.connection().target().host(), server.connection().target().port());
         }
@@ -198,7 +224,7 @@ public final class Servers {
 
     /** Closes the connection lent to a server nobody will open with it. */
     private static void dropLent(Server server) {
-        SshConnection lent = server.lent();
+        ServerConnection lent = server.lent();
         server.lend(null);
         if (lent != null) {
             Thread closing = new Thread(lent::close, "kubo-disconnect");
@@ -277,12 +303,12 @@ public final class Servers {
         }
         WAITING.computeIfAbsent(server, key -> new ArrayList<>()).add(then);
         if (server.state() == Server.State.OPENING || opener == null
-                || server.via() == null && server.saved() == null) {
+                || server.via() == null && server.saved() == null && !server.computer()) {
             return;
         }
         if (server.via() == null && !ALL.contains(server)) {
             SAVED.remove(server);
-            ALL.add(server);
+            ALL.add(server.computer() ? 0 : ALL.size(), server);
         }
         server.opening();
         opener.open(server);
@@ -312,11 +338,45 @@ public final class Servers {
 
     /** Shows a server in the main window, opening it first when needed. */
     public static void show(Server server) {
-        open(server, SHOWN::set);
+        open(server, one -> {
+            SHOWN.set(one);
+            if (opener != null) {
+                opener.front(one);
+            }
+        });
+    }
+
+    /** Asks which server to open beside the others: a saved one, a new one, or one an open server leads to. */
+    public static void add() {
+        if (opener != null) {
+            opener.add();
+        }
+    }
+
+    /**
+     * Takes in a server that was just signed in to, beside the ones that are open, with nothing between them, and shows it. A saved one that
+     * waited is that server; another account of one that is open is a server of its own.
+     */
+    public static Server join(ServerConnection connection, Consumer<Server> hold) {
+        String place = place(connection.target().host(), connection.target().port());
+        Server server = java.util.stream.Stream.concat(ALL.stream(), SAVED.stream()).filter(one -> one.via() == null && !one.computer()
+                && !one.open() && placeOf(one).equals(place)).findFirst().orElse(null);
+        if (server == null) {
+            server = new Server(connection.target().host(), null, null, Server.State.OPENING);
+        }
+        dropLent(server);
+        SAVED.remove(server);
+        if (!ALL.contains(server)) {
+            ALL.add(server);
+        }
+        server.accounts().stream().filter(one -> one.username().equals(connection.target().username())).findFirst().ifPresent(server::use);
+        opened(server, connection, hold);
+        show(server);
+        return server;
     }
 
     /** Called by the opener once the server is reached. */
-    public static void opened(Server server, SshConnection connection) {
+    public static void opened(Server server, ServerConnection connection) {
         opened(server, connection, null);
     }
 
@@ -324,7 +384,7 @@ public final class Servers {
      * Called by the opener once the server is reached: {@code hold} gives it its screen before anything that waited
      * for it is handed the server, so a screen asked for meanwhile opens.
      */
-    public static void opened(Server server, SshConnection connection, Consumer<Server> hold) {
+    public static void opened(Server server, ServerConnection connection, Consumer<Server> hold) {
         server.opened(connection);
         if (hold != null) {
             hold.accept(server);
@@ -399,6 +459,7 @@ public final class Servers {
         WINDOWS.clear();
         PLACING.clear();
         WAITING.clear();
+        computer = null;
         SHOWN.set(null);
     }
 

@@ -4,7 +4,7 @@ import com.kubo.connection.Around;
 import com.kubo.connection.Knock;
 import com.kubo.connection.Road;
 import com.kubo.connection.Visits;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ssh.KnownHosts;
 import com.kubo.connection.ssh.SshTarget;
 import javafx.application.Platform;
 
@@ -59,7 +59,19 @@ class Outside {
         this.onTold = onTold;
     }
 
+    /** The keys the agents of this computer hold, now. */
+    final void agents(Consumer<com.kubo.keys.KeyAgents.Look> heard) {
+        away(() -> {
+            com.kubo.keys.KeyAgents.Look its = agents();
+            back(() -> heard.accept(its));
+        });
+    }
+
     // How it is learnt; the previews say it themselves
+
+    protected com.kubo.keys.KeyAgents.Look agents() {
+        return com.kubo.keys.KeyAgents.look();
+    }
 
     protected Road road(String host) {
         return Road.to(host);
@@ -73,8 +85,8 @@ class Outside {
         return Visits.standard().last(place);
     }
 
-    protected List<SshConnection.HostKey> keys(String host, int port) throws IOException {
-        return SshConnection.trusted(host, port);
+    protected List<KnownHosts.Kept> keys(String host, int port) throws IOException {
+        return KnownHosts.standard().of(host, port);
     }
 
     protected Road house() {
@@ -184,16 +196,16 @@ class Outside {
         known.clear();
     }
 
-    /** The keys a server is trusted by. */
-    final void trusted(SshTarget target, Consumer<List<SshConnection.HostKey>> then) {
+    /** The keys a server is known by, for Kubo or for ssh. */
+    final void trusted(SshTarget target, Consumer<List<KnownHosts.Kept>> then) {
         away(() -> {
-            List<SshConnection.HostKey> all;
+            List<KnownHosts.Kept> all;
             try {
                 all = keys(target.host(), target.port());
             } catch (IOException | RuntimeException unreadable) {
                 all = null;
             }
-            List<SshConnection.HostKey> its = all;
+            List<KnownHosts.Kept> its = all;
             back(() -> then.accept(its));
         });
     }

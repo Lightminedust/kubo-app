@@ -9,6 +9,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.DataWords;
 import com.kubo.ui.docker.BoxSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -18,7 +19,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** Who is connected and what they ask, those who wait hanging under the one they wait for; then the queries that take the most time. */
@@ -139,7 +139,7 @@ final class LiveSql extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null || room.overview() == null) {
             return;
         }
@@ -179,7 +179,7 @@ final class LiveSql extends ClickMap {
     }
 
     /** The places there are to connect, by who holds them. */
-    private void places(GraphicsContext gc, double w, double y) {
+    private void places(Brush gc, double w, double y) {
         List<Db.Session> sessions = room.overview().sessions();
         int most = room.overview().maxConnections();
         double end = write(gc, SqlWords.connections(sessions.size(), most), 0, y, TEXT, NAME) + 18;
@@ -200,7 +200,7 @@ final class LiveSql extends ClickMap {
         BoxSigns.ribs(gc, end, y - 6, w - end, 11, parts, Math.max(most, sessions.size()), 6);
     }
 
-    private void session(GraphicsContext gc, Line line, double w, double y) {
+    private void session(Brush gc, Line line, double w, double y) {
         Db.Session one = line.its();
         String key = "s" + one.id();
         double x = 7 + line.deep() * 24;
@@ -255,14 +255,14 @@ final class LiveSql extends ClickMap {
         return many == 1 ? t("holds another one up") : t("holds {0} others up", many);
     }
 
-    private void query(GraphicsContext gc, String query, double x, double w, double y) {
+    private void query(Brush gc, String query, double x, double w, double y) {
         for (String each : whole(query, w)) {
             write(gc, each, x, y, MapSigns.DIM, FineSigns.SAID);
             y += SAID;
         }
     }
 
-    private void slow(GraphicsContext gc, Db.Slow one, long all, double w, double y) {
+    private void slow(Brush gc, Db.Slow one, long all, double w, double y) {
         String key = "q" + one.query();
         boolean whole = open.equals(key);
         boolean hot = hit(0, y - 13, w - RIGHT, SLOW - 6, () -> open(key));

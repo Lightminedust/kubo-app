@@ -4,7 +4,7 @@ import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.privilege.Privilege;
 import com.kubo.privilege.RootSession;
 
@@ -36,7 +36,7 @@ public final class GitService {
     private final RootSession root;
     private final String me;
 
-    public GitService(SshConnection connection, CommandService commands, RootSession root) {
+    public GitService(ServerConnection connection, CommandService commands, RootSession root) {
         this((command, input, watch, timeout) -> watch == null ? connection.exec(command, input, timeout)
                         : connection.execWatching(command, input, watch, timeout), commands, root,
                 connection.target().username());

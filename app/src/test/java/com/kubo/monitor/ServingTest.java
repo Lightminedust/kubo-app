@@ -10,6 +10,7 @@ import com.kubo.model.services.ServiceKind;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 class ServingTest {
 
@@ -77,6 +78,18 @@ class ServingTest {
         assertEquals("shop-api-1", read.on(8081).name(), "two would be called api");
         assertEquals("plex", read.on(32400).name(), "it holds the port itself, on the server's own network");
         assertTrue(read.programs().stream().noneMatch(one -> one.name().equals("docker")));
+    }
+
+    @Test
+    void aContainerIsKnownByItsWholeNameInItsOwnScreen() {
+        Map<String, Serving.Kept> kept = Serving.kept(PLAIN.replace("@@docker", String.join("\n", "@@docker",
+                "a".repeat(64) + "\tplex\t\t\t",
+                "b".repeat(64) + "\tshop-cache-1\tshop\tcache\t0.0.0.0:6379->6379/tcp",
+                "c".repeat(64) + "\tshop-api-1\tshop\tapi\t127.0.0.1:8081->8080/tcp",
+                "d".repeat(64) + "\tstats-api-1\tstats\tapi\t9000/tcp")));
+        assertEquals(Map.of("plex", new Serving.Kept("plex", ""), "cache", new Serving.Kept("shop-cache-1", "shop"), "shop-api-1",
+                new Serving.Kept("shop-api-1", "shop"), "stats-api-1", new Serving.Kept("stats-api-1", "stats")), kept);
+        assertEquals(Map.of(), Serving.kept(null));
     }
 
     @Test
@@ -164,6 +177,14 @@ class ServingTest {
         String group = "/user.slice/user-1000.slice/session-4.scope";
         Serving read = started(List.of(held(5000, "python3", 90, group)), "90\tname=whatever\t");
         assertEquals("python3", read.on(5000).name(), "a variable called name says nothing");
+    }
+
+    @Test
+    void thatNoContainerIsNamedSaysNothingUnlessDockerAnswered() {
+        assertFalse(Serving.dockerTold(PLAIN), "refused, stopped or not there");
+        assertTrue(Serving.dockerTold(PLAIN.replace("@@over", "@@told\n@@over")));
+        assertEquals(Serving.parse(PLAIN), Serving.parse(PLAIN.replace("@@over", "@@told\n@@over")), "the same ports");
+        assertFalse(Serving.dockerTold(null));
     }
 
     @Test

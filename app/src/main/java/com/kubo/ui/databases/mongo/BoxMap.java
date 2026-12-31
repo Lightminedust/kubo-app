@@ -14,11 +14,11 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.databases.sql.SchemePlan;
 import com.kubo.ui.databases.sql.TiedMap;
+import com.kubo.ui.look.Brush;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -102,7 +102,7 @@ final class BoxMap extends TiedMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (room == null) {
             return;
         }
@@ -123,7 +123,7 @@ final class BoxMap extends TiedMap {
         }
     }
 
-    private void head(GraphicsContext gc, double w, double y) {
+    private void head(Brush gc, double w, double y) {
         if (room.base().isEmpty()) {
             return;
         }
@@ -180,7 +180,7 @@ final class BoxMap extends TiedMap {
     }
 
     @Override
-    protected void card(GraphicsContext gc, SchemePlan.Card card, double y, double alpha, boolean on) {
+    protected void card(Brush gc, SchemePlan.Card card, double y, double alpha, boolean on) {
         Box box = room.box(card.table().name());
         if (box == null) {
             return;
@@ -232,7 +232,7 @@ final class BoxMap extends TiedMap {
     }
 
     /** What its documents look like from afar. */
-    static void look(GraphicsContext gc, Shape shape, double x, double y, double wide, double alpha) {
+    static void look(Brush gc, Shape shape, double x, double y, double wide, double alpha) {
         List<Field> all = shape.every();
         double column = Math.floor(wide / COLUMNS);
         for (int i = 0; i < Math.min(all.size(), LINES * COLUMNS); i++) {
@@ -264,7 +264,7 @@ final class BoxMap extends TiedMap {
 
     // The same as a list
 
-    private void list(GraphicsContext gc, double w, double h, double top) {
+    private void list(Brush gc, double w, double h, double top) {
         int columns = columns(w);
         int lines = (int) Math.ceil((double) sorted.size() / columns);
         double wide = (w - (columns - 1) * GAP) / columns;

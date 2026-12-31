@@ -1,7 +1,7 @@
 package com.kubo.ui.docker;
 
-import com.kubo.KuboApp;
 import com.kubo.i18n.Words;
+import com.kubo.ui.look.Scenery;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -197,13 +197,12 @@ public final class BenchPreview {
             return;
         }
         StackPane root = new StackPane(what.get());
-        root.setStyle("-fx-background-color: #0b0b11; -fx-padding: 14;");
-        Scene scene = new Scene(root, wide, high, Color.web("#0b0b11"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        root.setStyle("-fx-padding: 14;");
+        Scene scene = new Scene(Scenery.behind(root), wide, high, Color.web("#0b0b11"));
         // What is put off to the next turn happens here, as it does in a window.
         for (int i = 0; i < 4; i++) {
-            root.applyCss();
-            root.layout();
+            scene.getRoot().applyCss();
+            scene.getRoot().layout();
             Object turn = new Object();
             Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
             Platform.enterNestedEventLoop(turn);

@@ -4,6 +4,7 @@ import static com.kubo.i18n.Words.context;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.demo.Machines.Machine;
+import com.kubo.ui.home.HomeTiles;
 
 /** What happens in each film, gesture by gesture, in the words of the screen. */
 final class Films {
@@ -25,7 +26,7 @@ final class Films {
         hand.see(t("trust it"));
         hand.read(2.6);
         hand.click(t("trust it"));
-        hand.see(t("the disks"));
+        hand.node("HomeMap");
         hand.read(4);
         hand.click(t("become root"));
         hand.fill(hand.password(), Machines.PASSWORD);
@@ -38,6 +39,8 @@ final class Films {
     /** The health board says a Redis is open; the map says how; its container's file closes it. */
     static void exposed(Hand hand) throws Exception {
         String alarm = "Redis is open to the internet on port 6379";
+        hand.read(1.4);
+        screen(hand, "health");
         hand.see(alarm);
         hand.read(1.4);
         hand.go(alarm);
@@ -78,10 +81,20 @@ final class Films {
         hand.read(4);
     }
 
+    /** By its tile, on the first page of the server. */
+    private static void screen(Hand hand, String name) throws Exception {
+        javafx.scene.Node home = hand.node("HomeMap");
+        hand.go(() -> {
+            javafx.geometry.Point2D at = HomeTiles.title(home, name);
+            return at == null ? null : new Hand.Target(home.getScene().getWindow(), HomeTiles.canvas(home), at.getX(), at.getY());
+        }, "the tile of " + name);
+        hand.click();
+    }
+
     /** A stack by its schema, its logs as they come, a newer image, and the way back. */
     static void update(Hand hand) throws Exception {
         hand.read(1);
-        hand.click("docker");
+        screen(hand, "docker");
         hand.see("shop-api-1");
         hand.read(2);
         hand.click(t("see the stack"));
@@ -107,7 +120,7 @@ final class Films {
     /** A site by its schema, a mistake nginx never gets to read, and the change applied without a cut. */
     static void config(Hand hand) throws Exception {
         hand.read(1);
-        hand.click(t("network"));
+        screen(hand, "network");
         hand.see("bans & certificates");
         hand.see("cache");
         hand.read(1.4);
@@ -141,7 +154,7 @@ final class Films {
     /** What a script touches, when it starts on its own, and a run followed step by step. */
     static void script(Hand hand) throws Exception {
         hand.read(1);
-        hand.click(t("files"));
+        screen(hand, "files");
         hand.see("srv");
         hand.read(0.8);
         hand.open("srv");
@@ -167,7 +180,7 @@ final class Films {
     /** The tree, a table, an archive that opens like a folder, a picture, and who may do what with it. */
     static void files(Hand hand) throws Exception {
         hand.read(1);
-        hand.click(t("files"));
+        screen(hand, "files");
         hand.see("srv");
         hand.read(0.8);
         // From a little further, several folders are seen at a time, and what leads from one to the next.
@@ -212,7 +225,7 @@ final class Films {
     /** Who waits for whom, the transaction somebody forgot, what dead rows take, and what costs the most. */
     static void databases(Hand hand) throws Exception {
         hand.read(1);
-        hand.click(t("databases"));
+        screen(hand, "databases");
         hand.see("carts");
         hand.read(1.6);
         hand.click(t("connections"));
@@ -243,6 +256,8 @@ final class Films {
     /** A disk that is dying, what is stored on it and who uses that, and the test it runs on itself. */
     static void disks(Hand hand) throws Exception {
         String alarm = t("{0} is failing", "sde");
+        hand.read(1.4);
+        screen(hand, "health");
         hand.see(alarm);
         hand.read(1.6);
         hand.go(alarm);
@@ -284,7 +299,7 @@ final class Films {
     static void house(Hand hand) throws Exception {
         hand.see(t("{0} is failing", "sde"));
         hand.read(1);
-        hand.click(t("network"));
+        screen(hand, "network");
         hand.see("films.example.com");
         hand.read(4.5);
         hand.click("films.example.com", "NetworkTree");

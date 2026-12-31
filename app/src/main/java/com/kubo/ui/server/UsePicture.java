@@ -8,8 +8,8 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import com.kubo.ui.servers.Family;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 
@@ -92,6 +92,12 @@ final class UsePicture extends ClickMap {
         };
     }
 
+    /** Everything stands where the letters it was measured in left it room. */
+    @Override
+    protected void forget() {
+        plan = null;
+    }
+
     private UsePlan.Plan plan(double w, double h) {
         if (plan == null || planned != w || fitted != h) {
             Map<Family, List<Share>> families = new EnumMap<>(Family.class);
@@ -115,7 +121,7 @@ final class UsePicture extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         if (shares.isEmpty()) {
             String asked = t("reading who uses them");
             double x = (w - width(asked, LABEL) - 18) / 2;
@@ -138,7 +144,7 @@ final class UsePicture extends ClickMap {
         }
     }
 
-    private void cabinet(GraphicsContext gc, UsePlan.Cabinet cabinet, double y, double fit, double fullCpu, double fullMemory, double t) {
+    private void cabinet(Brush gc, UsePlan.Cabinet cabinet, double y, double fit, double fullCpu, double fullMemory, double t) {
         double x = cabinet.x();
         double wide = cabinet.wide();
         MapSigns.cabinet(gc, x, y, wide, cabinet.tall(), MapSigns.DIM, 0.025, 0.36);
@@ -155,7 +161,7 @@ final class UsePicture extends ClickMap {
         }
     }
 
-    private void row(GraphicsContext gc, Family family, UsePlan.Row row, double x, double top, double wide, double tall, double fit,
+    private void row(Brush gc, Family family, UsePlan.Row row, double x, double top, double wide, double tall, double fit,
                      double fullCpu, double fullMemory, double t) {
         Share share = row.share();
         double y = top + tall / 2;
@@ -194,7 +200,7 @@ final class UsePicture extends ClickMap {
     }
 
     /** The first port is a socket on the wall of its cabinet; the others are beside the name, as many as there is room for. */
-    private void ports(GraphicsContext gc, Share share, double x, double after, double end, double y, boolean hot) {
+    private void ports(Brush gc, Share share, double x, double after, double end, double y, boolean hot) {
         Serving.Program program = served.get(share.name());
         List<Serving.Run> runs = program == null ? List.of() : program.runs();
         if (runs.isEmpty()) {
@@ -232,7 +238,7 @@ final class UsePicture extends ClickMap {
     }
 
     /** What stands on the edge of a cabinet, before its name. */
-    private static void sign(GraphicsContext gc, Family family, double x, double y) {
+    private static void sign(Brush gc, Family family, double x, double y) {
         Color ink = MapSigns.DIM;
         if (family == Family.DATA) {
             gc.setStroke(ink);

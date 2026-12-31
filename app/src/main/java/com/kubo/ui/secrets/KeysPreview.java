@@ -1,7 +1,7 @@
 package com.kubo.ui.secrets;
 
-import com.kubo.KuboApp;
 import com.kubo.model.secrets.Secrets;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
@@ -160,10 +160,9 @@ public final class KeysPreview {
     }
 
     private static void snap(Path output, String name, Parent root, int width, int height) throws Exception {
-        Scene scene = new Scene(root, width, height);
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        root.applyCss();
-        root.layout();
+        Scene scene = new Scene(Scenery.behind(root), width, height);
+        root.getScene().getRoot().applyCss();
+        root.getScene().getRoot().layout();
         ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png",
                 output.resolve(name + ".png").toFile());
     }

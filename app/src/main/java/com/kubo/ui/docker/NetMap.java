@@ -10,10 +10,10 @@ import com.kubo.model.docker.Yard;
 import com.kubo.model.server.ListeningPort.Exposure;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** The networks Docker made, each a cable its containers hang on, with their addresses and the ports that lead in from outside. */
@@ -29,6 +29,9 @@ final class NetMap extends SideMap {
         void remove(DockerNetwork network);
 
         void create();
+
+        /** Where all of them are drawn again. */
+        void wire();
     }
 
     private static final double TOP = 34;
@@ -119,9 +122,10 @@ final class NetMap extends SideMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = -offset();
-        wordTo(gc, t("new network"), w, y + 10, MapSigns.CYAN, can(() -> hands.create()));
+        double right = w - wordTo(gc, t("new network"), w, y + 10, MapSigns.CYAN, can(() -> hands.create())) - 18;
+        wordTo(gc, t("network editor"), right, y + 10, MapSigns.CYAN, can(() -> hands.wire()));
         write(gc, read ? shown().isEmpty() ? t("no network but docker's own") : "" : t("reading"), 0, y + 10, QUIET, FineSigns.LINE);
         y += TOP;
         for (DockerNetwork one : shown()) {
@@ -142,7 +146,7 @@ final class NetMap extends SideMap {
         }
     }
 
-    private void network(GraphicsContext gc, DockerNetwork network, double w, double y, double tall, double t) {
+    private void network(Brush gc, DockerNetwork network, double w, double y, double tall, double t) {
         List<Box> on = on(network);
         boolean bridge = network.name().equals("bridge");
         boolean host = network.name().equals("host");
@@ -217,7 +221,7 @@ final class NetMap extends SideMap {
         return all;
     }
 
-    private void member(GraphicsContext gc, DockerNetwork network, Box box, double x, double y, double wide, Color cable) {
+    private void member(Brush gc, DockerNetwork network, Box box, double x, double y, double wide, Color cable) {
         boolean its = box.id().equals(chosen);
         boolean hot = hands != null && hit(x, y - 17, wide, 34, () -> hands.open(box));
         // The cable stops where the box is.

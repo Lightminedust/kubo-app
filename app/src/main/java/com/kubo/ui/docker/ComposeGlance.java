@@ -13,10 +13,10 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Brush;
 import java.util.List;
 import javafx.application.Platform;
 import javafx.geometry.VPos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -148,7 +148,7 @@ public final class ComposeGlance extends Sheet {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             gc.setTextBaseline(VPos.CENTER);
             double names = containers.stream().mapToDouble(one -> Math.max(width(called(one), FineSigns.STRONG), width(what(one), FineSigns.SAID)))
                     .max().orElse(0);

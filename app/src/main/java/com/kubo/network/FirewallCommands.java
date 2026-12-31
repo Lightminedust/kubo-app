@@ -2,6 +2,8 @@ package com.kubo.network;
 
 import com.kubo.model.network.Firewall;
 import com.kubo.model.network.FirewallRule;
+import com.kubo.model.network.FirewallRule.Place;
+import com.kubo.model.network.FirewallRule.Way;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -29,22 +31,25 @@ public final class FirewallCommands {
     public static final String DETECT = "for T in ufw firewall-cmd nft iptables; do "
             + "command -v \"$T\" >/dev/null 2>&1 && printf '%s\\n' \"$T\"; done; true";
 
+    /** By which interface one comes from the internet: a rule bound to another one opens nothing to it. */
+    private static final String OUTWARD = "ip -o route show default 2>/dev/null; ip -o -6 route show default 2>/dev/null; ";
+
     /** UFW's numbered rules. Needs root; the caller wraps it. */
     /**
      * The default policy line, then the numbered rules. {@code status numbered} alone does not print the
      * defaults, and they are the answer for every port no rule names. {@code LC_ALL=C} because UFW translates
      * its output, and this reads the English words.
      */
-    public static final String UFW = "LC_ALL=C ufw status verbose | grep -i '^default:'; LC_ALL=C ufw status numbered";
+    public static final String UFW = OUTWARD + "LC_ALL=C ufw status verbose | grep -i '^default:'; LC_ALL=C ufw status numbered";
 
-    /** firewalld: whether it is running, then the default zone in full. Both need root on most servers. */
-    public static final String FIREWALLD = "firewall-cmd --state 2>&1; echo '---'; firewall-cmd --list-all 2>&1";
+    /** firewalld: whether it is running, then all its zones. Needs root on most servers. */
+    public static final String FIREWALLD = FirewalldReading.READ;
 
     /** The whole nftables ruleset. Needs root. */
-    public static final String NFTABLES = "nft list ruleset 2>/dev/null";
+    public static final String NFTABLES = OUTWARD + "nft list ruleset 2>/dev/null";
 
     /** The iptables filter table as rules. Needs root. */
-    public static final String IPTABLES = "iptables -S 2>/dev/null";
+    public static final String IPTABLES = OUTWARD + "iptables -S 2>/dev/null";
 
     /**
      * Whether a firewall is running, asked in the two ways that work without root.
@@ -69,7 +74,7 @@ public final class FirewallCommands {
      */
     public static String switchOn(Firewall.Kind kind) {
         return switch (kind) {
-            case UFW -> "ufw --force enable";
+            case UFW, WINDOWS, MAC -> "ufw --force enable";
             case FIREWALLD -> "systemctl enable --now firewalld";
             default -> throw new IllegalArgumentException("Kubo has no switch for " + kind);
         };
@@ -82,7 +87,7 @@ public final class FirewallCommands {
      */
     public static String switchOff(Firewall.Kind kind) {
         return switch (kind) {
-            case UFW -> "ufw disable";
+            case UFW, WINDOWS, MAC -> "ufw disable";
             case FIREWALLD -> "systemctl disable --now firewalld";
             default -> throw new IllegalArgumentException("Kubo has no switch for " + kind);
         };
@@ -129,16 +134,19 @@ public final class FirewallCommands {
     private static final Pattern UFW_ACTION =
             Pattern.compile("\\b(ALLOW|DENY|REJECT|LIMIT)\\b(\\s+(?:IN|OUT|FWD))?", Pattern.CASE_INSENSITIVE);
     private static final Pattern PORTS_IN_RULE = Pattern.compile("(\\d{1,5})(?::(\\d{1,5}))?");
-    private static final Pattern PORT_SPEC = Pattern.compile("(\\d{1,5})(?:-(\\d{1,5}))?/(tcp|udp)");
     private static final Pattern IPTABLES_DPORT = Pattern.compile("--dport[s]?\\s+(\\d{1,5})(?::(\\d{1,5}))?");
     private static final Pattern IPTABLES_POLICY = Pattern.compile("^-P\\s+INPUT\\s+(\\S+)");
     private static final Pattern NFT_DPORT = Pattern.compile("dport\\s*\\{?\\s*([0-9,\\s-]+)}?");
+    private static final Pattern IPTABLES_FROM = Pattern.compile("(?<!! )-s (\\S+)");
+    private static final Pattern IPTABLES_BY = Pattern.compile("(?<!! )-i (\\S+)");
+    private static final Pattern NFT_FROM = Pattern.compile("\\bip6? saddr ([0-9A-Fa-f][^\\s{]*)");
+    private static final Pattern NFT_BY = Pattern.compile("\\biif(?:name)? \"?([\\w.-]+)\"?");
 
     /**
      * The service names firewalld uses for the ports that matter on a server. A zone usually names services rather
      * than numbers, and "ssh" tells the user nothing about whether 22 is open.
      */
-    private static final Map<String, Integer> SERVICE_PORTS = Map.ofEntries(
+    static final Map<String, Integer> SERVICE_PORTS = Map.ofEntries(
             Map.entry("ssh", 22), Map.entry("http", 80), Map.entry("https", 443), Map.entry("dns", 53),
             Map.entry("smtp", 25), Map.entry("smtps", 465), Map.entry("submission", 587),
             Map.entry("imap", 143), Map.entry("imaps", 993), Map.entry("pop3", 110), Map.entry("pop3s", 995),
@@ -177,12 +185,21 @@ public final class FirewallCommands {
     public static Firewall parseUfw(String output) {
         String text = output == null ? "" : output;
         String upper = text.toUpperCase(Locale.ROOT);
+        // On the computer Kubo runs on, Windows answers in its place: each of its rules is for IPv4 and for IPv6 at once.
+        boolean windows = upper.contains("KEEPER: WINDOWS");
+        // That of a Mac lets programs in: what it would do of a port is not known.
+        boolean mac = upper.contains("KEEPER: MACOS");
+        Firewall.Kind kind = windows ? Firewall.Kind.WINDOWS : mac ? Firewall.Kind.MAC : Firewall.Kind.UFW;
         if (upper.contains("STATUS: INACTIVE")) {
-            return Firewall.of(Firewall.Kind.UFW, Firewall.State.INACTIVE);
+            return Firewall.of(kind, Firewall.State.INACTIVE);
         }
         if (!upper.contains("STATUS: ACTIVE")) {
-            return Firewall.of(Firewall.Kind.UFW, Firewall.State.UNREADABLE);
+            return Firewall.of(kind, Firewall.State.UNREADABLE);
         }
+        if (mac) {
+            return Firewall.of(kind, Firewall.State.UNRECOGNISED);
+        }
+        Set<String> out = FirewalldReading.outward(text.lines().toList());
         List<FirewallRule> rules = new ArrayList<>();
         for (String raw : text.lines().toList()) {
             Matcher matcher = UFW_RULE.matcher(raw.strip());
@@ -200,9 +217,12 @@ public final class FirewallCommands {
             String to = rest.substring(0, verb.start()).strip();
             String from = rest.substring(verb.end()).strip();
             boolean v6 = to.contains("(v6)") || from.contains("(v6)");
-            rules.add(new FirewallRule(index, to, FirewallRule.Action.parse(verb.group(1)), from, v6, portsIn(to)));
+            String way = verb.group(2) == null ? "" : verb.group(2).strip().toUpperCase(Locale.ROOT);
+            Place place = Place.of(way.equals("OUT") ? Way.OUT : way.equals("FWD") ? Way.THROUGH : Way.IN, to, out);
+            rules.add(new FirewallRule(index, to, FirewallRule.Action.parse(verb.group(1)), from, v6, portsIn(to),
+                    windows ? new Place(place.way(), place.links(), place.outside(), "", "", place.protocol(), true) : place));
         }
-        return new Firewall(Firewall.Kind.UFW, Firewall.State.ACTIVE, rules, ufwDefaults(text));
+        return new Firewall(kind, Firewall.State.ACTIVE, rules, ufwDefaults(text));
     }
 
     /**
@@ -275,54 +295,9 @@ public final class FirewallCommands {
 
     // firewalld
 
-    /**
-     * Reads {@code firewall-cmd --state} and {@code --list-all} joined by a "---" line.
-     *
-     * <p>A zone lists both bare ports ("8080/tcp") and service names ("ssh http"); both become rules, so the screen
-     * can say 22 is open rather than "ssh is allowed". A service firewalld knows and Kubo does not is kept as a rule
-     * naming no port, which is honest: it is allowed, but Kubo will not pretend to know which port it opens.
-     */
+    /** Reads {@link #FIREWALLD}: every zone, and by where one has to come for it to be about them. */
     public static Firewall parseFirewalld(String output) {
-        String text = output == null ? "" : output;
-        int split = text.indexOf("---");
-        String state = (split < 0 ? text : text.substring(0, split)).strip().toLowerCase(Locale.ROOT);
-        String zone = split < 0 ? "" : text.substring(split + 3);
-
-        if (state.contains("not running")) {
-            return Firewall.of(Firewall.Kind.FIREWALLD, Firewall.State.INACTIVE);
-        }
-        if (!state.contains("running")) {
-            // "Authorization failed", "Failed to connect to bus" and the like: present, but not readable from here.
-            return Firewall.of(Firewall.Kind.FIREWALLD, Firewall.State.UNREADABLE);
-        }
-        if (zone.isBlank() || zone.toLowerCase(Locale.ROOT).contains("authorization failed")) {
-            return Firewall.of(Firewall.Kind.FIREWALLD, Firewall.State.UNREADABLE);
-        }
-
-        List<FirewallRule> rules = new ArrayList<>();
-        int index = 1;
-        for (String raw : zone.lines().toList()) {
-            String line = raw.strip();
-            if (line.startsWith("ports:")) {
-                for (String spec : value(line).split("\\s+")) {
-                    List<Integer> ports = portSpec(spec);
-                    if (!ports.isEmpty()) {
-                        rules.add(new FirewallRule(index++, spec, FirewallRule.Action.ALLOW, "Anywhere", false,
-                                ports));
-                    }
-                }
-            } else if (line.startsWith("services:")) {
-                for (String name : value(line).split("\\s+")) {
-                    if (name.isBlank()) {
-                        continue;
-                    }
-                    Integer port = SERVICE_PORTS.get(name.toLowerCase(Locale.ROOT));
-                    rules.add(new FirewallRule(index++, name, FirewallRule.Action.ALLOW, "Anywhere", false,
-                            port == null ? List.of() : List.of(port)));
-                }
-            }
-        }
-        return new Firewall(Firewall.Kind.FIREWALLD, Firewall.State.ACTIVE, rules);
+        return FirewalldReading.read(output);
     }
 
     // iptables and nftables
@@ -332,7 +307,8 @@ public final class FirewallCommands {
      * rules it carries; saying so is more useful than listing accept rules that change nothing.
      */
     public static Firewall parseIptables(String output) {
-        String text = output == null ? "" : output.strip();
+        Set<String> out = outward(output);
+        String text = rules(output);
         if (text.isEmpty()) {
             return Firewall.of(Firewall.Kind.IPTABLES, Firewall.State.UNREADABLE);
         }
@@ -360,8 +336,8 @@ public final class FirewallCommands {
             }
             List<Integer> ports = range(dport.group(1), dport.group(2));
             FirewallRule.Action action = FirewallRule.Action.parse(target.equals("ACCEPT") ? "ALLOW" : target);
-            rules.add(new FirewallRule(index++, dport.group(1) + (line.contains("-p udp") ? "/udp" : "/tcp"),
-                    action, "Anywhere", false, ports));
+            rules.add(rule(index++, dport.group(1) + (line.contains("-p udp") ? "/udp" : "/tcp"), action, said(IPTABLES_FROM, line),
+                    said(IPTABLES_BY, line), ports, out));
         }
         if (policy.equals("DROP") || policy.equals("REJECT")) {
             return new Firewall(Firewall.Kind.IPTABLES, Firewall.State.ACTIVE, rules);
@@ -378,7 +354,8 @@ public final class FirewallCommands {
      * with accept rules naming destination ports. Anything else is reported as unrecognised.
      */
     public static Firewall parseNftables(String output) {
-        String text = output == null ? "" : output.strip();
+        Set<String> out = outward(output);
+        String text = rules(output);
         if (text.isEmpty()) {
             // No ruleset at all: nftables is installed and filtering nothing.
             return Firewall.of(Firewall.Kind.NFTABLES, Firewall.State.INACTIVE);
@@ -412,8 +389,8 @@ public final class FirewallCommands {
                 if (ports.isEmpty()) {
                     continue;
                 }
-                rules.add(new FirewallRule(index++, part.strip() + (line.contains("udp ") ? "/udp" : "/tcp"),
-                        FirewallRule.Action.ALLOW, "Anywhere", false, ports));
+                rules.add(rule(index++, part.strip() + (line.contains("udp ") ? "/udp" : "/tcp"), FirewallRule.Action.ALLOW,
+                        said(NFT_FROM, line), said(NFT_BY, line), ports, out));
             }
         }
         if (!dropsByDefault) {
@@ -473,9 +450,26 @@ public final class FirewallCommands {
 
     // Small shared readings
 
-    private static String value(String line) {
-        int colon = line.indexOf(':');
-        return colon < 0 ? "" : line.substring(colon + 1).strip();
+    private static Set<String> outward(String output) {
+        return output == null ? Set.of() : FirewalldReading.outward(output.lines().toList());
+    }
+
+    /** What the firewall printed, without the routes read before it. */
+    private static String rules(String output) {
+        return output == null ? "" : String.join("\n", output.lines().filter(line -> !line.startsWith("default ")).toList()).strip();
+    }
+
+    private static String said(Pattern what, String line) {
+        Matcher said = what.matcher(line);
+        return said.find() ? said.group(1) : "";
+    }
+
+    /** One of a firewall that has no numbers nor zones, written as UFW would. */
+    private static FirewallRule rule(int index, String to, FirewallRule.Action action, String from, String by, List<Integer> ports,
+                                     Set<String> out) {
+        String where = by.isEmpty() ? to : to + " on " + by;
+        return new FirewallRule(index, where, action, from.isEmpty() ? "Anywhere" : from, from.contains(":"), ports,
+                Place.of(Way.IN, where, out));
     }
 
     private static String targetOf(String line) {
@@ -489,22 +483,14 @@ public final class FirewallCommands {
     }
 
     /**
-     * "8080/tcp" or "8000-8010/udp".
-     */
-    private static List<Integer> portSpec(String spec) {
-        Matcher matcher = PORT_SPEC.matcher(spec.strip());
-        return matcher.matches() ? range(matcher.group(1), matcher.group(2)) : List.of();
-    }
-
-    /**
      * "22" or "8000-8010".
      */
-    private static List<Integer> spread(String text) {
+    static List<Integer> spread(String text) {
         int dash = text.indexOf('-');
         return dash < 0 ? range(text, null) : range(text.substring(0, dash), text.substring(dash + 1));
     }
 
-    private static List<Integer> range(String from, String to) {
+    static List<Integer> range(String from, String to) {
         try {
             int first = Integer.parseInt(from.strip());
             if (first < 1 || first > 65535) {
@@ -538,10 +524,10 @@ public final class FirewallCommands {
             return profile;
         }
         Set<Integer> ports = new LinkedHashSet<>();
-        // "80 (v6)" is port 80 for IPv6, not ports 80 and 6.
-        for (String token : destination.replace("(v6)", " ").split(BACKSLASH + "s+")) {
+        // "80 (v6)" is port 80 for IPv6, not ports 80 and 6; nor is the 1 of "22/tcp on eth1" a port.
+        for (String token : destination.replace("(v6)", " ").replaceFirst("(^| )on .*", "").split(BACKSLASH + "s+")) {
             // An address is not a list of ports: "192.168.1.5 22/tcp" names one port, not five.
-            if (token.indexOf('.') >= 0) {
+            if (token.indexOf('.') >= 0 || token.contains("::") || token.indexOf(',') < 0 && token.indexOf(':') != token.lastIndexOf(':')) {
                 continue;
             }
             Matcher matcher = PORTS_IN_RULE.matcher(token);

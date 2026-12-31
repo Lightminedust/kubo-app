@@ -10,6 +10,7 @@ import com.kubo.model.users.SshdSettings;
 import com.kubo.model.users.UsersReport;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Worn;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
@@ -153,7 +154,7 @@ final class AddKeyCard extends Sheet {
             boolean on = entry.publicLine().equals(mineLine);
             Label called = name(entry.name());
             if (!on) {
-                called.setStyle("-fx-text-fill: " + (has ? "#6b6b80" : "#a9abbd") + ";");
+                Worn.style(called, "-fx-text-fill: " + (has ? "#6b6b80" : "#a9abbd") + ";");
             }
             HBox line = line(called, quiet(entry.shortType() + ", " + state));
             line.setPadding(new javafx.geometry.Insets(8, 12, 8, 12));

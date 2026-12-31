@@ -4,7 +4,7 @@ import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.docker.DockerService;
 import com.kubo.model.docker.DockerStatus;
 import com.kubo.privilege.Privilege;
@@ -33,7 +33,7 @@ import java.util.function.Consumer;
  */
 public final class DockerRoom extends StackPane {
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final RootSession session;
     private final Doors doors;
@@ -52,7 +52,7 @@ public final class DockerRoom extends StackPane {
     private boolean on;
     private Consumer<String> onFirstRead = trouble -> { };
 
-    public DockerRoom(SshConnection connection, CommandService commands, RootSession session, Doors doors) {
+    public DockerRoom(ServerConnection connection, CommandService commands, RootSession session, Doors doors) {
         this.connection = connection;
         this.commands = commands;
         this.session = session;
@@ -195,6 +195,12 @@ public final class DockerRoom extends StackPane {
                 now -> Platform.runLater(saved)));
         scope.setOnFirstRead(() -> onFirstRead.accept(null));
         scope.setOnRefused(() -> look(false));
+        scope.setOnWiring(() -> {
+            com.kubo.session.Server server = com.kubo.session.Servers.of(connection);
+            if (server != null) {
+                server.openScreen("network:editor");
+            }
+        });
         scope.setServer(connection.target().host() + ":" + connection.target().port(), connection.target().username());
         scope.setConsole(new com.kubo.ui.ServerConsole(connection, commands, session, DockerScope.ATTENTION, CommandService.Origin.DOCKER,
                 java.util.Set.of()));

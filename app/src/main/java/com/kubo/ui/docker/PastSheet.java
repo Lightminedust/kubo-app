@@ -8,6 +8,7 @@ import com.kubo.ui.FineSigns;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Brush;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -15,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
 import javafx.geometry.VPos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.VBox;
 
 /** All that happened, day by day, the last first. */
@@ -63,7 +63,7 @@ final class PastSheet extends Sheet {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             gc.setTextBaseline(VPos.CENTER);
             LocalDate today = LocalDate.ofInstant(yard.at(), ZoneId.systemDefault());
             String title = day.equals(today) ? t("today") : BoxWords.when(moments.get(0).at(), yard.at());

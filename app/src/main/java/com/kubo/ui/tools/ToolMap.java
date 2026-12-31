@@ -7,7 +7,7 @@ import com.kubo.ui.ClickMap;
 import com.kubo.ui.FineSigns;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.ScreenSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.util.ArrayList;
@@ -121,7 +121,7 @@ final class ToolMap extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double time) {
+    protected void draw(Brush gc, double w, double h, double time) {
         if (state == null) {
             return;
         }
@@ -136,7 +136,7 @@ final class ToolMap extends ClickMap {
         }
     }
 
-    private void server(GraphicsContext gc, double w, double y) {
+    private void server(Brush gc, double w, double y) {
         HelpersReport report = state.report();
         FineSigns.sign(gc, 0, y + 16, 30, 30, com.kubo.ui.Glyph.Kind.SERVER, MapSigns.GREEN, true);
         write(gc, report.system(), 42, y + 9, TEXT, FineSigns.HEAD);
@@ -160,7 +160,7 @@ final class ToolMap extends ClickMap {
     }
 
     /** @return where its branch leaves from, for the next one to go on from there */
-    private double screen(GraphicsContext gc, String screen, List<Chip> chips, double from, double top) {
+    private double screen(Brush gc, String screen, List<Chip> chips, double from, double top) {
         ScreenSigns.Sign sign = ScreenSigns.of(screen);
         double y = Math.round(top + TALL / 2);
         long here = chips.stream().filter(chip -> state.report().has(chip.helper())).count();
@@ -192,7 +192,7 @@ final class ToolMap extends ClickMap {
         return y + FineSigns.ROUND;
     }
 
-    private void chip(GraphicsContext gc, Chip chip, double y, Color ink) {
+    private void chip(Brush gc, Chip chip, double y, Color ink) {
         Helper helper = chip.helper();
         HelpersReport.Here here = state.report().here().get(helper);
         boolean suggested = state.suggested(helper);
@@ -229,7 +229,7 @@ final class ToolMap extends ClickMap {
     }
 
     /** What is ticked to be installed with others. */
-    static void box(GraphicsContext gc, double x, double y, boolean on, boolean hot) {
+    static void box(Brush gc, double x, double y, boolean on, boolean hot) {
         double left = Math.round(x) + 0.5;
         double top = Math.round(y) + 0.5;
         gc.setLineWidth(1.1);
@@ -246,7 +246,7 @@ final class ToolMap extends ClickMap {
     }
 
     /** A plug in its socket, or both apart. */
-    static void plug(GraphicsContext gc, double x, double y, Color ink, boolean in) {
+    static void plug(Brush gc, double x, double y, Color ink, boolean in) {
         double middle = Math.round(y);
         double left = Math.round(x);
         gc.setStroke(ink);

@@ -8,11 +8,13 @@ import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.LineWords;
 import com.kubo.ui.Spinner;
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Framed;
+import com.kubo.ui.look.Worn;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -69,6 +71,7 @@ public final class LostView extends StackPane {
         HBox head = new HBox(10, mark, where, gap, turning, trying);
         head.setAlignment(Pos.CENTER_LEFT);
         clock.setCycleCount(Timeline.INDEFINITE);
+        com.kubo.ui.OnScreen.only(this, clock);
         visibleProperty().addListener((observable, before, now) -> follow(now ? line : null));
         Region rule = new Region();
         rule.getStyleClass().add("fetch-rule");
@@ -81,7 +84,7 @@ public final class LostView extends StackPane {
         leave.getStyleClass().add("ghost-button");
         leave.setOnAction(event -> back.run());
         this.again.getStyleClass().add("kprimary");
-        this.again.setStyle("-k-accent: #35e8ff;");
+        Worn.style(this.again, "-k-accent: #35e8ff;");
         this.again.setDefaultButton(true);
         this.again.setOnAction(event -> again.run());
         // One width for both, whatever they say: the button stays under the pointer from one try to the next.
@@ -93,7 +96,9 @@ public final class LostView extends StackPane {
         block.getStyleClass().add("reading-block");
         block.setPadding(new Insets(18, 22, 18, 22));
         block.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        Framed.on(block);
         getChildren().add(block);
+        Framed.veil(this, 0.88);
         setVisible(false);
     }
 
@@ -176,7 +181,7 @@ public final class LostView extends StackPane {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             if (loss == null) {
                 return;
             }
@@ -278,7 +283,7 @@ public final class LostView extends StackPane {
         }
 
         /** A dot on the time line and its words under it, kept inside the drawing. */
-        private void mark(GraphicsContext gc, double x, double y, Color colour, String words) {
+        private void mark(Brush gc, double x, double y, Color colour, String words) {
             gc.setFill(colour);
             gc.fillOval(x - 3.5, y - 3.5, 7, 7);
             double width = words.length() * 6.4;
@@ -286,7 +291,7 @@ public final class LostView extends StackPane {
             centred(gc, words, at, y + 18, colour);
         }
 
-        private static void centred(GraphicsContext gc, String words, double x, double y, Color colour) {
+        private static void centred(Brush gc, String words, double x, double y, Color colour) {
             gc.setFont(SMALL);
             gc.setFill(colour);
             gc.setTextAlign(TextAlignment.CENTER);

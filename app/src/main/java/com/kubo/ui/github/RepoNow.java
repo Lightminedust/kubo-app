@@ -11,7 +11,7 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.github.RepoMap.Need;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.paint.Color;
 
 import java.time.Instant;
@@ -80,7 +80,7 @@ final class RepoNow extends ClickMap {
     }
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         double y = -Math.round(offset()) + 6;
         boolean grave = todo.stream().anyMatch(one -> Need.of(one) == Need.CONFLICT);
         head(gc, todo.isEmpty() ? t("nothing waits") : t("waiting"), todo.isEmpty() ? MapSigns.GREEN : grave ? FineSigns.FAULT : MapSigns.AMBER,
@@ -132,7 +132,7 @@ final class RepoNow extends ClickMap {
         }
     }
 
-    private void waits(GraphicsContext gc, Git.Summary one, double w, double y) {
+    private void waits(Brush gc, Git.Summary one, double w, double y) {
         Need need = Need.of(one);
         boolean hot = hands != null && hit(0, y - 17, w, 34, () -> hands.open(one));
         double top = Math.round(y - 11);
@@ -151,13 +151,13 @@ final class RepoNow extends ClickMap {
         }
     }
 
-    private static void head(GraphicsContext gc, String title, Color colour, String many, double w, double y) {
+    private static void head(Brush gc, String title, Color colour, String many, double w, double y) {
         double end = write(gc, title, 0, y, colour, NAME);
         write(gc, many, end + 10, y, QUIET, FineSigns.LINE);
         line(gc, 0, y + 15, w, y + 15, FineSigns.HAIR);
     }
 
-    private void word(GraphicsContext gc, String words, double x, double y, Color colour, Runnable act) {
+    private void word(Brush gc, String words, double x, double y, Color colour, Runnable act) {
         double wide = Flow.width(words, FineSigns.SAID);
         boolean hot = hit(x - 5, y - 10, wide + 10, 21, act);
         write(gc, words, x, y, hot ? Color.WHITE : colour, FineSigns.SAID);

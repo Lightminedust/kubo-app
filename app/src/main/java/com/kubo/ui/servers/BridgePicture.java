@@ -3,6 +3,7 @@ package com.kubo.ui.servers;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Pane;
@@ -102,7 +103,7 @@ final class BridgePicture extends Pane {
 
         Label top = new Label(stage == Stage.CUT ? t("removed") : over);
         top.getStyleClass().add("jv-count");
-        top.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(top, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         top.setMinWidth(0);
         top.setMaxWidth(x2 - x1);
         VBox words = new VBox(top);
@@ -113,7 +114,7 @@ final class BridgePicture extends Pane {
         getChildren().add(words);
         if (stage == Stage.CUT) {
             Label cut = new Label("×");
-            cut.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + "; -fx-font-size: 16px;");
+            Worn.style(cut, "-fx-text-fill: " + KuboCard.hex(colour) + "; -fx-font-size: 16px;");
             cut.relocate((x1 + x2) / 2 - 4, y - 12);
             getChildren().add(cut);
         }
@@ -127,7 +128,7 @@ final class BridgePicture extends Pane {
     private static Region server(Side side, double width, boolean framed) {
         Label title = new Label(side.name().isEmpty() ? "?" : side.name());
         title.getStyleClass().add("jv-plain");
-        title.setStyle("-fx-text-fill: #f4f4f7; -fx-font-weight: bold;");
+        Worn.style(title, "-fx-text-fill: #f4f4f7; -fx-font-weight: bold;");
         title.setMaxWidth(width - 16);
         Label where = new Label(side.under());
         where.getStyleClass().add("jv-count");
@@ -154,7 +155,7 @@ final class BridgePicture extends Pane {
         }
         box.setPrefWidth(width);
         box.setMaxWidth(width);
-        box.setStyle("-fx-border-color: " + (framed ? "#d8d8e2" : "#3a3a4a") + "; -fx-border-width: 1;"
+        Worn.style(box, "-fx-border-color: " + (framed ? "#d8d8e2" : "#3a3a4a") + "; -fx-border-width: 1;"
                 + " -fx-padding: 6 8 6 8;");
         return box;
     }
@@ -162,7 +163,7 @@ final class BridgePicture extends Pane {
     private static Label line(String text, Color colour, double width) {
         Label label = new Label(text);
         label.getStyleClass().add("jv-count");
-        label.setStyle("-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(colour)) + ";");
+        Worn.style(label, "-fx-text-fill: " + KuboCard.hex(KuboCard.terminal(colour)) + ";");
         label.setMaxWidth(width - 16);
         return label;
     }

@@ -10,11 +10,11 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.Crate;
+import com.kubo.ui.look.Brush;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 
@@ -92,7 +92,7 @@ final class ShiftMap extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         double y = 4;
         for (Group its : groups) {
             double tall = its.tall();
@@ -133,7 +133,7 @@ final class ShiftMap extends Flow {
     }
 
     /** What it is about, what it was, an arrow, what it will be. */
-    private static void row(GraphicsContext gc, ShiftWords row, double x, double y, double room) {
+    private static void row(Brush gc, ShiftWords row, double x, double y, double room) {
         double told = Math.min(150, room * 0.36);
         FineSigns.text(gc, fit(row.about(), SAID, told - 12), x, y, MUTED, SAID);
         double at = x + told;

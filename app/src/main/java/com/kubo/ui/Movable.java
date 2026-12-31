@@ -1,9 +1,10 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Worn;
+
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.ButtonBase;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.input.MouseButton;
@@ -64,14 +65,15 @@ public final class Movable {
      * up, so the corner is kept under the cursor by moving the card down as much.
      */
     public static void grip(Region card, double minWidth, double minHeight) {
-        Canvas corner = new Canvas(GRIP, GRIP);
-        GraphicsContext gc = corner.getGraphicsContext2D();
-        gc.setStroke(Color.web("#6b6b80"));
-        gc.setLineWidth(1);
-        for (int i = 0; i < 3; i++) {
-            double at = 4 + i * 4;
-            gc.strokeLine(GRIP - 1.5, at - 0.5, at - 0.5, GRIP - 1.5);
-        }
+        Canvas corner = Worn.still(new Canvas(GRIP, GRIP), gc -> {
+            gc.setStroke(Color.web("#6b6b80"));
+            gc.setLineWidth(1);
+            gc.fine();
+            for (int i = 0; i < 3; i++) {
+                double at = 4 + i * 4;
+                gc.strokeLine(GRIP - 1.5, at - 0.5, at - 0.5, GRIP - 1.5);
+            }
+        });
         corner.setManaged(false);
         corner.setCursor(Cursor.SE_RESIZE);
         if (card instanceof javafx.scene.layout.Pane pane) {

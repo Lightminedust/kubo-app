@@ -9,8 +9,8 @@ import com.kubo.tasks.TaskWords;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Flow;
 import com.kubo.ui.MapSigns;
+import com.kubo.ui.look.Brush;
 import javafx.geometry.VPos;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 import javafx.scene.text.Font;
@@ -80,7 +80,7 @@ final class Dial {
         return schedule != null && schedule.every() > 0 && schedule.every() <= 30;
     }
 
-    static void draw(GraphicsContext gc, double cx, double cy, double r, Face face) {
+    static void draw(Brush gc, double cx, double cy, double r, Face face) {
         boolean hour = hourly(face.schedule());
         gc.setLineDashes();
         gc.setStroke(RING);
@@ -112,7 +112,7 @@ final class Dial {
     }
 
     /** @param middle how wide the word in the middle is */
-    private static void marks(GraphicsContext gc, double cx, double cy, double r, boolean hour, double middle) {
+    private static void marks(Brush gc, double cx, double cy, double r, boolean hour, double middle) {
         int count = hour ? 12 : 24;
         for (int i = 0; i < count; i++) {
             boolean quarter = i % (count / 4) == 0;
@@ -137,7 +137,7 @@ final class Dial {
     }
 
     /** One for each time it runs on this turn: how it went when that is behind, bright for the next, dim after. */
-    private static void notches(GraphicsContext gc, double cx, double cy, double r, Face face, boolean hour, LocalDateTime now) {
+    private static void notches(Brush gc, double cx, double cy, double r, Face face, boolean hour, LocalDateTime now) {
         double nextAt = -1;
         if (face.next() != null) {
             nextAt = share(LocalDateTime.ofInstant(face.next(), face.zone()), hour);
@@ -189,7 +189,7 @@ final class Dial {
     }
 
     /** A straight mark from one distance of the middle to another, this share of a turn after the top. */
-    private static void spoke(GraphicsContext gc, double cx, double cy, double from, double to, double turn, Color colour,
+    private static void spoke(Brush gc, double cx, double cy, double from, double to, double turn, Color colour,
                               double wide) {
         double angle = turn * 2 * Math.PI - Math.PI / 2;
         gc.setStroke(colour);
@@ -203,7 +203,7 @@ final class Dial {
         return Flow.width(face.big(), BIG) <= 2 * r - 56 ? BIG : LESS;
     }
 
-    private static void words(GraphicsContext gc, double cx, double cy, double r, Face face) {
+    private static void words(Brush gc, double cx, double cy, double r, Face face) {
         boolean above = !face.above().isEmpty();
         boolean below = !face.below().isEmpty();
         gc.setTextAlign(TextAlignment.CENTER);

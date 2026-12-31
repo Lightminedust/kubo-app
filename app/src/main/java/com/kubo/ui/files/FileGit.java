@@ -15,6 +15,7 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.Parts;
 import com.kubo.ui.github.GitHubScope;
 import com.kubo.ui.github.GitHubWindow;
+import com.kubo.ui.look.Worn;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -242,7 +243,7 @@ final class FileGit extends VBox {
         }
         if (!note.isEmpty()) {
             Label said = KuboCard.line(note);
-            said.setStyle("-fx-text-fill: " + KuboCard.hex(bad ? KuboCard.RED : acting ? KuboCard.CYAN : KuboCard.GREEN) + ";");
+            Worn.style(said, "-fx-text-fill: " + KuboCard.hex(bad ? KuboCard.RED : acting ? KuboCard.CYAN : KuboCard.GREEN) + ";");
             its.add(said);
         }
         if (story.ahead() > 0) {
@@ -286,7 +287,7 @@ final class FileGit extends VBox {
             Label label = new Label(sign + text.replace("\t", "    "));
             label.getStyleClass().add("mono");
             label.setMinWidth(0);
-            label.setStyle("-fx-text-fill: " + colour + ";");
+            Worn.style(label, "-fx-text-fill: " + colour + ";");
             box.getChildren().add(label);
         }
         if (its.size() > LINES) {
@@ -302,7 +303,7 @@ final class FileGit extends VBox {
         rail.setMinWidth(2);
         rail.setMaxWidth(2);
         rail.setMaxHeight(last && !open ? 14 : Double.MAX_VALUE);
-        rail.setStyle("-fx-background-color: " + KuboCard.rgba(MapSigns.CYAN, 0.25) + ";");
+        Worn.style(rail, "-fx-background-color: " + KuboCard.rgba(MapSigns.CYAN, 0.25) + ";");
         Circle dot = new Circle(4, open ? colour : Color.web("#06060b"));
         dot.setStroke(colour);
         dot.setStrokeWidth(1.5);
@@ -488,11 +489,11 @@ final class FileGit extends VBox {
         Label title = new Label(words);
         title.setFont(FineSigns.HEAD);
         title.setTextFill(colour);
-        title.setStyle("-fx-font-family: Consolas; -fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(title, "-fx-font-family: Consolas; -fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: " + KuboCard.hex(colour) + ";");
         Region rule = new Region();
         rule.setMinHeight(1);
         rule.setMaxHeight(1);
-        rule.setStyle("-fx-background-color: #1a1a24;");
+        Worn.style(rule, "-fx-background-color: #1a1a24;");
         HBox.setHgrow(rule, Priority.ALWAYS);
         HBox row = line(title, rule);
         if (!many.isEmpty()) {

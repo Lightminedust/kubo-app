@@ -8,7 +8,7 @@ import com.kubo.command.CommandService;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.NoAnswer;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.i18n.Words;
 import com.kubo.model.packages.AptSource;
 import com.kubo.model.packages.Changelog;
@@ -49,12 +49,12 @@ public final class PackageService {
     /** For how long a line that does not come back is asked again before what is at work is left to itself. */
     private static final Duration AWAY = Duration.ofMinutes(20);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final Privilege privilege;
 
     /** @param privilege how root is reached, null to read as the account whatever is on */
-    public PackageService(SshConnection connection, CommandService commands, Privilege privilege) {
+    public PackageService(ServerConnection connection, CommandService commands, Privilege privilege) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
         this.privilege = privilege;

@@ -18,6 +18,7 @@ import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
 import com.kubo.ui.Waiting;
 import com.kubo.ui.files.YamlPane;
+import com.kubo.ui.look.Worn;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -86,7 +87,7 @@ final class ShellPane extends VBox {
         foot.getStyleClass().add("bench-foot");
         foot.setMinHeight(46);
         state.getStyleClass().add("bench-count");
-        state.setStyle("-fx-text-fill: #a9abbd;");
+        Worn.style(state, "-fx-text-fill: #a9abbd;");
         state.setMinWidth(0);
         papers = new HBox(14, Sheet.quiet(t("export")), Sheet.link("json", () -> hands.write(MongoPaper.Kind.JSON)), Sheet.link("csv", () ->
                 hands.write(MongoPaper.Kind.CSV)));
@@ -261,7 +262,7 @@ final class ShellPane extends VBox {
     void words(String said, boolean bad) {
         see(words);
         words.setText(said);
-        words.setStyle("-fx-text-fill: " + KuboCard.hex(bad ? FineSigns.FAULT : MapSigns.GREEN) + ";");
+        Worn.style(words, "-fx-text-fill: " + KuboCard.hex(bad ? FineSigns.FAULT : MapSigns.GREEN) + ";");
     }
 
     /** It was refused: its words, on the line it was asked from. */

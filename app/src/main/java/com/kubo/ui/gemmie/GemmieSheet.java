@@ -33,7 +33,7 @@ final class GemmieSheet extends VBox {
         StackPane.setMargin(start, new Insets(GemmieMap.studioTall() + 14, 0, 0, 4));
         body.setPadding(new Insets(20, 26, 22, 26));
         body.setMinHeight(0);
-        body.setPrefHeight(map.content(WIDE) + 42);
+        body.setPrefHeight(map.needs(WIDE) + 42);
         VBox.setVgrow(body, Priority.ALWAYS);
         getChildren().addAll(new SheetBar("gemmie/", t("help and support"), onClose), body);
         setPrefWidth(WIDE);

@@ -3,7 +3,7 @@ package com.kubo.ui.databases;
 import static com.kubo.i18n.Words.t;
 
 import com.kubo.command.CommandService;
-import com.kubo.connection.ssh.SshConnection;
+import com.kubo.connection.ServerConnection;
 import com.kubo.privilege.RootSession;
 import com.kubo.ui.ScreenWindow;
 
@@ -16,12 +16,12 @@ public final class DatabasesWindow {
     private DatabasesWindow() {
     }
 
-    public static void open(SshConnection connection, CommandService commands, RootSession root) {
+    public static void open(ServerConnection connection, CommandService commands, RootSession root) {
         open(connection, commands, root, "");
     }
 
     /** @param wanted what to show first: a container, or an engine such as "redis"; empty for the first one found */
-    public static void open(SshConnection connection, CommandService commands, RootSession root, String wanted) {
+    public static void open(ServerConnection connection, CommandService commands, RootSession root, String wanted) {
         boolean[] made = {false};
         DatabasesView[] view = new DatabasesView[1];
         DatabasesView shown = ScreenWindow.open("databases", connection, DatabasesView.ATTENTION, () -> {

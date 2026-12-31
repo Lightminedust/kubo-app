@@ -13,6 +13,7 @@ import com.kubo.i18n.Words;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
+import com.kubo.ui.look.Worn;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -120,7 +121,7 @@ final class TableSheet extends Sheet {
 
         private void on(Button button, boolean on, javafx.scene.paint.Color colour) {
             String ink = KuboCard.hex(on ? colour : MapSigns.MUTED);
-            button.setStyle("-fx-text-fill: " + ink + "; -fx-border-color: " + (on ? ink : "#2b2b38") + "; -fx-background-color: "
+            Worn.style(button, "-fx-text-fill: " + ink + "; -fx-border-color: " + (on ? ink : "#2b2b38") + "; -fx-background-color: "
                     + KuboCard.rgba(on ? colour : MapSigns.MUTED, on ? 0.12 : 0.03) + ";");
         }
 

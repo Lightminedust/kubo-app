@@ -5,10 +5,10 @@ import static com.kubo.i18n.Words.t;
 import com.kubo.command.AdminPath;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
+import com.kubo.connection.ServerConnection;
 import com.kubo.privilege.Privilege;
 import com.kubo.command.CommandService.Origin;
 import com.kubo.command.OnlyReading;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.model.files.Account;
 import com.kubo.model.files.ArchiveMember;
 import com.kubo.model.files.DirectoryListing;
@@ -58,7 +58,7 @@ public final class FileBrowser {
     // Packages install while the package manager updates its lists first.
     private static final Duration INSTALL = Duration.ofMinutes(8);
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final CommandService commands;
     private final List<Consumer<CommandEntry>> listeners = new CopyOnWriteArrayList<>();
 
@@ -102,11 +102,11 @@ public final class FileBrowser {
         return root;
     }
 
-    public SshConnection connection() {
+    public ServerConnection connection() {
         return connection;
     }
 
-    public FileBrowser(SshConnection connection, CommandService commands) {
+    public FileBrowser(ServerConnection connection, CommandService commands) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.commands = Objects.requireNonNull(commands, "commands");
     }

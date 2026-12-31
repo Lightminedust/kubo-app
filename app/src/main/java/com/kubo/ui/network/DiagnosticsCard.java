@@ -8,6 +8,7 @@ import com.kubo.model.network.WhoisSummary;
 import com.kubo.model.tools.Tool;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Worn;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
@@ -273,7 +274,7 @@ final class DiagnosticsCard extends KuboCard {
             case BAD -> RED;
             case UNKNOWN -> Color.web("#d2d2de");
         };
-        verdict.setStyle("-fx-text-fill: " + hex(colour) + ";");
+        Worn.style(verdict, "-fx-text-fill: " + hex(colour) + ";");
     }
 
     /** Only for the previews: a target typed, and answers already in, without a server. */

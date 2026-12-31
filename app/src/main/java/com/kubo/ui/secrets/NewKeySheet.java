@@ -12,7 +12,7 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.Sheet;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
@@ -198,7 +198,7 @@ final class NewKeySheet extends Sheet {
         }
 
         @Override
-        protected void paint(GraphicsContext gc, double w, double h, double t) {
+        protected void paint(Brush gc, double w, double h, double t) {
             double y = 28;
             double left = 46;
             double middle = w / 2;
@@ -217,7 +217,7 @@ final class NewKeySheet extends Sheet {
                     place);
         }
 
-        private static void sign(GraphicsContext gc, Glyph.Kind kind, double x, double y, Color ink, String words) {
+        private static void sign(Brush gc, Glyph.Kind kind, double x, double y, Color ink, String words) {
             FineSigns.sign(gc, x - 19, y, 38, 28, kind, ink, true);
             String said = fit(words, FineSigns.LINE, 190);
             double wide = width(said, FineSigns.LINE);

@@ -8,8 +8,8 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.MapSigns;
 import com.kubo.ui.drawn.Crate;
+import com.kubo.ui.look.Brush;
 import java.util.List;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /** What a program brings with it before it is added: by which port one comes in, who uses it, what it keeps, the secrets it is given. */
@@ -41,7 +41,7 @@ final class AddMap extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         if (seen == null || w < 200) {
             return;
         }
@@ -114,11 +114,11 @@ final class AddMap extends Flow {
         }
     }
 
-    private static void line(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
+    private static void line(Brush gc, double x1, double y1, double x2, double y2, Color colour) {
         FineSigns.cable(gc, Strand.line(x1, y1, x2, y2), colour, 1.4);
     }
 
-    private static void cable(GraphicsContext gc, double x1, double y1, double x2, double y2, Color colour) {
+    private static void cable(Brush gc, double x1, double y1, double x2, double y2, Color colour) {
         FineSigns.cable(gc, FineSigns.bend(x1, y1, 118, x2, y2), colour, 1.4);
     }
 }

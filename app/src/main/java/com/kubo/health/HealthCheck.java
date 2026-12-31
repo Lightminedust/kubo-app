@@ -33,10 +33,12 @@ import com.kubo.tasks.TaskWords;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -523,7 +525,7 @@ public final class HealthCheck {
         if (report.accounts().isEmpty()) {
             return found;
         }
-        boolean passwords = report.sshd().readable() && report.sshd().passwordsAccepted();
+        boolean passwords = report.sshd().readable() && report.sshd().passwordsAccepted() && !report.sshd().absent();
         for (Account account : report.accounts()) {
             if (account.canSignIn() && account.password() == Account.Password.EMPTY) {
                 found.add(Finding.fix("users", t("{0} has no password at all", account.name()), passwords
@@ -547,7 +549,7 @@ public final class HealthCheck {
         long canSignIn = report.accounts().stream().filter(Account::canSignIn).count();
         String signIn = canSignIn == 1 ? t("1 account can sign in") : t("{0} accounts can sign in", canSignIn);
         if (found.isEmpty()) {
-            if (report.sshd().readable()) {
+            if (report.sshd().readable() && !report.sshd().absent()) {
                 found.add(Finding.fine("users", t("keys only"), signIn));
             } else if (!passwordsHidden) {
                 found.add(Finding.fine("users", t("no account without a password"), signIn));
@@ -644,6 +646,28 @@ public final class HealthCheck {
         return Gauge.dots(marks, marks.size() == 1 ? t("1 task") : t("{0} tasks", marks.size()));
     }
 
+    /** How many tasks are on, how many of them start at each hour of the coming day, on the clock of the server, and which ones are next. */
+    public static HealthService.Aside taskDay(TasksReport report) {
+        Integer[] day = new Integer[24];
+        java.util.Arrays.fill(day, 0);
+        Instant until = report.now().plus(Duration.ofDays(1));
+        int on = 0;
+        List<HealthService.Start> next = new ArrayList<>();
+        for (Task task : Task.of(report)) {
+            if (task.off()) {
+                continue;
+            }
+            on++;
+            ZoneId clock = task.zone(report);
+            List<Instant> runs = task.schedule() != null && clock != null ? task.schedule().between(report.now(), until, clock, 1441)
+                    : task.next() != null && task.next().isBefore(until) ? List.of(task.next()) : List.of();
+            runs.stream().map(at -> at.atZone(report.zone()).getHour()).distinct().forEach(hour -> day[hour]++);
+            runs.stream().min(Comparator.naturalOrder()).ifPresent(at -> next.add(new HealthService.Start(task.title(), at, task.key(), task.system())));
+        }
+        next.sort(Comparator.comparing(HealthService.Start::at).thenComparing(HealthService.Start::task));
+        return HealthService.Aside.tasks(on, List.of(day), next, report.zone());
+    }
+
     /** A dot for each account that can sign in: a key alone, a password too, no password at all, or not known. */
     public static Gauge userGauge(UsersReport report) {
         boolean passwords = report.sshd().readable() && report.sshd().passwordsAccepted();
@@ -654,7 +678,7 @@ public final class HealthCheck {
             }
             Gauge.Tone tone = account.password() == Account.Password.EMPTY ? Gauge.Tone.BAD
                     : account.password() == Account.Password.UNKNOWN || !report.sshd().readable() ? Gauge.Tone.UNKNOWN
-                    : passwords && account.password() == Account.Password.SET ? Gauge.Tone.WARN : Gauge.Tone.GOOD;
+                    : passwords && !report.sshd().absent() && account.password() == Account.Password.SET ? Gauge.Tone.WARN : Gauge.Tone.GOOD;
             marks.add(new Gauge.Mark(account.name(), tone));
         }
         return Gauge.named(marks, "");

@@ -441,6 +441,11 @@ public final class ComposeCommands {
         return line.toString();
     }
 
+    /** What Compose is called with for a stack whose files are here: their folder first. */
+    public static String line(Stack stack) {
+        return compose(stack, true);
+    }
+
     /**
      * @throws IllegalArgumentException for what this stack cannot be asked: a file that is not here cannot be applied
      */

@@ -347,6 +347,42 @@ tasks.register<JavaExec>("serverPageTest") {
     }
 }
 
+tasks.register<JavaExec>("homeTest") {
+    group = "verification"
+    description = "The home of a server in the main window, on throwaway Docker servers: what each tile says against what the server says, " +
+        "every tile opens its screen and every thing on it opens on itself, the page behind them, the shell, what broke meanwhile and the " +
+        "keys. Two parts at once, pictures and result.txt of each in build/reports/home-test. -Plang=fr for the French words."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.home.HomeOnServer"
+    val reports = layout.buildDirectory.dir("reports/home-test")
+    val home = layout.buildDirectory.dir("home-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+    }
+}
+
+tasks.register<JavaExec>("closeTest") {
+    group = "verification"
+    description = "Every screen of a server closed again at any moment, on throwaway Docker servers: Kubo writes nothing of the readings it " +
+        "stopped itself, the line is the same one and nothing goes on on the server. Two parts at once, result.txt of each in " +
+        "build/reports/close-test."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.scope.ClosedOnServer"
+    val reports = layout.buildDirectory.dir("reports/close-test")
+    val home = layout.buildDirectory.dir("close-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+    }
+}
+
 tasks.register<JavaExec>("connectionTest") {
     group = "verification"
     description = "The first screen on throwaway SSH servers: a pasted command, an unknown key, a wrong password, a key made there, a " +
@@ -356,6 +392,25 @@ tasks.register<JavaExec>("connectionTest") {
     mainClass = "com.kubo.ui.connection.WayOnServer"
     val reports = layout.buildDirectory.dir("reports/connection-test")
     val home = layout.buildDirectory.dir("connection-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest/docker").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+tasks.register<JavaExec>("besideTest") {
+    group = "verification"
+    description = "Another server asked for in the middle of a session, on throwaway SSH servers: one nothing joins to the first, one its " +
+        "link leads to, one a bridge names, a saved one, a second account, and the way back. Pictures and result.txt in " +
+        "build/reports/beside-test. -Plang=fr for the French words."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.ui.connection.BesideOnServer"
+    val reports = layout.buildDirectory.dir("reports/beside-test")
+    val home = layout.buildDirectory.dir("beside-test/home")
     args(reports.get().asFile.absolutePath, file("src/serverTest/docker").absolutePath)
     systemProperty("user.home", home.get().asFile.absolutePath)
     systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
@@ -381,6 +436,84 @@ tasks.register<JavaExec>("dockerTest") {
     systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
     doFirst {
         delete(reports, home)
+    }
+}
+
+tasks.register<JavaExec>("wiringTest") {
+    group = "verification"
+    description = "The editor of the networks on throwaway servers that each run their own Docker and firewall: closed and open networks, " +
+        "who is on them, ports and who comes in, what fails or is cut is put back, a network others were made on that goes, all of it " +
+        "by hand in the window, the same ports behind firewalld instead of ufw, and ports opened for a time behind each. Eight parts at once, pictures and result.txt of each in " +
+        "build/reports/wiring-test. -Plang=fr for the French words."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.wiring.WiringOnServer"
+    val reports = layout.buildDirectory.dir("reports/wiring-test")
+    val home = layout.buildDirectory.dir("wiring-test/home")
+    args(reports.get().asFile.absolutePath, file("src/serverTest/docker-docker").absolutePath)
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
+    systemProperty("kubo.keepServers", project.hasProperty("keepServers").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+tasks.register<JavaExec>("hereScreens") {
+    group = "verification"
+    description = "Every screen opened on the computer this runs on, read only, with pictures in build/reports/here-screens: they show " +
+        "its own programs, addresses and files, so they are for nobody else. asked.txt has each command with how it ended. -Ponly=files,network " +
+        "for some of the screens, -Plang=fr for the French words."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.here.ScreensHere"
+    val reports = layout.buildDirectory.dir("reports/here-screens")
+    val home = layout.buildDirectory.dir("here-screens/home")
+    args(reports.get().asFile.absolutePath, (project.findProperty("only") ?: "all").toString())
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    systemProperty("kubo.language", (project.findProperty("lang") ?: "en").toString())
+    doFirst {
+        delete(reports, home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+tasks.register<JavaExec>("hereTwin") {
+    group = "verification"
+    description = "What Kubo may do once the owner of this computer agreed: the second Kubo that has the rights, whom it answers, what it " +
+        "refuses, and that it ends. Nothing asks for rights here: the second one runs with those of the first."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.here.TwinHere"
+}
+
+tasks.register<JavaExec>("hereWrites") {
+    group = "verification"
+    description = "What Kubo changes on the Windows this runs on, checked with the programs of Windows and put back. It changes nothing " +
+        "unless it is told what to try: -Pparts=task (tasks of its own), program (jq installed with winget, then removed), wall " +
+        "(rules of the firewall on two ports nobody uses) and services (two that do nothing here). For the last two Windows asks its owner first."
+    classpath = serverTest.runtimeClasspath
+    mainClass = "com.kubo.here.WritesHere"
+    val home = layout.buildDirectory.dir("here-writes/home")
+    args(layout.buildDirectory.dir("reports/here-writes").get().asFile.absolutePath, (project.findProperty("parts") ?: "").toString())
+    systemProperty("user.home", home.get().asFile.absolutePath)
+    doFirst {
+        delete(home)
+        home.get().asFile.mkdirs()
+    }
+}
+
+for ((name, main, what) in listOf(Triple("hereLinux", "LinuxHere", "a Linux: the real shell, the real sudo"),
+        Triple("hereMac", "MacHere", "a Mac: programs that say what those of Apple say, and a real sudo"))) {
+    tasks.register<JavaExec>(name) {
+        group = "verification"
+        description = "Kubo on the computer it runs on, as on $what, in a throwaway Docker container. result.txt in build/reports."
+        classpath = serverTest.runtimeClasspath
+        mainClass = "com.kubo.here.$main"
+        val reports = layout.buildDirectory.dir("reports/$name")
+        args(reports.get().asFile.absolutePath, file("src/serverTest/docker-here").absolutePath)
+        doFirst {
+            delete(reports)
+            reports.get().asFile.mkdirs()
+        }
     }
 }
 
@@ -558,9 +691,16 @@ tasks.register<JavaExec>("scriptTest") {
     }
 }
 
-// Tests read what Kubo says in English, whatever language this computer or its user picked.
+// Tests read what Kubo says in English, whatever language this computer or its user picked, and have a home folder
+// of their own: the real one holds the servers of whoever runs them, and their keys.
 tasks.withType<Test>().configureEach {
+    val home = layout.buildDirectory.dir("test-home/$name").get().asFile
     systemProperty("kubo.language", "en")
+    systemProperty("user.home", home.absolutePath)
+    doFirst {
+        delete(home.resolve(".kubo"), home.resolve(".ssh"))
+        home.mkdirs()
+    }
 }
 
 java {

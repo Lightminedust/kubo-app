@@ -1,6 +1,5 @@
 package com.kubo.ui.files;
 
-import com.kubo.KuboApp;
 import com.kubo.model.files.FileText;
 import com.kubo.ui.docker.BenchSample;
 import com.kubo.ui.docker.DockerfilePage;
@@ -9,6 +8,7 @@ import com.kubo.ui.docker.EngineSample;
 import com.kubo.ui.docker.LayerSample;
 import com.kubo.ui.kubernetes.ManifestPage;
 import com.kubo.ui.kubernetes.ManifestSample;
+import com.kubo.ui.look.Scenery;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -204,10 +204,9 @@ public final class PagesPreview {
                 editor.knowFile(its, text);
             }
         });
-        Scene scene = new Scene(editor, 1365, 732, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        editor.applyCss();
-        editor.layout();
+        Scene scene = new Scene(Scenery.behind(editor), 1365, 732, Color.web("#050508"));
+        editor.getScene().getRoot().applyCss();
+        editor.getScene().getRoot().layout();
         editor.show(new FileText(path, there.get(path), "1726400000.123456789:7412:393221", false, "", ""));
         turns(editor);
         set.accept(editor);
@@ -219,8 +218,8 @@ public final class PagesPreview {
     /** What is put off to the next turn happens here, as it does in a window. */
     private static void turns(FileEditor editor) {
         for (int i = 0; i < 4; i++) {
-            editor.applyCss();
-            editor.layout();
+            editor.getScene().getRoot().applyCss();
+            editor.getScene().getRoot().layout();
             Object turn = new Object();
             Platform.runLater(() -> Platform.exitNestedEventLoop(turn, null));
             Platform.enterNestedEventLoop(turn);

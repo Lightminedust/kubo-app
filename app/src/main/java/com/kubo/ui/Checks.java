@@ -1,5 +1,6 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Worn;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.FlowPane;
@@ -43,7 +44,7 @@ public final class Checks<T> extends FlowPane {
             if (!check.after().isEmpty()) {
                 Label after = new Label(check.after());
                 after.getStyleClass().add("kcheck-after");
-                after.setStyle("-fx-text-fill: " + KuboCard.hex(check.ink()) + ";");
+                Worn.style(after, "-fx-text-fill: " + KuboCard.hex(check.ink()) + ";");
                 line.getChildren().add(after);
             }
             Button button = new Button();

@@ -2,6 +2,8 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.look.Framed;
+import com.kubo.ui.look.Worn;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -70,6 +72,8 @@ public class KuboCard extends VBox {
     private boolean bodyShown = true;
     /** Without its block and its line, the title on its edge: see {@link Sheet}. */
     private boolean plain;
+    /** Its glass and its frame in the look of the user. */
+    private final Framed framed;
 
     public KuboCard(Glyph.Kind icon, Color accent, String title, String subtitle, Runnable onClose) {
         this.accent = accent;
@@ -152,6 +156,7 @@ public class KuboCard extends VBox {
         pinned.setManaged(false);
 
         getChildren().addAll(head, rule, pinned, scroll, footer);
+        framed = Framed.card(this);
         footer.getChildren().addListener((javafx.collections.ListChangeListener<Node>) change -> showFooter());
         showFooter();
         body.getChildren().addListener((javafx.collections.ListChangeListener<Node>) change -> arrange());
@@ -197,6 +202,14 @@ public class KuboCard extends VBox {
         pinned.getStyleClass().add("ksheet-drawing");
         footer.setPadding(new Insets(16, 28, 17, 27));
         arrange();
+    }
+
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        // The words of a plain one stand on its edge.
+        framed.around(this, plain ? 10 : 0, plain ? head.getChildren().stream().filter(one -> one.isManaged() && (one instanceof Button || one instanceof Label its
+                && !its.getText().isEmpty())).toList() : List.of());
     }
 
     /** The card that lies over all the others in there: Escape is meant for that one alone. */
@@ -414,6 +427,8 @@ public class KuboCard extends VBox {
             case WINDOW -> "app";
             case CRATES -> "docker";
             case LINKED -> "servers";
+            case TILES -> "desktop";
+            case PICTURE -> "image";
         });
     }
 
@@ -450,13 +465,13 @@ public class KuboCard extends VBox {
     private void paintAccent() {
         Color shown = terminal(accent);
         Color title = shown == RED || shown == AMBER ? shown : GREEN;
-        setStyle("-k-accent: " + hex(title) + "; -k-accent-soft: " + rgba(title, 0.12) + "; -k-accent-line: "
+        Worn.style(this, "-k-accent: " + hex(title) + "; -k-accent-soft: " + rgba(title, 0.12) + "; -k-accent-line: "
                 + rgba(title, 0.5) + "; -k-title: " + hex(title) + ";");
     }
 
     /** One plain line under the head, as under the journal's. */
     private void paintRule() {
-        rule.setStyle("-fx-background-color: #262633;");
+        Worn.style(rule, "-fx-background-color: #262633;");
     }
 
     public void setTitle(String title) {
@@ -675,7 +690,7 @@ public class KuboCard extends VBox {
         pill.getStyleClass().add("kpill");
         pill.setMnemonicParsing(false);
         pill.setMinWidth(Region.USE_PREF_SIZE);
-        pill.setStyle("-fx-text-fill: " + hex(terminal(colour)) + ";");
+        Worn.style(pill, "-fx-text-fill: " + hex(terminal(colour)) + ";");
         return pill;
     }
 
@@ -684,7 +699,7 @@ public class KuboCard extends VBox {
         VBox block = new VBox(8, children);
         block.getStyleClass().add("kblock");
         Color mark = terminal(colour);
-        block.setStyle("-fx-border-color: #262633 #262633 #262633 " + hex(mark == LIGHT ? GREY : mark) + ";");
+        Worn.style(block, "-fx-border-color: #262633 #262633 #262633 " + hex(mark == LIGHT ? GREY : mark) + ";");
         block.setPadding(new Insets(10, 12, 10, 12));
         return block;
     }
@@ -804,6 +819,13 @@ public class KuboCard extends VBox {
         /** What it asks for, when a choice beside it changes that. */
         public void rename(String name) {
             title.setText(name);
+        }
+
+        /** What it asks for is written whole, on above what stands beside it. */
+        public Field whole() {
+            title.setMinWidth(Region.USE_PREF_SIZE);
+            setMinWidth(0);
+            return this;
         }
 
         /** With a button beside it, level with what is typed whatever is said under it. */
@@ -1000,7 +1022,7 @@ public class KuboCard extends VBox {
 
     private static <T> void lit(VBox tile, Option<T> option, boolean on) {
         // Chosen reads as the light line of a terminal's selection, whatever the option's own colour.
-        tile.setStyle(on ? "-fx-border-color: #d8d8e2; -fx-background-color: #13131b;" : "");
+        Worn.style(tile, on ? "-fx-border-color: #d8d8e2; -fx-background-color: #13131b;" : "");
         tile.getStyleClass().remove("ktile-on");
         if (on) {
             tile.getStyleClass().add("ktile-on");

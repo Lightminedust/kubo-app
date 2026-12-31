@@ -1,7 +1,9 @@
 package com.kubo.ui;
 
+import com.kubo.ui.look.Brush;
+import com.kubo.ui.look.Worn;
+
 import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 
 /**
@@ -44,7 +46,7 @@ public final class RunningMark extends Canvas {
             seconds = now;
             draw();
         });
-        draw();
+        Worn.follow(this, style -> draw());
     }
 
     public void set(State next, boolean asRoot) {
@@ -66,7 +68,7 @@ public final class RunningMark extends Canvas {
     }
 
     private void draw() {
-        GraphicsContext pen = getGraphicsContext2D();
+        Brush pen = Brush.of(this);
         pen.clearRect(0, 0, getWidth(), getHeight());
         switch (state) {
             case IDLE -> {

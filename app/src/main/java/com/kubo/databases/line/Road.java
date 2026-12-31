@@ -2,8 +2,8 @@ package com.kubo.databases.line;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.Pipe;
-import com.kubo.connection.ssh.SshConnection;
 import com.kubo.files.ShellQuote;
 import com.kubo.privilege.Privilege;
 import java.io.IOException;
@@ -28,7 +28,7 @@ public interface Road {
     Pipe open() throws IOException;
 
     /** A port of the server, or one only the server reaches. */
-    static Road from(SshConnection server, String host, int port) {
+    static Road from(ServerConnection server, String host, int port) {
         return () -> {
             try {
                 return server.reach(host, port, PATIENCE);
@@ -47,7 +47,7 @@ public interface Road {
      * @param address its own address on its network, empty when it has none
      * @param root    what makes a command one of root's; it gives null as long as nobody is root
      */
-    static Road inside(SshConnection server, String container, String address, int port, Supplier<Privilege> root) {
+    static Road inside(ServerConnection server, String container, String address, int port, Supplier<Privilege> root) {
         return () -> {
             if (!address.isEmpty()) {
                 try {

@@ -21,7 +21,6 @@ import static com.kubo.ui.files.ScreenDriver.shown;
 import static com.kubo.ui.files.ScreenDriver.texts;
 import static com.kubo.ui.files.ScreenDriver.waitFor;
 
-import com.kubo.KuboApp;
 import com.kubo.command.CommandService;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshCredentials;
@@ -39,6 +38,7 @@ import com.kubo.session.Servers;
 import com.kubo.tasks.TaskWords;
 import com.kubo.ui.files.DataLab;
 import com.kubo.ui.files.ScreenDriver;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.scene.Node;
@@ -449,8 +449,7 @@ public final class TasksOnServer {
             StackPane around = new StackPane();
             around.getStyleClass().add("scope-view");
             around.getChildren().add(TasksMini.open(connection, commands, rights, "database backup", made::close));
-            Scene scene = new Scene(around, 1200, 720, Color.web("#050508"));
-            scene.getStylesheets().add(KuboApp.STYLESHEET);
+            Scene scene = new Scene(Scenery.behind(around), 1200, 720, Color.web("#050508"));
             made.setScene(scene);
             made.show();
             return made;

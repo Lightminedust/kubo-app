@@ -1,8 +1,8 @@
 package com.kubo.ui.network;
 
 import com.kubo.ui.Flow;
+import com.kubo.ui.look.Brush;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 
@@ -77,7 +77,7 @@ final class WholeMap extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         if (!map.vast()) {
             return;
         }

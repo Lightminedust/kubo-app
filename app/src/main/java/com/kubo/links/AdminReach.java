@@ -3,6 +3,7 @@ package com.kubo.links;
 import com.kubo.command.CommandEntry;
 import com.kubo.command.CommandService;
 import com.kubo.command.RemoteRunner;
+import com.kubo.connection.ServerConnection;
 import com.kubo.connection.ssh.SshConnection;
 import com.kubo.connection.ssh.SshConnectionException;
 import com.kubo.connection.ssh.SshCredentials;
@@ -22,13 +23,13 @@ import java.util.function.Consumer;
  */
 public final class AdminReach implements AutoCloseable {
 
-    private final SshConnection connection;
+    private final ServerConnection connection;
     private final RootSession root;
     private final CommandService commands = new CommandService();
     private final RemoteRunner runner;
     private final Runnable stopForwarding;
 
-    private AdminReach(SshConnection connection, RootAccess access, Consumer<CommandEntry> journal) {
+    private AdminReach(ServerConnection connection, RootAccess access, Consumer<CommandEntry> journal) {
         this.connection = connection;
         this.root = new RootSession(access);
         this.runner = new RemoteRunner(connection, commands, root, CommandService.Origin.LINKS);
@@ -45,11 +46,11 @@ public final class AdminReach implements AutoCloseable {
      * @param prompt asked about the other server's host key the first time Kubo meets it
      * @param journal told every command run over there
      */
-    public static AdminReach open(SshConnection via, SshTarget target, SshCredentials credentials,
+    public static AdminReach open(ServerConnection via, SshTarget target, SshCredentials credentials,
                                   SshConnection.HostKeyPrompt prompt, Consumer<CommandEntry> journal)
             throws SshConnectionException {
         Objects.requireNonNull(via, "via");
-        SshConnection opened = SshConnection.openThrough(via, target, credentials, prompt, List.of());
+        ServerConnection opened = SshConnection.openThrough(via, target, credentials, prompt, List.of());
         CommandEntry detected = opened.exec(RootAccess.DETECT);
         RootAccess access = detected.ran() ? RootAccess.parse(detected.output()) : RootAccess.UNKNOWN;
         AdminReach reach = new AdminReach(opened, access, journal == null ? entry -> { } : journal);
@@ -97,7 +98,7 @@ public final class AdminReach implements AutoCloseable {
         return runner;
     }
 
-    public SshConnection connection() {
+    public ServerConnection connection() {
         return connection;
     }
 

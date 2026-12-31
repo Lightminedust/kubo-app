@@ -8,6 +8,8 @@ import com.kubo.model.users.RootAct;
 import com.kubo.model.users.Session;
 import com.kubo.model.users.SshdSettings;
 import com.kubo.model.users.UsersReport;
+import com.kubo.ui.look.Scenery;
+import com.kubo.ui.look.Worn;
 import com.kubo.users.KnownAccounts;
 import com.kubo.users.UserCommands;
 import javafx.application.Platform;
@@ -194,10 +196,9 @@ public final class UsersPreview {
         UsersScope scope = new UsersScope(null);
         StackPane holder = new StackPane(scope);
         // What the window's own bar leaves of a screen of 1366 by 768.
-        Scene scene = new Scene(holder, 1365, 732, Color.web("#050508"));
-        scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
-        holder.applyCss();
-        holder.layout();
+        Scene scene = new Scene(Scenery.behind(holder), 1365, 732, Color.web("#050508"));
+        holder.getScene().getRoot().applyCss();
+        holder.getScene().getRoot().layout();
         if (report != null) {
             scope.apply(report, news);
             if (report.asRoot()) {
@@ -206,8 +207,8 @@ public final class UsersPreview {
         }
         then.accept(scope);
         for (int i = 0; i < 4; i++) {
-            holder.applyCss();
-            holder.layout();
+            holder.getScene().getRoot().applyCss();
+            holder.getScene().getRoot().layout();
         }
         WritableImage image = scene.snapshot(null);
         Path file = output.resolve(name + ".png");
@@ -238,12 +239,11 @@ public final class UsersPreview {
         }
         UsersMini card = new UsersMini(null, account -> { }, () -> { });
         StackPane holder = new StackPane(card);
-        holder.setStyle("-fx-background-color: #050508;");
-        Scene scene = new Scene(holder, 1365, 732, Color.web("#050508"));
-        scene.getStylesheets().add(com.kubo.KuboApp.STYLESHEET);
+        Worn.style(holder, "-fx-background-color: #050508;");
+        Scene scene = new Scene(Scenery.behind(holder), 1365, 732, Color.web("#050508"));
         card.apply(report);
-        holder.applyCss();
-        holder.layout();
+        holder.getScene().getRoot().applyCss();
+        holder.getScene().getRoot().layout();
         Path file = output.resolve("users-mini.png");
         ImageIO.write(SwingFXUtils.fromFXImage(scene.snapshot(null), null), "png", file.toFile());
         System.out.println("Wrote " + file.toAbsolutePath());

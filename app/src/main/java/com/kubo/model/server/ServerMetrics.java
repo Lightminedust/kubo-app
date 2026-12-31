@@ -37,9 +37,16 @@ public record ServerMetrics(
 
     public record LoadAverage(double oneMin, double fiveMin, double fifteenMin) {
         public LoadAverage {
-            requireNonNegative(oneMin, "oneMin");
-            requireNonNegative(fiveMin, "fiveMin");
-            requireNonNegative(fifteenMin, "fifteenMin");
+            if (!Double.isNaN(oneMin)) {
+                requireNonNegative(oneMin, "oneMin");
+                requireNonNegative(fiveMin, "fiveMin");
+                requireNonNegative(fifteenMin, "fifteenMin");
+            }
+        }
+
+        /** Not every system counts it: Windows does not. */
+        public boolean told() {
+            return !Double.isNaN(oneMin);
         }
     }
 

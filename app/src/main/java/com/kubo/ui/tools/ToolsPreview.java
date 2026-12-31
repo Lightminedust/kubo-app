@@ -1,9 +1,9 @@
 package com.kubo.ui.tools;
 
-import com.kubo.KuboApp;
 import com.kubo.model.packages.Forecast;
 import com.kubo.model.tools.Helper;
 import com.kubo.model.tools.HelpersReport;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Scene;
@@ -149,11 +149,10 @@ public final class ToolsPreview {
         scrim.getStyleClass().add("picker-scrim");
         StackPane root = new StackPane(scrim, board);
         root.getStyleClass().add("scope-view");
-        Scene scene = new Scene(root, 1365, 732, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
+        Scene scene = new Scene(Scenery.behind(root), 1365, 732, Color.web("#050508"));
         for (int i = 0; i < 3; i++) {
-            root.applyCss();
-            root.layout();
+            root.getScene().getRoot().applyCss();
+            root.getScene().getRoot().layout();
         }
         WritableImage image = scene.snapshot(null);
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", output.resolve(name + ".png").toFile());

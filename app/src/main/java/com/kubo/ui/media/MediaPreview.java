@@ -1,7 +1,7 @@
 package com.kubo.ui.media;
 
-import com.kubo.KuboApp;
 import com.kubo.model.media.MediaKind;
+import com.kubo.ui.look.Scenery;
 import javafx.application.Platform;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.Parent;
@@ -61,12 +61,11 @@ public final class MediaPreview {
     }
 
     private static void snapshot(Parent view, Path file, int width, int height) throws IOException {
-        Scene scene = new Scene(view, width, height, Color.web("#050508"));
-        scene.getStylesheets().add(KuboApp.STYLESHEET);
-        view.applyCss();
+        Scene scene = new Scene(Scenery.behind(view), width, height, Color.web("#050508"));
+        view.getScene().getRoot().applyCss();
         // Twice. The surfaces size themselves from the stage, which is only measured by the first pass.
-        view.layout();
-        view.layout();
+        view.getScene().getRoot().layout();
+        view.getScene().getRoot().layout();
         WritableImage image = scene.snapshot(null);
         ImageIO.write(SwingFXUtils.fromFXImage(image, null), "png", file.toFile());
         System.out.println("Wrote " + file.toAbsolutePath());

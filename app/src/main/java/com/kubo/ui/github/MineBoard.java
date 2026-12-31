@@ -9,8 +9,8 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.Glyph;
 import com.kubo.ui.Heart;
 import com.kubo.ui.KuboCard;
+import com.kubo.ui.look.Brush;
 import javafx.scene.Cursor;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
@@ -119,7 +119,7 @@ final class MineBoard extends Flow {
     }
 
     @Override
-    protected void paint(GraphicsContext gc, double w, double h, double t) {
+    protected void paint(Brush gc, double w, double h, double t) {
         hits.clear();
         double serverX = Math.max(w * 0.6, w - 300);
         sign(gc, Glyph.Kind.GLOBE, 6, 6, 14, Heart.ICE);
@@ -147,7 +147,7 @@ final class MineBoard extends Flow {
         gc.restore();
     }
 
-    private void row(GraphicsContext gc, GitHubService.Repository one, double y, double w, double serverX) {
+    private void row(Brush gc, GitHubService.Repository one, double y, double w, double serverX) {
         boolean chosen = one.name().equals(picked);
         Hit row = new Hit(0, y - ROW / 2 + 2, serverX - 22, y + ROW / 2 - 2, () -> hands.pick(one));
         boolean hot = row.holds(pointerX, pointerY);
@@ -223,7 +223,7 @@ final class MineBoard extends Flow {
         hits.add(row);
     }
 
-    private static void write(GraphicsContext gc, String words, double x, double y, Color colour, Font font) {
+    private static void write(Brush gc, String words, double x, double y, Color colour, Font font) {
         gc.setFont(font);
         gc.setFill(colour);
         gc.fillText(words, x, y);

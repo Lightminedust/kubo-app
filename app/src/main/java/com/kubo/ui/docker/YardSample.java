@@ -153,6 +153,12 @@ final class YardSample {
             return this;
         }
 
+        /** The network it was made on, when it is on another now. */
+        Making born(String network) {
+            mode = network;
+            return this;
+        }
+
         Making named(String name) {
             called = name;
             return this;
@@ -281,7 +287,7 @@ final class YardSample {
         String mysql = s.make("blog", "db", "mysql:8.4").takes(410, 0.09).keeps("blog_mysql", "/var/lib/mysql", 640).add();
         s.make("", "portainer", "portainer/portainer-ce:2.21").takes(60, 0.01).everybody(9443, 9443).keeps("portainer", "/data", 12)
                 .folder("/var/run/docker.sock", "/var/run/docker.sock", true).add();
-        s.make("", "kuma", "louislam/uptime-kuma:1.23").takes(140, 0.02).here(3001, 3001).policy("no").since(300)
+        s.make("", "kuma", "louislam/uptime-kuma:1.23").born("old_default").takes(140, 0.02).here(3001, 3001).policy("no").since(300)
                 .keeps("9f2c41d07e3b8a65c4d1f0e29b7a83c65d2e1f4a7b8c9d0e1f2a3b4c5d6e7f80", "/app/data", 86).add();
         s.make("", "sandbox", "alpine:3.20").ended(0, false).policy("no").add();
         String grafana = s.make("metrics", "grafana", "grafana/grafana:11.2").takes(180, 0.04).here(3000, 3000).needs("prometheus").add();

@@ -27,11 +27,13 @@ class TalkCommandsTest {
                    8213    812
                 @@boxes
                 @/shop-mongo#5369|172.18.0.2|172.19.0.5
+                held 6989 A1B2
                 in 6989 030012AC 4
                 @/shop-worker#5561|172.18.0.3
                 out 6989 020012AC 4
                 out 01BB 500200C0 0
                 @/shop-idle|172.18.0.4
+                held
                 """, Set.of(22, 6379));
 
         assertEquals(List.of(22, 6379), read.connections().stream().map(Connection::servicePort).toList());
@@ -39,10 +41,10 @@ class TalkCommandsTest {
         assertEquals(Map.of(2201, 900, 8213, 812), read.parents());
         assertEquals(List.of(
                 new Box("shop-mongo", 5369, List.of("172.18.0.2", "172.19.0.5"),
-                        List.of(new Line(true, 27017, "172.18.0.3", 4))),
+                        List.of(new Line(true, 27017, "172.18.0.3", 4)), Set.of(27017, 41394)),
                 new Box("shop-worker", 5561, List.of("172.18.0.3"), List.of(new Line(false, 27017, "172.18.0.2", 4),
                         new Line(false, 443, "192.0.2.80", 0))),
-                new Box("shop-idle", List.of("172.18.0.4"), List.of())), read.boxes());
+                new Box("shop-idle", 0, List.of("172.18.0.4"), List.of(), Set.of())), read.boxes());
     }
 
     @Test

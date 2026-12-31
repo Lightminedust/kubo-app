@@ -17,6 +17,7 @@ import com.kubo.ui.Flow;
 import com.kubo.ui.FolderSign;
 import com.kubo.ui.KuboCard;
 import com.kubo.ui.Parts;
+import com.kubo.ui.look.Worn;
 import com.kubo.ui.scope.Format;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -190,8 +191,7 @@ final class DetailsPanel extends VBox {
                 : entry.isDirectory() && !entry.readable() ? BranchStyle.ALERT : BranchStyle.color(entry);
         if (sign != null) {
             Canvas drawn = new Canvas(FolderSign.WIDE * 1.3 + 4, FolderSign.TALL * 1.3 + 4);
-            FolderSign.draw(drawn.getGraphicsContext2D(), 1, drawn.getHeight() / 2, 1.3, colour, BranchStyle.BACKGROUND,
-                    sign, 1);
+            Worn.still(drawn, gc -> FolderSign.draw(gc, 1, drawn.getHeight() / 2, 1.3, colour, BranchStyle.BACKGROUND, sign, 1));
             head.getChildren().add(drawn);
         }
         TextFlow flow = new TextFlow(written(stem, BranchStyle.TEXT), written(ending, colour));
@@ -203,7 +203,7 @@ final class DetailsPanel extends VBox {
     private static Text written(String text, Color colour) {
         Text part = new Text(text);
         part.setFont(NAME);
-        part.setFill(colour);
+        Worn.style(part, "-fx-font-family: \"" + NAME.getFamily() + "\"; -fx-font-size: 15px; -fx-font-weight: bold; -fx-fill: " + KuboCard.hex(colour) + ";");
         return part;
     }
 
@@ -258,20 +258,20 @@ final class DetailsPanel extends VBox {
         Label value = value(name);
         value.getStyleClass().setAll("label", "kmenu-name");
         value.setWrapText(true);
-        value.setStyle("-fx-font-size: 12px;");
+        Worn.style(value, "-fx-font-size: 12px;");
         value.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(value, Priority.ALWAYS);
         Label said = new Label(state);
         said.getStyleClass().add("ktile-line");
         said.setMinWidth(Region.USE_PREF_SIZE);
-        said.setStyle("-fx-text-fill: " + KuboCard.hex(colour) + ";");
+        Worn.style(said, "-fx-text-fill: " + KuboCard.hex(colour) + ";");
         Label cursor = new Label("›");
         cursor.getStyleClass().add("ktile-line");
         cursor.setMinWidth(Region.USE_PREF_SIZE);
         HBox row = Parts.row(key(key), value, said, cursor);
         row.setSpacing(10);
         // Lit wider than its words, which stay in line with the facts under them.
-        row.setStyle("-fx-padding: 2 6 2 6;");
+        Worn.style(row, "-fx-padding: 2 6 2 6;");
         VBox.setMargin(row, new javafx.geometry.Insets(0, -6, 0, -6));
         row.setOnMouseClicked(event -> open.run());
         return row;
@@ -357,7 +357,7 @@ final class DetailsPanel extends VBox {
 
     private static Button button(String words, Runnable action) {
         Button button = KuboCard.smallQuiet(words, action);
-        button.setStyle("-fx-padding: 3 7 3 7;");
+        Worn.style(button, "-fx-padding: 3 7 3 7;");
         return button;
     }
 

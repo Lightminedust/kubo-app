@@ -13,7 +13,7 @@ import com.kubo.model.apps.Manager;
 import com.kubo.ui.ClickMap;
 import com.kubo.ui.Figures;
 import com.kubo.ui.MapSigns;
-import javafx.scene.canvas.GraphicsContext;
+import com.kubo.ui.look.Brush;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 
@@ -303,7 +303,7 @@ final class AppsList extends ClickMap {
     // Drawing
 
     @Override
-    protected void draw(GraphicsContext gc, double w, double h, double t) {
+    protected void draw(Brush gc, double w, double h, double t) {
         Instant now = Instant.now();
         App picked = report.apps().stream().filter(app -> app.key().equals(chosen)).findFirst().orElse(null);
         if (!bare) {
@@ -340,7 +340,7 @@ final class AppsList extends ClickMap {
     }
 
     /** Whether PM2 starts with the server, on the edge of its cabinet, and what changes that. */
-    private void boot(GraphicsContext gc, double y, double end, double left) {
+    private void boot(Brush gc, double y, double end, double left) {
         boolean starts = report.startsAtBoot();
         String said = starts ? t("at boot") : t("not at boot");
         String change = starts ? t("turn off") : t("turn on");
@@ -355,7 +355,7 @@ final class AppsList extends ClickMap {
         verb(gc, change, end - width(change, SMALL), y, MapSigns.CYAN, onBoot);
     }
 
-    private void nothing(GraphicsContext gc, Group group, double y) {
+    private void nothing(Brush gc, Group group, double y) {
         double x = WALL + MapSigns.SOCKET / 2 + 11;
         boolean root = group.note().equals("needs root");
         double wide = write(gc, t(group.note()), x, y, root ? MapSigns.AMBER : MUTED, SMALL);
@@ -370,7 +370,7 @@ final class AppsList extends ClickMap {
      * What PM2 saved and does not have: deleted since without saving, and then it comes back with the server, or not
      * started again after a restart.
      */
-    private void gone(GraphicsContext gc, Group group, double w, double top) {
+    private void gone(Brush gc, Group group, double w, double top) {
         double x = WALL + MapSigns.SOCKET / 2 + 11;
         line(gc, WALL + 1, top, w - 6, top, RULE);
         write(gc, t("saved, not running"), x, top + 14, MapSigns.AMBER, SMALL);
@@ -396,7 +396,7 @@ final class AppsList extends ClickMap {
         }
     }
 
-    private void app(GraphicsContext gc, Row row, double w, Instant now) {
+    private void app(Brush gc, Row row, double w, Instant now) {
         App app = row.app();
         double y = Math.round(row.top() - offset());
         double tall = row.tall();
@@ -464,7 +464,7 @@ final class AppsList extends ClickMap {
     }
 
     /** The port it answers on, in the wall; a mark on the wall for one without. */
-    private void socket(GraphicsContext gc, App app, double y, boolean on) {
+    private void socket(Brush gc, App app, double y, boolean on) {
         int port = !app.ports().isEmpty() ? app.ports().get(0).port()
                 : app.processes().stream().mapToInt(AppProcess::envPort).max().orElse(0);
         if (port <= 0) {
@@ -482,7 +482,7 @@ final class AppsList extends ClickMap {
     }
 
     /** How busy the machine is, and the part of the application that is picked. */
-    private void machine(GraphicsContext gc, double w, App picked) {
+    private void machine(Brush gc, double w, App picked) {
         List<Double> loads = report.coreLoads();
         int cores = report.cores();
         double busy = loads.isEmpty() ? -1 : loads.stream().mapToDouble(Double::doubleValue).average().orElse(0);

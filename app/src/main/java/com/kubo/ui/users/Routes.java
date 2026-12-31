@@ -24,6 +24,11 @@ final class Routes {
     private Routes() {
     }
 
+    /** What people come in by. */
+    static String door(UsersReport report) {
+        return report.sshd().absent() ? t("session") : "ssh " + port(report);
+    }
+
     static String port(UsersReport report) {
         return ":" + (report.sshd().port().isEmpty() ? "22" : report.sshd().port());
     }
@@ -36,11 +41,14 @@ final class Routes {
 
     static Stop earth(UsersReport report, String name) {
         List<String> all = from(report, name);
+        if (report.sshd().absent()) {
+            return RouteStrip.desk(t("its keyboard"));
+        }
         return RouteStrip.earth(all.isEmpty() ? t("internet") : all.get(0));
     }
 
     static Stop gate(UsersReport report) {
-        return RouteStrip.gate(PeopleMap.colour(report.sshd()), "ssh " + port(report));
+        return RouteStrip.gate(PeopleMap.colour(report.sshd()), door(report));
     }
 
     /** @param until when what comes through it stops, empty for never */

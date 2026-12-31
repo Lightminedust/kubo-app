@@ -2,6 +2,7 @@ package com.kubo.ui;
 
 import static com.kubo.i18n.Words.t;
 
+import com.kubo.ui.look.Framed;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -26,6 +27,8 @@ public final class Tile extends StackPane {
     private final Label tag = new Label();
     private final VBox body = new VBox();
     private final HBox edge = new HBox();
+    /** Its glass and its frame in the look of the user; nothing while the window has the one of Kubo, whose style sheet does it. */
+    private final Framed framed = new Framed();
 
     public Tile(String title, Node content) {
         getStyleClass().add("tile");
@@ -50,7 +53,7 @@ public final class Tile extends StackPane {
         StackPane.setAlignment(edge, Pos.TOP_LEFT);
         StackPane.setMargin(edge, new Insets(0, 14, 0, 14));
 
-        getChildren().addAll(body, edge);
+        getChildren().addAll(framed, body, edge);
         setMinWidth(0);
     }
 
@@ -93,6 +96,15 @@ public final class Tile extends StackPane {
         way.setFocusTraversable(false);
         way.setOnAction(event -> act.run());
         return way;
+    }
+
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        // The frame stops for its words: they have to be where they go first.
+        edge.layout();
+        framed.around(this, edge.getChildren().stream().filter(one -> one.isManaged() && !(one instanceof javafx.scene.layout.Region its && its.getClass()
+                == javafx.scene.layout.Region.class)).toList());
     }
 
     /** Colours the frame's name: "tile-cyan", "tile-violet", "tile-amber", "tile-green", or none for red. */

@@ -9,7 +9,13 @@ Kubo is a desktop app for Windows, macOS and Linux. It connects to a Linux serve
 [ok] every command is in the log, as it is sent
 
 ## connect
-With the SSH access you already have: a password or a key (OpenSSH, PEM, PuTTY). The server's host key is checked the first time, and refused if it ever changes.
+With the SSH access you already have: a password, a key (OpenSSH, PEM, PuTTY), or a key held by an agent: Pageant, the OpenSSH agent, 1Password, KeePassXC, Bitwarden. The server's host key is checked the first time, and refused if it ever changes.
+
+A server that is not on the internet is reached through others: a bastion, or several in a row. Each one signs in with its own key, password or agent. `ProxyJump` and `ProxyCommand ssh -W` are read from `~/.ssh/config`.
+
+The servers of `~/.ssh/config` are imported in one go, with their names, their keys and the bastions they go through. Kubo reads that file and never writes in it.
+
+Kubo also reads `~/.ssh/known_hosts`: a server that ssh knows is not asked about again. When a server shows another key than the one it is known by, nothing is sent to it, and the two keys are shown side by side. The new one can be refused, or accepted once it was compared. Kubo writes in the file of ssh only when `in ~/.ssh/known_hosts too` is ticked, and keeps the one of before in `known_hosts.old`.
 
 ## when the line breaks
 Kubo opens it again by itself, and the windows stay where they are. A command that changes something is sent once, never twice: if its answer is lost, Kubo says so. A file on its way starts again once the line is back. After a restart of the server, the server page checks again by itself.
@@ -53,9 +59,9 @@ Some commands make **the server** reach out, because you asked: `apt` downloads 
 - Read the source: [github.com/Lightminedust/kubo-app](https://github.com/Lightminedust/kubo-app).
 - Check a release: the jar built from the tag is the same file, byte for byte, and every package has its SHA-256.
 
-$ git checkout v2.0.0
-$ ./gradlew jar -PappVersion=2.0.0
-$ sha256sum app/build/libs/app-2.0.0.jar
+$ git checkout v2.1.0
+$ ./gradlew jar -PappVersion=2.1.0
+$ sha256sum app/build/libs/app-2.1.0.jar
 
 === your data
 # What it keeps, and how it is sealed
@@ -82,11 +88,13 @@ The saved servers, the trusted host keys and the key list are sealed with 256 ra
 The session logs are sealed with a key that is never written anywhere. Each time Kubo connects, it works the key out from the server's machine id, the account, and the secret of your private key when you sign in with one. Nothing is written on the server. The key stays in memory while you are connected, and is wiped when you leave.
 
 [ok] someone with your disk but no way onto your server reads none of its history, not even which servers you visit
-[warn] after a password, anyone who can sign in to that server can read its machine id: prefer a key, with a passphrase
+[warn] after a password or an agent, anyone who can sign in to that server can read its machine id: prefer a key, with a passphrase
 [warn] a server installed again draws a new machine id, and the history kept before no longer opens
 
 ## passwords
 The passphrase of a key is wiped as soon as the key has been read. The key, or your password, stays in memory while you are connected, so that Kubo can open the line again when it breaks. A sudo password stays while root is on.
+
+With an agent, Kubo never has the key: it hands over what the server wants signed, and the agent signs or refuses. A key you put in an agent from Kubo is read once, to be handed over.
 
 A password or a passphrase is written to disk only if you tick **remember**, and then only on Windows, encrypted with DPAPI. A sudo password is never written to disk.
 
@@ -171,6 +179,9 @@ Who is connected right now, on which port, to which program. Which programs talk
 Every rule faces the program that listens behind it, for UFW, firewalld, nftables and iptables. Open, close, or limit a port to one address. Kubo stops a change that would cut your own SSH session. A firewall that is off, or unreadable without root, is said as such and never counted as protection.
 
 ![Firewall rules read the way a person would say them](firewall.png)
+
+## the network editor
+Make a closed or an open Docker network, plug a container into it, tie one to the port of another, choose who may come in by a port: all of it is drawn on a copy of the map, and nothing changes on the server meanwhile. Kubo then shows the new map, what will be cut and every command. It applies them as root, once the name of the account is typed. If SSH no longer opens afterwards, the server puts everything back.
 
 ## blocked addresses
 Every address fail2ban and the firewall shut out: how many times, since when, for how long, who owns it. The ones that keep coming back come first.

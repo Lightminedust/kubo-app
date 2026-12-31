@@ -13,6 +13,7 @@ import com.kubo.ui.docker.YardStrip;
 import com.kubo.ui.docker.YardStrip.Sign;
 import com.kubo.ui.docker.YardStrip.Stop;
 import com.kubo.ui.docker.YardStrip.Tie;
+import com.kubo.ui.look.Worn;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -58,7 +59,7 @@ final class ComeSheet extends Sheet {
         FlowPane fields = new FlowPane(12, 6);
         shape.fields().stream().limit(24).forEach(one -> {
             var word = Sheet.quiet(one.name() + "  " + one.kind());
-            word.setStyle("-fx-text-fill: " + com.kubo.ui.KuboCard.hex(MongoWords.ink(one.kind())) + ";");
+            Worn.style(word, "-fx-text-fill: " + com.kubo.ui.KuboCard.hex(MongoWords.ink(one.kind())) + ";");
             fields.getChildren().add(word);
         });
         section(t("fields"), fields);
