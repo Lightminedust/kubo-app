@@ -1,21 +1,62 @@
-# Ignore Gradle project-specific cache directory
-.gradle
+# Built by Gradle: the classes, the packages, and every picture the previews and the window tests draw.
+.gradle/
+.kotlin/
+build/
 
-# Ignore Gradle build output directory
-build
+# The site, made by site/build.py and copied to its server. Its words, its look and its script are in site/.
+/annexes/
 
+# Python and Node, for the tools
 __pycache__/
-/*.mp4
+*.pyc
+.venv/
+node_modules/
 
-# Ignore Kotlin plugin data
-.kotlin
+# Films, screen recordings and packages: they go with a release, not with the sources.
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.exe
+*.msi
+*.dmg
+*.deb
+*.rpm
+*.zip
+*.tar.gz
 
-# IDE settings
-.idea
-*.iml
-.vscode
+# Left by a crash or by a long run
+*.log
+*.hprof
+hs_err_pid*
+replay_pid*
 
-# The licence tool. Its own Gradle build, on standby, and not part of what Kubo ships. It holds the private
-# half of a signing key pair, so it stays out of this repository until there is a decision about where it
-# belongs: a repository this one mirrors releases from is the last place a signing key should drift into.
+# Keys, passwords, and what belongs to one computer
+.env
+.env.*
+*.pem
+*.ppk
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+local.properties
+/site/private-words.txt
+
+# The licence tool and its signing key: never here.
 kubo_licence/
+
+# Editors and systems
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+/app/bin/
+.github/modernize/
+.DS_Store
+Thumbs.db
+desktop.ini
