@@ -8,6 +8,7 @@ import net.schmizz.sshj.transport.TransportException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -59,6 +60,48 @@ final class LiveLine {
                 /** The channel is closed instead: what still arrives for a stream closed here ends the line it is on. */
                 @Override
                 public void close() {
+                }
+            };
+        }
+
+        /**
+         * A packet stopped halfway leaves the library's buffer unusable, and what is written or closed after it fails
+         * on an index: for the line above it is a line that broke, and nothing else.
+         */
+        @Override
+        public OutputStream getOutputStream() {
+            OutputStream out = super.getOutputStream();
+            return new OutputStream() {
+                @Override
+                public void write(int one) throws IOException {
+                    write(new byte[]{(byte) one}, 0, 1);
+                }
+
+                @Override
+                public void write(byte[] from, int at, int many) throws IOException {
+                    try {
+                        out.write(from, at, many);
+                    } catch (RuntimeException broken) {
+                        throw new IOException("the way through broke", broken);
+                    }
+                }
+
+                @Override
+                public void flush() throws IOException {
+                    try {
+                        out.flush();
+                    } catch (RuntimeException broken) {
+                        throw new IOException("the way through broke", broken);
+                    }
+                }
+
+                @Override
+                public void close() throws IOException {
+                    try {
+                        out.close();
+                    } catch (RuntimeException broken) {
+                        throw new IOException("the way through broke", broken);
+                    }
                 }
             };
         }
