@@ -14,6 +14,7 @@
 
 # What goes inside the jar keeps LF on every system, so the jar built on Windows is the same file as the one
 # built on Linux and either can be compared with a release.
+app/src/main/resources/**               text=auto eol=lf
 app/src/main/resources/**/*.txt         text eol=lf
 app/src/main/resources/**/*.css         text eol=lf
 app/src/main/resources/**/*.properties  text eol=lf
